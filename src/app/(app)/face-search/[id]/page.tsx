@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronDown, Coins, Eye, EyeOff, FolderOpen, FolderUp, HardDrive,
   ImagePlus, Images, Loader2, MonitorUp, PackageCheck, Radio, RefreshCw, ScanFace, Settings as SettingsIcon, Share2,
-  Star, Trash2, Users, X,
+  Star, Trash2, Users, X, UserPlus,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ import { useTab } from "@/components/ui/profile-page";
 import { ShareTab } from "./share-tab";
 import { GallerySettings } from "./gallery-settings";
 import { GuestsTab } from "./guests-tab";
+import { ClientTab } from "./client-tab";
 import { LiveTab } from "./live-tab";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { ClientPreview } from "@/components/client-preview";
@@ -32,8 +33,8 @@ import {
   type Credits, type FaceDetail, type FacePhoto,
 } from "@/lib/face";
 
-type Tab = "photos" | "guests" | "live" | "share" | "settings";
-const TABS = ["photos", "guests", "live", "share", "settings"] as const;
+type Tab = "photos" | "guests" | "client" | "live" | "share" | "settings";
+const TABS = ["photos", "guests", "client", "live", "share", "settings"] as const;
 type Filter = "" | "ready" | "waiting" | "noface" | "failed" | "hidden" | "highlights";
 const json = (body: unknown, method = "POST") => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -138,7 +139,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 
       <Sections value={tab} onChange={t => { setSettingsAt(undefined); setTab(t); }} tabs={[
         { id: "photos", label: "Photos", icon: Images, count: c.photos }, { id: "guests", label: "Guests", icon: Users, count: c.guests },
-        { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
+        { id: "client", label: "Client", icon: UserPlus }, { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
       ]} />
 
       {(tab === "photos" || tab === "guests") && (
@@ -156,6 +157,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
         note={g.status === "published" ? "What guests see when they open the link. Taps here are not counted." : "What guests will see once you publish. A search works only after Publish."} />}
       {choosingCover && <FaceCover g={g} onClose={() => setChoosingCover(false)} onSaved={setG} />}
       {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={() => setTab("settings")} />}
+      {tab === "client" && <ClientTab g={g} onChanged={() => { load(); setTick(n => n + 1); }} />}
       {tab === "live" && <LiveTab g={g} onSettings={() => { setSettingsAt("live"); setTab("settings"); }} onChanged={() => { load(); setTick(n => n + 1); }} />}
       {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={() => setTab("settings")} />}
       {tab === "settings" && <GallerySettings key={settingsAt ?? "page"} start={settingsAt} g={g} onSaved={setG} onRemoved={() => router.replace("/face-search")} onAct={act} />}

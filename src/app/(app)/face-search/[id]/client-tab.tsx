@@ -1,11 +1,14 @@
 "use client";
 
 /**
- * A gallery's "Client photos" tab. The studio can let the client (the couple) add their own photos with a
- * private link. Those photos wait here; the studio says yes (they join the gallery, one credit each) or no.
+ * Photos the client and guests add to a gallery. Two parts, used in two places:
+ *  - part="settings" (Settings → Photos from client and guests): turn it on, the client's link, who among the
+ *    guests may add, and the limits;
+ *  - part="queue" (top of the Photos tab, only when something is waiting): say yes (the photos join the
+ *    gallery, one credit each) or no.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, Copy, ImageOff, Link2, Loader2, RefreshCw, Send, ShieldCheck, UserPlus, X } from "lucide-react";
+import { Check, CheckCheck, Copy, ImageOff, Link2, Loader2, RefreshCw, Send, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
@@ -13,12 +16,19 @@ import { CARD_SHADOW } from "@/components/ui/apple";
 import { SwitchRow } from "@/components/ui/form-kit";
 import { num, type FaceDetail } from "@/lib/face";
 
-type Waiting = { id: string; name: string; size: number };
-type Panel = { on: boolean; limit: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
+type Waiting = { id: string; name: string; size: number; /** The guest who sent it; null = the client */ from?: string | null };
+type GuestWho = "off" | "all" | "registered" | "family";
+type Panel = { on: boolean; limit: number; /** Missing while the server does not know about guests' photos yet: the guests' part is then not shown */ guestWho?: GuestWho; guestLimit?: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
 const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const LIMITS = [50, 100, 200, 500, 1000, 2000];
+const GUEST_LIMITS = [3, 5, 10, 20, 50, 100];
+const WHO: { v: GuestWho; label: string }[] = [
+  { v: "off", label: "Nobody" }, { v: "all", label: "Every guest" },
+  { v: "registered", label: "Guests who left a number or email" }, { v: "family", label: "Family and VIP links only" },
+];
 
-export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => void }) {
+export type ClientPanel = Panel;
+export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: FaceDetail; onChanged: () => void; part: "settings" | "queue"; /** Told every time the settings are read or saved */ onPanel?: (p: Panel) => void; /** Queue: opens the settings */ onSettings?: () => void }) {
   const [p, setP] = useState<Panel | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,9 +39,10 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
     const r = await apiFetch(base).catch(() => null);
     if (!r?.ok) { setFailed(true); return; }
     const d = (await r.json()) as Panel;
-    setFailed(false); setP(d);
+    setFailed(false); setP(d); onPanel?.(d);
     // A photo that is no longer waiting is no longer picked.
     setPicked(s => { const ids = new Set(d.waiting.map(w => w.id)); const next = new Set([...s].filter(x => ids.has(x))); return next.size === s.size ? s : next; });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
 
   // New photos can come in at any time: look again every 20 seconds while it is on.
@@ -47,7 +58,7 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
       const r = await apiFetch(`${base}${path}`, json(body));
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
-      setP(d as Panel);
+      setP(d as Panel); onPanel?.(d as Panel);
       if (okText) notify(okText(d as Panel));
       return d as Panel;
     } catch { notify("No internet. Please try again.", { error: true }); return null; }
@@ -72,6 +83,8 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
     if (d) setPicked(new Set());
   }
 
+  // The queue stays out of the way until something is waiting.
+  if (part === "queue" && (!p || p.waiting.length === 0)) return null;
   if (!p) return (
     <div className={cn("bg-white rounded-[20px] p-8 text-center", CARD_SHADOW)}>
       {failed
@@ -81,11 +94,13 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
   );
 
   const waiting = p.waiting;
+  const guestsReady = p.guestWho !== undefined;
+  const gw: GuestWho = p.guestWho ?? "off";
   const all = picked.size === waiting.length && waiting.length > 0;
   const ids = picked.size ? [...picked] : waiting.map(w => w.id);
   const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  return (
+  if (part === "settings") return (
     <div className="space-y-4">
       <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Let the client add photos">
         <div className="p-4 sm:p-5 flex items-start gap-3">
@@ -117,23 +132,61 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
                 <button type="button" onClick={newLink} disabled={busy === "link"} className="font-semibold text-[#5B3FD0] hover:underline whitespace-nowrap inline-flex items-center gap-1 ml-1"><RefreshCw className="w-3 h-3" />New link</button>
               </p>
             </div>
+          </div>
+        )}
+      </section>
+
+      {guestsReady && <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Photos from guests">
+        <div className="p-4 sm:p-5 flex items-start gap-3">
+          <span className="w-10 h-10 rounded-[13px] bg-[#E3F4EC] text-[#17694A] flex items-center justify-center flex-shrink-0" aria-hidden><Users className="w-5 h-5" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[16px] font-bold text-[#17151F]">Photos from guests</h2>
+            <p className="text-[13.5px] text-[#6B6680] leading-relaxed mt-0.5">After a guest finds their photos, they see &ldquo;Add your photos&rdquo; under them. Their photos also wait for your yes.</p>
+          </div>
+        </div>
+        <div className="border-t border-[#EEEBF4] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <label htmlFor="guest-who" className="text-[13.5px] font-semibold text-[#17151F]">Who can add photos</label>
+            <select id="guest-who" value={gw} disabled={busy === "who"} onChange={e => void call("who", "", { guestWho: e.target.value }, d => ((d.guestWho ?? "off") === "off" ? "Guests can no longer add photos" : "Saved"))}
+              className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer max-w-full">
+              {WHO.map(w => <option key={w.v} value={w.v}>{w.label}</option>)}
+            </select>
+          </div>
+          {gw !== "off" && (
             <div className="flex items-center justify-between gap-3">
-              <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">Most photos the client can send</span><span className="block text-[12.5px] text-[#6B6680]">{num(p.sent)} sent so far</span></label>
+              <label htmlFor="guest-limit" className="text-[13.5px] font-semibold text-[#17151F]">Most photos one guest can send</label>
+              <select id="guest-limit" value={p.guestLimit ?? 10} disabled={busy === "glimit"} onChange={e => void call("glimit", "", { guestLimit: Number(e.target.value) }, d => `Each guest can send up to ${num(d.guestLimit ?? 10)}`)}
+                className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
+                {[...new Set([...GUEST_LIMITS, p.guestLimit ?? 10])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+      </section>}
+
+      {(p.on || gw !== "off") && (
+        <section className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)} aria-label="Total limit">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">{guestsReady ? "Most photos this gallery takes in total" : "Most photos the client can send"}</span><span className="block text-[12.5px] text-[#6B6680]">{guestsReady ? "From the client and all guests together · " : ""}{num(p.sent)} sent so far</span></label>
               <select id="client-limit" value={p.limit} disabled={busy === "limit"} onChange={e => void call("limit", "", { limit: Number(e.target.value) }, d => `Limit set to ${num(d.limit)}`)}
                 className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
                 {[...new Set([...LIMITS, p.limit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
               </select>
             </div>
-          </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      {(p.on || waiting.length > 0 || p.added > 0) && (
+      <p className="text-[13px] text-[#6B6680] px-1">Photos that come in wait at the top of the Photos tab for your yes or no{waiting.length ? `: ${num(waiting.length)} waiting now` : ""}.</p>
+    </div>
+  );
+
+  return (
+    <div className="mb-5">
         <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Waiting for you">
           <div className="p-4 sm:p-5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex-1 min-w-[180px]">
-              <h2 className="text-[16px] font-bold text-[#17151F]">Waiting for you <span className="text-[#6B6680] font-semibold">{num(waiting.length)}</span></h2>
-              <p className="text-[13px] text-[#6B6680] mt-0.5">{num(p.added)} added to the gallery · {num(p.refused)} left out</p>
+              <h2 className="text-[16px] font-bold text-[#17151F]">From the client and guests <span className="text-[#6B6680] font-semibold">{num(waiting.length)} waiting</span></h2>
+              <p className="text-[13px] text-[#6B6680] mt-0.5">Add them to the gallery or leave them out. {num(p.added)} added so far · {num(p.refused)} left out{onSettings && <> · <button type="button" onClick={onSettings} className="font-semibold text-[#5B3FD0] hover:underline">Settings</button></>}</p>
             </div>
             {waiting.length > 0 && (
               <button type="button" onClick={() => setPicked(all ? new Set() : new Set(waiting.map(w => w.id)))} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
@@ -144,7 +197,7 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
           {waiting.length === 0 ? (
             <div className="border-t border-[#EEEBF4] px-5 py-10 text-center">
               <p className="text-[15px] font-semibold text-[#17151F]">Nothing is waiting</p>
-              <p className="text-[13.5px] text-[#6B6680] mt-1">{p.on ? "When the client sends photos, they show here for your yes or no." : "Turn it on and send the link to get photos from the client."}</p>
+              <p className="text-[13.5px] text-[#6B6680] mt-1">{p.on || gw !== "off" ? "When the client or a guest sends photos, they show here for your yes or no." : "Turn it on above to get photos from the client or from guests."}</p>
             </div>
           ) : (
             <>
@@ -156,6 +209,7 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
                       <button type="button" role="checkbox" aria-checked={on} aria-label={w.name} onClick={() => toggle(w.id)}
                         className={cn("relative block w-full aspect-square rounded-[14px] overflow-hidden bg-[#F1EFF6] transition-shadow", on && "ring-[3px] ring-[#7D5CEF]")}>
                         <Thumb src={`${base}/thumb/${encodeURIComponent(w.id)}`} />
+                        {w.from && <span className="absolute inset-x-0 bottom-0 px-1.5 py-1 bg-gradient-to-t from-black/70 to-transparent text-white text-[10.5px] font-semibold truncate text-left">{w.from.replace(/ [0-9a-f]{6}$/i, "")}</span>}
                         <span className={cn("absolute left-1.5 top-1.5 w-6 h-6 rounded-full flex items-center justify-center border-2", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white/80 border-white text-transparent")} aria-hidden><Check className="w-3.5 h-3.5" /></span>
                       </button>
                     </li>
@@ -176,7 +230,6 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
             </>
           )}
         </section>
-      )}
     </div>
   );
 }

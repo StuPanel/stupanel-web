@@ -1,9 +1,11 @@
 "use client";
 
 /**
- * The client's own page for a Face Search gallery: add your photos. The studio sends this private link to the
- * couple. Photos go from the phone straight to the studio's Google Drive, wait for the studio's yes, and only
- * then can guests find themselves in them. No sign-in: the link is the key.
+ * Add your photos to a Face Search gallery. Two ways in:
+ *  - the client's private link (?k=<key>) the studio sends to the couple;
+ *  - a guest who found their photos taps "Add your photos" on their results screen (?g=1): their own browser key is used.
+ * Photos go from the phone straight to the studio's Google Drive, wait for the studio's yes, and only then can
+ * guests find themselves in them.
  */
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, CheckCircle2, ImagePlus, Loader2, RotateCw, ShieldCheck, X } from "lucide-react";
@@ -13,7 +15,7 @@ const MAX_BYTES = 40 * 1024 * 1024;
 const OK_NAME = /\.(jpe?g|png|heic|heif|webp)$/i;
 const AT_ONCE = 3;
 
-type Open = { title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | null; sent: number; left: number; limit: number };
+type Open = { title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number };
 type Item = { id: string; file: File; url: string | null; state: "wait" | "up" | "done" | "fail" | "skip"; pct: number; why?: string };
 
 const fp = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
@@ -21,7 +23,15 @@ const fp = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
 export default function AddPhotos({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const key = useMemo(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("k") ?? ""), []);
-  const base = `${API}/public/face/${encodeURIComponent(token)}/client`;
+  // A guest (no ?k=): the key their browser kept when they found their photos.
+  const guest = useMemo(() => {
+    if (typeof window === "undefined" || key) return null;
+    try { return (JSON.parse(localStorage.getItem(`sp-face:${token}`) || "{}").key as string) || ""; } catch { return ""; }
+  }, [key, token]);
+  const isGuest = guest !== null;
+  const back = useMemo(() => { if (typeof window === "undefined") return ""; const a = new URLSearchParams(window.location.search).get("a"); return `/f/${encodeURIComponent(token)}${a ? `?a=${encodeURIComponent(a)}` : ""}`; }, [token]);
+  const base = `${API}/public/face/${encodeURIComponent(token)}/${isGuest ? "guest-add" : "client"}`;
+  const hdr = useMemo(() => ({ "Content-Type": "application/json", ...(isGuest ? { "x-guest-key": guest ?? "" } : {}) }), [isGuest, guest]);
   const [info, setInfo] = useState<Open | null>(null);
   const [bad, setBad] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -34,12 +44,13 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${base}?k=${encodeURIComponent(key)}`);
+      const r = isGuest ? await fetch(base, { headers: hdr }) : await fetch(`${base}?k=${encodeURIComponent(key)}`);
       const d = await r.json().catch(() => ({}));
+      if (!r.ok && d?.code === "NO_SELFIE") { setBad("Find your photos first, then you can add yours."); return; }
       if (!r.ok) { setBad(r.status === 429 ? "Too many tries. Please wait a minute and open the link again." : (d?.message || "This link is not working. Please ask the studio for a new one.")); return; }
       setInfo(d as Open);
     } catch { setBad("No internet. Check your connection and open the link again."); }
-  }, [base, key]);
+  }, [base, key, isGuest, hdr]);
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
 
   const patch = (id: string, p: Partial<Item>) => setItems(list => list.map(i => (i.id === id ? { ...i, ...p } : i)));
@@ -51,7 +62,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   async function sendOne(it: Item): Promise<void> {
     patch(it.id, { state: "up", pct: 0, why: undefined });
     try {
-      const s = await fetch(`${base}/session`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size }) });
+      const s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size }) });
       const d = await s.json().catch(() => ({}));
       if (!s.ok) {
         const why = s.status === 429 ? "Too fast. Tap Try again in a moment." : (d?.message || "Could not start. Try again.");
@@ -71,7 +82,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       });
       remember(it.file);
       patch(it.id, { state: "done", pct: 100 });
-      const r = await fetch(`${base}/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const r = await fetch(`${base}/done`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined }) }).then(x => (x.ok ? x.json() : null)).catch(() => null);
       if (r) setInfo(i => (i ? { ...i, sent: r.sent, left: r.left, limit: r.limit } : i));
     } catch {
       patch(it.id, { state: "fail", why: navigator.onLine ? "Did not finish. Tap Try again." : "No internet. Tap Try again when you are back online." });
@@ -109,7 +120,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       else if (room <= 0) { over++; }
       else { room--; add.push({ ...base, url: f.type.startsWith("image/") && !/hei[cf]/i.test(f.type) ? URL.createObjectURL(f) : null }); }
     }
-    const bits = [dup ? `${dup} already sent, left out` : "", over ? `${over} left out: this gallery takes up to ${info.limit.toLocaleString("en")} photos from you` : ""].filter(Boolean);
+    const bits = [dup ? `${dup} already sent, left out` : "", over ? `${over} left out: you can add up to ${info.limit.toLocaleString("en")} photos here` : ""].filter(Boolean);
     if (bits.length) setNote(bits.join(". ") + ".");
     if (!add.length) return;
     setItems(l => [...l, ...add]);
@@ -143,8 +154,9 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   if (bad) return shell(
     <div className="pt-24 text-center">
       <AlertCircle className="w-10 h-10 mx-auto text-[#A82743]" aria-hidden />
-      <h1 className="text-[22px] font-extrabold mt-4">This link is not working</h1>
+      <h1 className="text-[22px] font-extrabold mt-4">{isGuest ? "Not yet" : "This link is not working"}</h1>
       <p className="text-[15px] text-[#4A4658] mt-2 leading-relaxed">{bad}</p>
+      {isGuest && <a href={back} className="mt-5 inline-flex h-12 px-6 rounded-full bg-[#7D5CEF] text-white text-[15px] font-bold items-center">Find my photos</a>}
     </div>,
   );
   if (!info) return shell(<div className="pt-32 flex justify-center" role="status" aria-label="Loading"><Loader2 className="w-7 h-7 animate-spin text-[#7D5CEF]" /></div>);
@@ -167,8 +179,9 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       {head}
       <div className="mt-16 text-center">
         <AlertCircle className="w-10 h-10 mx-auto text-[#8A5A00]" aria-hidden />
-        <h1 className="text-[22px] font-extrabold mt-4">{info.why === "closed" ? "This gallery is closed" : "Adding photos is turned off"}</h1>
-        <p className="text-[15px] text-[#4A4658] mt-2 leading-relaxed">Please ask {info.studio} to open it again.</p>
+        <h1 className="text-[22px] font-extrabold mt-4">{info.why === "closed" ? "This gallery is closed" : info.why === "details" ? "One step first" : "Adding photos is turned off"}</h1>
+        <p className="text-[15px] text-[#4A4658] mt-2 leading-relaxed">{info.why === "details" ? "Leave your number or email on your photos page, then you can add yours." : `Please ask ${info.studio} to open it again.`}</p>
+        {isGuest && <a href={back} className="mt-5 inline-flex h-12 px-6 rounded-full bg-[#7D5CEF] text-white text-[15px] font-bold items-center">Back to my photos</a>}
       </div>
     </>,
   );
@@ -178,13 +191,15 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
     <>
       {head}
       <h1 className="text-[28px] leading-[1.15] font-extrabold tracking-[-0.02em] mt-7">Add your photos</h1>
-      <p className="text-[15.5px] text-[#4A4658] leading-relaxed mt-2">Photos from your own phone can join this gallery. {info.studio} looks at them first; after that, your guests can find themselves in them too.</p>
+      <p className="text-[15.5px] text-[#4A4658] leading-relaxed mt-2">{isGuest
+        ? `Took photos at this event? Add them here. ${info.studio} looks at them first; after that, everyone in them can find them too.`
+        : `Photos from your own phone can join this gallery. ${info.studio} looks at them first; after that, your guests can find themselves in them too.`}</p>
 
       <input ref={input} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" id="pick" onChange={e => choose(e.target.files)} />
       {full ? (
         <div className="mt-6 rounded-[22px] bg-white/80 p-5 text-center shadow-[0_10px_30px_-14px_rgba(40,28,96,.25)]">
           <CheckCircle2 className="w-9 h-9 mx-auto text-[#1F8A5B]" aria-hidden />
-          <p className="text-[17px] font-bold mt-2">You have sent all {info.limit.toLocaleString("en")} photos this gallery takes</p>
+          <p className="text-[17px] font-bold mt-2">{info.sent >= info.limit ? `You have sent all ${info.limit.toLocaleString("en")} photos you can add here` : "This gallery is not taking more photos right now"}</p>
           <p className="text-[14px] text-[#4A4658] mt-1">To add more, ask {info.studio}.</p>
         </div>
       ) : (
@@ -242,6 +257,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
         </section>
       )}
 
+      {isGuest && <a href={back} onClick={e => { if (going && !window.confirm("Photos are still sending. Leave anyway?")) e.preventDefault(); }} className="mt-6 flex items-center justify-center h-12 rounded-full bg-white/80 text-[#4B32B8] text-[15px] font-bold">Back to my photos</a>}
       <p className="flex items-start gap-2 text-[13px] text-[#6B6680] leading-relaxed mt-7">
         <ShieldCheck className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden />
         Your photos go only to {info.studio}. JPG, PNG, HEIC or WebP, up to 40 MB each.

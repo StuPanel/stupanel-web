@@ -38,6 +38,11 @@ export default function MemberProgramsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  // How many of my programs are in each state: filters with none are hidden.
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    apiFetch(`${API}/member/dashboard`).then(r => (r.ok ? r.json() : null)).then(d => { if (d?.statusCounts) setCounts(d.statusCounts); }).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,7 +80,7 @@ export default function MemberProgramsPage() {
   return (
     <div>
       <PageHeader icon={Camera} color="deep" title="My programs" sub="Every program you work on" />
-      <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS} />
+      <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : f.value.split(",").reduce((a, s) => a + (counts[s] ?? 0), 0) }))} />
 
       {loading ? <RowsSkeleton /> : bookings.length === 0 ? (
         <EmptyState icon={Camera} title="No programs here" text={statusFilter === "all" ? "When the studio adds you to a program, it shows up here." : "Try another filter."} />

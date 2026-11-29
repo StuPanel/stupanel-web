@@ -14,7 +14,7 @@ import type { Booking } from "./_components/types";
 
 export default function DeliveryPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const [meta, setMeta] = useState<{ total: number; totalPages: number; statusCounts?: Record<string, number> }>({ total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -65,7 +65,9 @@ export default function DeliveryPage() {
       </div>
 
       <Chips label="Filter by stage" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
-        options={FILTER_TABS.map(t => ({ value: t.key, label: t.label }))} />
+        options={FILTER_TABS.map(t => ({ value: t.key, label: t.label,
+          // Stages with no program are hidden (the counts come with the list).
+          count: !meta.statusCounts ? undefined : t.key === "all" ? undefined : meta.statusCounts[t.key] ?? 0 }))} />
 
       {loading ? (
         <RowsSkeleton n={6} />

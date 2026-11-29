@@ -514,7 +514,9 @@ function Payments() {
       <StatsRow stats={stats} />
 
       <Chips label="Filter by method" value={methodFilter || "all"} onChange={v => setMethodFilter(v === "all" ? "" : v)}
-        options={[{ value: "all", label: "All methods" }, ...Object.entries(METHOD_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))]} />
+        options={[{ value: "all", label: "All methods" }, ...Object.entries(METHOD_CONFIG).map(([k, v]) => ({ value: k, label: v.label,
+          // Methods never used are hidden (counts come with the list).
+          count: stats.methodBreakdown.length ? stats.methodBreakdown.find(m => m.method === k)?.count ?? 0 : undefined }))]} />
 
       {loading ? (
         <RowsSkeleton n={6} />

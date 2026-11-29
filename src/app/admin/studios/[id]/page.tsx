@@ -74,6 +74,8 @@ export default function Studio360Page() {
   const [loginAs, setLoginAs] = useState(false);
   const [reason, setReason] = useState("");
   const [trialDays, setTrialDays] = useState("7");
+  const [freeDays, setFreeDays] = useState("30");
+  const [freeCustom, setFreeCustom] = useState("45");
   /** Change the plan / set Paid until (a cash or bank payment, a gift month). */
   const [plans, setPlans] = useState<{ id: string; name: string; isActive: boolean }[]>([]);
   const [planPick, setPlanPick] = useState("");
@@ -238,7 +240,27 @@ export default function Studio360Page() {
                     act("trial", () => fetch(`${API}/admin/studios/${id}`, { method: "PATCH", headers: H(), body: JSON.stringify({ trialEndsAt: until, subscriptionStatus: s.subscriptionStatus === "active" ? undefined : "trialing" }) }), `Trial extended to ${fmtWhen(until)}.`);
                   }}>Extend trial</Btn>
                 </div>
-                <p className="text-xs text-slate-400 mt-4 mb-2">Plan and Paid until (e.g. paid in cash or by bank, or a free month). Studios get it at once.</p>
+                {/* Free use for a set time: the studio gets the chosen plan without paying, until the day shown. */}
+                <p className="text-xs text-slate-400 mt-4 mb-2 flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" />Free access, no payment: choose a plan and how long. It starts now and ends by itself.</p>
+                <div className="flex flex-wrap gap-2 items-center">
+                  <select value={planPick || s.planId || s.plan?.id || ""} onChange={e => setPlanPick(e.target.value)} className={cn(inp, "w-40")} aria-label="Plan for free access">
+                    <option value="" disabled>Plan…</option>
+                    {plans.map(p => <option key={p.id} value={p.id}>{p.name}{p.isActive ? "" : " (off)"}</option>)}
+                  </select>
+                  <select value={freeDays} onChange={e => setFreeDays(e.target.value)} className={cn(inp, "w-36")} aria-label="How long">
+                    {[["30", "1 month"], ["60", "2 months"], ["90", "3 months"], ["180", "6 months"], ["365", "1 year"], ["custom", "Other…"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                  {freeDays === "custom" && <input type="number" min={1} max={3650} value={freeCustom} onChange={e => setFreeCustom(e.target.value)} placeholder="Days" aria-label="Number of days" className={cn(inp, "w-24")} />}
+                  <Btn variant="ghost" loading={busy === "free"} onClick={() => {
+                    const days = Number(freeDays === "custom" ? freeCustom : freeDays);
+                    const plan = planPick || s.planId || s.plan?.id;
+                    if (!plan) { setMsgAt("free"); setMsg({ error: "Choose a plan first." }); return; }
+                    if (!Number.isFinite(days) || days < 1 || days > 3650) { setMsgAt("free"); setMsg({ error: "Type the number of days (1 to 3650)." }); return; }
+                    const until = new Date(Date.now() + days * 864e5).toISOString();
+                    act("free", () => fetch(`${API}/admin/studios/${id}`, { method: "PATCH", headers: H(), body: JSON.stringify({ planId: plan, subscriptionEndsAt: until }) }), `Free access until ${fmtWhen(until)}.`);
+                  }}>Give free access</Btn>
+                </div>
+                <p className="text-xs text-slate-400 mt-4 mb-2">Plan and Paid until (e.g. paid in cash or by bank). Studios get it at once.</p>
                 <div className="flex flex-wrap gap-2">
                   <select value={planPick || s.planId || s.plan?.id || ""} onChange={e => setPlanPick(e.target.value)} className={cn(inp, "w-40")} aria-label="Plan">
                     <option value="" disabled>Plan…</option>

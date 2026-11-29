@@ -35,10 +35,15 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const base = `${API}/face-search/${g.id}/client`;
 
+  /** Goes up at the start and end of every save: a background read that began before a save is thrown away. */
+  const stamp = useRef(0);
   const load = useCallback(async () => {
+    const at = stamp.current;
     const r = await apiFetch(base).catch(() => null);
+    if (at !== stamp.current) return;
     if (!r?.ok) { setFailed(true); return; }
     const d = (await r.json()) as Panel;
+    if (at !== stamp.current) return;
     setFailed(false); setP(d); onPanel?.(d);
     // A photo that is no longer waiting is no longer picked.
     setPicked(s => { const ids = new Set(d.waiting.map(w => w.id)); const next = new Set([...s].filter(x => ids.has(x))); return next.size === s.size ? s : next; });
@@ -52,17 +57,25 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
     return () => { clearTimeout(first); clearInterval(t); };
   }, [load]);
 
-  async function call(tag: string, path: string, body: unknown, okText?: (d: Panel) => string) {
-    setBusy(tag);
+  /**
+   * `hope`: what the setting will be once saved. It shows at once, so a switch moves the moment it is pressed
+   * (the server answers a few seconds later, because it also looks into Google Drive). If the save fails the
+   * setting goes back and the studio is told.
+   */
+  async function call(tag: string, path: string, body: unknown, okText?: (d: Panel) => string, hope?: Partial<Panel>) {
+    const before = p;
+    stamp.current++;
+    if (hope && before) { const now = { ...before, ...hope }; setP(now); onPanel?.(now); } else setBusy(tag);
+    const back = () => { if (hope && before) { setP(before); onPanel?.(before); } };
     try {
       const r = await apiFetch(`${base}${path}`, json(body));
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
+      if (!r.ok) { back(); notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
       setP(d as Panel); onPanel?.(d as Panel);
       if (okText) notify(okText(d as Panel));
       return d as Panel;
-    } catch { notify("No internet. Please try again.", { error: true }); return null; }
-    finally { setBusy(null); }
+    } catch { back(); notify("No internet. Please try again.", { error: true }); return null; }
+    finally { stamp.current++; setBusy(null); }
   }
 
   const link = p?.key ? `${typeof window === "undefined" ? "" : window.location.origin}/f/${p.token}/add?k=${p.key}` : "";
@@ -75,7 +88,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
   }
   async function setReview(on: boolean) {
     if (!on && !(await askConfirm({ title: "Add photos without checking?", message: "Photos from the client and guests will join the gallery at once, and guests can find them. Each one uses a credit, up to the limits you set. You can turn checking back on any time.", confirmLabel: "Add without checking" }))) return;
-    const d = await call("review", "", { review: on }, x => (x.review === false ? "Photos now join the gallery at once" : "Photos wait for your yes again"));
+    const d = await call("review", "", { review: on }, x => (x.review === false ? "Photos now join the gallery at once" : "Photos wait for your yes again"), { review: on });
     if (d) onChanged();
   }
   async function approve(ids: string[]) {
@@ -117,7 +130,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         </div>
         <div className="border-t border-[#EEEBF4]">
           <SwitchRow label="Let the client add photos" hint={p.on ? "On. Turn it off any time; photos already sent stay here." : "Off. Nobody can send photos."} on={p.on}
-            onChange={v => void call("on", "", { on: v }, d => (d.on ? "Turned on. Send the link to your client." : "Turned off"))} />
+            onChange={v => void call("on", "", { on: v }, d => (d.on ? "Turned on. Send the link to your client." : "Turned off"), { on: v })} />
         </div>
         {p.on && (
           <div className="border-t border-[#EEEBF4] p-4 sm:p-5 space-y-4">
@@ -152,7 +165,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         <div className="border-t border-[#EEEBF4] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <label htmlFor="guest-who" className="text-[13.5px] font-semibold text-[#17151F]">Who can add photos</label>
-            <select id="guest-who" value={gw} disabled={busy === "who"} onChange={e => void call("who", "", { guestWho: e.target.value }, d => ((d.guestWho ?? "off") === "off" ? "Guests can no longer add photos" : "Saved"))}
+            <select id="guest-who" value={gw} disabled={busy === "who"} onChange={e => void call("who", "", { guestWho: e.target.value }, d => ((d.guestWho ?? "off") === "off" ? "Guests can no longer add photos" : "Saved"), { guestWho: e.target.value as Panel["guestWho"] })}
               className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer max-w-full">
               {WHO.map(w => <option key={w.v} value={w.v}>{w.label}</option>)}
             </select>
@@ -160,7 +173,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
           {gw !== "off" && (
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="guest-limit" className="text-[13.5px] font-semibold text-[#17151F]">Most photos one guest can send</label>
-              <select id="guest-limit" value={p.guestLimit ?? 10} disabled={busy === "glimit"} onChange={e => void call("glimit", "", { guestLimit: Number(e.target.value) }, d => `Each guest can send up to ${num(d.guestLimit ?? 10)}`)}
+              <select id="guest-limit" value={p.guestLimit ?? 10} disabled={busy === "glimit"} onChange={e => void call("glimit", "", { guestLimit: Number(e.target.value) }, d => `Each guest can send up to ${num(d.guestLimit ?? 10)}`, { guestLimit: Number(e.target.value) })}
                 className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
                 {[...new Set([...GUEST_LIMITS, p.guestLimit ?? 10])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
               </select>
@@ -181,7 +194,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         <section className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)} aria-label="Total limit">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">{guestsReady ? "Most photos this gallery takes in total" : "Most photos the client can send"}</span><span className="block text-[12.5px] text-[#6B6680]">{guestsReady ? "From the client and all guests together · " : ""}{num(p.sent)} sent so far</span></label>
-              <select id="client-limit" value={p.limit} disabled={busy === "limit"} onChange={e => void call("limit", "", { limit: Number(e.target.value) }, d => `Limit set to ${num(d.limit)}`)}
+              <select id="client-limit" value={p.limit} disabled={busy === "limit"} onChange={e => void call("limit", "", { limit: Number(e.target.value) }, d => `Limit set to ${num(d.limit)}`, { limit: Number(e.target.value) })}
                 className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
                 {[...new Set([...LIMITS, p.limit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
               </select>

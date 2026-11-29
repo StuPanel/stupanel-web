@@ -1066,6 +1066,8 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
   /** Opens the phone's own camera app: it needs no camera permission from the browser. */
   const cam = useRef<HTMLInputElement>(null);
   const [attempt, setAttempt] = useState(0);
+  /** This browser can show the camera inside a page at all (some in-app browsers cannot). */
+  const canAsk = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getUserMedia" in navigator.mediaDevices;
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [live, setLive] = useState(false);
   const [denied, setDenied] = useState<boolean>(() => typeof navigator !== "undefined" && !navigator.mediaDevices?.getUserMedia);
@@ -1179,11 +1181,11 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
             </button>
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => file.current?.click()}>{T("Choose a photo")}</button>
-              {!!navigator.mediaDevices?.getUserMedia && <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => { setDenied(false); setAttempt(n => n + 1); }}>{T("Try again")}</button>}
+              {canAsk && <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => { setDenied(false); setAttempt(n => n + 1); }}>{T("Try again")}</button>}
             </div>
             <details className="gf-why">
               <summary>{T("Why did the camera not open?")}</summary>
-              <p>{navigator.mediaDevices?.getUserMedia ? T("Your phone blocks the camera question while another app shows a bubble on the screen, such as Messenger chat heads, a screen recorder or a night filter. Close the bubble and press Try again. Or allow the camera for this page in your browser.") : T("This app's browser cannot show the camera inside a page. Take a selfie opens your phone's camera instead, and it works the same. You can also open this link in Chrome or Safari.")}</p>
+              <p>{canAsk ? T("Your phone blocks the camera question while another app shows a bubble on the screen, such as Messenger chat heads, a screen recorder or a night filter. Close the bubble and press Try again. Or allow the camera for this page in your browser.") : T("This app's browser cannot show the camera inside a page. Take a selfie opens your phone's camera instead, and it works the same. You can also open this link in Chrome or Safari.")}</p>
             </details>
           </div>
         ) : (<>

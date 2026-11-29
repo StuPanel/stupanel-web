@@ -15,7 +15,7 @@ const MAX_BYTES = 40 * 1024 * 1024;
 const OK_NAME = /\.(jpe?g|png|heic|heif|webp)$/i;
 const AT_ONCE = 3;
 
-type Open = { title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number };
+type Open = { title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number; /** false = photos join the gallery at once, the studio does not look first */ review?: boolean };
 type Item = { id: string; file: File; url: string | null; state: "wait" | "up" | "done" | "fail" | "skip"; pct: number; why?: string };
 
 const fp = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
@@ -192,8 +192,8 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       {head}
       <h1 className="text-[28px] leading-[1.15] font-extrabold tracking-[-0.02em] mt-7">Add your photos</h1>
       <p className="text-[15.5px] text-[#4A4658] leading-relaxed mt-2">{isGuest
-        ? `Took photos at this event? Add them here. ${info.studio} looks at them first; after that, everyone in them can find them too.`
-        : `Photos from your own phone can join this gallery. ${info.studio} looks at them first; after that, your guests can find themselves in them too.`}</p>
+        ? `Took photos at this event? Add them here. ${info.review === false ? "They join the gallery right away, so everyone in them can find them too." : `${info.studio} looks at them first; after that, everyone in them can find them too.`}`
+        : `Photos from your own phone can join this gallery. ${info.review === false ? "They are added right away, so your guests can find themselves in them too." : `${info.studio} looks at them first; after that, your guests can find themselves in them too.`}`}</p>
 
       <input ref={input} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" id="pick" onChange={e => choose(e.target.files)} />
       {full ? (
@@ -226,7 +226,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
               <div className="h-full rounded-full bg-[#7D5CEF] transition-[width] duration-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
             </div>
             {going > 0 && <p className="text-[13px] text-[#6B6680] mt-2.5">Keep this page open until it says all sent.</p>}
-            {going === 0 && failed === 0 && done > 0 && <p className="text-[13.5px] text-[#4A4658] mt-2.5">Thank you. {info.studio} will check them and add them to the gallery.</p>}
+            {going === 0 && failed === 0 && done > 0 && <p className="text-[13.5px] text-[#4A4658] mt-2.5">{info.review === false ? "Thank you. They are being added to the gallery now." : `Thank you. ${info.studio} will check them and add them to the gallery.`}</p>}
           </div>
 
           <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">

@@ -18,7 +18,7 @@ import { num, type FaceDetail } from "@/lib/face";
 
 type Waiting = { id: string; name: string; size: number; /** The guest who sent it; null = the client */ from?: string | null };
 type GuestWho = "off" | "all" | "registered" | "family";
-type Panel = { on: boolean; limit: number; /** Missing while the server does not know about guests' photos yet: the guests' part is then not shown */ guestWho?: GuestWho; guestLimit?: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
+type Panel = { on: boolean; limit: number; /** Missing while the server does not know about guests' photos yet: the guests' part is then not shown */ guestWho?: GuestWho; guestLimit?: number; /** false = photos join the gallery at once (missing on an older server: the switch is then not shown) */ review?: boolean; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
 const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const LIMITS = [50, 100, 200, 500, 1000, 2000];
 const GUEST_LIMITS = [3, 5, 10, 20, 50, 100];
@@ -72,6 +72,11 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
   async function newLink() {
     if (!(await askConfirm({ title: "Make a new link?", message: "The link you sent before stops working. Photos already sent stay.", confirmLabel: "Make new link" }))) return;
     await call("link", "/link", {}, () => "New link made");
+  }
+  async function setReview(on: boolean) {
+    if (!on && !(await askConfirm({ title: "Add photos without checking?", message: "Photos from the client and guests will join the gallery at once, and guests can find them. Each one uses a credit, up to the limits you set. You can turn checking back on any time.", confirmLabel: "Add without checking" }))) return;
+    const d = await call("review", "", { review: on }, x => (x.review === false ? "Photos now join the gallery at once" : "Photos wait for your yes again"));
+    if (d) onChanged();
   }
   async function approve(ids: string[]) {
     const d = await call("yes", "/approve", { ids }, x => `${num(x.done ?? ids.length)} photo${(x.done ?? ids.length) === 1 ? "" : "s"} added to the gallery`);
@@ -164,6 +169,14 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         </div>
       </section>}
 
+      {p.review !== undefined && (p.on || gw !== "off") && (
+        <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Check before adding">
+          <SwitchRow label="Check photos before they join the gallery" on={p.review}
+            hint={p.review ? "On. Every photo waits for your yes or no." : "Off. Photos join the gallery at once and use one credit each, without asking you."}
+            onChange={v => void setReview(v)} />
+        </section>
+      )}
+
       {(p.on || gw !== "off") && (
         <section className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)} aria-label="Total limit">
             <div className="flex items-center justify-between gap-3">
@@ -176,7 +189,9 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         </section>
       )}
 
-      <p className="text-[13px] text-[#6B6680] px-1">Photos that come in wait at the top of the Photos tab for your yes or no{waiting.length ? `: ${num(waiting.length)} waiting now` : ""}.</p>
+      <p className="text-[13px] text-[#6B6680] px-1">{p.review === false
+        ? `Photos that come in join the gallery at once.${waiting.length ? ` ${num(waiting.length)} could not be added (not enough credits, or the gallery is closed): they wait at the top of the Photos tab.` : ""}`
+        : `Photos that come in wait at the top of the Photos tab for your yes or no${waiting.length ? `: ${num(waiting.length)} waiting now` : ""}.`}</p>
     </div>
   );
 

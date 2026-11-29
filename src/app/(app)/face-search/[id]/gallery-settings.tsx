@@ -72,7 +72,7 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
       { id: "live", title: "StuPanel Live", sub: "Photos sent from the phone app while you shoot: who may send, checking them first, limits.", now: [s.liveReview ? "Check first" : "Straight to guests", { team: "Program team", studio: "Owner and managers", chosen: "Chosen people" }[s.liveWho ?? "team"], s.liveMax ? `max ${s.liveMax.toLocaleString("en")}` : ""].filter(Boolean).join(", "), icon: Radio, color: "green" },
     ] },
     { title: "From others", panes: [
-      { id: "add", title: "Photos from client and guests", sub: "Let the client or guests add their own photos. Each one waits for your yes.", now: addNow, icon: UserPlus, color: "violet" },
+      { id: "add", title: "Client and guest photos", sub: "Let the client or guests add their own photos. Each one waits for your yes.", now: addNow, icon: UserPlus, color: "violet" },
     ] },
     { title: "Danger zone", panes: [
       { id: "end", title: "Close or remove", sub: "Stop this gallery for a while, or take it away.", now: g.status === "closed" ? "Closed" : "Open", icon: TriangleAlert, color: "red" },

@@ -8,7 +8,7 @@
  * the studio sends each one a ready message (with the guest's own link) from its own WhatsApp, one tap per guest.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, CheckCheck, Clock, Copy, Download, Loader2, Mail, MailCheck, MessageCircle, RefreshCw, ScanFace, Send, SkipForward } from "lucide-react";
+import { Check, CheckCheck, Clock, Copy, Download, Images, Loader2, Mail, MailCheck, MessageCircle, RefreshCw, ScanFace, Send, SkipForward } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -19,6 +19,8 @@ type Filter = "all" | "send" | "sent" | "opened" | "waiting" | "none";
 
 /** What stage a guest is at, in one word the studio can act on. */
 function stageOf(u: FaceGuest, autoMail = false): { id: Exclude<Filter, "all">; label: string; cls: string; icon: React.ElementType } {
+  // Opened the all-photos or family link and took no selfie: there is nothing to find or send.
+  if (!u.registeredAt && familyOnly(u)) return { id: "none", label: "Saw all photos", cls: "bg-[#F1EFF6] text-[#4A4658]", icon: Images };
   if (!u.registeredAt) return { id: "none", label: "No details", cls: "bg-[#F1EFF6] text-[#4A4658]", icon: ScanFace };
   // With an email (and emails going by themselves) the guest is told by email: nothing for the studio to send.
   if (u.due && u.email && (autoMail || !u.phone)) return { id: "send", label: autoMail ? "Email on its way" : "Email when you press", cls: "bg-[#E6EEF8] text-[#1F5C99]", icon: Mail };
@@ -29,6 +31,8 @@ function stageOf(u: FaceGuest, autoMail = false): { id: Exclude<Filter, "all">; 
   // Found their photos on the page themselves: nothing to send.
   return { id: "opened", label: "Has their photos", cls: "bg-[#E2F4EA] text-[#176B47]", icon: CheckCheck };
 }
+/** Came through the all-photos or family link and never took a selfie. */
+function familyOnly(u: FaceGuest) { return (u.via === "full" || u.via === "vip") && !u.searches; }
 const initials = (u: FaceGuest) => (u.name || "").trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? "").join("") || "?";
 const waLink = (u: FaceGuest) => `https://wa.me/${(u.phone ?? "").replace(/\D/g, "")}${u.text ? `?text=${encodeURIComponent(u.text)}` : ""}`;
 
@@ -154,7 +158,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
           { label: "Left their details", n: registered.length, sub: `${num(registered.filter(u => u.phone).length)} WhatsApp · ${num(registered.filter(u => u.email).length)} email` },
           { label: "To send on WhatsApp", n: queue.length, sub: emailDue.length ? `${num(emailDue.length)} more go by email` : "Guests who gave no email", warn: queue.length > 0 },
           { label: "Told", n: told.length, sub: "Message or email sent" },
-          { label: "Opened", n: list.filter(u => u.opened).length, sub: told.length ? `${Math.round((list.filter(u => u.opened).length / told.length) * 100)}% of those told` : "After the message" },
+          { label: "Opened the message", n: told.filter(u => u.opened).length, sub: told.length ? `${Math.round((told.filter(u => u.opened).length / told.length) * 100)}% of those told` : "After the message" },
         ].map(x => (
           <div key={x.label} className={cn("bg-white rounded-[18px] px-4 py-3.5", CARD_SHADOW)}>
             <dt className="text-[12.5px] font-semibold text-[#6B6680]">{x.label}</dt>
@@ -167,7 +171,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
       {/* Filters and tools */}
       <div className={cn("bg-white rounded-[18px] p-2 flex flex-col lg:flex-row lg:items-center gap-2", CARD_SHADOW)}>
         <div role="group" aria-label="Show guests" className="flex gap-1 flex-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
-          {([["all", "All"], ["send", "To send"], ["sent", "Sent"], ["opened", "Opened"], ["waiting", "Waiting for photos"], ["none", "No details"]] as const).filter(([v]) => v === "all" || counts[v] > 0).map(([v, label]) => (
+          {([["all", "All"], ["send", "To send"], ["sent", "Sent"], ["opened", "Have their photos"], ["waiting", "Waiting for photos"], ["none", "No details"]] as const).filter(([v]) => v === "all" || counts[v] > 0).map(([v, label]) => (
             <button key={v} type="button" aria-pressed={only === v} onClick={() => setOnly(v)}
               className={cn("h-10 px-3 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", only === v ? "bg-[#EEE8FD] text-[#4B32B8]" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
               {label}<span className={cn("text-[12px] tabular-nums", only === v ? "text-[#4B32B8]/80" : "text-[#6B6680]")}>{num(counts[v])}</span>
@@ -202,12 +206,12 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
                   {u.name ? initials(u) : u.channel === "email" ? <Mail className="w-4 h-4" /> : u.channel === "whatsapp" ? <MessageCircle className="w-4 h-4" /> : <ScanFace className="w-4 h-4" />}
                 </span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-[#17151F] truncate">{u.name || u.phone || u.email || "Guest (no details)"}</p>
-                  <p className="text-xs text-[#6B6680] truncate">{[u.name ? [u.phone, u.email].filter(Boolean).join(" · ") : u.phone && u.email ? u.email : "", u.linkSentAt ? `Told ${dayTime(u.linkSentAt)}` : `Came ${dayTime(u.lastSearchAt ?? u.createdAt)}`, u.downloads ? `${num(u.downloads)} downloads` : ""].filter(Boolean).join(" · ")}</p>
+                  <p className="text-sm font-semibold text-[#17151F] truncate">{u.name || u.phone || u.email || (familyOnly(u) ? "Family link visitor" : "Guest (no details)")}</p>
+                  <p className="text-xs text-[#6B6680] truncate">{[u.name ? [u.phone, u.email].filter(Boolean).join(" · ") : u.phone && u.email ? u.email : "", u.linkSentAt ? `Told ${dayTime(u.linkSentAt)}` : `Came ${dayTime(u.lastSearchAt ?? u.createdAt)}`, u.downloads ? `${num(u.downloads)} download${u.downloads === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</p>
                   {/* Phones: the stage sits under the name, so the name keeps its room */}
                   <span className={cn("sm:hidden mt-1 inline-flex px-2 py-0.5 rounded-full text-[11.5px] font-bold whitespace-nowrap items-center gap-1", st.cls)}><st.icon className="w-3 h-3" aria-hidden />{st.label}{u.matchCount ? ` · ${num(u.matchCount)}` : ""}</span>
                 </div>
-                <span className={cn("hidden sm:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap tabular-nums", u.matchCount ? "bg-[#F5F3FA] text-[#17151F]" : "bg-[#F5F3FA] text-[#6B6680]")}>{u.matchCount ? `${num(u.matchCount)} photo${u.matchCount === 1 ? "" : "s"}` : "No photos yet"}</span>
+                <span className={cn("hidden sm:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap tabular-nums", u.matchCount ? "bg-[#F5F3FA] text-[#17151F]" : "bg-[#F5F3FA] text-[#6B6680]")}>{u.matchCount ? `${num(u.matchCount)} photo${u.matchCount === 1 ? "" : "s"}` : familyOnly(u) ? "No selfie" : "No photos yet"}</span>
                 <span className={cn("hidden sm:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap items-center gap-1", st.cls)}><st.icon className="w-3.5 h-3.5" aria-hidden />{st.label}</span>
                 {u.phone && u.registeredAt && status === "published" && u.matchCount > 0
                   ? <button type="button" onClick={() => send(u)} aria-label={`${u.linkSentAt && !u.due ? "Send again to" : "Send to"} ${u.name || u.phone} on WhatsApp`} title={u.linkSentAt && !u.due ? "Send again" : "Send on WhatsApp"}

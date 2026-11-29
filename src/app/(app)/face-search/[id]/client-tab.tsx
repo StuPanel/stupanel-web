@@ -1,0 +1,214 @@
+"use client";
+
+/**
+ * A gallery's "Client photos" tab. The studio can let the client (the couple) add their own photos with a
+ * private link. Those photos wait here; the studio says yes (they join the gallery, one credit each) or no.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, CheckCheck, Copy, ImageOff, Link2, Loader2, RefreshCw, Send, ShieldCheck, UserPlus, X } from "lucide-react";
+import { apiFetch, API_URL as API } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { askConfirm, notify } from "@/components/feedback";
+import { CARD_SHADOW } from "@/components/ui/apple";
+import { SwitchRow } from "@/components/ui/form-kit";
+import { num, type FaceDetail } from "@/lib/face";
+
+type Waiting = { id: string; name: string; size: number };
+type Panel = { on: boolean; limit: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
+const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const LIMITS = [50, 100, 200, 500, 1000, 2000];
+
+export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => void }) {
+  const [p, setP] = useState<Panel | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const base = `${API}/face-search/${g.id}/client`;
+
+  const load = useCallback(async () => {
+    const r = await apiFetch(base).catch(() => null);
+    if (!r?.ok) { setFailed(true); return; }
+    const d = (await r.json()) as Panel;
+    setFailed(false); setP(d);
+    // A photo that is no longer waiting is no longer picked.
+    setPicked(s => { const ids = new Set(d.waiting.map(w => w.id)); const next = new Set([...s].filter(x => ids.has(x))); return next.size === s.size ? s : next; });
+  }, [base]);
+
+  // New photos can come in at any time: look again every 20 seconds while it is on.
+  useEffect(() => {
+    const first = setTimeout(() => void load(), 0);
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 20_000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [load]);
+
+  async function call(tag: string, path: string, body: unknown, okText?: (d: Panel) => string) {
+    setBusy(tag);
+    try {
+      const r = await apiFetch(`${base}${path}`, json(body));
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
+      setP(d as Panel);
+      if (okText) notify(okText(d as Panel));
+      return d as Panel;
+    } catch { notify("No internet. Please try again.", { error: true }); return null; }
+    finally { setBusy(null); }
+  }
+
+  const link = p?.key ? `${typeof window === "undefined" ? "" : window.location.origin}/f/${p.token}/add?k=${p.key}` : "";
+  const copy = async () => { try { await navigator.clipboard.writeText(link); notify("Link copied"); } catch { notify("Could not copy. Press and hold the link to copy it.", { error: true }); } };
+  const share = () => window.open(`https://wa.me/?text=${encodeURIComponent(`Add your own photos to "${g.title}" here:\n${link}`)}`, "_blank", "noopener");
+
+  async function newLink() {
+    if (!(await askConfirm({ title: "Make a new link?", message: "The link you sent before stops working. Photos already sent stay.", confirmLabel: "Make new link" }))) return;
+    await call("link", "/link", {}, () => "New link made");
+  }
+  async function approve(ids: string[]) {
+    const d = await call("yes", "/approve", { ids }, x => `${num(x.done ?? ids.length)} photo${(x.done ?? ids.length) === 1 ? "" : "s"} added to the gallery`);
+    if (d) { setPicked(new Set()); onChanged(); }
+  }
+  async function refuse(ids: string[]) {
+    if (!(await askConfirm({ title: `Leave out ${num(ids.length)} photo${ids.length === 1 ? "" : "s"}?`, message: "They will not be added and will not show here again. They stay in your Google Drive. No credit is used.", confirmLabel: "Leave out" }))) return;
+    const d = await call("no", "/refuse", { ids }, x => `${num(x.done ?? ids.length)} left out`);
+    if (d) setPicked(new Set());
+  }
+
+  if (!p) return (
+    <div className={cn("bg-white rounded-[20px] p-8 text-center", CARD_SHADOW)}>
+      {failed
+        ? <><p className="text-[15px] font-semibold text-[#17151F]">Could not open this</p><button type="button" onClick={() => void load()} className="mt-3 h-11 px-5 rounded-full bg-[#17151F] text-white text-[14px] font-semibold">Try again</button></>
+        : <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF] mx-auto" aria-label="Loading" />}
+    </div>
+  );
+
+  const waiting = p.waiting;
+  const all = picked.size === waiting.length && waiting.length > 0;
+  const ids = picked.size ? [...picked] : waiting.map(w => w.id);
+  const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  return (
+    <div className="space-y-4">
+      <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Let the client add photos">
+        <div className="p-4 sm:p-5 flex items-start gap-3">
+          <span className="w-10 h-10 rounded-[13px] bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center flex-shrink-0" aria-hidden><UserPlus className="w-5 h-5" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[16px] font-bold text-[#17151F]">Photos from the client</h2>
+            <p className="text-[13.5px] text-[#6B6680] leading-relaxed mt-0.5">Send the client a private link. They add photos from their own phone. Nothing joins the gallery until you say yes.</p>
+          </div>
+        </div>
+        <div className="border-t border-[#EEEBF4]">
+          <SwitchRow label="Let the client add photos" hint={p.on ? "On. Turn it off any time; photos already sent stay here." : "Off. Nobody can send photos."} on={p.on}
+            onChange={v => void call("on", "", { on: v }, d => (d.on ? "Turned on. Send the link to your client." : "Turned off"))} />
+        </div>
+        {p.on && (
+          <div className="border-t border-[#EEEBF4] p-4 sm:p-5 space-y-4">
+            <div>
+              <p className="text-[13px] font-semibold text-[#4A4658] mb-1.5">The client&rsquo;s link</p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex-1 min-w-0 h-12 px-3.5 rounded-[14px] bg-[#F5F3FA] flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#6B6680] flex-shrink-0" aria-hidden />
+                  <span className="text-[13.5px] text-[#17151F] truncate select-all">{link}</span>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={copy} className="flex-1 sm:flex-none h-12 px-4 rounded-full bg-[#17151F] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2"><Copy className="w-4 h-4" />Copy</button>
+                  <button type="button" onClick={share} className="flex-1 sm:flex-none h-12 px-4 rounded-full bg-[#1F8A5B] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2"><Send className="w-4 h-4" />WhatsApp</button>
+                </div>
+              </div>
+              <p className="text-[12.5px] text-[#6B6680] mt-2 flex items-start gap-1.5"><ShieldCheck className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden />Anyone with this link can send photos, so give it only to the client.
+                <button type="button" onClick={newLink} disabled={busy === "link"} className="font-semibold text-[#5B3FD0] hover:underline whitespace-nowrap inline-flex items-center gap-1 ml-1"><RefreshCw className="w-3 h-3" />New link</button>
+              </p>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">Most photos the client can send</span><span className="block text-[12.5px] text-[#6B6680]">{num(p.sent)} sent so far</span></label>
+              <select id="client-limit" value={p.limit} disabled={busy === "limit"} onChange={e => void call("limit", "", { limit: Number(e.target.value) }, d => `Limit set to ${num(d.limit)}`)}
+                className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
+                {[...new Set([...LIMITS, p.limit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {(p.on || waiting.length > 0 || p.added > 0) && (
+        <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Waiting for you">
+          <div className="p-4 sm:p-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex-1 min-w-[180px]">
+              <h2 className="text-[16px] font-bold text-[#17151F]">Waiting for you <span className="text-[#6B6680] font-semibold">{num(waiting.length)}</span></h2>
+              <p className="text-[13px] text-[#6B6680] mt-0.5">{num(p.added)} added to the gallery · {num(p.refused)} left out</p>
+            </div>
+            {waiting.length > 0 && (
+              <button type="button" onClick={() => setPicked(all ? new Set() : new Set(waiting.map(w => w.id)))} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
+                <CheckCheck className="w-4 h-4" />{all ? "Choose none" : "Choose all"}
+              </button>
+            )}
+          </div>
+          {waiting.length === 0 ? (
+            <div className="border-t border-[#EEEBF4] px-5 py-10 text-center">
+              <p className="text-[15px] font-semibold text-[#17151F]">Nothing is waiting</p>
+              <p className="text-[13.5px] text-[#6B6680] mt-1">{p.on ? "When the client sends photos, they show here for your yes or no." : "Turn it on and send the link to get photos from the client."}</p>
+            </div>
+          ) : (
+            <>
+              <ul className="border-t border-[#EEEBF4] p-3 sm:p-4 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+                {waiting.map(w => {
+                  const on = picked.has(w.id);
+                  return (
+                    <li key={w.id}>
+                      <button type="button" role="checkbox" aria-checked={on} aria-label={w.name} onClick={() => toggle(w.id)}
+                        className={cn("relative block w-full aspect-square rounded-[14px] overflow-hidden bg-[#F1EFF6] transition-shadow", on && "ring-[3px] ring-[#7D5CEF]")}>
+                        <Thumb src={`${base}/thumb/${encodeURIComponent(w.id)}`} />
+                        <span className={cn("absolute left-1.5 top-1.5 w-6 h-6 rounded-full flex items-center justify-center border-2", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white/80 border-white text-transparent")} aria-hidden><Check className="w-3.5 h-3.5" /></span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="sticky bottom-0 border-t border-[#EEEBF4] bg-white/95 backdrop-blur p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <p className="flex-1 text-[13px] text-[#6B6680]">{picked.size ? `${num(picked.size)} chosen` : `All ${num(waiting.length)}`} · adding uses {num(ids.length)} credit{ids.length === 1 ? "" : "s"} ({num(g.credits.total)} left)</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={!!busy} onClick={() => void refuse(ids)} className="flex-1 sm:flex-none h-12 px-5 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+                    {busy === "no" ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}Leave out
+                  </button>
+                  <button type="button" disabled={!!busy} onClick={() => void approve(ids)} className="flex-1 sm:flex-none h-12 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+                    {busy === "yes" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Add {picked.size ? num(picked.size) : "all"} to gallery
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** One waiting photo's small picture. It is private (read with the studio's sign-in), and loaded only when it comes into view. */
+function Thumb({ src }: { src: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    let made: string | null = null, gone = false;
+    const el = box.current; if (!el) return;
+    const io = new IntersectionObserver(async ([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      for (let i = 0; i < 3 && !gone; i++) {
+        const r = await apiFetch(src).catch(() => null);
+        if (r?.ok) { made = URL.createObjectURL(await r.blob()); if (!gone) setUrl(made); return; }
+        // Google needs a moment to make the small picture of a photo that just arrived.
+        await new Promise(res => setTimeout(res, 2500 * (i + 1)));
+      }
+      if (!gone) setBad(true);
+    }, { rootMargin: "300px" });
+    io.observe(el);
+    return () => { gone = true; io.disconnect(); if (made) URL.revokeObjectURL(made); };
+  }, [src]);
+  return (
+    <span ref={box} className="absolute inset-0 flex items-center justify-center">
+      {url
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={url} alt="" className="w-full h-full object-cover" />
+        : bad ? <ImageOff className="w-5 h-5 text-[#9A95AB]" aria-label="No preview" /> : <span className="w-full h-full animate-pulse bg-[#E9E5F1]" />}
+    </span>
+  );
+}

@@ -63,10 +63,13 @@ export default function ProgramsPage() {
   const [editTarget, setEditTarget] = useState<Booking | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Booking | null>(null);
 
+  const [phone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: "20" });
+      // Phone: latest date on top, older ones below. Computer keeps soonest first.
+      if (phone) params.set("sort", "newest");
       if (search) params.set("search", search);
       if (statusFilter !== "all") params.set("status", statusFilter);
 
@@ -92,7 +95,7 @@ export default function ProgramsPage() {
         _staticLoaded = true;
       }
     } finally { setLoading(false); }
-  }, [page, search, statusFilter]);
+  }, [page, search, statusFilter, phone]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 

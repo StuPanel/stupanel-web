@@ -255,3 +255,14 @@
 .gf-yes:hover{background:#E2D9FC}
 .gf-yes:active{transform:scale(.96)}
 .gf-yes-big{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 24px;border:0;border-radius:18px;background:#fff;color:#4B32B8;font-size:16px;font-weight:700;cursor:pointer}
+
+/* Camera did not open: the other ways in */
+.gf-nocam{height:min(100%,168px);aspect-ratio:1;max-height:100%;border-radius:50%;background:#1F1B2B;box-shadow:0 0 0 2px rgba(255,255,255,.14),0 0 0 14px rgba(255,255,255,.04);color:#8E86A8;display:flex;align-items:center;justify-content:center}
+.gf-press{transition:transform .14s var(--out),background-color .14s}
+.gf-press:active{transform:scale(.97)}
+.gf-press:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.gf-why{color:#C9C4D8;font-size:14px;text-align:center}
+.gf-why summary{list-style:none;cursor:pointer;min-height:44px;display:inline-flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.gf-why summary::-webkit-details-marker{display:none}
+.gf-why p{margin:0;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.08);line-height:1.5;text-align:left;animation:gf-rise .28s var(--out) both}
+@media (prefers-reduced-motion:reduce){.gf-press{transition:none}.gf-why p{animation:none}}

@@ -8,7 +8,7 @@
 import { localDateStr } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import {
-  CalendarClock, Check, ChevronRight, Radio, Megaphone, Download, Images, ImageUp, KeyRound, Loader2, Mail, MessageCircle, Minus, Plus, ScanFace, Send, Stamp, Trash2, TriangleAlert, Type, UserPlus,
+  CalendarClock, Check, ChevronDown, ChevronRight, Radio, Megaphone, Download, Images, ImageUp, KeyRound, Loader2, Mail, MessageCircle, Minus, Plus, ScanFace, Send, Stamp, Trash2, TriangleAlert, Type, UserPlus,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -22,13 +22,19 @@ import { ClientTab, type ClientPanel } from "./client-tab";
 type Sec = "page" | "access" | "msgs" | "grow" | "photos" | "dl" | "match" | "mark" | "live" | "add" | "end";
 type Save = (patch: Partial<FaceSettings>, extra?: { title?: string }) => Promise<void>;
 type Pane = { id: Sec; title: string; sub: string; now: string; icon: React.ElementType; color: string };
+/** The five pages of the settings. Each holds one or more blocks (the old single-purpose sections). */
+type PageId = "gallery" | "access" | "guests" | "incoming" | "reach";
+type Page = { id: PageId; title: string; sub: string; now: string; icon: React.ElementType; color: string; blocks: Pane[] };
+const PAGE_OF: Record<Sec, PageId> = { page: "gallery", end: "gallery", access: "access", photos: "guests", match: "guests", dl: "guests", mark: "guests", live: "incoming", add: "incoming", msgs: "reach", grow: "reach" };
 
 const CARD = "bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]";
 const pill = "h-10 px-4 rounded-full text-[13.5px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50";
 
 export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onRemoved: () => void; onAct: (a: "close" | "reopen") => void; start?: "live" | "add" }) {
   const [s, setS] = useState<FaceSettings>(g.settings);
-  const [sec, setSec] = useState<Sec>(start ?? "page");
+  const [page, setPage] = useState<PageId>(start ? PAGE_OF[start] : "gallery");
+  /** Blocks that are unfolded. The first block of a page is open from the start; the rest show one line of what is set. */
+  const [unfolded, setUnfolded] = useState<Set<Sec>>(() => new Set<Sec>(["page", "access", "photos", start === "add" ? "add" : "live", "msgs"]));
   // Photos from client and guests: what the list says about it (read from the gallery, then kept fresh by its own screen).
   const [addP, setAddP] = useState<ClientPanel | null>(null);
   /** The screen shown in the phone preview: follows the section, and the studio can pick another. */
@@ -53,105 +59,139 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
   const asks = !!s.register && s.register !== "off";
   const addSet = addP ?? { on: !!(g.settings as { clientUpload?: boolean }).clientUpload, guestWho: ((g.settings as { guestUpload?: string }).guestUpload ?? "off") };
   const addNow = [addSet.on ? "Client" : "", addSet.guestWho === "all" ? "Every guest" : addSet.guestWho === "registered" ? "Guests with details" : addSet.guestWho === "family" ? "Family and VIP" : ""].filter(Boolean).join(" · ") || "Off";
-  const groups: { title: string; panes: Pane[] }[] = [
-    { title: "Gallery", panes: [
-      { id: "page", title: "General", sub: "The name guests see, a short note, and how long the gallery stays open.", now: s.expiresAt ? `Open until ${shortDay(s.expiresAt)}` : s.welcome ? "Name and note" : "Name", icon: Type, color: "violet" },
-    ] },
-    { title: "Guests", panes: [
-      { id: "access", title: "Access and privacy", sub: "Who can open the photos, and what a guest must do first.", now: [s.pin ? "Code" : "", s.fullPin ? "All-photos code" : "", asks ? "Guest details" : ""].filter(Boolean).join(", ") || "Open to anyone with the link", icon: KeyRound, color: "teal" },
-      { id: "msgs", title: "Messages to guests", sub: "How guests are told that their photos are ready, and what the message says.", now: !asks ? "Nobody to send to" : s.notifyEmail === false ? "WhatsApp by hand" : s.notifyWhen === "manual" ? "Email when I press" : "Email by itself", icon: Send, color: "blue" },
-      { id: "grow", title: "Grow your studio", sub: "Ask guests to follow your pages, and let them share photos with your tag.", now: !(s.followFacebook || s.followInstagram) || (s.followWhen ?? "downloaded") === "off" ? (s.shareButton === false ? "Off" : "Share on") : FOLLOW_SHORT[s.followWhen ?? "downloaded"], icon: Megaphone, color: "orchid" },
-    ] },
-    { title: "Photos", panes: [
-      { id: "photos", title: "Photos guests get", sub: "Which photos a guest sees.", now: s.guestsSee === "all" ? "All photos" : "Only their own", icon: Images, color: "green" },
-      { id: "dl", title: "Downloads", sub: "Whether guests can save photos, one by one or many at once.", now: !s.downloads ? "Off" : `${{ original: "Original", medium: "Medium", small: "Small" }[s.downloadSize ?? "original"]}, ${s.downloadAll === false ? "one by one" : "all at once too"}`, icon: Download, color: "ink" },
-      { id: "match", title: "Face matching", sub: "How sure the match must be before a photo is shown to a guest.", now: { strict: "Strict", balanced: "Balanced", loose: "Loose" }[s.strictness], icon: ScanFace, color: "deep" },
-      { id: "mark", title: "Watermark", sub: "Your logo or name on every photo guests see or save.", now: s.watermark ? (s.watermarkKind === "logo" && s.watermarkLogo ? "Your logo" : "Text") : "Off", icon: Stamp, color: "orchid" },
-    ] },
-    { title: "Live", panes: [
-      { id: "live", title: "StuPanel Live", sub: "Photos sent from the phone app while you shoot: who may send, checking them first, limits.", now: [s.liveReview ? "Check first" : "Straight to guests", { team: "Program team", studio: "Owner and managers", chosen: "Chosen people" }[s.liveWho ?? "team"], s.liveMax ? `max ${s.liveMax.toLocaleString("en")}` : ""].filter(Boolean).join(", "), icon: Radio, color: "green" },
-    ] },
-    { title: "From others", panes: [
-      { id: "add", title: "Client and guest photos", sub: "Let the client or guests add their own photos. Each one waits for your yes.", now: addNow, icon: UserPlus, color: "violet" },
-    ] },
-    { title: "Danger zone", panes: [
-      { id: "end", title: "Close or remove", sub: "Stop this gallery for a while, or take it away.", now: g.status === "closed" ? "Closed" : "Open", icon: TriangleAlert, color: "red" },
-    ] },
+  const B: Record<Sec, Pane> = {
+    page: { id: "page", title: "General", sub: "The name guests see, a short note, and how long the gallery stays open.", now: s.expiresAt ? `Open until ${shortDay(s.expiresAt)}` : s.welcome ? "Name and note" : "Name", icon: Type, color: "violet" },
+    end: { id: "end", title: "Close or remove", sub: "Stop this gallery for a while, or take it away.", now: g.status === "closed" ? "Closed" : "Open", icon: TriangleAlert, color: "red" },
+    access: { id: "access", title: "Access and privacy", sub: "Who can open the photos, and what a guest must do first.", now: [s.pin ? "Code" : "", s.fullPin ? "All-photos code" : "", asks ? "Guest details" : ""].filter(Boolean).join(", ") || "Open to anyone with the link", icon: KeyRound, color: "teal" },
+    photos: { id: "photos", title: "Photos guests get", sub: "Which photos a guest sees.", now: s.guestsSee === "all" ? "All photos" : "Only their own", icon: Images, color: "green" },
+    match: { id: "match", title: "Face matching", sub: "How sure the match must be before a photo is shown to a guest.", now: { strict: "Strict", balanced: "Balanced", loose: "Loose" }[s.strictness], icon: ScanFace, color: "deep" },
+    dl: { id: "dl", title: "Downloads", sub: "Whether guests can save photos, one by one or many at once.", now: !s.downloads ? "Off" : `${{ original: "Original", medium: "Medium", small: "Small" }[s.downloadSize ?? "original"]}, ${s.downloadAll === false ? "one by one" : "all at once too"}`, icon: Download, color: "ink" },
+    mark: { id: "mark", title: "Watermark", sub: "Your logo or name on every photo guests see or save.", now: s.watermark ? (s.watermarkKind === "logo" && s.watermarkLogo ? "Your logo" : "Text") : "Off", icon: Stamp, color: "orchid" },
+    live: { id: "live", title: "StuPanel Live", sub: "Photos sent from the phone app while you shoot: who may send, checking them first, limits.", now: [s.liveReview ? "Check first" : "Straight to guests", { team: "Program team", studio: "Owner and managers", chosen: "Chosen people" }[s.liveWho ?? "team"], s.liveMax ? `max ${s.liveMax.toLocaleString("en")}` : ""].filter(Boolean).join(", "), icon: Radio, color: "green" },
+    add: { id: "add", title: "Client and guest photos", sub: "Let the client or guests add their own photos. Each one waits for your yes.", now: addNow, icon: UserPlus, color: "violet" },
+    msgs: { id: "msgs", title: "Messages to guests", sub: "How guests are told that their photos are ready, and what the message says.", now: !asks ? "Nobody to send to" : s.notifyEmail === false ? "WhatsApp by hand" : s.notifyWhen === "manual" ? "Email when I press" : "Email by itself", icon: Send, color: "blue" },
+    grow: { id: "grow", title: "Grow your studio", sub: "Ask guests to follow your pages, and let them share photos with your tag.", now: !(s.followFacebook || s.followInstagram) || (s.followWhen ?? "downloaded") === "off" ? (s.shareButton === false ? "Off" : "Share on") : FOLLOW_SHORT[s.followWhen ?? "downloaded"], icon: Megaphone, color: "orchid" },
+  };
+  const pages: Page[] = [
+    { id: "gallery", title: "Gallery", sub: "The name guests see, how long it stays open, and closing it.", icon: Type, color: "violet", blocks: [B.page, B.end],
+      now: g.status === "closed" ? "Closed" : s.expiresAt ? `Open until ${shortDay(s.expiresAt)}` : "Open, no end day" },
+    { id: "access", title: "Who can open it", sub: "Codes for the links, and what a guest must give before the photos.", icon: KeyRound, color: "teal", blocks: [B.access], now: B.access.now },
+    { id: "guests", title: "What guests get", sub: "Which photos a guest sees, how they are matched, saving them, and your watermark.", icon: Images, color: "green", blocks: [B.photos, B.match, B.dl, B.mark],
+      now: [B.photos.now, s.downloads ? "downloads on" : "no downloads", s.watermark ? "watermark" : ""].filter(Boolean).join(", ") },
+    { id: "incoming", title: "Photos coming in", sub: "Photos that arrive by themselves: from the Live app while you shoot, and from the client and guests.", icon: Radio, color: "blue", blocks: [B.live, B.add],
+      now: [s.liveReview ? "Live: check first" : "Live: straight to guests", addNow === "Off" ? "" : `From ${addNow.toLowerCase()}`].filter(Boolean).join(", ") },
+    { id: "reach", title: "Messages and growth", sub: "Telling guests their photos are ready, then follow, share, booking and reviews.", icon: Megaphone, color: "orchid", blocks: [B.msgs, B.grow],
+      now: [B.msgs.now, B.grow.now === "Off" ? "" : B.grow.now].filter(Boolean).join(", ") },
   ];
-  const cur = groups.flatMap(x => x.panes).find(x => x.id === sec)!;
+  const cur = pages.find(x => x.id === page)!;
   const SCREEN_OF: Record<Sec, Screen> = { page: "land", access: "register", msgs: "wait", grow: "follow", photos: "results", dl: "results", match: "results", mark: "results", live: "results", add: "results", end: "land" };
-  const go = (id: Sec) => { setSec(id); setOpen(true); setScreen(SCREEN_OF[id]); };
+  /** Open a page (its first block's screen shows in the phone preview). */
+  const openPage = (id: PageId) => { setPage(id); setOpen(true); setScreen(SCREEN_OF[pages.find(x => x.id === id)!.blocks[0].id]); };
+  /** Jump to one block: its page opens, the block unfolds and comes into view. */
+  const go = (id: Sec) => {
+    setPage(PAGE_OF[id]); setOpen(true); setScreen(SCREEN_OF[id]);
+    setUnfolded(u => new Set(u).add(id));
+    setTimeout(() => document.getElementById(`fs-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+  const fold = (id: Sec) => { setUnfolded(u => { const n = new Set(u); if (n.has(id)) n.delete(id); else { n.add(id); setScreen(SCREEN_OF[id]); } return n; }); };
+  const body = (id: Sec) => id === "page" ? <PageSec g={g} s={s} save={save} go={go} />
+    : id === "access" ? <AccessSec s={s} save={save} />
+    : id === "grow" ? <GrowSec g={g} s={s} save={save} onScreen={setScreen} />
+    : id === "msgs" ? <MsgSec g={g} s={s} save={save} toAccess={() => go("access")} />
+    : id === "photos" ? <PhotosSec s={s} save={save} />
+    : id === "dl" ? <DownloadsSec s={s} save={save} />
+    : id === "match" ? <MatchSec s={s} save={save} />
+    : id === "mark" ? <MarkSec s={s} save={save} />
+    : id === "live" ? <LiveSec s={s} save={save} />
+    : id === "add" ? <ClientTab part="settings" g={g} onChanged={() => {}} onPanel={setAddP} />
+    : <EndSec g={g} onAct={onAct} onRemoved={onRemoved} />;
 
   return (
     <SettingsCtx.Provider value={{ data: {}, patch: async () => false, state, studio: null, patchStudio: async () => false }}>
-      <div className="md:grid md:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[252px_minmax(0,1fr)_258px] md:gap-6 md:items-start">
-        {/* Wide screens: the sections, always in view */}
-        <aside className={cn("hidden md:block sticky top-[68px] sp-glass p-2 pb-3", CARD)}>
-          <nav aria-label="Gallery settings sections">
-            {groups.map(gr => (
-              <div key={gr.title} className="mt-3 first:mt-1">
-                <p className="px-2.5 mb-1 text-xs font-bold text-[#6B6680]">{gr.title}</p>
-                {gr.panes.map(p => {
-                  const on = p.id === sec;
-                  return (
-                    <button key={p.id} type="button" onClick={() => go(p.id)} aria-current={on ? "page" : undefined}
-                      className={cn("w-full min-h-[48px] px-2.5 py-1.5 rounded-[12px] flex items-center gap-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50", on ? "bg-[#EEE8FD]" : "hover:bg-[#F5F3FA]")}>
-                      <Tile icon={p.icon} color={p.color} size={28} />
-                      <span className="min-w-0 flex-1">
-                        <span className={cn("block text-sm truncate", on ? "font-bold text-[#5B3FD0]" : "font-medium text-[#17151F]")}>{p.title}</span>
-                        <span className="block text-[11.5px] text-[#6B6680] truncate">{p.now}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+      <div className="md:grid md:grid-cols-[272px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)_258px] md:gap-6 md:items-start">
+        {/* Wide screens: the five pages, always in view */}
+        <aside className={cn("hidden md:block sticky top-[68px] sp-glass p-2", CARD)}>
+          <nav aria-label="Gallery settings" className="flex flex-col gap-0.5">
+            {pages.map(p => {
+              const on = p.id === page;
+              return (
+                <button key={p.id} type="button" onClick={() => openPage(p.id)} aria-current={on ? "page" : undefined}
+                  className={cn("w-full min-h-[58px] px-2.5 py-2 rounded-[14px] flex items-center gap-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50", on ? "bg-[#EEE8FD]" : "hover:bg-[#F5F3FA]")}>
+                  <Tile icon={p.icon} color={p.color} size={32} />
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block text-[14.5px] leading-tight", on ? "font-bold text-[#4B32B8]" : "font-semibold text-[#17151F]")}>{p.title}</span>
+                    <span className="block text-[12px] text-[#6B6680] truncate mt-0.5">{p.now}</span>
+                  </span>
+                </button>
+              );
+            })}
           </nav>
         </aside>
 
-        {/* Phones: the list of sections */}
+        {/* Phones: the five pages as a list */}
         <div className={cn("md:hidden", open && "hidden")}>
-          {groups.map(gr => (
-            <section key={gr.title} className="mb-6">
-              <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">{gr.title}</h2>
-              <div className={cn("overflow-hidden", CARD, "rounded-[20px]")}>
-                {gr.panes.map((p, i) => (
-                  <button key={p.id} type="button" onClick={() => go(p.id)} className="w-full flex items-center gap-3 pl-4 pr-3 min-h-[60px] text-left active:bg-[#F5F3FA]">
-                    <Tile icon={p.icon} color={p.color} size={30} />
-                    <span className={cn("flex-1 min-w-0 py-3 flex items-center gap-2", i > 0 && "border-t border-[#EEEBF4]")}>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-[15px] font-semibold text-[#17151F]">{p.title}</span>
-                        <span className="block text-xs text-[#6B6680] truncate">{p.now}</span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
+          <div className={cn("overflow-hidden", CARD, "rounded-[20px]")}>
+            {pages.map((p, i) => (
+              <button key={p.id} type="button" onClick={() => openPage(p.id)} className="w-full flex items-center gap-3.5 pl-4 pr-3 min-h-[72px] text-left active:bg-[#F5F3FA]">
+                <Tile icon={p.icon} color={p.color} size={36} />
+                <span className={cn("flex-1 min-w-0 py-3.5 flex items-center gap-2 self-stretch", i > 0 && "border-t border-[#EEEBF4]")}>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[16px] font-bold text-[#17151F]">{p.title}</span>
+                    <span className="block text-[13px] text-[#6B6680] truncate mt-0.5">{p.now}</span>
+                  </span>
+                  <ChevronRight className="w-[18px] h-[18px] text-[#B5B0C4] flex-shrink-0" />
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="px-1 mt-3 text-[13px] text-[#6B6680]">Every change saves by itself.</p>
         </div>
 
-        {/* One section */}
+        {/* One page */}
         <div className={cn("min-w-0 w-full", !open && "hidden md:block")}>
-          <div key={sec} className="sp-pane-in">
+          <div key={page} className="sp-pane-in">
             <PaneHeader icon={cur.icon} color={cur.color} title={cur.title} sub={cur.sub} onBack={() => setOpen(false)} />
-            {sec === "page" && <PageSec g={g} s={s} save={save} go={go} />}
-            {sec === "access" && <AccessSec s={s} save={save} />}
-            {sec === "grow" && <GrowSec g={g} s={s} save={save} onScreen={setScreen} />}
-            {sec === "msgs" && <MsgSec g={g} s={s} save={save} toAccess={() => go("access")} />}
-            {sec === "photos" && <PhotosSec s={s} save={save} />}
-            {sec === "dl" && <DownloadsSec s={s} save={save} />}
-            {sec === "match" && <MatchSec s={s} save={save} />}
-            {sec === "mark" && <MarkSec s={s} save={save} />}
-            {sec === "live" && <LiveSec s={s} save={save} />}
-            {sec === "add" && <ClientTab part="settings" g={g} onChanged={() => {}} onPanel={setAddP} />}
-            {sec === "end" && <EndSec g={g} onAct={onAct} onRemoved={onRemoved} />}
+            {cur.blocks.length === 1 ? body(cur.blocks[0].id) : cur.blocks.map((b, i) => (
+              // The first block of the Gallery page is the page itself (no fold); every other block folds.
+              cur.id === "gallery" && i === 0 ? <div key={b.id} id={`fs-${b.id}`}>{body(b.id)}</div>
+                : <Fold key={b.id} pane={b} open={unfolded.has(b.id)} onToggle={() => fold(b.id)}>{body(b.id)}</Fold>
+            ))}
           </div>
         </div>
         <PhonePreview g={g} s={s} screen={screen} onScreen={setScreen} />
       </div>
     </SettingsCtx.Provider>
+  );
+}
+
+/**
+ * One block of a settings page. Folded, it is a single row that says what is set now; unfolded, its settings
+ * sit under it. The settings inside are drawn the first time it opens and stay after (so nothing typed is lost).
+ */
+function Fold({ pane, open, onToggle, children }: { pane: Pane; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  const [seen, setSeen] = useState(open);
+  if (open && !seen) setSeen(true);
+  return (
+    <section id={`fs-${pane.id}`} className="mb-3 scroll-mt-[76px]">
+      <h2 className="m-0">
+        <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={`fs-${pane.id}-body`}
+          className={cn("w-full min-h-[64px] pl-3.5 pr-3 py-2.5 flex items-center gap-3.5 text-left rounded-[20px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50",
+            open ? "bg-transparent" : cn(CARD, "hover:bg-[#FBFAFE] rounded-[20px]"))}>
+          <Tile icon={pane.icon} color={pane.color} size={36} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] font-bold text-[#17151F] leading-tight">{pane.title}</span>
+            <span className="block text-[13px] text-[#6B6680] mt-0.5 [overflow-wrap:anywhere]">{open ? pane.sub : pane.now}</span>
+          </span>
+          <ChevronDown className={cn("w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+        </button>
+      </h2>
+      <div id={`fs-${pane.id}-body`} className={cn("grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!open}>
+        {/* The clip box is a little wider than the column so the cards keep their soft shadow at the sides. */}
+        <div className="min-h-0 overflow-hidden -mx-3 px-3">
+          <div className="pt-3 pb-5">{seen && children}</div>
+        </div>
+      </div>
+    </section>
   );
 }
 

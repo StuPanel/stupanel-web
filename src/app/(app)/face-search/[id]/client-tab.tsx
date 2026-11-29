@@ -18,7 +18,7 @@ import { num, type FaceDetail } from "@/lib/face";
 
 type Waiting = { id: string; name: string; size: number; /** The guest who sent it; null = the client */ from?: string | null };
 type GuestWho = "off" | "all" | "registered" | "family";
-type Panel = { on: boolean; limit: number; guestWho: GuestWho; guestLimit: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
+type Panel = { on: boolean; limit: number; /** Missing while the server does not know about guests' photos yet: the guests' part is then not shown */ guestWho?: GuestWho; guestLimit?: number; key: string | null; token: string; sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
 const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const LIMITS = [50, 100, 200, 500, 1000, 2000];
 const GUEST_LIMITS = [3, 5, 10, 20, 50, 100];
@@ -94,6 +94,8 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
   );
 
   const waiting = p.waiting;
+  const guestsReady = p.guestWho !== undefined;
+  const gw: GuestWho = p.guestWho ?? "off";
   const all = picked.size === waiting.length && waiting.length > 0;
   const ids = picked.size ? [...picked] : waiting.map(w => w.id);
   const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -134,7 +136,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         )}
       </section>
 
-      <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Photos from guests">
+      {guestsReady && <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Photos from guests">
         <div className="p-4 sm:p-5 flex items-start gap-3">
           <span className="w-10 h-10 rounded-[13px] bg-[#E3F4EC] text-[#17694A] flex items-center justify-center flex-shrink-0" aria-hidden><Users className="w-5 h-5" /></span>
           <div className="min-w-0 flex-1">
@@ -145,27 +147,27 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
         <div className="border-t border-[#EEEBF4] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <label htmlFor="guest-who" className="text-[13.5px] font-semibold text-[#17151F]">Who can add photos</label>
-            <select id="guest-who" value={p.guestWho} disabled={busy === "who"} onChange={e => void call("who", "", { guestWho: e.target.value }, d => (d.guestWho === "off" ? "Guests can no longer add photos" : "Saved"))}
+            <select id="guest-who" value={gw} disabled={busy === "who"} onChange={e => void call("who", "", { guestWho: e.target.value }, d => ((d.guestWho ?? "off") === "off" ? "Guests can no longer add photos" : "Saved"))}
               className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer max-w-full">
               {WHO.map(w => <option key={w.v} value={w.v}>{w.label}</option>)}
             </select>
           </div>
-          {p.guestWho !== "off" && (
+          {gw !== "off" && (
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="guest-limit" className="text-[13.5px] font-semibold text-[#17151F]">Most photos one guest can send</label>
-              <select id="guest-limit" value={p.guestLimit} disabled={busy === "glimit"} onChange={e => void call("glimit", "", { guestLimit: Number(e.target.value) }, d => `Each guest can send up to ${num(d.guestLimit)}`)}
+              <select id="guest-limit" value={p.guestLimit ?? 10} disabled={busy === "glimit"} onChange={e => void call("glimit", "", { guestLimit: Number(e.target.value) }, d => `Each guest can send up to ${num(d.guestLimit ?? 10)}`)}
                 className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
-                {[...new Set([...GUEST_LIMITS, p.guestLimit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
+                {[...new Set([...GUEST_LIMITS, p.guestLimit ?? 10])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
               </select>
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
-      {(p.on || p.guestWho !== "off") && (
+      {(p.on || gw !== "off") && (
         <section className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)} aria-label="Total limit">
             <div className="flex items-center justify-between gap-3">
-              <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">Most photos this gallery takes in total</span><span className="block text-[12.5px] text-[#6B6680]">From the client and all guests together · {num(p.sent)} sent so far</span></label>
+              <label htmlFor="client-limit" className="text-[13.5px] text-[#17151F]"><span className="font-semibold">{guestsReady ? "Most photos this gallery takes in total" : "Most photos the client can send"}</span><span className="block text-[12.5px] text-[#6B6680]">{guestsReady ? "From the client and all guests together · " : ""}{num(p.sent)} sent so far</span></label>
               <select id="client-limit" value={p.limit} disabled={busy === "limit"} onChange={e => void call("limit", "", { limit: Number(e.target.value) }, d => `Limit set to ${num(d.limit)}`)}
                 className="h-11 pl-3.5 pr-8 rounded-full bg-[#F5F3FA] text-[14px] font-semibold text-[#17151F] cursor-pointer">
                 {[...new Set([...LIMITS, p.limit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{num(n)}</option>)}
@@ -195,7 +197,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
           {waiting.length === 0 ? (
             <div className="border-t border-[#EEEBF4] px-5 py-10 text-center">
               <p className="text-[15px] font-semibold text-[#17151F]">Nothing is waiting</p>
-              <p className="text-[13.5px] text-[#6B6680] mt-1">{p.on || p.guestWho !== "off" ? "When the client or a guest sends photos, they show here for your yes or no." : "Turn it on above to get photos from the client or from guests."}</p>
+              <p className="text-[13.5px] text-[#6B6680] mt-1">{p.on || gw !== "off" ? "When the client or a guest sends photos, they show here for your yes or no." : "Turn it on above to get photos from the client or from guests."}</p>
             </div>
           ) : (
             <>

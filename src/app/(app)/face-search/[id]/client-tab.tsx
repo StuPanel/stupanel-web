@@ -83,7 +83,7 @@ export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: Face
     if (d) { setPicked(new Set()); onChanged(); }
   }
   async function refuse(ids: string[]) {
-    if (!(await askConfirm({ title: `Leave out ${num(ids.length)} photo${ids.length === 1 ? "" : "s"}?`, message: "They will not be added and will not show here again. They stay in your Google Drive. No credit is used.", confirmLabel: "Leave out" }))) return;
+    if (!(await askConfirm({ title: `Leave out ${num(ids.length)} photo${ids.length === 1 ? "" : "s"}?`, message: ids.length === 1 ? "It will not be added and will not show here again. It stays in your Google Drive. No credit is used." : "They will not be added and will not show here again. They stay in your Google Drive. No credit is used.", confirmLabel: "Leave out" }))) return;
     const d = await call("no", "/refuse", { ids }, x => `${num(x.done ?? ids.length)} left out`);
     if (d) setPicked(new Set());
   }

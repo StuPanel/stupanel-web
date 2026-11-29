@@ -148,7 +148,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
           <Stat label="No face found" value={num(c.noFace)} sub="Shown only as Highlights" />
           <Stat label="Guests" value={num(c.guests)} sub="Searched with a selfie" />
           <Stat label="Found their photos" value={num(c.found)} sub={c.guests ? `${foundPct}% of guests` : "No guests yet"} good={c.guests > 0} />
-          <Stat label="Credits used here" value={num(g.creditsUsed)} sub={`${num(g.credits.total)} left`} />
+          <Stat label="Credits used here" value={num(g.creditsUsed)} sub={g.creditsUsed > c.photos ? `${num(g.credits.total)} left · incl. removed` : `${num(g.credits.total)} left`} />
         </div>
       )}
 
@@ -290,7 +290,9 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   );
 
   const filters: { value: Filter; label: string; count?: number; dot?: string }[] = [
-    { value: "", label: "All", count: c.photos }, { value: "ready", label: "Ready", count: c.ready, dot: "#1F8A5B" },
+    { value: "", label: "All", count: c.photos },
+    // "Ready" only helps while some photos are still being read or failed; when all are ready it repeats "All".
+    ...(c.ready !== c.photos ? [{ value: "ready" as Filter, label: "Ready", count: c.ready, dot: "#1F8A5B" }] : []),
     ...(c.waiting ? [{ value: "waiting" as Filter, label: "Being read", count: c.waiting, dot: "#D98A00" }] : []),
     ...(c.noFace ? [{ value: "noface" as Filter, label: "No face found", count: c.noFace, dot: "#8A8599" }] : []),
     ...(c.failed ? [{ value: "failed" as Filter, label: "Could not be read", count: c.failed, dot: "#C2304F" }] : []),

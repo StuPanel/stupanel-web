@@ -85,11 +85,11 @@ function Row({ g }: { g: FaceGallery }) {
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-[#17151F] truncate">{g.title}</p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">{[g.program?.client, g.program?.number, photos].filter(Boolean).join(" · ")}</p>
-        <p className="text-xs text-[#6B6680] truncate mt-0.5 md:hidden">{num(c.guests)} guests · {num(c.found)} found photos</p>
+        <p className="text-xs text-[#6B6680] truncate mt-0.5 md:hidden">{num(c.guests)} guest{c.guests === 1 ? "" : "s"} · {num(c.found)} found their photos</p>
       </div>
       <div className="hidden md:flex flex-col items-end w-36 flex-shrink-0 text-[12.5px]">
-        <span className="font-bold text-[#17151F] tabular-nums">{num(c.guests)} guests</span>
-        <span className="text-[#6B6680] tabular-nums">{num(c.found)} found photos</span>
+        <span className="font-bold text-[#17151F] tabular-nums">{num(c.guests)} guest{c.guests === 1 ? "" : "s"}</span>
+        <span className="text-[#6B6680] tabular-nums">{num(c.found)} found their photos</span>
       </div>
       <span className={cn("hidden md:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap", st.badge)}>{st.label}</span>
       <span className={cn("md:hidden w-2.5 h-2.5 rounded-full flex-shrink-0", st.dot)} title={st.label} />

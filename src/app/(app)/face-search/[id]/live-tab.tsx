@@ -144,7 +144,7 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
                 <span className={cn("self-start sm:self-center h-7 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", STATE[d.state].cls)}>{STATE[d.state].label}</span>
                 {d.blocked
                   ? <button type="button" disabled={busy === d.id} onClick={() => block(d, false)} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><Undo2 className="w-4 h-4" />Allow again</button>
-                  : <button type="button" disabled={busy === d.id} onClick={() => block(d, true)} className="h-10 px-4 rounded-full bg-[#FDECEF] text-[#A82743] text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><Ban className="w-4 h-4" />Stop this phone</button>}
+                  : <button type="button" disabled={busy === d.id} onClick={() => block(d, true)} className={cn("h-10 px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50", d.state === "ended" ? "bg-[#F5F3FA] text-[#4A4658]" : "bg-[#FDECEF] text-[#A82743]")}><Ban className="w-4 h-4" />{d.state === "ended" ? "Block this phone" : "Stop this phone"}</button>}
               </div>
             ))}
         </div>

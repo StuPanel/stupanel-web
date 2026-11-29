@@ -8,7 +8,7 @@
 import { localDateStr } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import {
-  CalendarClock, Check, ChevronRight, Radio, Megaphone, Download, Images, ImageUp, KeyRound, Loader2, Mail, MessageCircle, Minus, Plus, ScanFace, Send, Stamp, Trash2, TriangleAlert, Type,
+  CalendarClock, Check, ChevronRight, Radio, Megaphone, Download, Images, ImageUp, KeyRound, Loader2, Mail, MessageCircle, Minus, Plus, ScanFace, Send, Stamp, Trash2, TriangleAlert, Type, UserPlus,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -17,17 +17,20 @@ import { Tile } from "@/components/ui/apple";
 import { Group, PaneHeader, Row, Segmented, SettingsCtx, Switch, TextArea, TextField, type SaveState } from "@/app/(app)/settings/_ui";
 import { DEFAULT_GUEST_MESSAGE, errText, type FaceDetail, type FaceSettings } from "@/lib/face";
 import { PhonePreview, type Screen } from "./phone-preview";
+import { ClientTab, type ClientPanel } from "./client-tab";
 
-type Sec = "page" | "access" | "msgs" | "grow" | "photos" | "dl" | "match" | "mark" | "live" | "end";
+type Sec = "page" | "access" | "msgs" | "grow" | "photos" | "dl" | "match" | "mark" | "live" | "add" | "end";
 type Save = (patch: Partial<FaceSettings>, extra?: { title?: string }) => Promise<void>;
 type Pane = { id: Sec; title: string; sub: string; now: string; icon: React.ElementType; color: string };
 
 const CARD = "bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]";
 const pill = "h-10 px-4 rounded-full text-[13.5px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50";
 
-export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onRemoved: () => void; onAct: (a: "close" | "reopen") => void; start?: "live" }) {
+export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onRemoved: () => void; onAct: (a: "close" | "reopen") => void; start?: "live" | "add" }) {
   const [s, setS] = useState<FaceSettings>(g.settings);
   const [sec, setSec] = useState<Sec>(start ?? "page");
+  // Photos from client and guests: what the list says about it (read from the gallery, then kept fresh by its own screen).
+  const [addP, setAddP] = useState<ClientPanel | null>(null);
   /** The screen shown in the phone preview: follows the section, and the studio can pick another. */
   const [screen, setScreen] = useState<Screen>("land");
   /** Phones: the list of sections first, one section after a tap. */
@@ -48,6 +51,8 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
   };
 
   const asks = !!s.register && s.register !== "off";
+  const addSet = addP ?? { on: !!(g.settings as { clientUpload?: boolean }).clientUpload, guestWho: ((g.settings as { guestUpload?: string }).guestUpload ?? "off") };
+  const addNow = [addSet.on ? "Client" : "", addSet.guestWho === "all" ? "Every guest" : addSet.guestWho === "registered" ? "Guests with details" : addSet.guestWho === "family" ? "Family and VIP" : ""].filter(Boolean).join(" · ") || "Off";
   const groups: { title: string; panes: Pane[] }[] = [
     { title: "Gallery", panes: [
       { id: "page", title: "General", sub: "The name guests see, a short note, and how long the gallery stays open.", now: s.expiresAt ? `Open until ${shortDay(s.expiresAt)}` : s.welcome ? "Name and note" : "Name", icon: Type, color: "violet" },
@@ -66,12 +71,15 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
     { title: "Live", panes: [
       { id: "live", title: "StuPanel Live", sub: "Photos sent from the phone app while you shoot: who may send, checking them first, limits.", now: [s.liveReview ? "Check first" : "Straight to guests", { team: "Program team", studio: "Owner and managers", chosen: "Chosen people" }[s.liveWho ?? "team"], s.liveMax ? `max ${s.liveMax.toLocaleString("en")}` : ""].filter(Boolean).join(", "), icon: Radio, color: "green" },
     ] },
+    { title: "From others", panes: [
+      { id: "add", title: "Photos from client and guests", sub: "Let the client or guests add their own photos. Each one waits for your yes.", now: addNow, icon: UserPlus, color: "violet" },
+    ] },
     { title: "Danger zone", panes: [
       { id: "end", title: "Close or remove", sub: "Stop this gallery for a while, or take it away.", now: g.status === "closed" ? "Closed" : "Open", icon: TriangleAlert, color: "red" },
     ] },
   ];
   const cur = groups.flatMap(x => x.panes).find(x => x.id === sec)!;
-  const SCREEN_OF: Record<Sec, Screen> = { page: "land", access: "register", msgs: "wait", grow: "follow", photos: "results", dl: "results", match: "results", mark: "results", live: "results", end: "land" };
+  const SCREEN_OF: Record<Sec, Screen> = { page: "land", access: "register", msgs: "wait", grow: "follow", photos: "results", dl: "results", match: "results", mark: "results", live: "results", add: "results", end: "land" };
   const go = (id: Sec) => { setSec(id); setOpen(true); setScreen(SCREEN_OF[id]); };
 
   return (
@@ -137,6 +145,7 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
             {sec === "match" && <MatchSec s={s} save={save} />}
             {sec === "mark" && <MarkSec s={s} save={save} />}
             {sec === "live" && <LiveSec s={s} save={save} />}
+            {sec === "add" && <ClientTab part="settings" g={g} onChanged={() => {}} onPanel={setAddP} />}
             {sec === "end" && <EndSec g={g} onAct={onAct} onRemoved={onRemoved} />}
           </div>
         </div>

@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronDown, Coins, Eye, EyeOff, FolderOpen, FolderUp, HardDrive,
   ImagePlus, Images, Loader2, MonitorUp, PackageCheck, Radio, RefreshCw, ScanFace, Settings as SettingsIcon, Share2,
-  Star, Trash2, Users, X, Inbox,
+  Star, Trash2, Users, X,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -33,8 +33,8 @@ import {
   type Credits, type FaceDetail, type FacePhoto,
 } from "@/lib/face";
 
-type Tab = "photos" | "guests" | "client" | "live" | "share" | "settings";
-const TABS = ["photos", "guests", "client", "live", "share", "settings"] as const;
+type Tab = "photos" | "guests" | "live" | "share" | "settings";
+const TABS = ["photos", "guests", "live", "share", "settings"] as const;
 type Filter = "" | "ready" | "waiting" | "noface" | "failed" | "hidden" | "highlights";
 const json = (body: unknown, method = "POST") => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -48,7 +48,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   /** "Live settings" in the Live tab opens Settings on its StuPanel Live section. */
-  const [settingsAt, setSettingsAt] = useState<"live" | undefined>(undefined);
+  const [settingsAt, setSettingsAt] = useState<"live" | "add" | undefined>(undefined);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
 
@@ -139,7 +139,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 
       <Sections value={tab} onChange={t => { setSettingsAt(undefined); setTab(t); }} tabs={[
         { id: "photos", label: "Photos", icon: Images, count: c.photos }, { id: "guests", label: "Guests", icon: Users, count: c.guests },
-        { id: "client", label: "Inbox", icon: Inbox }, { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
+        { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
       ]} />
 
       {(tab === "photos" || tab === "guests") && (
@@ -152,12 +152,13 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
+      {/* Photos the client or guests sent wait here for a yes or a no (nothing shows when none are waiting). */}
+      {tab === "photos" && <ClientTab part="queue" g={g} onChanged={() => { load(); setTick(n => n + 1); }} onSettings={() => { setSettingsAt("add"); setTab("settings"); }} />}
       {tab === "photos" && <Photos g={g} tick={tick} onChanged={load} onAdd={() => setAdding(true)} />}
       {previewing && <ClientPreview src={`${g.link}?preview=1`} title="Guest preview" onClose={() => setPreviewing(false)}
         note={g.status === "published" ? "What guests see when they open the link. Taps here are not counted." : "What guests will see once you publish. A search works only after Publish."} />}
       {choosingCover && <FaceCover g={g} onClose={() => setChoosingCover(false)} onSaved={setG} />}
       {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={() => setTab("settings")} />}
-      {tab === "client" && <ClientTab g={g} onChanged={() => { load(); setTick(n => n + 1); }} />}
       {tab === "live" && <LiveTab g={g} onSettings={() => { setSettingsAt("live"); setTab("settings"); }} onChanged={() => { load(); setTick(n => n + 1); }} />}
       {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={() => setTab("settings")} />}
       {tab === "settings" && <GallerySettings key={settingsAt ?? "page"} start={settingsAt} g={g} onSaved={setG} onRemoved={() => router.replace("/face-search")} onAct={act} />}
@@ -171,7 +172,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 /** The four parts of a gallery. One bar, always fully visible: icon and name, so Settings is never out of sight. */
 function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; icon: React.ElementType; count?: number }[]; value: Tab; onChange: (t: Tab) => void }) {
   return (
-    <div role="tablist" aria-label="Gallery sections" className={cn("bg-white rounded-[20px] p-1.5 grid grid-cols-6 gap-1 mb-5", CARD_SHADOW)}>
+    <div role="tablist" aria-label="Gallery sections" className={cn("bg-white rounded-[20px] p-1.5 grid grid-cols-5 gap-1 mb-5", CARD_SHADOW)}>
       {tabs.map(t => {
         const on = t.id === value;
         return (

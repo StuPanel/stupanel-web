@@ -1,8 +1,11 @@
 "use client";
 
 /**
- * A gallery's "Client photos" tab. The studio can let the client (the couple) add their own photos with a
- * private link. Those photos wait here; the studio says yes (they join the gallery, one credit each) or no.
+ * Photos the client and guests add to a gallery. Two parts, used in two places:
+ *  - part="settings" (Settings → Photos from client and guests): turn it on, the client's link, who among the
+ *    guests may add, and the limits;
+ *  - part="queue" (top of the Photos tab, only when something is waiting): say yes (the photos join the
+ *    gallery, one credit each) or no.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, Copy, ImageOff, Link2, Loader2, RefreshCw, Send, ShieldCheck, UserPlus, Users, X } from "lucide-react";
@@ -24,7 +27,8 @@ const WHO: { v: GuestWho; label: string }[] = [
   { v: "registered", label: "Guests who left a number or email" }, { v: "family", label: "Family and VIP links only" },
 ];
 
-export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => void }) {
+export type ClientPanel = Panel;
+export function ClientTab({ g, onChanged, part, onPanel, onSettings }: { g: FaceDetail; onChanged: () => void; part: "settings" | "queue"; /** Told every time the settings are read or saved */ onPanel?: (p: Panel) => void; /** Queue: opens the settings */ onSettings?: () => void }) {
   const [p, setP] = useState<Panel | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,9 +39,10 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
     const r = await apiFetch(base).catch(() => null);
     if (!r?.ok) { setFailed(true); return; }
     const d = (await r.json()) as Panel;
-    setFailed(false); setP(d);
+    setFailed(false); setP(d); onPanel?.(d);
     // A photo that is no longer waiting is no longer picked.
     setPicked(s => { const ids = new Set(d.waiting.map(w => w.id)); const next = new Set([...s].filter(x => ids.has(x))); return next.size === s.size ? s : next; });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
 
   // New photos can come in at any time: look again every 20 seconds while it is on.
@@ -53,7 +58,7 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
       const r = await apiFetch(`${base}${path}`, json(body));
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
-      setP(d as Panel);
+      setP(d as Panel); onPanel?.(d as Panel);
       if (okText) notify(okText(d as Panel));
       return d as Panel;
     } catch { notify("No internet. Please try again.", { error: true }); return null; }
@@ -78,6 +83,8 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
     if (d) setPicked(new Set());
   }
 
+  // The queue stays out of the way until something is waiting.
+  if (part === "queue" && (!p || p.waiting.length === 0)) return null;
   if (!p) return (
     <div className={cn("bg-white rounded-[20px] p-8 text-center", CARD_SHADOW)}>
       {failed
@@ -91,7 +98,7 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
   const ids = picked.size ? [...picked] : waiting.map(w => w.id);
   const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  return (
+  if (part === "settings") return (
     <div className="space-y-4">
       <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Let the client add photos">
         <div className="p-4 sm:p-5 flex items-start gap-3">
@@ -167,12 +174,17 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
         </section>
       )}
 
-      {(p.on || p.guestWho !== "off" || waiting.length > 0 || p.added > 0) && (
+      <p className="text-[13px] text-[#6B6680] px-1">Photos that come in wait at the top of the Photos tab for your yes or no{waiting.length ? `: ${num(waiting.length)} waiting now` : ""}.</p>
+    </div>
+  );
+
+  return (
+    <div className="mb-5">
         <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Waiting for you">
           <div className="p-4 sm:p-5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex-1 min-w-[180px]">
-              <h2 className="text-[16px] font-bold text-[#17151F]">Waiting for you <span className="text-[#6B6680] font-semibold">{num(waiting.length)}</span></h2>
-              <p className="text-[13px] text-[#6B6680] mt-0.5">{num(p.added)} added to the gallery · {num(p.refused)} left out</p>
+              <h2 className="text-[16px] font-bold text-[#17151F]">From the client and guests <span className="text-[#6B6680] font-semibold">{num(waiting.length)} waiting</span></h2>
+              <p className="text-[13px] text-[#6B6680] mt-0.5">Add them to the gallery or leave them out. {num(p.added)} added so far · {num(p.refused)} left out{onSettings && <> · <button type="button" onClick={onSettings} className="font-semibold text-[#5B3FD0] hover:underline">Settings</button></>}</p>
             </div>
             {waiting.length > 0 && (
               <button type="button" onClick={() => setPicked(all ? new Set() : new Set(waiting.map(w => w.id)))} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
@@ -216,7 +228,6 @@ export function ClientTab({ g, onChanged }: { g: FaceDetail; onChanged: () => vo
             </>
           )}
         </section>
-      )}
     </div>
   );
 }

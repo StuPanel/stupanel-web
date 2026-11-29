@@ -13,8 +13,8 @@ export type PayTo = { bkash?: string | null; nagad?: string | null; phone?: stri
 export const DUE_CATEGORY = "due_reminder";
 
 export const DUE_FIELDS: { key: string; label: string; hint: string }[] = [
-  { key: "{{firstName}}", label: "First name", hint: "Akash" },
-  { key: "{{clientName}}", label: "Client name", hint: "Akash Bappy" },
+  { key: "{{firstName}}", label: "First name", hint: "client’s first name" },
+  { key: "{{clientName}}", label: "Client name", hint: "client’s full name" },
   { key: "{{companyName}}", label: "Studio name", hint: "your studio" },
   { key: "{{programs}}", label: "Programs (block)", hint: "each program: date, total, paid, due now" },
   { key: "{{summary}}", label: "Summary (block)", hint: "only when there is more than one program" },

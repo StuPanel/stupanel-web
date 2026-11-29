@@ -496,7 +496,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                 <>
                   <div className="relative">
                     <input id={id} className={cn(inputCls, "pr-10", unCheck.available === false && "border-[#C2304F] bg-[#FDECEF]")}
-                      value={form.username} onChange={e => { setUserTouched(true); handleUsernameChange(e.target.value.toLowerCase().replace(/\s+/g, "_")); }} placeholder="rakib_photo" autoComplete="off" />
+                      value={form.username} onChange={e => { setUserTouched(true); handleUsernameChange(e.target.value.toLowerCase().replace(/\s+/g, "_")); }} placeholder="username" autoComplete="off" />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2">
                       {unCheck.checking && <Loader2 className="w-4 h-4 animate-spin text-[#A29DB3]" />}
                       {!unCheck.checking && unCheck.available === true && <CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />}

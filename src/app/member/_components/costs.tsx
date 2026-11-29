@@ -172,7 +172,7 @@ export function MyCosts({ bookingId, title = "Costs I paid", canAdd = true, onCh
                 )}</Field>
                 <Field label="Date">{id => <input id={id} type="date" max={todayStr()} value={form.spentOn} onChange={e => set({ spentOn: e.target.value })} className={inputCls} />}</Field>
               </div>
-              <Field label={form.category === "other" ? "What was it for?" : "Note (optional)"} required={form.category === "other"} hint="e.g. CNG Feni → Dhaka and back">
+              <Field label={form.category === "other" ? "What was it for?" : "Note (optional)"} required={form.category === "other"} hint="e.g. Travel to the venue and back">
                 {id => <input id={id} value={form.note} maxLength={300} onChange={e => set({ note: e.target.value })} className={inputCls} />}
               </Field>
             </div>

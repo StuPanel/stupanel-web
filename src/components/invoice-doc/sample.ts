@@ -12,7 +12,7 @@ export function sampleInvoice(studio: DocStudio, opts: { vatOn: boolean; vatPerc
     kind: "invoice", number: "INV-1042", issueDate: today.toISOString(),
     dueDate: new Date(new Date(ev(23)).getTime() + opts.dueDays * 864e5).toISOString(),
     state: "partly_paid", currency: opts.currency ?? "BDT", studio,
-    client: { name: "Nusrat Jahan & Arif Hossain", phone: "01711-000000", email: "nusrat@example.com" },
+    client: { name: "Client Name", phone: "01XXX-XXXXXX", email: "client@example.com" },
     programName: "Wedding — Gold package", programRef: "PRG-1042",
     eventDays: [
       { label: "Holud", date: ev(20), place: "Grand Convention Hall" },

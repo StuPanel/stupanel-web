@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronDown, Coins, Eye, EyeOff, FolderOpen, FolderUp, HardDrive,
   ImagePlus, Images, Loader2, MonitorUp, PackageCheck, Radio, RefreshCw, ScanFace, Settings as SettingsIcon, Share2,
-  Star, Trash2, Users, X, UserPlus,
+  Star, Trash2, Users, X, Inbox,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -139,7 +139,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 
       <Sections value={tab} onChange={t => { setSettingsAt(undefined); setTab(t); }} tabs={[
         { id: "photos", label: "Photos", icon: Images, count: c.photos }, { id: "guests", label: "Guests", icon: Users, count: c.guests },
-        { id: "client", label: "Client", icon: UserPlus }, { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
+        { id: "client", label: "Inbox", icon: Inbox }, { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
       ]} />
 
       {(tab === "photos" || tab === "guests") && (
@@ -171,7 +171,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 /** The four parts of a gallery. One bar, always fully visible: icon and name, so Settings is never out of sight. */
 function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; icon: React.ElementType; count?: number }[]; value: Tab; onChange: (t: Tab) => void }) {
   return (
-    <div role="tablist" aria-label="Gallery sections" className={cn("bg-white rounded-[20px] p-1.5 grid grid-cols-5 gap-1 mb-5", CARD_SHADOW)}>
+    <div role="tablist" aria-label="Gallery sections" className={cn("bg-white rounded-[20px] p-1.5 grid grid-cols-6 gap-1 mb-5", CARD_SHADOW)}>
       {tabs.map(t => {
         const on = t.id === value;
         return (

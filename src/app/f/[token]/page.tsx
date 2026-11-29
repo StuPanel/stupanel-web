@@ -1200,6 +1200,45 @@ function Searching({ selfie, count }: { selfie: string; count: number }) {
 
 // ─── Results ──────────────────────────────────────────────────────────────────
 
+/**
+ * "Add your photos": shown under a guest's photos when the studio lets guests add theirs. It asks the server
+ * once (so it follows the studio's rule: all guests, those who left their details, or family only) and opens
+ * the upload page; the guest comes back with "Back to my photos".
+ */
+function AddCard({ base, guestKey }: { base: string; guestKey: string }) {
+  const [st, setSt] = useState<{ open: boolean; why: string | null; sent: number; left: number; limit: number } | null>(null);
+  useEffect(() => {
+    let off = false;
+    fetch(`${base}/guest-add`, { headers: { "x-guest-key": guestKey } }).then(r => (r.ok ? r.json() : null)).then(d => { if (!off && d) setSt(d); }).catch(() => {});
+    return () => { off = true; };
+  }, [base, guestKey]);
+  if (!st || (!st.open && st.why !== "details") || (st.open && st.left <= 0 && st.sent === 0)) return null;
+  const token = base.split("/").pop() ?? "";
+  const a = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("a");
+  const full = st.open && st.left <= 0;
+  return (
+    <div className="gf-glass" style={{ margin: "18px 0 0", borderRadius: 22, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 14, background: "var(--v-soft)", color: "var(--v-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M21 15l-4.5-4.5L8 19" /><path d="M18 2v5M15.5 4.500h5" /></svg>
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <b style={{ display: "block", fontSize: 16.5, letterSpacing: "-.01em" }}>{T("Have photos from this event?")}</b>
+          <span style={{ display: "block", fontSize: 13.5, color: "var(--ink2)", lineHeight: 1.4, marginTop: 2 }}>
+            {st.why === "details" ? T("Leave your number or email above, then you can add yours.")
+              : full ? T("You have added all the photos you can here. Thank you!")
+              : st.sent > 0 ? T("You have added {n}. You can add {m} more.", { n: st.sent, m: st.left })
+              : T("Add yours, so everyone in them can find them. Up to {m} photos.", { m: st.left })}
+          </span>
+        </div>
+      </div>
+      {st.open && !full && (
+        <a href={`/f/${token}/add?g=1${a ? `&a=${encodeURIComponent(a)}` : ""}`} className="gf-cta" style={{ height: 52, fontSize: 16, textDecoration: "none", borderRadius: 18 }}>{T("Add your photos")}</a>
+      )}
+    </div>
+  );
+}
+
 function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded }: { g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
   const n = res.photos.length;
@@ -1380,6 +1419,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
           </>
         )}
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}
+        {!picking && res.key && <AddCard base={base} guestKey={res.key} />}
         {!picking && (n > 0 || res.more.length > 0) && ((g.bookWhen ?? "end") === "end" || g.bookKeepCard !== false) && <BookCard g={g} />}
       </div>
       {(n > 0 || res.more.length > 0) && res.downloads && res.downloadAll !== false && (

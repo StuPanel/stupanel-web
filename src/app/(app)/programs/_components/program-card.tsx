@@ -43,7 +43,7 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
         </p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {client}
-          {b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}
+          {b.eventLocation ? <span className="max-md:hidden"> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</span> : null}
           {days > 1 ? ` · ${days} days` : ""}
         </p>
         <p className="text-xs text-[#9893A8] font-mono mt-0.5 sm:hidden">{b.bookingNumber}</p>

@@ -105,6 +105,7 @@ export default function ClientsPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [vipOnly, setVipOnly] = useState(false);
+  const [vipCount, setVipCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
   const [drawer, setDrawer] = useState(false);
@@ -127,6 +128,7 @@ export default function ClientsPage() {
       const data = await res.json();
       setClients(data.data ?? []);
       setTotal(data.meta?.total ?? 0);
+      if (typeof data.meta?.vipCount === "number") setVipCount(data.meta.vipCount);
     } catch { /* silent */ }
     finally { setLoading(false); }
   }, [page, search, vipOnly]);
@@ -154,7 +156,7 @@ export default function ClientsPage() {
       </PageHeader>
 
       <Chips label="Filter clients" value={vipOnly ? "vip" : "all"} onChange={v => setVipOnly(v === "vip")}
-        options={[{ value: "all", label: "All clients" }, { value: "vip", label: "VIP", dot: "#9E3A8C" }]} />
+        options={[{ value: "all", label: "All clients" }, { value: "vip", label: "VIP", dot: "#9E3A8C", count: vipCount }]} />
 
       {loading ? (
         <RowsSkeleton n={6} />

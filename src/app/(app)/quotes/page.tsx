@@ -549,7 +549,7 @@ function QuotesPageInner() {
       </div>
 
       <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
-        options={TABS.map(t => ({ value: t.key, label: t.label, count: t.key === "all" ? meta.total : sc[t.key] || undefined, dot: STATUS_HEX[t.key]?.text }))} />
+        options={TABS.map(t => ({ value: t.key, label: t.label, count: t.key === "all" ? meta.total : sc[t.key] ?? 0, dot: STATUS_HEX[t.key]?.text }))} />
 
       {loading ? (
         <RowsSkeleton n={6} />

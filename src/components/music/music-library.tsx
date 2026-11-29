@@ -266,7 +266,8 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
       {/* Where the songs come from */}
       {tabs.length > 1 && (
         <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-3 [scrollbar-width:none]" role="tablist" aria-label="Songs from">
-          {tabs.map(t => { const on = tab === t.id; const n = (q ? foundIn : lists)[t.id].length; return (
+          {/* A list with no songs is not shown (the first and the open one always stay). */}
+          {tabs.filter((t, i) => loading || i === 0 || tab === t.id || lists[t.id].length > 0).map(t => { const on = tab === t.id; const n = (q ? foundIn : lists)[t.id].length; return (
             <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTabTouched(true); setTab(t.id); setEvent(""); setVideo(""); setSound(""); setPlaying(null); }}
               className={cn("h-11 pl-3.5 pr-4 rounded-full text-[13.5px] font-bold whitespace-nowrap inline-flex items-center gap-2 transition-all flex-shrink-0",
                 on ? "bg-[#7D5CEF] text-white shadow-[0_10px_22px_-12px_rgba(125,92,239,.9)]"

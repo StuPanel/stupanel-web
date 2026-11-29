@@ -39,7 +39,7 @@ export function DeliveryCard({ b, onEdit }: { b: Booking; onEdit: () => void }) 
         <p className="text-sm font-semibold text-[#17151F] truncate">{b.eventName ?? b.bookingNumber}</p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {b.client.firstName} {b.client.lastName ?? ""}
-          {b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}
+          {b.eventLocation ? <span className="max-md:hidden"> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</span> : null}
         </p>
         <p className="text-xs mt-0.5 truncate">
           {b.deliveryDate

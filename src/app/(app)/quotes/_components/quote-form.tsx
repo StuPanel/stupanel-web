@@ -5,6 +5,7 @@
  * 1 Client · 2 Program (type + package) · 3 Days (Holud, Wedding… each with date & venue)
  * · 4 Price (package line, extras from Packages → Extras, own lines) · 5 Terms.
  */
+import { TypePicker } from "@/components/ui/type-picker";
 import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, Check, FileText, Loader2, MapPin, Minus, Package as PackageIcon, Plus, Sparkles, Trash2, X } from "lucide-react";
@@ -342,18 +343,12 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                 <Card>
                   <div className="p-4">
                     <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Type</p>
-                    <div role="radiogroup" aria-label="Program type" className="flex flex-wrap gap-2">
-                      {workTypes.map(w => (
-                        <button key={w.id} type="button" role="radio" aria-checked={programType === w.id} onClick={() => pickType(w.id)}
-                          className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold", programType === w.id ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{w.name}</button>
-                      ))}
-                      {!workTypes.length && <p className="text-[13px] text-[#6B6680]">{typeText || "Set program types in Settings → Program types."}</p>}
-                    </div>
+                    <TypePicker types={workTypes} value={programType} onChange={pickType} emptyText={typeText || undefined} />
                   </div>
                   {(typeHasSides(type) || side) && (
                     <div className="p-4 border-t border-[#EEEBF4]">
-                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Whose side? <span className="font-normal text-[#6B6680]">— who is booking. The client sees it on the quote.</span></p>
-                      <SidePicker value={side} onChange={setSide} />
+                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Whose side?</p>
+                      <SidePicker value={side} onChange={setSide} segment />
                     </div>
                   )}
                   <div className="border-t border-[#EEEBF4]">

@@ -75,7 +75,7 @@ export default function LostEmailPage() {
           <label className="block"><span className={lbl}>Code sent to {newEmail}</span>
             <input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" required placeholder="123456" className={`${inp} tracking-[.3em] font-bold max-w-[200px]`} /></label>
           <p className="text-[13.5px] font-semibold text-[#17151F] pt-2">Which studio?</p>
-          <label className="block"><span className={lbl}>Studio name, or its website address</span><input value={f.studioName} onChange={set("studioName")} required placeholder="Pick Photo  or  pickphoto.stupanel.com" className={inp} /></label>
+          <label className="block"><span className={lbl}>Studio name, or its website address</span><input value={f.studioName} onChange={set("studioName")} required placeholder="Your studio name  or  yourstudio.stupanel.com" className={inp} /></label>
           <label className="block"><span className={lbl}>The email it signed in with (if you remember)</span><input type="email" value={f.oldEmail} onChange={set("oldEmail")} className={inp} /></label>
           <div className="grid sm:grid-cols-2 gap-3">
             <label className="block"><span className={lbl}>Your name</span><input value={f.name} onChange={set("name")} required autoComplete="name" className={inp} /></label>

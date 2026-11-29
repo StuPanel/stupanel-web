@@ -1,82 +1,70 @@
 "use client";
 
-import { useState, useRef } from "react";
-import {
-  MoreHorizontal, Copy, ExternalLink, UploadCloud, CheckCircle2, MapPin,
-} from "lucide-react";
-import { DateBox } from "@/components/ui/apple";
+import { Check, ChevronRight, Folder, Link2, Lock, Plus, Send } from "lucide-react";
+import { DateBox, Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
-import { FloatMenu } from "@/components/ui/float-menu";
-import { DEL_STATUS, fmtDate, daysFromNow } from "./constants";
+import { DEL_STATUS, fmtDate } from "./constants";
 import type { Booking } from "./types";
 import { formatCurrency } from "@/lib/format";
 
+/**
+ * One program in the Delivery list. It answers three things at a glance: what is already added for the
+ * client, whether a due amount keeps the downloads locked, and what to do next. Tap anywhere to open it.
+ */
 export function DeliveryCard({ b, onEdit }: { b: Booking; onEdit: () => void }) {
   const cfg = DEL_STATUS[b.status] ?? DEL_STATUS.confirmed;
-  const StatusIcon = cfg.icon;
-  const due = Number(b.grandTotal) - Number(b.paidAmount);
-  const [copied, setCopied] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-
-  const allLinks = b.deliveryLinks?.filter(l => l.url) ?? (b.deliveryLink ? [{ id: "legacy", title: "Delivery Link", url: b.deliveryLink }] : []);
-
-  function copyFirstLink() {
-    if (!allLinks[0]?.url) return;
-    navigator.clipboard.writeText(allLinks[0].url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
-  const daysLeft = b.eventDate ? daysFromNow(b.eventDate) : null;
+  const due = Math.max(0, Number(b.grandTotal) - Number(b.paidAmount));
+  const links = b.deliveryLinks?.filter(l => l.url) ?? (b.deliveryLink ? [{ id: "legacy", title: "Delivery link", url: b.deliveryLink }] : []);
+  const added: { key: string; icon: typeof Folder; color: string; label: string }[] = [
+    ...(b.driveFolderUrl ? [{ key: "drive", icon: Folder, color: "green", label: "Google Drive" }] : []),
+    ...links.slice(0, 2).map(l => ({ key: l.id, icon: Link2, color: "blue", label: l.title || "Link" })),
+  ];
+  const more = links.length - Math.min(2, links.length);
+  const count = (b.driveFolderUrl ? 1 : 0) + links.length;
+  const sent = b.status === "delivered" || b.status === "completed";
+  const ready = b.status === "ready_for_delivery";
+  const next = sent ? (b.deliveryDate ? `Sent ${fmtDate(b.deliveryDate)}` : "Sent") : ready && count > 0 ? "Send to client" : "Add files";
 
   return (
     <div role="button" tabIndex={0} onClick={onEdit} onKeyDown={e => { if (e.key === "Enter") onEdit(); }}
-      className="flex items-center gap-3 px-4 sm:px-5 py-3 min-h-[72px] cursor-pointer hover:bg-[#F7F5FB] transition-colors focus:outline-none focus-visible:bg-[#F7F5FB]">
+      className="flex items-center gap-3 px-4 sm:px-5 py-3.5 min-h-[76px] cursor-pointer hover:bg-[#F7F5FB] transition-colors focus:outline-none focus-visible:bg-[#F7F5FB]">
       <DateBox date={b.eventDate} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#17151F] truncate">{b.eventName ?? b.bookingNumber}</p>
-        <p className="text-xs text-[#6B6680] truncate mt-0.5">
-          {b.client.firstName} {b.client.lastName ?? ""}
-          {b.eventLocation ? <span className="max-md:hidden"> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</span> : null}
+        <p className="text-[15px] font-semibold text-[#17151F] truncate">{b.eventName ?? b.bookingNumber}</p>
+        <p className="text-[13px] text-[#6B6680] truncate mt-0.5">
+          {b.client.firstName} {b.client.lastName ?? ""}<span className="md:hidden"> · {cfg.label}</span>
         </p>
-        <p className="text-xs mt-0.5 truncate">
-          {b.deliveryDate
-            ? <span className="text-[#1F8A5B] font-semibold inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" />Delivered {fmtDate(b.deliveryDate)}</span>
-            : allLinks.length > 0
-              ? <span className="text-[#5B3FD0] font-semibold">{allLinks.length} link{allLinks.length > 1 ? "s" : ""} added</span>
-              : <span className="text-[#6B6680]">Nothing uploaded yet</span>}
-          {daysLeft !== null && daysLeft >= 0 && daysLeft <= 7 && !b.deliveryDate && <span className="text-[#9E3A8C] font-semibold"> · event in {daysLeft}d</span>}
+        {/* Phone: one short line with what is added and whether it is locked */}
+        <p className="md:hidden text-[12.5px] mt-1 truncate">
+          {count > 0 ? <span className="text-[#17694A] font-semibold">{count} added</span> : <span className="text-[#6B6680]">Nothing added yet</span>}
+          {due > 0 && <span className="text-[#8A5A00] font-semibold"> · locked, {formatCurrency(due, b.currency)} due</span>}
         </p>
       </div>
-      {due > 0 && <span className="hidden sm:block text-xs font-bold text-[#C2304F] tabular-nums flex-shrink-0">{formatCurrency(due, b.currency)} due</span>}
-      <span className={cn("hidden md:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap items-center gap-1", cfg.badge)}>
-        <StatusIcon className="w-3 h-3" />{cfg.label}
+
+      {/* Computer: what is added, as small tags */}
+      <div className="hidden md:flex items-center gap-1.5 flex-shrink min-w-0">
+        {count === 0 ? <span className="text-[13px] text-[#6B6680] whitespace-nowrap">Nothing added yet</span> : (
+          <>
+            {added.map(a => (
+              <span key={a.key} className="h-8 pl-1.5 pr-3 rounded-full bg-[#F5F3FA] inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#4A4658] min-w-0">
+                <Tile icon={a.icon} color={a.color} size={22} /><span className="truncate max-w-[130px]">{a.label}</span>
+              </span>
+            ))}
+            {more > 0 && <span className="text-[12.5px] font-semibold text-[#6B6680] whitespace-nowrap">+{more}</span>}
+          </>
+        )}
+      </div>
+      {due > 0 && (
+        <span className="hidden lg:inline-flex h-7 px-2.5 rounded-full bg-[#FFF3DC] text-[#8A5A00] text-[12px] font-bold items-center gap-1 flex-shrink-0 whitespace-nowrap">
+          <Lock className="w-3 h-3" />{formatCurrency(due, b.currency)} due
+        </span>
+      )}
+      <span className={cn("hidden md:inline-flex h-7 px-2.5 rounded-full text-[12px] font-bold items-center whitespace-nowrap flex-shrink-0", cfg.badge)}>{cfg.label}</span>
+      <span className={cn("hidden md:inline-flex h-10 px-4 rounded-full text-[13.5px] font-semibold items-center justify-center gap-1.5 flex-shrink-0 w-[152px] whitespace-nowrap",
+        next === "Send to client" ? "bg-[#7D5CEF] text-white" : sent ? "text-[#17694A]" : "bg-[#F5F3FA] text-[#17151F]")}>
+        {next === "Send to client" ? <Send className="w-4 h-4" /> : sent ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{next}
       </span>
-      <span className={cn("md:hidden w-2.5 h-2.5 rounded-full flex-shrink-0", cfg.dot)} title={cfg.label} />
-      <div className="relative flex-shrink-0" ref={menuRef} onClick={e => e.stopPropagation()}>
-        <button onClick={() => setMenuOpen(o => !o)} aria-label="More" aria-expanded={menuOpen}
-          className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#EEEBF4] text-[#6B6680]">
-          <MoreHorizontal className="w-4 h-4" />
-        </button>
-        <FloatMenu anchor={menuRef} open={menuOpen} onClose={() => setMenuOpen(false)} width={192}>
-            <button role="menuitem" onClick={() => { onEdit(); setMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 h-10 rounded-[12px] text-sm text-[#17151F] hover:bg-[#F5F3FA]">
-              <UploadCloud className="w-4 h-4 text-[#6B6680]" />Upload / manage
-            </button>
-            {allLinks[0] && (
-              <>
-                <button role="menuitem" onClick={() => { copyFirstLink(); setMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 h-10 rounded-[12px] text-sm text-[#17151F] hover:bg-[#F5F3FA]">
-                  <Copy className="w-4 h-4 text-[#6B6680]" />{copied ? "Copied" : "Copy link"}
-                </button>
-                <a role="menuitem" href={allLinks[0].url} target="_blank" rel="noopener noreferrer"
-                  className="w-full flex items-center gap-2.5 px-3 h-10 rounded-[12px] text-sm text-[#17151F] hover:bg-[#F5F3FA]">
-                  <ExternalLink className="w-4 h-4 text-[#6B6680]" />Open link
-                </a>
-              </>
-            )}
-          </FloatMenu>
-      </div>
+      <ChevronRight className="md:hidden w-4 h-4 text-[#B5B0C4] flex-shrink-0" aria-hidden />
     </div>
   );
 }

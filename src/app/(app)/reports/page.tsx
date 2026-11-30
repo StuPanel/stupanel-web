@@ -147,7 +147,7 @@ export default function ReportsPage() {
                 </div>
               )}
               <button onClick={() => setCostsOpen(o => !o)} aria-expanded={costsOpen}
-                className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#5B3FD0]">
+                className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#5B3FD0] min-h-[40px] px-2 -mx-2 rounded-full hover:bg-[#F1EEF9]">
                 {costsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 Where the costs went
               </button>

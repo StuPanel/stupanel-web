@@ -301,7 +301,7 @@ function PillSelect({ value, onChange, options, label, small }: {
 
 function SeeAll({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} className="text-xs font-semibold text-[#5B3FD0] hover:underline inline-flex items-center gap-0.5">
+    <Link href={href} className="text-xs font-semibold text-[#5B3FD0] hover:bg-[#F1EEF9] inline-flex items-center gap-0.5 min-h-[36px] px-2.5 -mx-2.5 -my-2.5 rounded-full">
       {label} <ChevronRight className="w-3.5 h-3.5" />
     </Link>
   );

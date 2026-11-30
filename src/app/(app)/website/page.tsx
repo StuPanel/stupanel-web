@@ -1326,7 +1326,7 @@ function ScreenPhotos({ icon, title, shape, ratio, photos, crop, first, empty, o
                   <span className="absolute right-1 bottom-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><Crop className="w-3 h-3" /></span>
                 </button>
                 {!dragId && <button type="button" onClick={() => onOrder(ids.filter(id => id !== p.id))} aria-label={`Remove photo ${i + 1}`}
-                  className="absolute -right-1 -top-1 z-10 w-7 h-7 rounded-full bg-white border border-[#E4E0EC] shadow text-[#4A4658] hover:bg-[#FDECEC] hover:text-[#C0392B] flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
+                  className="group/rm absolute -right-3 -top-3 z-10 w-10 h-10 flex items-center justify-center"><span className="w-7 h-7 rounded-full bg-white border border-[#E4E0EC] shadow text-[#4A4658] group-hover/rm:bg-[#FDECEC] group-hover/rm:text-[#C0392B] flex items-center justify-center"><X className="w-3.5 h-3.5" /></span></button>}
                 </div>
               );
             })}

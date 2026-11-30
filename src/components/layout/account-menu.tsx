@@ -16,6 +16,7 @@ import { Camera, ChevronRight, ChevronsUpDown, Crown, LifeBuoy, LogOut, Palette,
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { useAuth } from "@/context/auth-context";
+import { canOpen } from "@/lib/access";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { loadBillingStatus, type BillingAccess } from "@/components/billing/billing-banner";
 
@@ -94,7 +95,7 @@ export function AccountMenu({ variant, side = "right", onNavigate }: {
   const items: { label: string; icon: React.ElementType; color: TileColor; href: string; show: boolean }[] = [
     { label: "My profile", icon: User, color: "violet", href: isOwner ? "/settings?pane=profile" : "/account", show: true },
     { label: "Plan & billing", icon: Crown, color: "deep", href: "/billing", show: isOwner },
-    { label: "Settings", icon: Settings, color: "ink", href: "/settings", show: isOwner },
+    { label: "Settings", icon: Settings, color: "ink", href: "/settings", show: isOwner || canOpen(user, "/settings") },
     { label: "Appearance", icon: Palette, color: "orchid", href: "/settings?pane=appearance", show: isOwner },
     { label: "My work & pay", icon: Camera, color: "blue", href: "/member/dashboard", show: user?.role === "manager" },
     { label: "Help & Support", icon: LifeBuoy, color: "teal", href: "/support", show: true },

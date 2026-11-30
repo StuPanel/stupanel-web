@@ -322,7 +322,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
 
 // ─── One package: a card that opens ─────────────────────────────────────
 const NO_TYPE = "No type";
-const durationOf = (pkg: Pkg) => pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hours` : null;
+const durationOf = (pkg: Pkg) => pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hour${pkg.durationHours > 1 ? "s" : ""}` : null;
 
 function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, onCopy, picking, picked, onPick }: {
   pkg: Pkg; /** Short view: details stay folded until the card is pressed */ compact: boolean; open: boolean; onOpen: () => void; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
@@ -357,9 +357,9 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
         </span>
         <span className="mt-1.5 block text-xs text-[#6B6680]">{meta || "\u00a0"}</span>
       </button>
-      <div className={cn("grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none", show ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!show}>
-        <div className="min-h-0 overflow-hidden">
-          <div className="px-5 pb-4 -mt-1">
+      <div className={cn("flex-1 grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none", show ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!show}>
+        <div className="min-h-0 overflow-hidden flex flex-col">
+          <div className="px-5 pb-4 -mt-1 flex-1">
             {pkg.description && <p className="text-sm text-[#4A4658] leading-relaxed">{pkg.description}</p>}
             {pkg.eventTypesIncluded && pkg.eventTypesIncluded.length > 0 && (
               <div className="flex flex-wrap gap-1 mt-3">
@@ -372,7 +372,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
               </ul>
             ) : pkg.deliverablesDescription ? <p className="mt-3 text-sm text-[#4A4658]">{pkg.deliverablesDescription}</p> : !pkg.description ? <p className="text-sm text-[#6B6680]">No details yet. Press Edit to add them.</p> : null}
           </div>
-          <div className="flex border-t border-[#EEEBF4] divide-x divide-[#EEEBF4]">
+          <div className="flex border-t border-[#EEEBF4] divide-x divide-[#EEEBF4] mt-auto">
             <button type="button" onClick={() => onEdit(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5"><Edit3 className="w-4 h-4" />Edit</button>
             <button type="button" onClick={() => onToggle(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center gap-1.5">
               {pkg.isActive ? <><EyeOff className="w-4 h-4" />Hide</> : <><Eye className="w-4 h-4" />Offer again</>}
@@ -387,7 +387,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
 }
 
 /** One program type's packages: a heading with the count and price range, then the rows. It folds. */
-function TypeGroup({ title, list, folded, onFold, children, quiet }: { title: string; list: Pkg[]; folded: boolean; onFold: () => void; children: React.ReactNode; quiet?: boolean }) {
+function TypeGroup({ title, list, folded, onFold, children, quiet, compact }: { title: string; list: Pkg[]; folded: boolean; onFold: () => void; children: React.ReactNode; quiet?: boolean; compact?: boolean }) {
   const prices = list.map(p => Number(p.basePrice)).filter(n => n > 0);
   const cur = list[0]?.currency;
   const range = !prices.length ? "" : Math.min(...prices) === Math.max(...prices) ? formatCurrency(prices[0], cur) : `${formatCurrency(Math.min(...prices), cur)} to ${formatCurrency(Math.max(...prices), cur)}`;
@@ -402,7 +402,7 @@ function TypeGroup({ title, list, folded, onFold, children, quiet }: { title: st
           <ChevronDown aria-hidden className={cn("w-[18px] h-[18px] text-[#6B6680] transition-transform duration-200 motion-reduce:transition-none", !folded && "rotate-180")} />
         </button>
       </h2>
-      {!folded && <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-start sp-pane-in mt-1">{children}</div>}
+      {!folded && <div className={cn("grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sp-pane-in mt-1", compact && "items-start")}>{children}</div>}
     </section>
   );
 }
@@ -531,8 +531,25 @@ function PackagesPageInner() {
         {isExtras ? <MainButton icon={Plus} onClick={() => setExtraDraft(draftOf())}>New extra</MainButton> : <MainButton icon={Plus} onClick={openNew}>New package</MainButton>}
       </PageHeader>
 
-      <TabBar label="Packages and extras" value={tab} onChange={t => { setTab(t); setQ(""); }}
-        tabs={[{ id: "packages", label: "Packages", count: packages.length }, { id: "extras", label: "Extras", count: extras.length }]} />
+      {/* Packages / Extras on the left; how the packages are shown, on the right of the same line. */}
+      <div className="flex items-start gap-2">
+        <div className="flex-1 min-w-0">
+          <TabBar label="Packages and extras" value={tab} onChange={t => { setTab(t); setQ(""); }}
+            tabs={[{ id: "packages", label: "Packages", count: packages.length }, { id: "extras", label: "Extras", count: extras.length }]} />
+        </div>
+        {!isExtras && packages.length > 0 && (
+          <div className="flex gap-2 flex-shrink-0">
+            <button type="button" onClick={flipCompact} aria-pressed={compact} title={compact ? "Show every detail on the cards" : "Show only name and price; press a card for the rest"}
+              className={cn("h-10 px-3.5 rounded-full text-[13.5px] font-semibold inline-flex items-center gap-1.5 transition-colors", compact ? "bg-[#EEE8FD] text-[#4B32B8]" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>
+              <Rows3 className="w-4 h-4" aria-hidden /><span className="max-sm:sr-only">Short view</span>
+            </button>
+            {packages.some(p => p.isActive) && (
+              <button type="button" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}
+                className={cn("h-10 px-3.5 rounded-full text-[13.5px] font-semibold transition-colors", picking ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>{picking ? "Done" : "Select"}</button>
+            )}
+          </div>
+        )}
+      </div>
 
       {isExtras ? (
         q && extras.length > 0 && shownExtras.length === 0
@@ -547,25 +564,15 @@ function PackagesPageInner() {
         <EmptyState icon={Search} title={`No packages match "${q}"`} text="Try another name." />
       ) : (
         <div className={picking ? "pb-24" : ""}>
-          <div className="flex items-start gap-2">
-            <div className="flex-1 min-w-0"><Chips label="Program type" value={type} onChange={setType} options={chips} /></div>
-            <button type="button" onClick={flipCompact} aria-pressed={compact} title={compact ? "Show every detail on the cards" : "Show only name and price; press a card for the rest"}
-              className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 inline-flex items-center gap-1.5 transition-colors", compact ? "bg-[#EEE8FD] text-[#4B32B8]" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>
-              <Rows3 className="w-4 h-4" aria-hidden /><span className="max-sm:sr-only">Short view</span>
-            </button>
-            {packages.some(p => p.isActive) && (
-              <button type="button" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}
-                className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 transition-colors", picking ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>{picking ? "Done" : "Select"}</button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
+          <Chips label="Program type" value={type} onChange={setType} options={chips} wrap />
+          <div className={cn("grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4", compact && "items-start")}>
             {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy}
               picking={picking} picked={picked.has(p.id)} onPick={() => setPicked(s => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />)}
           </div>
           {groups.length === 0 && hidden.length === 0 && <EmptyState icon={Package} title="No packages of this type" text="Pick another type, or make a new package." />}
           {hidden.length > 0 && !picking && (
             <div className="mt-6">
-              <TypeGroup title="Not offered" list={hidden} folded={!q && folded.has("\u0000hidden")} onFold={() => fold("\u0000hidden")} quiet>
+              <TypeGroup title="Not offered" compact={compact} list={hidden} folded={!q && folded.has("\u0000hidden")} onFold={() => fold("\u0000hidden")} quiet>
                 {hidden.map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} picking={false} picked={false} onPick={() => {}} />)}
               </TypeGroup>
             </div>

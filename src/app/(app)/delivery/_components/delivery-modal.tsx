@@ -8,7 +8,7 @@ import {
   ChevronDown, ChevronUp, AlertTriangle, ChevronLeft, ChevronRight, Folder, Cloud, Lock, Send, Wallet, MessageCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import { Field, FormGroup, inputCls } from "@/components/ui/form-kit";
@@ -370,6 +370,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   /** Editing → Ready → Sent → Done, saved the moment it is tapped. */
   async function saveStage(next: string) {
     if (next === status || stageSaving) return;
+    // Editing and delivery come after the program. On a program whose date has not come it is most likely a slip.
+    const first = booking!.eventDate?.slice(0, 10);
+    if (first && first > localDateStr() && !(await askConfirm({
+      title: "This program hasn't happened yet", message: `Its date is ${fmtDate(first)}. Mark it ${STAGES.find(x => x.value === next)?.label ?? next} anyway? It will not move by itself after that.`, confirmLabel: "Mark anyway",
+    }))) return;
     const before = status;
     setStatus(next); setStageSaving(true);
     try {

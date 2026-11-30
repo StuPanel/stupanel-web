@@ -8,7 +8,7 @@
  */
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown } from "lucide-react";
+import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown, Rows3 } from "lucide-react";
 import { CARD_SHADOW, Chips, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { askConfirm, notify } from "@/components/feedback";
@@ -324,17 +324,18 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
 const NO_TYPE = "No type";
 const durationOf = (pkg: Pkg) => pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hours` : null;
 
-function PackageCard({ pkg, open, onOpen, onEdit, onDelete, onToggle, onCopy, picking, picked, onPick }: {
-  pkg: Pkg; open: boolean; onOpen: () => void; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
+function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, onCopy, picking, picked, onPick }: {
+  pkg: Pkg; /** Short view: details stay folded until the card is pressed */ compact: boolean; open: boolean; onOpen: () => void; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
   /** Choosing several to hide at once */ picking: boolean; picked: boolean; onPick: () => void;
 }) {
   const lines = summaryLines(pkg);
   const meta = [durationOf(pkg), pkg.deliveryDays ? `delivery in ${pkg.deliveryDays} days` : null].filter(Boolean).join(" · ");
-  const show = open && !picking;
+  // Full view: everything shows, and pressing the card opens it for editing (as it always did).
+  const show = !picking && (!compact || open);
   return (
-    <div className={cn("bg-white rounded-[20px] flex flex-col overflow-hidden transition-[transform,box-shadow] duration-200", CARD_SHADOW, !pkg.isActive && "opacity-70", show ? "ring-2 ring-[#7D5CEF]/60" : "hover:-translate-y-0.5", picked && "ring-2 ring-[#7D5CEF]")}>
+    <div className={cn("bg-white rounded-[20px] flex flex-col overflow-hidden transition-[transform,box-shadow] duration-200", CARD_SHADOW, !pkg.isActive && "opacity-70", show && compact ? "ring-2 ring-[#7D5CEF]/60" : "hover:-translate-y-0.5", picked && "ring-2 ring-[#7D5CEF]")}>
       {/* The card as before, without the long details: press it and they open under the price. */}
-      <button type="button" onClick={picking ? onPick : onOpen} aria-expanded={picking ? undefined : open} aria-pressed={picking ? picked : undefined}
+      <button type="button" onClick={picking ? onPick : compact ? onOpen : () => onEdit(pkg)} aria-expanded={picking || !compact ? undefined : open} aria-pressed={picking ? picked : undefined}
         className="text-left p-5 flex flex-col items-stretch focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B3FD0]/50">
         <span className="flex items-start gap-3">
           {picking
@@ -348,7 +349,7 @@ function PackageCard({ pkg, open, onOpen, onEdit, onDelete, onToggle, onCopy, pi
               {pkg.isSample && <span title="A ready-made package from StuPanel. Check the price and save it to make it yours." className="font-bold text-[#8A5A00] bg-[#FFF4D6] px-1.5 py-0.5 rounded-full">Sample — check the price</span>}
             </span>
           </span>
-          {!picking && <ChevronDown aria-hidden className={cn("w-5 h-5 text-[#6B6680] flex-shrink-0 mt-2.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />}
+          {!picking && compact && <ChevronDown aria-hidden className={cn("w-5 h-5 text-[#6B6680] flex-shrink-0 mt-2.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />}
         </span>
         <span className="mt-4 block text-[26px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-none">
           {formatCurrency(Number(pkg.basePrice), pkg.currency)}
@@ -437,6 +438,9 @@ function PackagesPageInner() {
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [hiding, setHiding] = useState(false);
+  /** Short view: cards show name and price only and open when pressed. Remembered on this device. Off from the start. */
+  const [compact, setCompact] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("sp.pkgShort") === "1"; } catch { return false; } });
+  const flipCompact = () => setCompact(c => { try { localStorage.setItem("sp.pkgShort", c ? "0" : "1"); } catch { /* private mode */ } setOpenId(null); return !c; });
 
   const fetchPackages = useCallback(async () => {
     try {
@@ -545,20 +549,24 @@ function PackagesPageInner() {
         <div className={picking ? "pb-24" : ""}>
           <div className="flex items-start gap-2">
             <div className="flex-1 min-w-0"><Chips label="Program type" value={type} onChange={setType} options={chips} /></div>
+            <button type="button" onClick={flipCompact} aria-pressed={compact} title={compact ? "Show every detail on the cards" : "Show only name and price; press a card for the rest"}
+              className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 inline-flex items-center gap-1.5 transition-colors", compact ? "bg-[#EEE8FD] text-[#4B32B8]" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>
+              <Rows3 className="w-4 h-4" aria-hidden /><span className="max-sm:sr-only">Short view</span>
+            </button>
             {packages.some(p => p.isActive) && (
               <button type="button" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}
                 className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 transition-colors", picking ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>{picking ? "Done" : "Select"}</button>
             )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
-            {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy}
+            {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy}
               picking={picking} picked={picked.has(p.id)} onPick={() => setPicked(s => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />)}
           </div>
           {groups.length === 0 && hidden.length === 0 && <EmptyState icon={Package} title="No packages of this type" text="Pick another type, or make a new package." />}
           {hidden.length > 0 && !picking && (
             <div className="mt-6">
               <TypeGroup title="Not offered" list={hidden} folded={!q && folded.has("\u0000hidden")} onFold={() => fold("\u0000hidden")} quiet>
-                {hidden.map(p => <PackageCard key={p.id} pkg={p} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} picking={false} picked={false} onPick={() => {}} />)}
+                {hidden.map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} picking={false} picked={false} onPick={() => {}} />)}
               </TypeGroup>
             </div>
           )}

@@ -5,6 +5,7 @@
  * Left: what it is + quick actions, where it stands (status), and the money at a glance.
  * Right: what to do next, then tabs — Overview, Money, Team, Editing, Delivery, Documents.
  */
+import { askStatusEmail, emailAsks } from "@/lib/ask-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
@@ -193,16 +194,19 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     if (s === b!.status || statusBusy) return;
     const label = STATUS_CFG[s]?.label ?? s;
     // Settings → Programs → "Ask before confirming".
-    if (s === "confirmed" && askBeforeConfirm && !(await askConfirm({
+    if (s === "confirmed" && askBeforeConfirm && !(await emailAsks("sendBookingConfirmation", b!.client?.email ?? null)) && !(await askConfirm({
       title: "Mark this program Confirmed?", message: "The client is told their program is confirmed, if that email is on in Settings → Notifications.", confirmLabel: "Mark confirmed",
     }))) return;
     // Work that comes after the program, on a program that hasn't happened yet — most likely a slip.
     if (tooEarly(s) && !(await askConfirm({
       title: "This program hasn't happened yet", message: `Its date is ${fmtDate(firstDate)}. Mark it ${label} anyway? It will not move by itself after that.`, confirmLabel: `Mark ${label}`,
     }))) return;
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askStatusEmail(b!.status, s, b!.client, `Mark ${label}`);
+    if (q === null) return;
     setStatusBusy(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: s }) });
+      const r = await apiFetch(`${API}/bookings/${id}/status${q}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: s }) });
       if (r.ok) {
         // The program may move one more step by itself (Delivered and fully paid → Completed): say where it ended.
         const saved = await r.json().catch(() => null);

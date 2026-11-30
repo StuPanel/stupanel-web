@@ -1,5 +1,6 @@
 "use client";
 
+import { askEmail } from "@/lib/ask-email";
 import { sideLabel } from "@/lib/coverage-side";
 import { apiFetch } from "@/lib/api";
 
@@ -52,7 +53,7 @@ const STATUS: Record<string, { label: string; badge: string; dot: string; icon: 
 
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-interface Client { id: string; firstName: string; lastName?: string; phone?: string; }
+interface Client { id: string; firstName: string; lastName?: string; phone?: string; email?: string | null; }
 type QuoteItem = QLine;
 interface ViewLog { id: string; viewedAt: string; ipAddress?: string; deviceType?: string; browser?: string; action?: string; }
 interface Quote {
@@ -94,8 +95,11 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
   const publicUrl = `${SITE}/q/${q.publicToken}`;
 
   async function sendQuote() {
+    // Settings → Notifications → "Ask before emailing a client".
+    const n = await askEmail("sendQuoteEmail", { to: q.client?.email, name: [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || null, only: "Mark as sent only", both: "Mark as sent and email" });
+    if (n === null) return;
     setSending(true);
-    await apiFetch(`${API}/quotes/${q.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" } });
+    await apiFetch(`${API}/quotes/${q.id}/send${n}`, { method: "POST", headers: { "Content-Type": "application/json" } });
     setSending(false); onRefresh();
     setDetail(d => d ? { ...d, status: "sent", sentAt: new Date().toISOString() } : d);
   }
@@ -501,7 +505,9 @@ function QuotesPageInner() {
   useEffect(() => { load(); }, [load]);
 
   async function sendQuote(q: Quote) {
-    await apiFetch(`${API}/quotes/${q.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" } });
+    const n = await askEmail("sendQuoteEmail", { to: q.client?.email, name: [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || null, only: "Mark as sent only", both: "Mark as sent and email" });
+    if (n === null) return;
+    await apiFetch(`${API}/quotes/${q.id}/send${n}`, { method: "POST", headers: { "Content-Type": "application/json" } });
     load();
   }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { askEmail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -295,9 +296,12 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
     if (!amt || amt <= 0) { setError("Enter a valid amount."); jumpToField("amount"); return; }
     if (amt > balance) { setError(`That's more than what's still due (${formatCurrency(balance, inv.currency)}).`); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money went into."); jumpToField("wallet"); return; }
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askEmail("sendPaymentReceipt", { to: inv.client.email, name: [inv.client.firstName, inv.client.lastName].filter(Boolean).join(" ") || null, what: "Save" });
+    if (q === null) return;
     setSaving(true); setError("");
     try {
-      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/payments`, {
+      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/payments${q}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: amt, paymentMethod: method,

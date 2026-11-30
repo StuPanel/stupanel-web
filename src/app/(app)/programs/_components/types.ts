@@ -3,6 +3,7 @@ export interface Client {
   firstName: string;
   lastName?: string;
   phone?: string;
+  email?: string | null;
   facebookProfile?: string;
   address?: string;
   referralSource?: string;
@@ -171,7 +172,7 @@ export interface Booking {
   rawFilesInfo?: { pcName?: string; folderPath?: string; driveLink?: string; notes?: string };
   eventDays: EventDay[];
   costEntries: CostEntry[];
-  client: { id: string; firstName: string; lastName?: string; phone?: string };
+  client: { id: string; firstName: string; lastName?: string; phone?: string; email?: string | null };
   program?: { id: string; name: string };
   team: { userId: string; roleInBooking?: string; agreedRate?: number; agreedNote?: string }[];
   payments: { id: string; amount: number; paymentStatus?: string }[];

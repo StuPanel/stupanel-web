@@ -9,6 +9,7 @@
  * Saves the same booking fields as before; the team bill is written to costEntries
  * (with itemised lines), so profile / salary / reports / profit all stay in sync.
  */
+import { askEmail } from "@/lib/ask-email";
 import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -949,6 +950,16 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         if (!go) { jumpToField(`pay-${zero[0].id}`); return; }
       }
     }
+    // A new program is Confirmed: the client gets the confirmation (and the advance receipt).
+    // Settings → Notifications → "Ask before emailing a client".
+    let quiet: "" | "?notify=0" = "";
+    if (!isEdit) {
+      const to = client ? client.email : newClient.email.trim() || null;
+      const name = client ? [client.firstName, client.lastName].filter(Boolean).join(" ") : [newClient.firstName, newClient.lastName].filter(Boolean).join(" ");
+      const q = await askEmail(advance > 0 ? ["sendBookingConfirmation", "sendPaymentReceipt"] : "sendBookingConfirmation", { to, name: name || null, what: "Save" });
+      if (q === null) return;
+      quiet = q;
+    }
     setSaving(true);
     try {
       let clientId = client?.id;
@@ -972,7 +983,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         ...(billLocked ? {} : { costEntries: bill.entries.filter(e => e.memberName || e.totalBill), ...(unlocked ? { unlockBill: true } : {}) }),
         ...(isEdit ? {} : { status: "confirmed" }),
       };
-      const url = isEdit ? `${API}/bookings/${initialBooking!.id}` : `${API}/bookings`;
+      const url = isEdit ? `${API}/bookings/${initialBooking!.id}` : `${API}/bookings${quiet}`;
       const r = await apiFetch(url, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the program."); return; }

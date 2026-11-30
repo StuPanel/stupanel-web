@@ -1,5 +1,6 @@
 "use client";
 
+import { askEmail } from "@/lib/ask-email";
 import { useCallback, useEffect, useState } from "react";
 import { Copy, ExternalLink, FileText, History, Loader2, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -68,7 +69,11 @@ export function InvoiceCard({ bookingId, version }: { bookingId: string; version
     if (!inv) return;
     const url = `${window.location.origin}/inv/${inv.publicToken}`;
     try { await navigator.clipboard.writeText(url); notify("Client link copied"); } catch { window.prompt("Copy this link", url); }
-    if (!inv.sentAt) apiFetch(`${API}/studio-invoices/${inv.id}/send`, { method: "PATCH" }).then(() => load()).catch(() => {});
+    if (inv.sentAt) return;
+    // Marking it sent emails the invoice (Settings → Notifications → "Ask before emailing a client").
+    const q = await askEmail("sendInvoiceEmail", { only: "Don't email", both: "Email the invoice" });
+    if (q === null) return;
+    apiFetch(`${API}/studio-invoices/${inv.id}/send${q}`, { method: "PATCH" }).then(() => load()).catch(() => {});
   }
 
   if (inv === undefined) {

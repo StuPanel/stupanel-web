@@ -16,7 +16,7 @@ export interface Booking {
   deliveryDate?: string;
   driveFolderUrl?: string;
   driveDeliveredAt?: string;
-  client: { id: string; firstName: string; lastName?: string; phone?: string };
+  client: { id: string; firstName: string; lastName?: string; phone?: string; email?: string | null };
 }
 
 export interface R2File {

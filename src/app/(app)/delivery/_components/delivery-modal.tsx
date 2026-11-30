@@ -1,5 +1,6 @@
 "use client";
 
+import { askStatusEmail } from "@/lib/ask-email";
 import { useState, useEffect, useRef } from "react";
 import {
   X, Loader2, Link2, Check, ExternalLink, Copy,
@@ -375,12 +376,15 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (first && first > localDateStr() && !(await askConfirm({
       title: "This program hasn't happened yet", message: `Its date is ${fmtDate(first)}. Mark it ${STAGES.find(x => x.value === next)?.label ?? next} anyway? It will not move by itself after that.`, confirmLabel: "Mark anyway",
     }))) return;
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askStatusEmail(status, next, booking!.client, `Mark ${STAGES.find(x => x.value === next)?.label ?? next}`);
+    if (q === null) return;
     const before = status;
     setStatus(next); setStageSaving(true);
     try {
       const validLinks = links.filter(l => l.url.trim());
       const sent = next === "delivered" || next === "completed";
-      const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery`, {
+      const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery${q}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note || undefined, deliveryDate: date || (sent ? new Date().toISOString().slice(0, 10) : undefined), status: next }),
       });

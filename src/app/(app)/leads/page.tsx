@@ -62,11 +62,11 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
         <span className="flex-1" />
         {lead.phone && (
           <a href={`tel:${lead.phone}`} onClick={e => e.stopPropagation()} aria-label={`Call ${lead.name}`}
-            className="w-7 h-7 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-3.5 h-3.5" /></a>
+            className="w-9 h-9 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4" /></a>
         )}
         {wa && (
           <a href={wa} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} aria-label={`WhatsApp ${lead.name}`}
-            className="w-7 h-7 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-3.5 h-3.5" /></a>
+            className="w-9 h-9 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4" /></a>
         )}
       </div>
       {lead.lastContactAt

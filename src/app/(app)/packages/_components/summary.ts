@@ -43,7 +43,7 @@ export function summaryLines(p: Partial<Pkg>): string[] {
     lines.push(`${s.count} ${level}${roleLabel(s.role)}${s.count > 1 ? "s" : ""}`);
   });
   if (p.durationUnit === "days" && p.durationDays) lines.push(`${p.durationDays} day${p.durationDays > 1 ? "s" : ""} coverage`);
-  else if (p.durationHours) lines.push(`${p.durationHours} hours coverage`);
+  else if (p.durationHours) lines.push(`${p.durationHours} hour${p.durationHours > 1 ? "s" : ""} coverage`);
   if (p.photoEditCount) lines.push(`${p.photoEditCount} edited photo${p.photoEditCount > 1 ? "s" : ""}`);
   if (p.trailerCount || p.fullVideoCount) {
     lines.push([

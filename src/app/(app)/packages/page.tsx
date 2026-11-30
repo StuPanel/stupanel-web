@@ -8,8 +8,8 @@
  */
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus } from "lucide-react";
-import { CARD_SHADOW, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
+import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown, Rows3 } from "lucide-react";
+import { CARD_SHADOW, Chips, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { askConfirm, notify } from "@/components/feedback";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -320,58 +320,90 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   );
 }
 
-// ─── Package Card ─────────────────────────────────────────────────────────────
-function PackageCard({ pkg, onEdit, onDelete, onToggle, onCopy }: {
-  pkg: Pkg; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
+// ─── One package: a card that opens ─────────────────────────────────────
+const NO_TYPE = "No type";
+const durationOf = (pkg: Pkg) => pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hours` : null;
+
+function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, onCopy, picking, picked, onPick }: {
+  pkg: Pkg; /** Short view: details stay folded until the card is pressed */ compact: boolean; open: boolean; onOpen: () => void; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
+  /** Choosing several to hide at once */ picking: boolean; picked: boolean; onPick: () => void;
 }) {
   const lines = summaryLines(pkg);
-  const duration = pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hours` : null;
+  const meta = [durationOf(pkg), pkg.deliveryDays ? `delivery in ${pkg.deliveryDays} days` : null].filter(Boolean).join(" · ");
+  // Full view: everything shows, and pressing the card opens it for editing (as it always did).
+  const show = !picking && (!compact || open);
   return (
-    <div className={cn("bg-white rounded-[20px] flex flex-col overflow-hidden transition-transform hover:-translate-y-0.5", CARD_SHADOW, !pkg.isActive && "opacity-60")}>
-      <button onClick={() => onEdit(pkg)} className="text-left p-5 flex-1 flex flex-col justify-start items-stretch">
-        <div className="flex items-start gap-3">
-          <Tile icon={Package} color="violet" size={40} />
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-bold text-[#17151F] truncate">{pkg.name}</p>
-            <p className="text-xs text-[#6B6680] mt-0.5 flex items-center gap-1.5 flex-wrap">
-              {pkg.category && <span>{pkg.category}</span>}
+    <div className={cn("bg-white rounded-[20px] flex flex-col overflow-hidden transition-[transform,box-shadow] duration-200", CARD_SHADOW, !pkg.isActive && "opacity-70", show && compact ? "ring-2 ring-[#7D5CEF]/60" : "hover:-translate-y-0.5", picked && "ring-2 ring-[#7D5CEF]")}>
+      {/* The card as before, without the long details: press it and they open under the price. */}
+      <button type="button" onClick={picking ? onPick : compact ? onOpen : () => onEdit(pkg)} aria-expanded={picking || !compact ? undefined : open} aria-pressed={picking ? picked : undefined}
+        className="text-left p-5 flex flex-col items-stretch focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B3FD0]/50">
+        <span className="flex items-start gap-3">
+          {picking
+            ? <span aria-hidden className={cn("w-10 h-10 rounded-[12px] flex items-center justify-center flex-shrink-0 transition-colors", picked ? "bg-[#7D5CEF] text-white" : "ring-2 ring-[#CFC9DE] bg-white")}>{picked && <Check className="w-5 h-5" strokeWidth={3} />}</span>
+            : <Tile icon={Package} color="violet" size={40} />}
+          <span className="flex-1 min-w-0">
+            <span className="block text-base font-bold text-[#17151F] truncate">{pkg.name}</span>
+            <span className="text-xs text-[#6B6680] mt-0.5 flex items-center gap-1.5 flex-wrap">
+              <span>{pkg.category || NO_TYPE}</span>
               {!pkg.isActive && <span className="font-bold text-[#6B6680] bg-[#EEEDF2] px-1.5 py-0.5 rounded-full">Hidden</span>}
               {pkg.isSample && <span title="A ready-made package from StuPanel. Check the price and save it to make it yours." className="font-bold text-[#8A5A00] bg-[#FFF4D6] px-1.5 py-0.5 rounded-full">Sample — check the price</span>}
-            </p>
-          </div>
-        </div>
-        <p className="mt-4 text-[26px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-none">
+            </span>
+          </span>
+          {!picking && compact && <ChevronDown aria-hidden className={cn("w-5 h-5 text-[#6B6680] flex-shrink-0 mt-2.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />}
+        </span>
+        <span className="mt-4 block text-[26px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-none">
           {formatCurrency(Number(pkg.basePrice), pkg.currency)}
           {pkg.priceIsNegotiable && <span className="ml-2 text-xs font-semibold text-[#6B6680] tracking-normal">negotiable</span>}
-        </p>
-        <p className="mt-1.5 text-xs text-[#6B6680]">
-          {[duration, pkg.deliveryDays ? `delivery in ${pkg.deliveryDays} days` : null].filter(Boolean).join(" · ") || " "}
-        </p>
-        {pkg.description && <p className="mt-3 text-sm text-[#4A4658] leading-relaxed line-clamp-2">{pkg.description}</p>}
-        {pkg.eventTypesIncluded && pkg.eventTypesIncluded.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-3">
-            {pkg.eventTypesIncluded.map(v => (
-              <span key={v} className="text-xs px-2 py-0.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] font-semibold">{dayLabel(v)}</span>
-            ))}
-          </div>
-        )}
-        {lines.length > 0 ? (
-          <ul className="mt-3 space-y-1.5">
-            {lines.map((line, i) => (
-              <li key={i} className="text-sm text-[#17151F] flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B] mt-0.5 flex-shrink-0" />{line}</li>
-            ))}
-          </ul>
-        ) : pkg.deliverablesDescription ? <p className="mt-3 text-sm text-[#4A4658]">{pkg.deliverablesDescription}</p> : null}
+        </span>
+        <span className="mt-1.5 block text-xs text-[#6B6680]">{meta || "\u00a0"}</span>
       </button>
-      <div className="flex border-t border-[#EEEBF4] divide-x divide-[#EEEBF4]">
-        <button onClick={() => onEdit(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5"><Edit3 className="w-4 h-4" />Edit</button>
-        <button onClick={() => onToggle(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center gap-1.5">
-          {pkg.isActive ? <><EyeOff className="w-4 h-4" />Hide</> : <><Eye className="w-4 h-4" />Offer again</>}
-        </button>
-        <button onClick={() => onCopy(pkg)} aria-label={`Make a copy of ${pkg.name}`} title="Make a copy" className="w-14 h-11 text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
-        <button onClick={() => onDelete(pkg)} aria-label={`Delete ${pkg.name}`} className="w-14 h-11 text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+      <div className={cn("grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none", show ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!show}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="px-5 pb-4 -mt-1">
+            {pkg.description && <p className="text-sm text-[#4A4658] leading-relaxed">{pkg.description}</p>}
+            {pkg.eventTypesIncluded && pkg.eventTypesIncluded.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-3">
+                {pkg.eventTypesIncluded.map(v => <span key={v} className="text-xs px-2 py-0.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] font-semibold">{dayLabel(v)}</span>)}
+              </div>
+            )}
+            {lines.length > 0 ? (
+              <ul className="mt-3 space-y-1.5">
+                {lines.map((line, i) => <li key={i} className="text-sm text-[#17151F] flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B] mt-0.5 flex-shrink-0" />{line}</li>)}
+              </ul>
+            ) : pkg.deliverablesDescription ? <p className="mt-3 text-sm text-[#4A4658]">{pkg.deliverablesDescription}</p> : !pkg.description ? <p className="text-sm text-[#6B6680]">No details yet. Press Edit to add them.</p> : null}
+          </div>
+          <div className="flex border-t border-[#EEEBF4] divide-x divide-[#EEEBF4]">
+            <button type="button" onClick={() => onEdit(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5"><Edit3 className="w-4 h-4" />Edit</button>
+            <button type="button" onClick={() => onToggle(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center gap-1.5">
+              {pkg.isActive ? <><EyeOff className="w-4 h-4" />Hide</> : <><Eye className="w-4 h-4" />Offer again</>}
+            </button>
+            <button type="button" onClick={() => onCopy(pkg)} aria-label={`Make a copy of ${pkg.name}`} title="Make a copy" className="w-14 h-11 text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
+            <button type="button" onClick={() => onDelete(pkg)} aria-label={`Delete ${pkg.name}`} className="w-14 h-11 text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+          </div>
+        </div>
       </div>
     </div>
+  );
+}
+
+/** One program type's packages: a heading with the count and price range, then the rows. It folds. */
+function TypeGroup({ title, list, folded, onFold, children, quiet }: { title: string; list: Pkg[]; folded: boolean; onFold: () => void; children: React.ReactNode; quiet?: boolean }) {
+  const prices = list.map(p => Number(p.basePrice)).filter(n => n > 0);
+  const cur = list[0]?.currency;
+  const range = !prices.length ? "" : Math.min(...prices) === Math.max(...prices) ? formatCurrency(prices[0], cur) : `${formatCurrency(Math.min(...prices), cur)} to ${formatCurrency(Math.max(...prices), cur)}`;
+  return (
+    <section className="mb-4">
+      <h2 className="m-0">
+        <button type="button" onClick={onFold} aria-expanded={!folded} className="w-full min-h-[44px] px-1 flex items-center gap-2 text-left rounded-[12px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50">
+          <span className={cn("text-[15px] font-extrabold", quiet ? "text-[#6B6680]" : "text-[#17151F]")}>{title}</span>
+          <span className="text-[13px] font-semibold text-[#6B6680] tabular-nums">{list.length}</span>
+          <span className="flex-1" />
+          {range && <span className="text-[12.5px] text-[#6B6680] tabular-nums max-sm:hidden">{range}</span>}
+          <ChevronDown aria-hidden className={cn("w-[18px] h-[18px] text-[#6B6680] transition-transform duration-200 motion-reduce:transition-none", !folded && "rotate-180")} />
+        </button>
+      </h2>
+      {!folded && <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-start sp-pane-in mt-1">{children}</div>}
+    </section>
   );
 }
 
@@ -399,6 +431,16 @@ function PackagesPageInner() {
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Pkg | null>(null);
   const [readyOpen, setReadyOpen] = useState(false);
+  /** Which program type is shown ("" = all), the row that is open, folded groups, and the ones ticked to hide together. */
+  const [type, setType] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [folded, setFolded] = useState<Set<string>>(() => new Set(["\u0000hidden"]));
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [hiding, setHiding] = useState(false);
+  /** Short view: cards show name and price only and open when pressed. Remembered on this device. Off from the start. */
+  const [compact, setCompact] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("sp.pkgShort") === "1"; } catch { return false; } });
+  const flipCompact = () => setCompact(c => { try { localStorage.setItem("sp.pkgShort", c ? "0" : "1"); } catch { /* private mode */ } setOpenId(null); return !c; });
 
   const fetchPackages = useCallback(async () => {
     try {
@@ -441,7 +483,37 @@ function PackagesPageInner() {
     fetchPackages();
   }
 
-  const shown = useMemo(() => packages.filter(p => matches(q, p.name, p.category, p.description)), [packages, q]);
+  // A price typed as digits finds the package too ("25000").
+  const shown = useMemo(() => packages.filter(p => matches(q, p.name, p.category, p.description) || (/^[\d,.\s]+$/.test(q.trim()) && String(Math.round(Number(p.basePrice))).includes(q.replace(/[^\d]/g, "")))), [packages, q]);
+  /**
+   * Packages in order: the studio's program types as set in Settings, then any other type name, then "No type".
+   * Inside a type the cheapest comes first. Packages that are not offered sit apart at the bottom.
+   */
+  const { groups, hidden, chips } = useMemo(() => {
+    const key = (p: Pkg) => { const c = (p.category ?? "").trim(); const w = workTypes.find(x => x.name.toLowerCase() === c.toLowerCase()); return w ? w.name : c || NO_TYPE; };
+    const order = (name: string) => { const i = workTypes.findIndex(w => w.name === name); return name === NO_TYPE ? 1e6 : i < 0 ? 1e5 : i; };
+    const byPrice = (a: Pkg, b: Pkg) => Number(a.basePrice) - Number(b.basePrice) || a.name.localeCompare(b.name);
+    const live = shown.filter(p => p.isActive);
+    const names = [...new Set(live.map(key))].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+    const all = names.map(name => ({ name, list: live.filter(p => key(p) === name).sort(byPrice) }));
+    return {
+      groups: type ? all.filter(g => g.name === type) : all,
+      hidden: shown.filter(p => !p.isActive && (!type || key(p) === type)).sort(byPrice),
+      chips: [{ value: "", label: "All", count: live.length }, ...all.map(g => ({ value: g.name, label: g.name, count: g.list.length }))],
+    };
+  }, [shown, workTypes, type]);
+  const fold = (k: string) => setFolded(f => { const n = new Set(f); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
+  /** Hide every ticked package (they stay in the list under "Not offered" and can be offered again). */
+  async function hidePicked() {
+    setHiding(true);
+    const ids = [...picked];
+    const done = await Promise.all(ids.map(id => apiFetch(`${API}/packages/${id}/toggle`, { method: "PATCH" }).then(r => r.ok).catch(() => false)));
+    setHiding(false);
+    const ok = done.filter(Boolean).length;
+    notify(ok === ids.length ? `${ok} package${ok === 1 ? "" : "s"} hidden from programs and quotes` : `${ok} of ${ids.length} hidden. Please try the rest again.`, ok === ids.length ? undefined : { error: true });
+    stopPicking(); fetchPackages();
+  }
   const shownExtras = useMemo(() => extras.filter(x => matches(q, x.name, x.category, x.description)), [extras, q]);
   const openNew = () => { setEditTarget(null); setDrawer(true); };
   const isExtras = tab === "extras";
@@ -474,8 +546,37 @@ function PackagesPageInner() {
       ) : shown.length === 0 ? (
         <EmptyState icon={Search} title={`No packages match "${q}"`} text="Try another name." />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
-          {shown.map(p => <PackageCard key={p.id} pkg={p} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} />)}
+        <div className={picking ? "pb-24" : ""}>
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0"><Chips label="Program type" value={type} onChange={setType} options={chips} /></div>
+            <button type="button" onClick={flipCompact} aria-pressed={compact} title={compact ? "Show every detail on the cards" : "Show only name and price; press a card for the rest"}
+              className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 inline-flex items-center gap-1.5 transition-colors", compact ? "bg-[#EEE8FD] text-[#4B32B8]" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>
+              <Rows3 className="w-4 h-4" aria-hidden /><span className="max-sm:sr-only">Short view</span>
+            </button>
+            {packages.some(p => p.isActive) && (
+              <button type="button" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}
+                className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold flex-shrink-0 transition-colors", picking ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] ring-1 ring-[#E9E5F2] hover:bg-[#F7F5FB]")}>{picking ? "Done" : "Select"}</button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-start">
+            {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy}
+              picking={picking} picked={picked.has(p.id)} onPick={() => setPicked(s => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />)}
+          </div>
+          {groups.length === 0 && hidden.length === 0 && <EmptyState icon={Package} title="No packages of this type" text="Pick another type, or make a new package." />}
+          {hidden.length > 0 && !picking && (
+            <div className="mt-6">
+              <TypeGroup title="Not offered" list={hidden} folded={!q && folded.has("\u0000hidden")} onFold={() => fold("\u0000hidden")} quiet>
+                {hidden.map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} picking={false} picked={false} onPick={() => {}} />)}
+              </TypeGroup>
+            </div>
+          )}
+          {picking && (
+            <div role="toolbar" aria-label="Chosen packages" className="fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+84px)] lg:bottom-6 z-30 bg-[#17151F] text-white rounded-full pl-5 pr-1.5 py-1.5 flex items-center gap-3 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] animate-[sp-sheet-up_.22s_cubic-bezier(.2,.8,.2,1)_both]">
+              <span className="text-[13.5px] font-bold tabular-nums flex-1 sm:flex-none" aria-live="polite">{picked.size ? `${picked.size} chosen` : "Tap packages to choose"}</span>
+              <button type="button" onClick={stopPicking} className="h-11 px-3 rounded-full text-[13.5px] font-semibold text-white/80 hover:bg-white/10">Cancel</button>
+              <button type="button" onClick={hidePicked} disabled={!picked.size || hiding} className="h-11 px-5 rounded-full bg-white text-[#17151F] text-[13.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-40">{hiding ? <Loader2 className="w-4 h-4 animate-spin" /> : <EyeOff className="w-4 h-4" />}Hide</button>
+            </div>
+          )}
         </div>
       )}
 

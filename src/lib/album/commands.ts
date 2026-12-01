@@ -60,5 +60,5 @@ export function parseCommand(input: string): Command | null {
   return null;
 }
 
-/** Examples shown under the box. */
-export const COMMAND_EXAMPLES = ["এই পাতা সাদাকালো", "ছবিটা বড় করো", "অন্য লেআউট", "আর্চ ডিজাইন", "লেখা সরাও", "উল্টাও", "পাতা ৫", "লেখো: শুভ বিবাহ"];
+/** Examples shown under the box (Bangla typing still works too). */
+export const COMMAND_EXAMPLES = ["Page black and white", "Make the photo bigger", "Another layout", "Arch design", "Remove text", "Flip", "Page 5", "Write: Happy wedding"];

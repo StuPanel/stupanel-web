@@ -162,33 +162,33 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   /** A typed command (Bangla or English, fixed rules). Says what it did, or that it did not understand. */
   function runCommand(text: string) {
     const c = parseCommand(text);
-    if (!c || !spread) { notify("বুঝতে পারিনি। নিচের উদাহরণগুলোর মতো লিখুন।", { error: true }); return; }
+    if (!c || !spread) { notify("Didn’t get that. Try one of the examples below.", { error: true }); return; }
     const it = sel ? spread.items.find(i => i.id === sel) : null;
-    const needPhoto = () => { notify("আগে পাতায় একটা ছবি বাছুন।", { error: true }); };
+    const needPhoto = () => { notify("Click a photo on the page first.", { error: true }); };
     switch (c.do) {
       case "bw":
         if (c.scope === "photo" && it?.k === "img") editItem(it.id, { bw: c.on });
         else setSpread(s => ({ ...s, items: s.items.map(i => (i.k === "img" && !i.bg ? { ...i, bw: c.on } : i)) }));
-        notify(c.on ? "সাদাকালো করা হলো" : "রঙিন করা হলো"); break;
+        notify(c.on ? "Made black and white" : "Colour back"); break;
       case "scale": {
         if (!it) return needPhoto();
         const k = c.by, h = "h" in it ? it.h : 0;
         const patch = it.k === "text" ? { size: Math.round(it.size * k * 10) / 10, w: Math.round(it.w * k * 10) / 10, x: Math.round((it.x - (it.w * (k - 1)) / 2) * 10) / 10 }
           : { w: Math.round(it.w * k * 10) / 10, h: Math.round(h * k * 10) / 10, x: Math.round((it.x - (it.w * (k - 1)) / 2) * 10) / 10, y: Math.round((it.y - (h * (k - 1)) / 2) * 10) / 10 };
-        editItem(it.id, patch); notify(k > 1 ? "বড় করা হলো" : "ছোট করা হলো"); break;
+        editItem(it.id, patch); notify(k > 1 ? "Made bigger" : "Made smaller"); break;
       }
-      case "removeText": setSpread(s => ({ ...s, items: s.items.filter(i => i.k !== "text") })); setSel(null); notify("লেখা সরানো হলো"); break;
+      case "removeText": setSpread(s => ({ ...s, items: s.items.filter(i => i.k !== "text") })); setSel(null); notify("Text removed"); break;
       case "addPage": addPage(); break;
       case "removePage": removePage(); break;
-      case "layout": setSpread(s => relayout(s, s.look, nextVariant(s), byId, ctxBase, spare)); setSel(null); notify("অন্য লেআউট"); break;
-      case "look": setSpread(s => relayout(s, c.look, null, byId, ctxBase, spare)); setSel(null); notify(`ডিজাইন: ${lookOf(c.look).name}`); break;
-      case "go": if (c.page >= 1 && c.page <= spreads.length) { setCur(c.page - 1); setSel(null); } else notify(`এই অ্যালবামে ${spreads.length}টি পাতা।`, { error: true }); break;
+      case "layout": setSpread(s => relayout(s, s.look, nextVariant(s), byId, ctxBase, spare)); setSel(null); notify("Another layout"); break;
+      case "look": setSpread(s => relayout(s, c.look, null, byId, ctxBase, spare)); setSel(null); notify(`Design: ${lookOf(c.look).name}`); break;
+      case "go": if (c.page >= 1 && c.page <= spreads.length) { setCur(c.page - 1); setSel(null); } else notify(`This album has ${spreads.length} pages.`, { error: true }); break;
       case "next": setCur(x => Math.min(spreads.length - 1, x + 1)); break;
       case "prev": setCur(x => Math.max(0, x - 1)); break;
-      case "flip": setSpread(s => ({ ...s, items: s.items.map(i => ({ ...i, x: Math.round((100 - i.x - i.w) * 100) / 100 } as Item)) })); notify("ডান-বাম উল্টানো হলো"); break;
+      case "flip": setSpread(s => ({ ...s, items: s.items.map(i => ({ ...i, x: Math.round((100 - i.x - i.w) * 100) / 100 } as Item)) })); notify("Flipped left to right"); break;
       case "quote": {
         const q = spread.items.find(i => i.k === "text" && i.role === "quote");
-        if (!q || q.k !== "text") { notify("এই পাতায় কোনো কোট নেই।", { error: true }); return; }
+        if (!q || q.k !== "text") { notify("No quote on this page.", { error: true }); return; }
         editItem(q.id, { t: quoteAfter(q.t) }); break;
       }
       case "undo": undo(); break;
@@ -386,9 +386,9 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
           </div>
           <form onSubmit={e => { e.preventDefault(); runCommand(cmd); }} className="rounded-[18px] bg-white p-2 pl-4 flex items-center gap-2 shadow-[0_0_0_1px_rgba(40,28,96,.06)]">
             <label htmlFor="cmd" className="sr-only">Type a command</label>
-            <input id="cmd" value={cmd} onChange={e => setCmd(e.target.value)} placeholder="লিখে বলুন, যেমন: এই পাতা সাদাকালো"
+            <input id="cmd" value={cmd} onChange={e => setCmd(e.target.value)} placeholder="Type what to do, e.g. make this page black and white"
               className="flex-1 min-w-0 h-10 text-[15px] outline-none bg-transparent" style={{ fontFamily: "'Hind Siliguri','Plus Jakarta Sans',sans-serif" }} autoComplete="off" />
-            <button type="submit" disabled={!cmd.trim()} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold disabled:opacity-40">করো</button>
+            <button type="submit" disabled={!cmd.trim()} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold disabled:opacity-40">Do it</button>
           </form>
           <div className="-mt-1 flex gap-1.5 overflow-x-auto pb-1" aria-label="Command examples">
             {COMMAND_EXAMPLES.map(x => <button key={x} onClick={() => { setCmd(x); document.getElementById("cmd")?.focus(); }} className="flex-shrink-0 h-8 px-3 rounded-full bg-white/70 text-[12.5px] text-[#4A4658] hover:bg-white" style={{ fontFamily: "'Hind Siliguri',sans-serif" }}>{x}</button>)}

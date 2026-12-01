@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { StudioList } from "@/components/studio-list";
 import { NewPasswordStep } from "@/components/new-password-step";
 import { TwoStepStep, type TwoStepTicket } from "@/components/two-step";
-import { enterSession, isChoice, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
+import { enterSession, isChoice, ownPage, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
 
 function LoginForm() {
   const router = useRouter();
@@ -68,7 +68,7 @@ function LoginForm() {
     const role = localStorage.getItem("user_role");
     // Back to the page they asked for, when it is a page of their own panel.
     const from = searchParams.get("from");
-    const inside = !!from && from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login");
+    const inside = ownPage(from);
     if (role === "staff" || managerStartsInMember()) { router.replace(inside && from!.startsWith("/member/") ? from! : "/member/dashboard"); return; }
     router.replace(inside && !from!.startsWith("/member") ? from! : "/dashboard");
   }, [router, searchParams]);

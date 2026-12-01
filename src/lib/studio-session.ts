@@ -27,7 +27,8 @@ export function saveSession(d: Session) {
 }
 
 /** One of our own pages (never another site, never the login page). */
-const ownPage = (p?: string | null) => !!p && p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/login");
+/** "/\\other-site.com" is refused too: browsers read a backslash as a slash, so it would leave StuPanel. */
+export const ownPage = (p?: string | null) => !!p && /^\/(?![/\\])[^\\\u0000-\u001f]*$/.test(p) && !p.startsWith("/login");
 
 /** Google sign-in leaves the page: keep where to go after it (an invite link, or the page an email link opened). */
 export function rememberAfterLogin(path: string | null) {

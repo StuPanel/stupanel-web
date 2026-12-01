@@ -24,14 +24,13 @@ type Waiting = { id: string; type: string; title: string; body: string; href: st
 export type Home = {
   today: TodayProgram[];
   next: { id: string; name: string; date: string; days: number } | null;
-  week: { date: string; n: number }[];
+  days: { date: string; n: number }[];
   waiting: Waiting[]; waitingTotal: number;
   money: { monthIn: number; monthChange: number | null; due: number; dueClients: number; next30: number; next30Programs: number; teamOwed: number; teamMembers: number };
   pipeline: { key: string; label: string; count: number }[];
   activity: { id: string; kind: string; text: string; at: string; href?: string }[];
-  chart: { month: number; total: number; booked: number }[];
+  chart: { month: number; total: number }[];
   newLeads: number;
-  month?: { date: string; n: number }[];
   upcoming?: { id: string; name: string; date: string; client: string }[];
 };
 
@@ -89,17 +88,17 @@ export function DashboardHome({ preset }: { preset?: Home }) {
   const todayKey = ymd(today);
   const waiting = d ? (allWaiting ? d.waiting : d.waiting.slice(0, 5)) : [];
   const chartMax = Math.max(1, ...(d?.chart ?? []).map(m => m.total));
-  const dayMap = new Map([...(d?.month ?? []), ...(d?.week ?? [])].map(m => [m.date, m.n]));
-  const ribbon = Array.from({ length: 14 }, (_, i) => { const x = new Date(today); x.setDate(today.getDate() + i); return { dt: x, key: ymd(x), n: dayMap.get(ymd(x)) ?? 0 }; });
+  // The 14 days come from the server (the studio's own "today"); until then, this device's.
+  const ribbon = (d?.days?.length ? d.days : Array.from({ length: 14 }, (_, i) => { const x = new Date(today); x.setDate(today.getDate() + i); return { date: ymd(x), n: 0 }; }))
+    .map(r => ({ dt: new Date(`${r.date}T00:00:00`), key: r.date, n: r.n }));
+  const rise = (i: number): React.CSSProperties => ({ animationDelay: `${i * 90}ms` });
 
   return (
     <div className="relative">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-[#F4F3F8]" />
       <div className="relative z-[1] mx-auto max-w-[1160px] space-y-5">
 
         {/* 1 — Today */}
-        <section className="relative overflow-hidden rounded-[28px] text-white p-5 sm:p-8"
-          style={{ background: "radial-gradient(700px 380px at 88% -10%, rgba(140,108,255,.55), rgba(140,108,255,0) 65%), radial-gradient(520px 320px at 0% 110%, rgba(233,194,122,.16), rgba(233,194,122,0) 70%), linear-gradient(160deg, #1B1438 0%, #120E24 100%)" }}>
+        <section className="sp-hero sp-rise relative overflow-hidden rounded-[28px] text-white p-5 sm:p-8">
           <div className="flex flex-col lg:flex-row lg:items-start gap-5">
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-white/60">{today.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
@@ -115,8 +114,8 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Link href="/programs?new=1" className="h-11 px-5 rounded-full bg-white text-[#14102A] hover:bg-white/90 text-sm font-semibold inline-flex items-center gap-2 transition-colors"><Plus className="w-4 h-4" />New program</Link>
-              <Link href="/payments?new=1" className="h-11 px-4 rounded-full bg-white/10 hover:bg-white/[0.16] text-sm font-semibold inline-flex items-center gap-2 transition-colors"><CreditCard className="w-4 h-4" />Record payment</Link>
-              <Link href="/clients?new=1" aria-label="Add client" className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/[0.16] inline-flex items-center justify-center transition-colors"><UserPlus className="w-[18px] h-[18px]" /></Link>
+              <Link href="/payments" className="h-11 px-4 rounded-full bg-white/10 hover:bg-white/[0.16] text-sm font-semibold inline-flex items-center gap-2 transition-colors"><CreditCard className="w-4 h-4" />Record payment</Link>
+              <Link href="/clients" aria-label="Add client" className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/[0.16] inline-flex items-center justify-center transition-colors"><UserPlus className="w-[18px] h-[18px]" /></Link>
               <button onClick={toggle} aria-pressed={!show} aria-label={show ? "Hide amounts" : "Show amounts"} className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/[0.16] inline-flex items-center justify-center transition-colors">
                 {show ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
               </button>
@@ -130,8 +129,8 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                 <span className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><Camera className="w-5 h-5" /></span>
                 <p className="text-[15px] text-white/80">{d.next ? <>Next up: <Link href={`/programs/${d.next.id}`} className="font-semibold text-white hover:underline">{d.next.name}</Link>, in {plural(d.next.days, "day")}.</> : "No program booked yet."}</p>
               </div>
-            ) : d.today.map(p => (
-              <Link key={p.id} href={`/programs/${p.id}`} className="group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 sm:p-5 flex gap-4 transition-colors">
+            ) : d.today.map((p, i) => (
+              <Link key={p.id} href={`/programs/${p.id}`} style={{ animationDelay: `${180 + i * 110}ms` }} className="sp-rise group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 sm:p-5 flex gap-4 transition-colors">
                 <span className="flex-shrink-0 w-[72px]">
                   <span className="block text-[22px] font-semibold tracking-[-0.02em] leading-none tabular-nums">{(p.time || "All day").replace(/\s?[AP]M/, "")}</span>
                   <span className="block mt-1 text-[11.5px] font-medium text-white/55">{p.time ? (/PM/.test(p.time) ? "PM" : "AM") : ""}</span>
@@ -156,7 +155,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             <div className="flex items-center justify-between mb-3"><p className="text-[12.5px] font-medium text-white/55">Next 14 days</p><Link href="/calendar" className="text-[12.5px] font-semibold text-white/80 hover:text-white inline-flex items-center gap-1">Calendar<ArrowUpRight className="w-3.5 h-3.5" /></Link></div>
             <div className="grid grid-cols-7 lg:grid-cols-[repeat(14,minmax(0,1fr))] gap-1.5">
               {ribbon.map((r, i) => (
-                <Link key={r.key} href={`/calendar?date=${r.key}`} aria-label={`${r.dt.toDateString()}, ${plural(r.n, "program")}`}
+                <Link key={r.key} href="/calendar" aria-label={`${r.dt.toDateString()}, ${plural(r.n, "program")}`}
                   className={cn("rounded-[14px] py-2 text-center transition-colors", i === 0 ? "bg-white text-[#14102A]" : "hover:bg-white/[0.08]")}>
                   <span className={cn("block text-[10.5px] font-medium", i === 0 ? "text-[#5E5A72]" : "text-white/45")}>{DAYS[r.dt.getDay()]}</span>
                   <span className={cn("block text-[16px] font-semibold tabular-nums leading-snug", i !== 0 && !r.n && "text-white/55")}>{r.dt.getDate()}</span>
@@ -171,7 +170,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
 
         {/* 2 — Waiting on you · Money */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <section id="waiting" className={cn(CARD, "lg:col-span-7 p-5 sm:p-7 scroll-mt-24")}>
+          <section id="waiting" style={rise(1)} className={cn(CARD, "sp-rise lg:col-span-7 p-5 sm:p-7 scroll-mt-24")}>
             <Head title="Waiting on you" note={d ? (d.waitingTotal ? `${d.waitingTotal} open` : "") : ""} />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : d.waiting.length === 0 ? (
               <p className={cn("mt-4 text-[14.5px] flex items-center gap-2.5", SUB)}><Sparkles className="w-4 h-4 text-[#5B3FD0]" />All caught up. Payments to chase, edits to check and new leads will show here.</p>
@@ -202,7 +201,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             )}
           </section>
 
-          <section className={cn(CARD, "lg:col-span-5 p-5 sm:p-7")}>
+          <section style={rise(2)} className={cn(CARD, "sp-rise lg:col-span-5 p-5 sm:p-7")}>
             <Head title={`Received in ${MONTHS_FULL[today.getMonth()]}`} link={{ href: "/payments", label: "Payments" }} quiet />
             <div className="mt-2 flex items-end gap-3 flex-wrap">
               {!d ? <div className="sp-skel h-10 w-40 rounded-full" /> : <p className={cn("text-[38px] sm:text-[44px] font-semibold tracking-[-0.035em] leading-none tabular-nums", INK)}>{money(d.money.monthIn)}</p>}
@@ -213,18 +212,18 @@ export function DashboardHome({ preset }: { preset?: Home }) {
               )}
             </div>
             <div className="mt-6 flex items-end gap-[5px] sm:gap-2 h-20" role="img" aria-label="Money received each month this year">
-              {(d?.chart ?? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: 0, booked: 0 }))).map((m, i) => {
+              {(d?.chart ?? Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: 0 }))).map((m, i) => {
                 const cur = i === today.getMonth();
                 return (
                   <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1.5" title={`${MONTHS[i]}: ${show ? formatCurrency(m.total, "BDT") : "hidden"}`}>
-                    <span className={cn("w-full rounded-[5px]", !d ? "sp-skel" : cur ? "bg-[#5B3FD0]" : "bg-[#E7E3F6]")} style={{ height: `${d ? Math.max(5, (m.total / chartMax) * 100) : 30 + ((i * 37) % 50)}%` }} />
+                    <span className={cn("w-full rounded-[5px]", !d ? "sp-skel" : cn("sp-grow", cur ? "bg-[#5B3FD0]" : "bg-[#E7E3F6]"))} style={{ animationDelay: `${300 + i * 35}ms`, height: `${d ? Math.max(5, (m.total / chartMax) * 100) : 30 + ((i * 37) % 50)}%` }} />
                     <span className={cn("text-[10.5px]", cur ? "font-semibold text-[#5B3FD0]" : MUTE)}>{MONTHS[i][0]}</span>
                   </div>
                 );
               })}
             </div>
             <dl className="mt-5 divide-y divide-[#14102A]/[0.06] border-t border-[#14102A]/[0.06]">
-              <Line href="/payments?tab=due" label="Clients still owe" note={d ? plural(d.money.dueClients, "client") : ""} value={d ? money(d.money.due) : "–"} />
+              <Line href="/payments?view=due" label="Clients still owe" note={d ? plural(d.money.dueClients, "client") : ""} value={d ? money(d.money.due) : "–"} />
               <Line href="/calendar" label="Coming in 30 days" note={d ? plural(d.money.next30Programs, "program") : ""} value={d ? money(d.money.next30) : "–"} />
               <Line href="/team-pay" label="To pay your team" note={d ? (d.money.teamMembers ? plural(d.money.teamMembers, "member") : "nobody owed") : ""} value={d ? money(d.money.teamOwed) : "–"} />
             </dl>
@@ -232,14 +231,14 @@ export function DashboardHome({ preset }: { preset?: Home }) {
         </div>
 
         {/* 3 — Where every program stands */}
-        <section className={cn(CARD, "p-5 sm:p-7")}>
+        <section style={rise(3)} className={cn(CARD, "sp-rise p-5 sm:p-7")}>
           <Head title="Where your programs stand" link={{ href: "/programs", label: "All programs" }} />
           <ol className="mt-5 grid grid-cols-5 relative">
             <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-[9px] h-px bg-[#14102A]/10" />
             {(d?.pipeline ?? Array.from({ length: 5 }, (_, i) => ({ key: String(i), label: "", count: 0 }))).map(p => (
               <li key={p.key} className="relative text-center">
-                <Link href={`/programs?status=${p.key}`} className="group block rounded-[14px] pb-2 hover:bg-[#F6F5FA] transition-colors">
-                  <span className={cn("mx-auto block w-[19px] h-[19px] rounded-full border-[5px] bg-white", p.count ? "border-[#5B3FD0]" : "border-[#DAD7E6]")} />
+                <Link href="/programs" className="group block rounded-[14px] pb-2 hover:bg-[#F6F5FA] transition-colors">
+                  <span className={cn("relative mx-auto block w-[19px] h-[19px] rounded-full border-[5px] bg-white", p.count ? "border-[#5B3FD0]" : "border-[#DAD7E6]")} />
                   <span className={cn("mt-3 block text-[26px] sm:text-[32px] font-semibold tracking-[-0.03em] leading-none tabular-nums", p.count ? INK : MUTE)}>{d ? p.count : "–"}</span>
                   <span className={cn("mt-1.5 block text-[11px] sm:text-[13px] px-0.5", SUB)}>{p.label || " "}</span>
                 </Link>
@@ -250,7 +249,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
 
         {/* 4 — Coming up · Latest */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-          <section className={cn(CARD, "p-5 sm:p-7")}>
+          <section style={rise(4)} className={cn(CARD, "sp-rise p-5 sm:p-7")}>
             <Head title="Coming up" link={{ href: "/programs", label: "All" }} />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : !(d.upcoming ?? []).length ? <p className={cn("mt-4 text-[14px]", SUB)}>Nothing booked after today.</p> : (
               <ul className="mt-2 divide-y divide-[#14102A]/[0.06]">
@@ -267,7 +266,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
               </ul>
             )}
           </section>
-          <section className={cn(CARD, "p-5 sm:p-7")}>
+          <section style={rise(5)} className={cn(CARD, "sp-rise p-5 sm:p-7")}>
             <Head title="Latest" />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : d.activity.length === 0 ? <p className={cn("mt-4 text-[14px]", SUB)}>Payments, client picks, signed contracts and new leads will show here as they happen.</p> : (
               <ul className="mt-2 divide-y divide-[#14102A]/[0.06]">

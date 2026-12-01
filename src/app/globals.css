@@ -557,3 +557,13 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 @keyframes cal-in-right { from { transform: translateX(28%); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes cal-in-left { from { transform: translateX(-28%); opacity: .3; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { [class*="cal-in-"] { animation: none !important; } }
+
+/* Dashboard: the dark "today" card. Its glow follows the studio's backdrop (Settings → Appearance). */
+.sp-hero { --g1: rgba(244, 160, 92, .42); --g2: rgba(243, 160, 176, .2);
+  background: radial-gradient(700px 380px at 88% -10%, var(--g1), transparent 65%), radial-gradient(520px 320px at 0% 110%, var(--g2), transparent 70%), linear-gradient(160deg, #1B1438 0%, #120E24 100%); }
+html[data-backdrop="violet"] .sp-hero, html[data-backdrop="plain"] .sp-hero { --g1: rgba(140, 108, 255, .55); --g2: rgba(233, 194, 122, .16); }
+html[data-backdrop="mehendi"] .sp-hero { --g1: rgba(110, 190, 120, .4); --g2: rgba(246, 211, 107, .18); }
+html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgba(157, 185, 232, .2); }
+@keyframes sp-grow { from { transform: scaleY(0) } to { transform: none } }
+.sp-grow { transform-origin: bottom; animation: sp-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .sp-grow { animation: none; } }

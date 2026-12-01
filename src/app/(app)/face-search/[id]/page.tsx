@@ -83,7 +83,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 
   const st = FACE_STATUS[g.status];
   const c = g.counts;
-  const foundPct = c.guests ? Math.round((c.found / c.guests) * 100) : 0;
+  // Guests who searched with a selfie (older servers: all guests).
+  const searched = c.searched ?? c.guests;
+  const foundPct = searched ? Math.round((c.found / searched) * 100) : 0;
 
   return (
     <div>
@@ -146,8 +148,8 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
         <div className={cn("bg-white rounded-[20px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 mb-5 overflow-hidden", CARD_SHADOW)}>
           <Stat label="Photos ready" value={num(c.ready)} sub={c.waiting ? `${num(c.waiting)} being read` : c.failed ? `${num(c.failed)} could not be read` : `${num(c.faces)} faces found`} />
           <Stat label="No face found" value={num(c.noFace)} sub="Shown only as Highlights" />
-          <Stat label="Guests" value={num(c.guests)} sub="Searched with a selfie" />
-          <Stat label="Found their photos" value={num(c.found)} sub={c.guests ? `${foundPct}% of guests` : "No guests yet"} good={c.guests > 0} />
+          <Stat label="Guests" value={num(searched)} sub="Searched with a selfie" />
+          <Stat label="Found their photos" value={num(c.found)} sub={searched ? `${foundPct}% of guests` : "No guests yet"} good={searched > 0} />
           <Stat label="Credits used here" value={num(g.creditsUsed)} sub={g.creditsUsed > c.photos ? `${num(g.credits.total)} left · incl. removed` : `${num(g.credits.total)} left`} />
         </div>
       )}

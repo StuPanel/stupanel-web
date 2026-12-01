@@ -359,6 +359,11 @@
 .sg .art p{margin:0 0 22px;font-size:17px;line-height:1.9}
 .sg .stk{position:fixed;top:0;left:0;right:0;z-index:42;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px clamp(14px,3vw,28px);background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);transform:translateY(-110%);transition:transform .5s cubic-bezier(.2,.7,.2,1)}
 .sg .stk.on{transform:none}
+/* The bar that returns on scrolling up: full links on a computer, the menu button on a phone. */
+.sg .stk .snav{display:flex;align-items:center;gap:30px;flex:1 1 0;min-width:0}
+.sg .stk .snav.r{justify-content:flex-end}
+@media (min-width:861px){.sg .stk{padding-top:14px;padding-bottom:14px;padding-left:clamp(20px,5vw,72px);padding-right:clamp(20px,5vw,72px)}.sg .stk .mbtn2{display:none}.sg .stk .sname{flex:0 0 auto;text-align:center}}
+@media (max-width:860px){.sg .stk .snav:not(.r){display:none}.sg .stk .snav.r{flex:0 0 auto}}
 .sg .mbtn2{background:none;border:0;color:inherit;cursor:pointer;width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin-left:-8px}
 .sg .waf{position:fixed;right:18px;bottom:18px;z-index:44;width:56px;height:56px;border-radius:50%;background:#1FAF57;color:#fff!important;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(0,0,0,.28);transition:transform .35s cubic-bezier(.2,.7,.2,1)}
 .sg .waf:hover{transform:scale(1.08)}

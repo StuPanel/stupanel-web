@@ -21,7 +21,7 @@ import { CARD_SHADOW, Group, ListRow, PageHeader, Tile } from "@/components/ui/a
 type Period = "this_month" | "last_month" | "last_3_months" | "this_year" | "last_year";
 
 interface Stats {
-  totalPrograms: number; totalRevenue: number; pendingAmount: number; totalClients: number;
+  totalPrograms: number; totalRevenue: number; pendingAmount: number; totalClients: number; newClients?: number;
   changes: { programs: number | null; revenue: number | null; clients: number | null };
 }
 interface Booking {
@@ -46,6 +46,8 @@ function dayBox(d?: string) {
   };
 }
 
+/** Periods still running: compared with the same days of the period before. */
+const RUNNING: Period[] = ["this_month", "last_3_months", "this_year"];
 const PERIODS: { label: string; value: Period }[] = [
   { label: "This month", value: "this_month" },
   { label: "Last month", value: "last_month" },
@@ -122,7 +124,8 @@ export default function DashboardPage() {
     { label: "Programs", value: String(stats.totalPrograms), change: stats.changes.programs, icon: Camera, color: "deep", href: "/programs", amount: false },
     { label: "Money received", value: fmtFull(stats.totalRevenue), change: stats.changes.revenue, icon: Banknote, color: "green", href: "/payments", amount: true },
     { label: "Still due", value: fmtFull(stats.pendingAmount), change: undefined, icon: Clock, color: "red", href: "/payments", amount: true },
-    { label: "Clients", value: String(stats.totalClients), change: stats.changes.clients, icon: Users, color: "blue", href: "/clients", amount: false },
+    // The number is every client; the line under it says how many are new in the chosen period.
+    { label: "Clients", value: String(stats.totalClients), change: undefined, note: stats.newClients === undefined ? "All your clients" : stats.newClients > 0 ? `${stats.newClients} new in this period` : "None new in this period", icon: Users, color: "blue", href: "/clients", amount: false },
   ] : null;
 
   const chartMax = Math.max(...(chart ?? []).map(d => d.total), 1);
@@ -166,9 +169,9 @@ export default function DashboardPage() {
             ) : c.change !== undefined ? (
               <p className={cn("mt-2 text-xs font-semibold inline-flex items-center gap-1", c.change >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>
                 {c.change >= 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                {c.change > 0 ? "+" : ""}{c.change}% <span className="text-[#6B6680] font-medium">vs before</span>
+                {c.change > 0 ? "+" : ""}{c.change}% <span className="text-[#6B6680] font-medium">{RUNNING.includes(period) ? "vs same days before" : "vs before"}</span>
               </p>
-            ) : <p className="mt-2 text-xs text-[#6B6680]">Open programs and invoices</p>}
+            ) : <p className="mt-2 text-xs text-[#6B6680]">{"note" in c && c.note ? c.note : "Open programs and invoices"}</p>}
           </Link>
         ))}
       </div>

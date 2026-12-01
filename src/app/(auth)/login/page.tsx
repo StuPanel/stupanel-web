@@ -1,5 +1,6 @@
 "use client";
 
+import { setAccessTokenCookie } from "@/lib/auth-cookie";
 import { managerStartsInMember } from "@/components/layout/panel-switch";
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
@@ -61,9 +62,15 @@ function LoginForm() {
     const token = localStorage.getItem("access_token");
     if (!token || searchParams.get("from")?.startsWith("/invite/")) return;
     if (searchParams.get("from") === "/app-login") { router.replace("/app-login"); return; }
+    // Still signed in here, but the cookie the pages check is gone (it lasts 7 days): put it back,
+    // or going to the dashboard just bounces back to this form.
+    setAccessTokenCookie(token);
     const role = localStorage.getItem("user_role");
-    if (role === "staff" || managerStartsInMember()) { router.replace("/member/dashboard"); return; }
-    router.replace("/dashboard");
+    // Back to the page they asked for, when it is a page of their own panel.
+    const from = searchParams.get("from");
+    const inside = !!from && from.startsWith("/") && !from.startsWith("//") && !from.startsWith("/login");
+    if (role === "staff" || managerStartsInMember()) { router.replace(inside && from!.startsWith("/member/") ? from! : "/member/dashboard"); return; }
+    router.replace(inside && !from!.startsWith("/member") ? from! : "/dashboard");
   }, [router, searchParams]);
 
   async function handleSubmit(e: React.FormEvent) {

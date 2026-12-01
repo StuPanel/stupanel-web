@@ -124,6 +124,14 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   );
   if (!b) return <ProfileSkeleton label="Loading program" />;
 
+  // Money tab, straight at "Costs and profit" (waits for the tab to draw).
+  const seeSummary = () => {
+    setTab("money");
+    let n = 0;
+    const go = () => { const el = document.getElementById("program-summary"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); else if (n++ < 20) setTimeout(go, 50); };
+    setTimeout(go, 60);
+  };
+
   // ── Numbers ──
   const net = Number(b.grandTotal);
   const paid = Number(b.paidAmount);
@@ -454,8 +462,12 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
               <span className="text-[#6B6680]">{cancelled ? "Kept" : "Paid"} <span className="font-bold text-[#1F8A5B] tabular-nums">{formatCurrency(paid, b.currency)}</span></span>
               <span className="text-[#6B6680]">of <span className="font-bold text-[#17151F] tabular-nums">{formatCurrency(net, b.currency)}</span></span>
             </div>
+            {/* One press to the full sum: price, every cost, who was paid, profit. */}
+            <button type="button" onClick={seeSummary} className="mt-3 w-full h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-sm font-semibold inline-flex items-center justify-center gap-1.5">
+              See costs and profit<ChevronRight className="w-4 h-4" />
+            </button>
             {due > 0 && (
-              <button type="button" onClick={() => setPaymentOpen(true)} className="mt-4 w-full h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
+              <button type="button" onClick={() => setPaymentOpen(true)} className="mt-2 w-full h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
                 <Wallet className="w-4 h-4" />Record payment
               </button>
             )}
@@ -520,6 +532,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   )}
                 </Section>
               )}
+              <div id="program-summary" className="scroll-mt-24" />
               <Section title="Costs and profit" action={changeBtn}>
                 <div className={cn(card, "divide-y divide-[#EEEBF4]")}>
                   <MoneyLine l="Price" v={formatCurrency(Number(b.totalAmount), b.currency)} />

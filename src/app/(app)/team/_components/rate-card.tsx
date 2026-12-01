@@ -126,8 +126,10 @@ export function firstLine(roleId: string, defaultUnit: string): RateLine {
  * and the two boxes show the price for exactly that pair. Every pair keeps its own price;
  * all saved prices are listed underneath so nothing is hidden.
  */
-export function RateEditor({ roles, lines, onChange, workTypes, fallback, emptyText }: {
-  roles: RoleInfo[]; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[];
+/** `workTypes` = the types that are on (offered for a new price). `allTypes` = every type, so a price
+ *  written for a type that was later turned off still shows its name, not its code. */
+export function RateEditor({ roles, lines, onChange, workTypes, allTypes, fallback, emptyText }: {
+  roles: RoleInfo[]; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[];
   /** Studio prices — shown as grey hints in empty boxes. */
   fallback?: SavedRate[];
   emptyText?: string;
@@ -135,7 +137,7 @@ export function RateEditor({ roles, lines, onChange, workTypes, fallback, emptyT
   if (!roles.length) return <p className="px-4 py-4 text-sm text-[#A29DB3]">{emptyText ?? "Pick what they do first — then set a price for each."}</p>;
   return (
     <div className="divide-y divide-[#EEEBF4]">
-      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} fallback={fallback} />)}
+      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} allTypes={allTypes} fallback={fallback} />)}
     </div>
   );
 }
@@ -144,8 +146,8 @@ type Sel = { unit: string; workType: string; label: string };
 const hasPrice = (l: RateLine) => l.rate.trim() !== "" || l.withSetup.trim() !== "";
 const fmtNum = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? `${currencySymbol().trim()}${n.toLocaleString("en-US")}` : ""; };
 
-function RoleRates({ role: r, lines, onChange, workTypes, fallback }: {
-  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; fallback?: SavedRate[];
+function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: {
+  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[]; fallback?: SavedRate[];
 }) {
   const Icon = r.icon;
   const editor = isEditorRole(r.id);
@@ -157,7 +159,13 @@ function RoleRates({ role: r, lines, onChange, workTypes, fallback }: {
   const setSel = (next: Sel | ((s: Sel) => Sel)) => setPicked(typeof next === "function" ? next(sel) : next);
   const matches = (l: RateLine, s: Sel) => l.unit === s.unit && l.workType === s.workType && (s.unit !== "custom" || l.label === s.label);
   const current = mine.find(l => matches(l, sel));
-  const typeName = (id: string) => (id ? workTypes.find(w => w.id === id)?.name ?? id : "All programs");
+  // A type that is off keeps its name and says so; one that was deleted says that.
+  const typeName = (id: string) => {
+    if (!id) return "All programs";
+    const on = workTypes.find(w => w.id === id); if (on) return on.name;
+    const off = allTypes?.find(w => w.id === id);
+    return off ? `${off.name} (turned off)` : "Deleted program type";
+  };
 
   /** Write a price for the pair that is picked now (makes the line the first time). */
   function setPrice(p: Partial<Pick<RateLine, "rate" | "withSetup">>) {
@@ -197,7 +205,7 @@ function RoleRates({ role: r, lines, onChange, workTypes, fallback }: {
               className={cn(inputCls, "h-10 text-sm pr-7 cursor-pointer w-full bg-white", sel.workType && "bg-[#EEE8FD] text-[#5B3FD0] font-semibold")}>
               <option value="">All programs</option>
               {workTypes.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-              {sel.workType && !workTypes.some(w => w.id === sel.workType) && <option value={sel.workType}>{sel.workType}</option>}
+              {sel.workType && !workTypes.some(w => w.id === sel.workType) && <option value={sel.workType}>{typeName(sel.workType)}</option>}
             </select>
           </label>
         </div>

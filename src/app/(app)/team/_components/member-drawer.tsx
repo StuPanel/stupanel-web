@@ -106,6 +106,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
   const [userTouched, setUserTouched] = useState(false);
   const [defaultUnit, setDefaultUnit] = useState("per_program");
   const [workTypes, setWorkTypes] = useState<{ id: string; name: string }[]>([]);
+  const [allTypes, setAllTypes] = useState<{ id: string; name: string }[]>([]);
   const [studioRates, setStudioRates] = useState<SavedRate[]>([]);
   const [lines, setLines] = useState<RateLine[]>([]);
   const [setup, setSetup] = useState<SetupItem[]>([]);
@@ -145,7 +146,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
     apiFetch(`${API}/companies/settings`).then(r => r.ok ? r.json() : null)
       .then(d => {
         if (d?.teamPay?.mode) setDefaultUnit(d.teamPay.mode);
-        if (Array.isArray(d?.workTypes)) setWorkTypes(d.workTypes.filter((w: { active?: boolean }) => w.active !== false));
+        if (Array.isArray(d?.workTypes)) { setAllTypes(d.workTypes); setWorkTypes(d.workTypes.filter((w: { active?: boolean }) => w.active !== false)); }
         if (Array.isArray(d?.studioRates)) setStudioRates(d.studioRates);
       }).catch(() => {});
   }, [open]);
@@ -421,7 +422,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         <FormGroup title="Prices" note={form.memberRoles.length
           ? <>Pick <strong>what the price is for</strong> (shift, day, program…) and the <strong>program type</strong> — each pair keeps its own price. <strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay). Prices fill in by themselves when you put them on a program — you can still change them there.</>
           : undefined}>
-          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} fallback={studioRates} />
+          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} />
           {!form.memberRoles.length && (
             <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what they do</button></div>
           )}

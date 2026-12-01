@@ -47,6 +47,8 @@ export type StudioSettings = {
   numbering?: Record<"program" | "quote" | "receipt" | "agreement", { prefix: string; start: number }>;
   /** The studio's side menu (Settings → Menu); older servers: missing. */
   menu?: MenuChoice;
+  /** Settings → Studio setup: steps finished, and whether the guide is hidden (older servers: missing). */
+  setup?: { done: string[]; hidden: boolean };
 };
 type PatchStudio = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => Promise<boolean>;
 

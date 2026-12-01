@@ -7,11 +7,14 @@ import { Group, NumberField, Row, Switch, TextArea, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
 
 // ─── Programs ────────────────────────────────────────────────────────────────
+export function ShiftsPane() {
+  return <ShiftsGroup />;
+}
+
 export function BookingsPane() {
   const { data, patch } = useSettings();
   return (
     <>
-      <ShiftsGroup />
       <ProgramRulesGroup />
       <Group title="Cancellation" note="Clients can read it on each program in their portal. Leave empty to show nothing.">
         <Row id="defaultCancellationPolicy" label="Cancellation policy" stack>
@@ -109,8 +112,6 @@ export function NotificationsPane() {
           </Row>
         ))}
       </Group>
-      <EventRemindersGroup />
-      <PaymentRemindersGroup />
       <Group title="Emails to clients" note="Sent automatically to the client's email address, if they have one.">
         <Row id="n-askFirst" label="Ask before emailing a client" hint="When a change would email the client, you choose: Change only, or Change and email">
           <Switch label="Ask before emailing a client" on={prefs.client.askFirst} onChange={v => toggle("client", "askFirst", v)} />
@@ -122,6 +123,16 @@ export function NotificationsPane() {
         ))}
       </Group>
       <EmailLogGroup />
+    </>
+  );
+}
+
+// ─── Reminders: sent by themselves before and after programs ──────────────────
+export function RemindersPane() {
+  return (
+    <>
+      <EventRemindersGroup />
+      <PaymentRemindersGroup />
     </>
   );
 }

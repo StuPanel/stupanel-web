@@ -96,7 +96,7 @@ export function AccountMenu({ variant, side = "right", onNavigate }: {
     { label: "My profile", icon: User, color: "violet", href: isOwner ? "/settings?pane=profile" : "/account", show: true },
     { label: "Plan & billing", icon: Crown, color: "deep", href: "/billing", show: isOwner },
     { label: "Settings", icon: Settings, color: "ink", href: "/settings", show: isOwner || canOpen(user, "/settings") },
-    { label: "Appearance", icon: Palette, color: "orchid", href: "/settings?pane=appearance", show: isOwner },
+    { label: "Logo & look", icon: Palette, color: "orchid", href: "/settings?pane=branding", show: isOwner },
     { label: "My work & pay", icon: Camera, color: "blue", href: "/member/dashboard", show: user?.role === "manager" },
     { label: "Help & Support", icon: LifeBuoy, color: "teal", href: "/support", show: true },
   ];

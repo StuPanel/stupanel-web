@@ -9,19 +9,15 @@ import { StudioLogo } from "@/components/studio-logo";
 import { ImageCropModal } from "@/components/ui/image-crop";
 import { BRAND, safeLogo } from "@/lib/brand";
 import { LanguageGroup } from "./studio-setup";
+import { COUNTRIES } from "@/lib/countries";
 import { Group, Row, Select, TextArea, TextField, useSettings, useSynced } from "../_ui";
 
 const CURRENCIES = CURRENCY_OPTIONS;
 
-const TIMEZONES = [
-  { value: "Asia/Dhaka", label: "Dhaka (GMT+6)" },
-  { value: "Asia/Kolkata", label: "Kolkata (GMT+5:30)" },
-  { value: "Asia/Karachi", label: "Karachi (GMT+5)" },
-  { value: "Asia/Dubai", label: "Dubai (GMT+4)" },
-  { value: "Asia/Singapore", label: "Singapore (GMT+8)" },
-  { value: "Europe/London", label: "London (GMT+0)" },
-  { value: "America/New_York", label: "New York (GMT−5)" },
-];
+// Every starting country's time zone (lib/countries.ts), one line each.
+const TIMEZONES = [...new Map(COUNTRIES.map(c => [c.tz, { value: c.tz, label: c.tzLabel.replace(", ", " (") + ")" }])).values()];
+const withCurrent = (opts: { value: string; label: string }[], v?: string | null) =>
+  v && !opts.some(o => o.value === v) ? [{ value: v, label: v }, ...opts] : opts;
 
 // ─── General ──────────────────────────────────────────────────────────────────
 export function GeneralPane() {
@@ -44,12 +40,12 @@ export function GeneralPane() {
         <Row id="address" label="Address" stack><TextArea label="Address" rows={2} value={data.address ?? ""} onCommit={save("address")} placeholder="House, road, area…" /></Row>
         <Row id="city" label="City"><TextField label="City" value={data.city ?? ""} onCommit={save("city")} placeholder="City" /></Row>
         <Row id="state" label="State / Division" hint="Optional"><TextField label="State or division" value={data.state ?? ""} onCommit={save("state")} placeholder="State or region" /></Row>
-        <Row id="country" label="Country" hint="Also used to turn local phone numbers into WhatsApp links"><TextField label="Country" value={data.country ?? ""} onCommit={save("country")} placeholder="Country" /></Row>
+        <Row id="country" label="Country" hint="Also used to turn local phone numbers into WhatsApp links"><Select label="Country" value={data.country ?? "Bangladesh"} options={withCurrent(COUNTRIES.map(c => ({ value: c.name, label: c.name })), data.country)} onChange={v => save("country")(String(v))} /></Row>
       </Group>
 
       <Group title="Region" note="Currency is used on new quotes, invoices and reports. Old documents keep their currency.">
-        <Row id="currency" label="Currency"><Select label="Currency" value={data.currency ?? "BDT"} options={CURRENCIES} onChange={save("currency")} /></Row>
-        <Row id="timezone" label="Time zone" hint="Used for dates, reminders and reports"><Select label="Time zone" value={data.timezone ?? "Asia/Dhaka"} options={TIMEZONES} onChange={v => patch({ timezone: v })} /></Row>
+        <Row id="currency" label="Currency"><Select label="Currency" value={data.currency ?? "BDT"} options={withCurrent(CURRENCIES, data.currency)} onChange={save("currency")} /></Row>
+        <Row id="timezone" label="Time zone" hint="Used for dates, reminders and reports"><Select label="Time zone" value={data.timezone ?? "Asia/Dhaka"} options={withCurrent(TIMEZONES, data.timezone)} onChange={v => patch({ timezone: v })} /></Row>
       </Group>
 
       <LanguageGroup />

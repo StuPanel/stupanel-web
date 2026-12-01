@@ -1,12 +1,8 @@
 // Shared formatting utilities — single source of truth for currency and dates.
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  BDT: "৳",
-  USD: "$",
-  EUR: "€",
-  GBP: "£",
-  INR: "₹",
-};
+import { COUNTRIES, CURRENCY_SIGN } from "./countries";
+
+const CURRENCY_SYMBOLS: Record<string, string> = CURRENCY_SIGN;
 
 /** Currencies a studio can work in (Settings, packages…). */
 export const CURRENCY_OPTIONS = [
@@ -17,6 +13,10 @@ export const CURRENCY_OPTIONS = [
   { value: "EUR", label: "€ EUR — Euro" },
   { value: "AED", label: "AED — UAE Dirham" },
   { value: "SAR", label: "SAR — Saudi Riyal" },
+  // Every other country's currency a studio can start with (lib/countries.ts).
+  ...[...new Set(COUNTRIES.map(c => c.currency))]
+    .filter(v => !["BDT", "USD", "INR", "GBP", "EUR", "AED", "SAR"].includes(v))
+    .map(v => ({ value: v, label: `${CURRENCY_SIGN[v] ? `${CURRENCY_SIGN[v]} ` : ""}${v} — ${COUNTRIES.find(c => c.currency === v)!.name}` })),
 ];
 
 /**

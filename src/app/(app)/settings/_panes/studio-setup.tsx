@@ -332,12 +332,18 @@ export function MusicPane() {
   return <NeedStudio><MusicRules /></NeedStudio>;
 }
 type MusicMode = "off" | "me" | "clients";
+/** "All" is kept as this number (the server reads 1000 as no limit worth the name). */
+const ALL_SONGS = 1000;
+const LIMITS = [10, 30, 50, ALL_SONGS];
 const MUSIC_MODES: { value: MusicMode; label: string }[] = [{ value: "off", label: "Off" }, { value: "me", label: "Only for me" }, { value: "clients", label: "Suggest to clients" }];
 function MusicRules() {
   const { studio, patchStudio } = useSettings();
-  const m = studio!.music ?? { picks: "clients" as MusicMode, community: "me" as MusicMode, fromClients: "me" as MusicMode, share: true, outsideLimit: 10, hidden: [] };
+  const m = studio!.music ?? { picks: "clients" as MusicMode, community: "me" as MusicMode, fromClients: "me" as MusicMode, share: true, outsideLimit: 30, hidden: [] };
   const set = (p: Partial<typeof m>) => patchStudio("music", { ...m, ...p });
   const anyForClients = m.picks === "clients" || m.community === "clients" || m.fromClients === "clients";
+  // 10 / 30 / 50 / All, or the studio's own number.
+  const [custom, setCustom] = useState(false);
+  const limitMode = custom || !LIMITS.includes(m.outsideLimit) ? "custom" : String(m.outsideLimit);
   const source = (id: string, key: "picks" | "community" | "fromClients", label: string, hint: string) => (
     <Row id={id} label={label} hint={hint} stack>
       <Segmented<MusicMode> label={label} value={m[key]} options={MUSIC_MODES} onChange={v => set({ [key]: v } as Partial<typeof m>)} />
@@ -355,9 +361,13 @@ function MusicRules() {
         {source("mu-picks", "picks", "StuPanel picks", "Songs chosen by StuPanel for each kind of video")}
         {source("mu-community", "community", "Popular in studios", "What other studios use — your country first. No studio is named.")}
         {source("mu-clients", "fromClients", "From my clients", "Songs your own clients brought (pasted a YouTube link) when they chose music")}
-        <Row id="mu-limit" label="Outside songs for each video" hint="How many songs from these lists a client sees for one video, after your own songs" disabled={!anyForClients}>
-          <Segmented<string> label="Outside songs for each video" value={String(m.outsideLimit)} onChange={v => set({ outsideLimit: Number(v) })}
-            options={[5, 10, 20, 30].map(n => ({ value: String(n), label: String(n) }))} />
+        <Row id="mu-limit" label="Extra songs for each video" stack disabled={!anyForClients}
+          hint="Your own songs always show. This is how many more a client sees from the lists above, for one video.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented<string> label="Extra songs for each video" value={limitMode} onChange={v => { if (v === "custom") { setCustom(true); if (LIMITS.includes(m.outsideLimit)) set({ outsideLimit: 100 }); } else { setCustom(false); set({ outsideLimit: Number(v) }); } }}
+              options={[{ value: "10", label: "10" }, { value: "30", label: "30" }, { value: "50", label: "50" }, { value: String(ALL_SONGS), label: "All" }, { value: "custom", label: "Custom" }]} />
+            {limitMode === "custom" && <NumberField label="How many extra songs" value={m.outsideLimit} min={1} max={500} onCommit={v => set({ outsideLimit: v })} suffix="songs" />}
+          </div>
         </Row>
       </Group>
       <Group title="Sharing" note="Shared: only the song (its YouTube link and name) and its tags. Never your studio's name, your own tags, or anything about your clients and programs.">

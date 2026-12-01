@@ -1063,9 +1063,14 @@ function ShareButton({ photo, caption }: { photo: FacePhoto; caption: string }) 
 function Selfie({ title, note, onBack, onShot }: { title: string; note: string; onBack: () => void; onShot: (image: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  /** Opens the phone's own camera app: it needs no camera permission from the browser. */
+  const cam = useRef<HTMLInputElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  /** This browser can show the camera inside a page at all (some in-app browsers cannot). */
+  const canAsk = typeof navigator !== "undefined" && !!navigator.mediaDevices && "getUserMedia" in navigator.mediaDevices;
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [live, setLive] = useState(false);
-  const [denied, setDenied] = useState(false);
+  const [denied, setDenied] = useState<boolean>(() => typeof navigator !== "undefined" && !navigator.mediaDevices?.getUserMedia);
   const [pct, setPct] = useState(0);
   const [flash, setFlash] = useState(false);
   const done = useRef(false);
@@ -1074,7 +1079,8 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
     let stream: MediaStream | null = null;
     let on = true;
     setLive(false); setPct(0); done.current = false;
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false })
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false })
       .then(s => {
         if (!on) return s.getTracks().forEach(t => t.stop());
         stream = s;
@@ -1082,7 +1088,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
       })
       .catch(() => { if (on) setDenied(true); });
     return () => { on = false; stream?.getTracks().forEach(t => t.stop()); };
-  }, [facing]);
+  }, [facing, attempt]);
 
   const shoot = useCallback(async () => {
     const v = video.current;
@@ -1140,15 +1146,21 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         <span style={{ width: 46 }} aria-hidden="true" />
       </div>
       <div className="gf-rise" style={{ padding: "16px 28px 0", textAlign: "center", display: "flex", flexDirection: "column", gap: 6, flex: "none" }}>
-        <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-.025em", lineHeight: 1.12 }}>{denied ? T("Camera is off") : locked ? T("Got it") : T("Look at the camera")}</h1>
+        <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-.025em", lineHeight: 1.12 }}>{denied ? T("The camera did not open") : locked ? T("Got it") : T("Look at the camera")}</h1>
         <p style={{ fontSize: 15, minHeight: 23, fontWeight: 600, color: note || bad ? "#FF9DB0" : face === "good" ? "#3DD68C" : "#C9C4D8" }} role={note || bad ? "alert" : "status"} aria-live="polite">
-          {bad || note || (denied ? T("Allow the camera in your browser, or pick a photo of your face.")
+          {bad || note || (denied ? T("No problem. Take your selfie with your phone's camera.")
             : face === "off" ? T("Keep your face inside the oval, then press the round button.")
             : face === "wait" ? T("Keep your face inside the oval.")
             : FACE_HINT[face])}
         </p>
       </div>
       <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {denied ? (
+          // No live picture to show: a small calm mark, so the buttons below keep their room on any phone.
+          <div className="gf-rise gf-nocam" aria-hidden="true">
+            <svg width="56%" height="56%" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="9" r="4" /><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5" /></svg>
+          </div>
+        ) : (
         <div className={`gf-oval${locked ? " gf-lock" : ""}`}>
           <span className="gf-br tl" aria-hidden="true" /><span className="gf-br tr" aria-hidden="true" /><span className="gf-br bl" aria-hidden="true" /><span className="gf-br br" aria-hidden="true" />
           <div className="gf-ovalclip" style={{ background: "#1F1B2B" }}>
@@ -1158,8 +1170,25 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
           </div>
           <svg viewBox="0 0 268 352" aria-hidden="true"><ellipse className="gf-wave" cx="134" cy="176" rx="130" ry="172" /><ellipse className="gf-wave w2" cx="134" cy="176" rx="130" ry="172" /><ellipse className="gf-wave w3" cx="134" cy="176" rx="130" ry="172" /><ellipse className="gf-ring" cx="134" cy="176" rx="130" ry="172" /></svg>
         </div>
+        )}
       </div>
       <div style={{ padding: "0 22px 22px", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, flex: "none" }}>
+        {denied ? (
+          <div className="gf-rise" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+            <button type="button" onClick={() => cam.current?.click()} className="gf-press"
+              style={{ height: 58, borderRadius: 20, border: 0, background: "#7D5CEF", color: "#fff", fontSize: 17, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, boxShadow: "0 14px 30px -12px rgba(125,92,239,.9)" }}>
+              <Ic d={<><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>} w={2.2} />{T("Take a selfie")}
+            </button>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => file.current?.click()}>{T("Choose a photo")}</button>
+              {canAsk && <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => { setDenied(false); setAttempt(n => n + 1); }}>{T("Try again")}</button>}
+            </div>
+            <details className="gf-why">
+              <summary>{T("Why did the camera not open?")}</summary>
+              <p>{canAsk ? T("Your phone blocks the camera question while another app shows a bubble on the screen, such as Messenger chat heads, a screen recorder or a night filter. Close the bubble and press Try again. Or allow the camera for this page in your browser.") : T("This app's browser cannot show the camera inside a page. Take a selfie opens your phone's camera instead, and it works the same. You can also open this link in Chrome or Safari.")}</p>
+            </details>
+          </div>
+        ) : (<>
         <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }} role="status" aria-live="polite">
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}><span>{denied ? T("Waiting for the camera") : locked ? T("Face found") : !live ? T("Starting the camera") : face === "off" ? T("Press the button when ready") : seen ? T("Scanning your face") : T("Looking for your face")}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{pct}%</span></div>
           <div className="gf-meter"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
@@ -1169,6 +1198,8 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
           <button type="button" aria-label="Take the selfie now" onClick={shoot} disabled={!live} style={{ width: 72, height: 72, borderRadius: "50%", border: "5px solid #fff", background: "#7D5CEF", boxShadow: "0 0 0 6px rgba(125,92,239,.35)", opacity: live ? 1 : .4 }} />
           <button type="button" style={ghost} onClick={() => setFacing(f => (f === "user" ? "environment" : "user"))}>{T("Flip")}</button>
         </div>
+        </>)}
+        <input ref={cam} type="file" accept="image/*" capture="user" hidden onChange={e => { picked(e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => picked(e.target.files?.[0])} />
       </div>
       {flash && <div className="gf-flash" aria-hidden="true" />}
@@ -1199,6 +1230,45 @@ function Searching({ selfie, count }: { selfie: string; count: number }) {
 }
 
 // ─── Results ──────────────────────────────────────────────────────────────────
+
+/**
+ * "Add your photos": shown under a guest's photos when the studio lets guests add theirs. It asks the server
+ * once (so it follows the studio's rule: all guests, those who left their details, or family only) and opens
+ * the upload page; the guest comes back with "Back to my photos".
+ */
+function AddCard({ base, guestKey }: { base: string; guestKey: string }) {
+  const [st, setSt] = useState<{ open: boolean; why: string | null; sent: number; left: number; limit: number } | null>(null);
+  useEffect(() => {
+    let off = false;
+    fetch(`${base}/guest-add`, { headers: { "x-guest-key": guestKey } }).then(r => (r.ok ? r.json() : null)).then(d => { if (!off && d) setSt(d); }).catch(() => {});
+    return () => { off = true; };
+  }, [base, guestKey]);
+  if (!st || (!st.open && st.why !== "details") || (st.open && st.left <= 0 && st.sent === 0)) return null;
+  const token = base.split("/").pop() ?? "";
+  const a = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("a");
+  const full = st.open && st.left <= 0;
+  return (
+    <div className="gf-glass" style={{ margin: "18px 0 0", borderRadius: 22, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 14, background: "var(--v-soft)", color: "var(--v-deep)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="9" cy="10" r="1.6" /><path d="M21 15l-4.5-4.5L8 19" /><path d="M18 2v5M15.5 4.500h5" /></svg>
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <b style={{ display: "block", fontSize: 16.5, letterSpacing: "-.01em" }}>{T("Have photos from this event?")}</b>
+          <span style={{ display: "block", fontSize: 13.5, color: "var(--ink2)", lineHeight: 1.4, marginTop: 2 }}>
+            {st.why === "details" ? T("Leave your number or email above, then you can add yours.")
+              : full ? T("You have added all the photos you can here. Thank you!")
+              : st.sent > 0 ? T("You have added {n}. You can add {m} more.", { n: st.sent, m: st.left })
+              : T("Add yours, so everyone in them can find them. Up to {m} photos.", { m: st.left })}
+          </span>
+        </div>
+      </div>
+      {st.open && !full && (
+        <a href={`/f/${token}/add?g=1${a ? `&a=${encodeURIComponent(a)}` : ""}`} className="gf-cta" style={{ height: 52, fontSize: 16, textDecoration: "none", borderRadius: 18 }}>{T("Add your photos")}</a>
+      )}
+    </div>
+  );
+}
 
 function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded }: { g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
@@ -1380,6 +1450,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
           </>
         )}
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}
+        {!picking && res.key && <AddCard base={base} guestKey={res.key} />}
         {!picking && (n > 0 || res.more.length > 0) && ((g.bookWhen ?? "end") === "end" || g.bookKeepCard !== false) && <BookCard g={g} />}
       </div>
       {(n > 0 || res.more.length > 0) && res.downloads && res.downloadAll !== false && (

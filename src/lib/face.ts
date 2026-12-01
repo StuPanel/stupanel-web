@@ -94,6 +94,7 @@ export type FaceGuest = {
   id: string; name: string | null; phone: string | null; email: string | null; channel: string | null;
   matchCount: number; searches: number; lastSearchAt: string | null; registeredAt: string | null;
   linkSentAt: string | null; openedAt: string | null; downloads: number; createdAt: string;
+  /** The link they came through: "full" = all photos (couple and family), "vip" = family and VIP */ via?: string | null;
   /** Photos the guest had when they were last told */ notifiedCount?: number;
   /** New photos since they were told (or never told): the link can be sent now */ due?: boolean;
   /** Came back after the message went out */ opened?: boolean;

@@ -85,7 +85,7 @@ export default function RegisterPage() {
     setError("");
     // The browser's saved-login fill can put the email into the first box (the studio name).
     if (form.companyName.includes("@") || form.companyName.trim().toLowerCase() === form.email.trim().toLowerCase()) {
-      setError("The studio name looks like an email. Type your studio's name, e.g. Golden Frame Studio.");
+      setError("The studio name looks like an email. Type your studio's name.");
       return;
     }
     setLoading(true);
@@ -130,7 +130,7 @@ export default function RegisterPage() {
           <Label htmlFor="companyName" className="text-[#33303F] text-sm font-medium">Studio / Company Name</Label>
           <div className="relative">
             <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A8599]" />
-            <Input id="companyName" placeholder="e.g. Golden Frame Studio"
+            <Input id="companyName" placeholder="Your studio name"
               value={form.companyName} onChange={set("companyName")} autoComplete="organization" name="organization"
               className="pl-10 h-11 bg-white border-[#E4E0EC] focus:border-indigo-400" required />
           </div>

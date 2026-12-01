@@ -5,14 +5,14 @@
  * fed with these settings and sample answers, so what the studio sees is what guests get. Nothing is saved or sent.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Smartphone, X } from "lucide-react";
+import { ChevronDown, Smartphone, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { FaceDetail, FacePhoto, FaceSettings } from "@/lib/face";
 
 export type Screen = "land" | "register" | "wait" | "results" | "follow" | "book";
 const SCREENS: { id: Screen; label: string }[] = [
-  { id: "land", label: "First screen" }, { id: "register", label: "Details" }, { id: "wait", label: "On the list" }, { id: "results", label: "Photos" }, { id: "follow", label: "Follow" }, { id: "book", label: "Book us" },
+  { id: "land", label: "First screen" }, { id: "register", label: "Guest details form" }, { id: "wait", label: "On the list" }, { id: "results", label: "Their photos" }, { id: "follow", label: "Follow card" }, { id: "book", label: "Book us card" },
 ];
 const W = 390, H = 844;
 
@@ -73,16 +73,15 @@ function Frame({ g, s, screen, before, scale }: { g: FaceDetail; s: FaceSettings
 function Controls({ screen, onScreen, before, onBefore, canEarly }: { screen: Screen; onScreen: (s: Screen) => void; before: boolean; onBefore: (b: boolean) => void; canEarly: boolean }) {
   return (
     <div className="flex flex-col gap-2">
-      <div role="tablist" aria-label="Which screen" className="grid grid-cols-3 gap-1.5">
-        {SCREENS.map(x => {
-          const off = x.id === "wait" && !canEarly;
-          return (
-            <button key={x.id} type="button" role="tab" aria-selected={screen === x.id} disabled={off} onClick={() => onScreen(x.id)}
-              title={off ? "Only when guests are asked for details before you publish" : undefined}
-              className={cn("h-9 rounded-full text-[12.5px] font-semibold transition-colors disabled:opacity-40", screen === x.id ? "bg-[#17151F] text-white" : "bg-white text-[#17151F] ring-1 ring-[#E9E5F2] hover:bg-[#F5F3FA]")}>{x.label}</button>
-          );
-        })}
-      </div>
+      {/* One quiet menu instead of a wall of buttons: the preview already follows the setting being changed. */}
+      <label className="relative block">
+        <span className="sr-only">Which screen</span>
+        <select value={screen} onChange={e => onScreen(e.target.value as Screen)}
+          className="w-full h-11 pl-4 pr-10 rounded-full bg-white text-[13.5px] font-semibold text-[#17151F] ring-1 ring-[#E9E5F2] appearance-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/60">
+          {SCREENS.map(x => <option key={x.id} value={x.id} disabled={x.id === "wait" && !canEarly}>{x.label}{x.id === "wait" && !canEarly ? " (needs guest details)" : ""}</option>)}
+        </select>
+        <ChevronDown className="w-4 h-4 text-[#6B6680] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+      </label>
       <div role="radiogroup" aria-label="When" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#EFECF5]">
         {[{ v: true, l: "Before publish" }, { v: false, l: "After publish" }].map(o => (
           <button key={o.l} type="button" role="radio" aria-checked={before === o.v} onClick={() => onBefore(o.v)}

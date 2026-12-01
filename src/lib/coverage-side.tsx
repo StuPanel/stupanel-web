@@ -57,7 +57,20 @@ export function SideBadge({ side, short, dark, className }: { side: unknown; sho
 }
 
 /** Three buttons to choose the side; pressing the chosen one again clears it. */
-export function SidePicker({ value, onChange, label = "Whose side?", size = "md" }: { value: Side | null; onChange: (s: Side | null) => void; label?: string; size?: "sm" | "md" }) {
+export function SidePicker({ value, onChange, label = "Whose side?", size = "md", segment }: { value: Side | null; onChange: (s: Side | null) => void; label?: string; size?: "sm" | "md"; /** One-line switch with short words (Bride, Groom, Both) */ segment?: boolean }) {
+  if (segment) return (
+    <div role="radiogroup" aria-label={label} className="grid grid-cols-3 p-1 rounded-full bg-[#F5F3FA] max-w-[360px]">
+      {SIDES.map(s => {
+        const on = value === s.id;
+        return (
+          <button key={s.id} type="button" role="radio" aria-checked={on} aria-label={s.label} onClick={() => onChange(on ? null : s.id)}
+            className={cn("h-10 rounded-full text-[13.5px] font-semibold transition-all duration-200", on ? "bg-[#17151F] text-white shadow-sm" : "text-[#4A4658] hover:text-[#17151F]")}>
+            {s.short}
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
       {SIDES.map(s => {

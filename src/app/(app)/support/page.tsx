@@ -35,7 +35,7 @@ function fmtShort(d: string) {
 
 const statusConfig: Record<string, { label: string; color: string; icon: any }> = {
   open:        { label: "Open",        color: "bg-[#D88A12]/15 text-[#B36B00] border-[#E9A63A]/30",   icon: Clock },
-  in_progress: { label: "In Progress", color: "bg-[#2F6FB3]/15 text-[#1F5C99] border-[#6C9BD0]/30",     icon: MessageCircle },
+  in_progress: { label: "In progress", color: "bg-[#2F6FB3]/15 text-[#1F5C99] border-[#6C9BD0]/30",     icon: MessageCircle },
   resolved:    { label: "Resolved",    color: "bg-[#1F8A5B]/15 text-[#1F8A5B] border-[#4FB884]/30", icon: CheckCircle },
   closed:      { label: "Closed",      color: "bg-[#E4E0EC] text-[#6B6680] border-[#B5B0C4]",         icon: X },
 };
@@ -334,14 +334,21 @@ export default function SupportPage() {
       )}
 
       {/* Status filter tabs */}
-      <div role="tablist" aria-label="Filter by status" className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 [scrollbar-width:none]">
-        {[
+      {/* Like every other list: a status with no tickets has no filter (the one picked stays). */}
+      {(() => {
+        const n = stats ? { "": stats.total ?? 0, open: stats.open ?? 0, in_progress: stats.inProgress ?? 0, resolved: stats.resolved ?? 0,
+          closed: Math.max(0, (stats.total ?? 0) - (stats.open ?? 0) - (stats.inProgress ?? 0) - (stats.resolved ?? 0)) } as Record<string, number> : null;
+        const filters = [
           { v: "",            l: "All" },
           { v: "open",        l: "Open" },
-          { v: "in_progress", l: "In Progress" },
+          { v: "in_progress", l: "In progress" },
           { v: "resolved",    l: "Resolved" },
           { v: "closed",      l: "Closed" },
-        ].map(f => (
+        ].filter(f => !n || f.v === "" || f.v === statusFilter || n[f.v] > 0);
+        if (filters.length <= 2 && !statusFilter) return null;
+        return (
+      <div role="tablist" aria-label="Filter by status" className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 [scrollbar-width:none]">
+        {filters.map(f => (
           <button key={f.v}
             onClick={() => { setStatusFilter(f.v); loadTickets(1, f.v); }}
             role="tab" aria-selected={statusFilter === f.v}
@@ -351,10 +358,12 @@ export default function SupportPage() {
                 ? "bg-[#16141D] text-white"
                 : "bg-white text-[#4A4658] hover:text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.06)]"
             )}>
-            {f.l}
+            {f.l}{n && <span className={cn("ml-1.5 tabular-nums", statusFilter === f.v ? "text-white/70" : "text-[#6B6680]")}>{n[f.v]}</span>}
           </button>
         ))}
       </div>
+        );
+      })()}
 
       <SearchPill value={q} onChange={setQ} placeholder="Search tickets…" />
 

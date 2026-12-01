@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check, Mail, X } from "lucide-react";
 import { jumpToField } from "@/lib/jump-to-field";
 
 type Toast = { id: number; text: string; error: boolean };
@@ -33,6 +33,8 @@ type Prompt = {
 let pushToast: ((t: Toast) => void) | null = null;
 let pushPrompt: ((p: Prompt) => void) | null = null;
 let pushAsk: ((a: Ask) => void) | null = null;
+type Mail = { title: string; message: string; both: string; only: string; resolve: (v: "email" | "quiet" | null) => void };
+let pushMail: ((m: Mail) => void) | null = null;
 let seq = 0;
 
 export function notify(text: string, opts?: { error?: boolean }) {
@@ -48,6 +50,14 @@ export function askConfirm(opts: Omit<Ask, "resolve" | "extraLabel">): Promise<b
   return new Promise((resolve) => {
     if (pushAsk) pushAsk({ ...opts, resolve: (v) => resolve(v === true) });
     else resolve(typeof window !== "undefined" ? window.confirm(opts.message) : false);
+  });
+}
+
+/** "Change and email" / "Change only" (Settings → Notifications → Ask before emailing a client). null = cancelled. */
+export function askMail(opts: Omit<Mail, "resolve">): Promise<"email" | "quiet" | null> {
+  return new Promise((resolve) => {
+    if (pushMail) pushMail({ ...opts, resolve });
+    else resolve(typeof window !== "undefined" && window.confirm(`${opts.message}\n\nOK = ${opts.both}, Cancel = ${opts.only}`) ? "email" : "quiet");
   });
 }
 
@@ -108,13 +118,15 @@ export function FeedbackHost() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [mail, setMail] = useState<Mail | null>(null);
   const [text, setText] = useState("");
 
   useEffect(() => {
     pushToast = (t) => setToast(t);
     pushAsk = (a) => setAsk(a);
     pushPrompt = (p) => { setText(p.value); setPrompt(p); };
-    return () => { pushToast = null; pushAsk = null; pushPrompt = null; };
+    pushMail = (m) => setMail(m);
+    return () => { pushToast = null; pushAsk = null; pushPrompt = null; pushMail = null; };
   }, []);
 
   useEffect(() => {
@@ -130,6 +142,19 @@ export function FeedbackHost() {
     return () => window.removeEventListener("keydown", onKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask]);
+
+  useEffect(() => {
+    if (!mail) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); closeMail(null); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mail]);
+
+  function closeMail(v: "email" | "quiet" | null) {
+    mail?.resolve(v);
+    setMail(null);
+  }
 
   function closePrompt(v: string | null) {
     prompt?.resolve(v);
@@ -179,6 +204,35 @@ export function FeedbackHost() {
                   className="flex-1 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold transition-colors">{prompt.confirmLabel ?? "Save"}</button>
               </div>
             </form>
+          </div>
+        </>
+      )}
+
+      {mail && (
+        <>
+          <div className="sp-backdrop z-[90]" onClick={() => closeMail(null)} />
+          <div className="fixed inset-0 z-[91] flex items-center justify-center p-4 pointer-events-none">
+            <div role="alertdialog" aria-modal="true" aria-labelledby="sp-mail-t" className="sp-modal pointer-events-auto w-full max-w-sm p-6 text-center">
+              <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 bg-[#EEE8FD]">
+                <Mail className="w-7 h-7 text-[#5B3FD0]" />
+              </div>
+              <h3 id="sp-mail-t" className="font-bold text-[#17151F] text-lg">{mail.title}</h3>
+              <p className="text-[#6B6680] text-sm mt-2 break-words">{mail.message}</p>
+              <div className="flex flex-col gap-2.5 mt-6">
+                <button autoFocus onClick={() => closeMail("email")}
+                  className="h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold transition-colors">
+                  {mail.both}
+                </button>
+                <button onClick={() => closeMail("quiet")}
+                  className="h-11 rounded-full bg-[#F5F3FA] text-[#17151F] text-sm font-semibold hover:bg-[#EEEBF4] transition-colors">
+                  {mail.only}
+                </button>
+                <button onClick={() => closeMail(null)}
+                  className="h-9 rounded-full text-[13px] font-semibold text-[#6B6680] hover:bg-[#F5F3FA] transition-colors">
+                  Cancel
+                </button>
+              </div>
+            </div>
           </div>
         </>
       )}

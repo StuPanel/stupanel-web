@@ -1,5 +1,7 @@
 "use client";
 
+import { EmailLogGroup } from "./email-log";
+import { forgetEmailPrefs } from "@/lib/ask-email";
 import { ProgramRulesGroup, ShiftsGroup } from "./studio-setup";
 import { Group, NumberField, Row, Switch, TextArea, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
@@ -57,7 +59,7 @@ export function PortalPane() {
 type Prefs = { studio: Record<string, boolean>; client: Record<string, boolean>; team: Record<string, boolean> };
 const DEF: Prefs = {
   studio: { onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
-  client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true },
+  client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, askFirst: false },
   team: { onAssigned: true, onEditorAssigned: true },
 };
 const TEAM_ROWS = [
@@ -85,8 +87,10 @@ export function NotificationsPane() {
   const { data, patch } = useSettings();
   const raw = data.notificationPrefs ?? {};
   const prefs: Prefs = { studio: { ...DEF.studio, ...(raw.studio ?? {}) }, client: { ...DEF.client, ...(raw.client ?? {}) }, team: { ...DEF.team, ...(raw.team ?? {}) } };
-  const toggle = (who: "studio" | "client" | "team", key: string, v: boolean) =>
-    patch({ notificationPrefs: { ...prefs, [who]: { ...prefs[who], [key]: v } } });
+  const toggle = (who: "studio" | "client" | "team", key: string, v: boolean) => {
+    forgetEmailPrefs();
+    return patch({ notificationPrefs: { ...prefs, [who]: { ...prefs[who], [key]: v } } });
+  };
 
   return (
     <>
@@ -108,12 +112,16 @@ export function NotificationsPane() {
       <EventRemindersGroup />
       <PaymentRemindersGroup />
       <Group title="Emails to clients" note="Sent automatically to the client's email address, if they have one.">
+        <Row id="n-askFirst" label="Ask before emailing a client" hint="When a change would email the client, you choose: Change only, or Change and email">
+          <Switch label="Ask before emailing a client" on={prefs.client.askFirst} onChange={v => toggle("client", "askFirst", v)} />
+        </Row>
         {CLIENT_ROWS.map(r => (
           <Row key={r.key} id={`n-${r.key}`} label={r.label} hint={r.hint}>
             <Switch label={r.label} on={prefs.client[r.key]} onChange={v => toggle("client", r.key, v)} />
           </Row>
         ))}
       </Group>
+      <EmailLogGroup />
     </>
   );
 }

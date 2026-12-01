@@ -4,7 +4,7 @@ import { ImageIcon as HeaderIcon } from "lucide-react";
 import { Chips, EmptyState, Group, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
 
 import { useState, useEffect, useCallback } from "react";
-import { Search, Video, Package, Link2, CheckCircle2 } from "lucide-react";
+import { Search, Video, Package, Send, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { API_URL as API } from "@/lib/api";
 import { FILTER_TABS } from "./_components/constants";
@@ -14,7 +14,7 @@ import type { Booking } from "./_components/types";
 
 export default function DeliveryPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const [meta, setMeta] = useState<{ total: number; totalPages: number; statusCounts?: Record<string, number> }>({ total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -46,26 +46,30 @@ export default function DeliveryPage() {
     setBookings(bs => bs.map(b => b.id === updated.id ? { ...b, ...updated } : b));
   }
 
-  const delivered    = bookings.filter(b => b.status === "delivered" || b.status === "completed").length;
-  const withLink     = bookings.filter(b => (b.deliveryLinks?.length ?? 0) > 0 || !!b.deliveryLink).length;
-  const readyCount   = bookings.filter(b => b.status === "ready_for_delivery").length;
-  const editingCount = bookings.filter(b => b.status === "editing" || b.status === "in_progress").length;
+  // Counts for the whole studio (they come with the list), not just the page on screen.
+  const sc = meta.statusCounts ?? {};
+  const editingCount = (sc.editing ?? 0) + (sc.in_progress ?? 0);
+  const readyCount = sc.ready_for_delivery ?? 0;
+  const sentCount = sc.delivered ?? 0;
+  const doneCount = sc.completed ?? 0;
 
   return (
     <div>
-      <PageHeader icon={HeaderIcon} color="teal" title="Delivery" sub={<>Track photo &amp; video delivery for each program</>}>
+      <PageHeader icon={HeaderIcon} color="teal" title="Delivery" sub="Send photos and films to your clients">
         <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={v => { setSearch(v); setPage(1); }} placeholder="Search programs or clients" />
       </PageHeader>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
-        <StatCard icon={Video} color="blue" label="Editing" value={String(editingCount)} sub="Shooting or editing" />
-        <StatCard icon={Package} color="violet" label="Ready to deliver" value={String(readyCount)} />
-        <StatCard icon={Link2} color="teal" label="Links added" value={String(withLink)} />
-        <StatCard icon={CheckCircle2} color="green" label="Delivered" value={String(delivered)} />
+        <StatCard icon={Video} color="blue" label="Editing" value={String(editingCount)} sub="Not ready yet" />
+        <StatCard icon={Package} color="violet" label="Ready to deliver" value={String(readyCount)} sub="Waiting for you" />
+        <StatCard icon={Send} color="teal" label="Sent to client" value={String(sentCount)} />
+        <StatCard icon={CheckCircle2} color="green" label="Done" value={String(doneCount)} />
       </div>
 
       <Chips label="Filter by stage" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
-        options={FILTER_TABS.map(t => ({ value: t.key, label: t.label }))} />
+        options={FILTER_TABS.map(t => ({ value: t.key, label: t.label,
+          // Stages with no program are hidden (the counts come with the list).
+          count: !meta.statusCounts ? undefined : t.key === "all" ? undefined : meta.statusCounts[t.key] ?? 0 }))} />
 
       {loading ? (
         <RowsSkeleton n={6} />

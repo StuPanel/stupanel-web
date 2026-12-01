@@ -171,9 +171,12 @@ export function SearchField({ value, onChange, placeholder, className }: {
   );
 }
 
-/** Filter chips in one scrollable line (iOS segmented feel). */
-export function Chips<T extends string>({ value, onChange, options, label }: {
+/** Filter chips in one scrollable line (iOS segmented feel).
+ *  A chip whose count is 0 is left out (the first one, "All", and the picked one always stay);
+ *  when only one chip would be left the whole row is hidden. */
+export function Chips<T extends string>({ value, onChange, options, label, wrap }: {
   value: T; onChange: (v: T) => void; label: string;
+  /** Wide screens: chips go onto a second line instead of hiding off the edge. */ wrap?: boolean;
   options: { value: T; label: string; count?: number; dot?: string }[];
 }) {
   // Keep the picked chip in view on narrow screens (after the render, so nothing cancels the scroll).
@@ -186,9 +189,11 @@ export function Chips<T extends string>({ value, onChange, options, label }: {
     if (r.left < b.left) box.scrollLeft -= b.left - r.left + 8;
     else if (r.right > b.right) box.scrollLeft += r.right - b.right + 8;
   }, [value]);
+  const shown = options.filter((o, i) => i === 0 || o.value === value || o.count !== 0);
+  if (shown.length <= 1) return null;
   return (
-    <div ref={list} role="tablist" aria-label={label} className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-4 [scrollbar-width:none]">
-      {options.map(o => {
+    <div ref={list} role="tablist" aria-label={label} className={cn("flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-4 [scrollbar-width:none]", wrap && "md:flex-wrap md:overflow-visible")}>
+      {shown.map(o => {
         const on = o.value === value;
         return (
           <button key={o.value} role="tab" aria-selected={on} type="button" onClick={() => onChange(o.value)}

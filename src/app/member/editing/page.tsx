@@ -43,6 +43,8 @@ export default function EditingPage() {
   const [assignments, setAssignments] = useState<EditingAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
+  // Jobs in each state (sent with the list): filters with none are hidden.
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
 
   const fetchEditing = useCallback(async () => {
     setLoading(true);
@@ -50,7 +52,7 @@ export default function EditingPage() {
       const params = new URLSearchParams();
       if (statusFilter !== "all") params.set("status", statusFilter);
       const r = await apiFetch(`${API}/member/editing?${params}`);
-      if (r.ok) { const d = await r.json(); setAssignments(d.data ?? d ?? []); }
+      if (r.ok) { const d = await r.json(); setAssignments(d.data ?? d ?? []); if (d?.meta?.statusCounts) setCounts(d.meta.statusCounts); }
     } finally { setLoading(false); }
   }, [statusFilter]);
 
@@ -59,7 +61,7 @@ export default function EditingPage() {
   return (
     <div>
       <PageHeader icon={Wand2} color="blue" title="Editing" sub="Photo editing, album design and video editing given to you" />
-      <Chips label="Filter by status" value={statusFilter} onChange={setStatusFilter} options={FILTERS} />
+      <Chips label="Filter by status" value={statusFilter} onChange={setStatusFilter} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : counts[f.value] ?? 0 }))} />
 
       {loading ? <RowsSkeleton n={4} /> : assignments.length === 0 ? (
         <EmptyState icon={Wand2} title="No editing work" text="When the studio gives you editing, it shows up here." />

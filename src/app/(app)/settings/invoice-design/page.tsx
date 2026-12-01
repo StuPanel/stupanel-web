@@ -266,7 +266,7 @@ function SignatureGroup({ d, update }: { d: InvoiceDesign; update: (fn: (x: Invo
           {d.signature.imageUrl && <button type="button" aria-label="Remove image" onClick={() => update(x => ({ ...x, signature: { ...x.signature, imageUrl: null } }))} className="w-9 h-9 rounded-full hover:bg-[#FDECEF] text-[#C2304F] flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>}
         </div>
       </Row>
-      <Row label="Name"><TextField label="Signature name" value={d.signature.name} maxLength={80} placeholder="e.g. Md. Faisal" onCommit={v => update(x => ({ ...x, signature: { ...x.signature, name: v } }))} /></Row>
+      <Row label="Name"><TextField label="Signature name" value={d.signature.name} maxLength={80} placeholder="Your name" onCommit={v => update(x => ({ ...x, signature: { ...x.signature, name: v } }))} /></Row>
       <Row label="Title"><TextField label="Signature title" value={d.signature.title} maxLength={80} placeholder="e.g. Founder" onCommit={v => update(x => ({ ...x, signature: { ...x.signature, title: v } }))} /></Row>
       <Row label="Show name in handwriting" hint="Used when there is no image">
         <Switch label="Handwriting" on={d.signature.handwritten} onChange={v => update(x => ({ ...x, signature: { ...x.signature, handwritten: v } }))} />

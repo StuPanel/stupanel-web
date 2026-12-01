@@ -1,12 +1,15 @@
 "use client";
 
+import { askStatusEmail } from "@/lib/ask-email";
 import { useState, useEffect, useRef } from "react";
 import {
   X, Loader2, Link2, Check, ExternalLink, Copy,
   CheckCircle2, UploadCloud, Trash2, Download, FileArchive,
   Plus, HardDrive, FolderOpen,
-  ChevronDown, ChevronUp, AlertTriangle, PackageCheck,
+  ChevronDown, ChevronUp, AlertTriangle, ChevronLeft, ChevronRight, Folder, Cloud, Lock, Send, Wallet, MessageCircle,
 } from "lucide-react";
+import Link from "next/link";
+import { formatCurrency, localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import { Field, FormGroup, inputCls } from "@/components/ui/form-kit";
@@ -17,7 +20,15 @@ import { uploadToDrive, checkDuplicates, applyDuplicateChoice, type DuplicateChe
 import { UploadDuplicateDialog } from "@/components/upload-duplicate-dialog";
 import { RawBrowser } from "@/components/raw-browser";
 import { FileActivity } from "@/components/file-activity";
-import { fmtDate, fmtBytes, fileIcon, DELIVERY_STATUSES } from "./constants";
+import { fmtDate, fmtBytes, fileIcon } from "./constants";
+
+/** The four steps of a delivery, in order. */
+const STAGES = [
+  { value: "editing", label: "Editing" }, { value: "ready_for_delivery", label: "Ready" },
+  { value: "delivered", label: "Sent" }, { value: "completed", label: "Done" },
+];
+type View = "home" | "drive" | "link" | "files" | "info";
+const VIEW_TITLE: Record<View, string> = { home: "", drive: "Google Drive", link: "Links and note", files: "StuPanel Storage", info: "StuPanel Storage" };
 import type { Booking, R2File, DriveFile, UploadItem, DeliveryLink } from "./types";
 import { notify, askConfirm, askDriveDelete } from "@/components/feedback";
 
@@ -26,7 +37,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (updated: Booking) => void;
 }) {
-  const [tab, setTab] = useState<"files" | "link" | "drive">("drive");
+  // One list of what the client gets; each way of adding opens as its own page inside the panel.
+  const [tab, setTab] = useState<View>("home");
+  /** StuPanel Storage is an optional paid add-on: null = not known yet. */
+  const [storageOn, setStorageOn] = useState<boolean | null>(null);
+  const [stageSaving, setStageSaving] = useState(false);
 
   const [links, setLinks] = useState<DeliveryLink[]>([]);
   const [note, setNote] = useState("");
@@ -91,7 +106,9 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       setDriveFolderUrl(booking.driveFolderUrl ?? "");
       setLinkError(""); setDriveError("");
       setUploads([]);
+      setTab("home");
       loadFiles();
+      if (storageOn === null) apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => setStorageOn(!!d?.r2Enabled)).catch(() => setStorageOn(false));
       if (booking.driveFolderUrl) loadDriveFiles();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -344,10 +361,58 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       const d = await r.json();
       if (!r.ok) { setLinkError(d.message || "Failed to save."); return; }
       onSaved({ ...d, deliveryLinks: validLinks });
-      onClose();
+      setLinks(validLinks);
+      notify("Saved");
+      setTab("home");
     } catch { setLinkError("Something went wrong."); }
     finally { setLinkSaving(false); }
   }
+
+  /** Editing → Ready → Sent → Done, saved the moment it is tapped. */
+  async function saveStage(next: string) {
+    if (next === status || stageSaving) return;
+    // Editing and delivery come after the program. On a program whose date has not come it is most likely a slip.
+    const first = booking!.eventDate?.slice(0, 10);
+    if (first && first > localDateStr() && !(await askConfirm({
+      title: "This program hasn't happened yet", message: `Its date is ${fmtDate(first)}. Mark it ${STAGES.find(x => x.value === next)?.label ?? next} anyway? It will not move by itself after that.`, confirmLabel: "Mark anyway",
+    }))) return;
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askStatusEmail(status, next, booking!.client, `Mark ${STAGES.find(x => x.value === next)?.label ?? next}`);
+    if (q === null) return;
+    const before = status;
+    setStatus(next); setStageSaving(true);
+    try {
+      const validLinks = links.filter(l => l.url.trim());
+      const sent = next === "delivered" || next === "completed";
+      const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery${q}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note || undefined, deliveryDate: date || (sent ? new Date().toISOString().slice(0, 10) : undefined), status: next }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setStatus(before); notify(d?.message || "Couldn't save", { error: true }); return; }
+      if (sent && !date) setDate(new Date().toISOString().slice(0, 10));
+      onSaved({ ...d, deliveryLinks: validLinks });
+    } catch { setStatus(before); notify("Couldn't save", { error: true }); }
+    finally { setStageSaving(false); }
+  }
+
+  async function tellClient() {
+    const ok = await askConfirm({ title: "Tell the client?", message: "They get one email listing the folders in this delivery, with their portal link.", confirmLabel: "Send email" });
+    if (!ok) return;
+    setTelling(true);
+    try {
+      const r = await apiFetch(`${API}/google-drive/files/${booking!.id}/notify-client`, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { notify(d?.message || "Couldn't send", { error: true }); return; }
+      notify("Email sent to the client");
+    } finally { setTelling(false); }
+  }
+
+  const due = Math.max(0, Number(booking.grandTotal) - Number(booking.paidAmount));
+  const savedLinks = links.filter(l => l.url.trim());
+  const sizeOf = (list: { fileSize: number }[]) => list.reduce((a, f) => a + Number(f.fileSize || 0), 0);
+  const itemCount = (driveFolderUrl ? 1 : 0) + savedLinks.length + (r2Files.length ? 1 : 0);
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
   async function uploadFile(file: File) {
     const uid = crypto.randomUUID();
@@ -465,34 +530,150 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       <div className="sp-backdrop z-40" onClick={onClose} />
       <div className="fixed inset-0 z-50 pointer-events-none">
         <div className="sp-drawer pointer-events-auto sm:max-w-[560px] flex flex-col bg-[#F5F3FA]">
-          <div className="flex items-center gap-3 px-5 pt-5 pb-3 flex-shrink-0">
-            <Tile icon={PackageCheck} color="teal" size={40} />
+          <div className="flex items-center gap-3 px-5 pt-5 pb-4 flex-shrink-0">
+            {tab !== "home" && (
+              <button type="button" onClick={() => setTab("home")} aria-label="Back" className="w-10 h-10 flex items-center justify-center rounded-full bg-white hover:bg-[#EEEBF4] text-[#17151F] flex-shrink-0">
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
             <div className="flex-1 min-w-0">
-              <h2 className="text-[20px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">Delivery</h2>
-              <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">{booking.eventName ?? booking.bookingNumber} · {booking.client.firstName} {booking.client.lastName ?? ""}</p>
+              <h2 className="text-[19px] font-extrabold tracking-[-0.01em] text-[#17151F] leading-tight truncate">{tab === "home" ? (booking.eventName ?? booking.bookingNumber) : VIEW_TITLE[tab]}</h2>
+              <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">
+                {tab === "home" ? <>{booking.client.firstName} {booking.client.lastName ?? ""}{booking.eventDate ? ` · ${fmtDate(booking.eventDate)}` : ""}</>
+                  : tab === "info" ? "Optional · for studios that do not want to use Google Drive"
+                  : (booking.eventName ?? booking.bookingNumber)}
+              </p>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-[#EEEBF4] text-[#6B6680]">
+            <button type="button" onClick={onClose} aria-label="Close" className="w-10 h-10 flex items-center justify-center rounded-full bg-white hover:bg-[#EEEBF4] text-[#17151F] flex-shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div role="tablist" aria-label="How to deliver" className="mx-5 mb-2 grid grid-cols-3 p-1 rounded-full bg-white shadow-[0_1px_2px_rgba(22,18,40,.06)] flex-shrink-0">
-            {([
-              ["drive", "Google Drive"],
-              ["link", "Links"],
-              ["files", "Upload"],
-            ] as const).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-                className={cn("h-9 rounded-full text-[13px] font-semibold transition-colors inline-flex items-center justify-center gap-1.5",
-                  tab === key ? "bg-[#16141D] text-white" : "text-[#4A4658] hover:text-[#17151F]")}>
-                {label}
-                {key === "link" && links.filter(l => l.url).length > 0 && <span className={cn("text-[11.5px] tabular-nums", tab === key ? "text-white/70" : "text-[#6B6680]")}>{links.filter(l => l.url).length}</span>}
-                {key === "drive" && driveFolderUrl && <Check className={cn("w-3.5 h-3.5", tab === key ? "text-white/80" : "text-[#1F8A5B]")} strokeWidth={3} />}
-              </button>
-            ))}
-          </div>
-
           <div className="flex-1 overflow-y-auto">
+
+            {/* ── HOME: where it stands, what the client gets, how to add more ── */}
+            {tab === "home" && (
+              <div className="px-5 pb-5 space-y-5">
+                <div role="tablist" aria-label="Stage" className="grid grid-cols-4 p-1 rounded-full bg-white shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                  {STAGES.map(st => (
+                    <button key={st.value} type="button" role="tab" aria-selected={status === st.value} disabled={stageSaving} onClick={() => saveStage(st.value)}
+                      className={cn("h-10 rounded-full text-[13px] font-semibold transition-colors", status === st.value ? "bg-[#16141D] text-white" : "text-[#4A4658] hover:text-[#17151F]")}>
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between px-1 mb-2">
+                    <h3 className="text-[15px] font-extrabold text-[#17151F]">What the client gets</h3>
+                    {itemCount > 0 && <span className="text-[12.5px] text-[#6B6680]">{itemCount} item{itemCount > 1 ? "s" : ""}</span>}
+                  </div>
+                  {itemCount === 0 ? (
+                    <div className="bg-white rounded-[20px] px-5 py-6 text-center shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                      <p className="text-[14.5px] font-semibold text-[#17151F]">Nothing added yet</p>
+                      <p className="text-[13px] text-[#6B6680] mt-1">Add the photos and films below. They show here as you add them.</p>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-[20px] divide-y divide-[#F0EDF6] shadow-[0_1px_2px_rgba(22,18,40,.06)] overflow-hidden">
+                      {driveFolderUrl && (
+                        <button type="button" onClick={() => setTab("drive")} className="w-full text-left flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5FB]">
+                          <Tile icon={Folder} color="green" size={38} />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[14.5px] font-semibold text-[#17151F] truncate">Google Drive folder</span>
+                            <span className="block text-[12.5px] text-[#6B6680] truncate">{driveFilesLoading ? "Reading the folder…" : driveFiles.length ? `${driveFiles.length} file${driveFiles.length > 1 ? "s" : ""} · ${fmtBytes(sizeOf(driveFiles))}` : "Empty, add files"}</span>
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
+                        </button>
+                      )}
+                      {savedLinks.map(l => (
+                        <button key={l.id} type="button" onClick={() => setTab("link")} className="w-full text-left flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5FB]">
+                          <Tile icon={Link2} color="blue" size={38} />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[14.5px] font-semibold text-[#17151F] truncate">{l.title || "Link"}</span>
+                            <span className="block text-[12.5px] text-[#6B6680] truncate">Link · {host(l.url)}</span>
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
+                        </button>
+                      ))}
+                      {r2Files.length > 0 && (
+                        <button type="button" onClick={() => setTab("files")} className="w-full text-left flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5FB]">
+                          <Tile icon={Cloud} color="violet" size={38} />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[14.5px] font-semibold text-[#17151F] truncate">StuPanel Storage</span>
+                            <span className="block text-[12.5px] text-[#6B6680] truncate">{r2Files.length} file{r2Files.length > 1 ? "s" : ""} · {fmtBytes(sizeOf(r2Files))}</span>
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="text-[15px] font-extrabold text-[#17151F] px-1 mb-2">Add photos or films</h3>
+                  <button type="button" onClick={() => setTab("drive")} className="w-full text-left bg-white rounded-[20px] p-4 ring-2 ring-[#1F8A5B] shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                    <span className="flex items-center gap-3">
+                      <Tile icon={Folder} color="green" size={44} />
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2 flex-wrap"><span className="text-[15.5px] font-bold text-[#17151F]">Google Drive</span><span className="h-5 px-2 rounded-full bg-[#E3F4EC] text-[#17694A] text-[11px] font-bold inline-flex items-center">Recommended · Free</span></span>
+                        <span className="block text-[13px] text-[#6B6680] mt-0.5">Files go into your own Google Drive.</span>
+                      </span>
+                    </span>
+                    <span className="mt-3 h-11 rounded-full bg-[#1F8A5B] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2"><UploadCloud className="w-4 h-4" />Upload to Google Drive</span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-3 mt-3">
+                    <button type="button" onClick={() => { if (!links.length) addLink(); setTab("link"); }} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
+                      <Tile icon={Link2} color="blue" size={34} />
+                      <span className="block text-[14px] font-bold text-[#17151F] mt-2">Paste a link</span>
+                      <span className="block text-[12.5px] text-[#6B6680] mt-0.5">YouTube or any link · Free</span>
+                    </button>
+                    <button type="button" onClick={() => setTab(storageOn ? "files" : "info")} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
+                      <Tile icon={Cloud} color="violet" size={34} />
+                      <span className="block text-[14px] font-bold text-[#17151F] mt-2">StuPanel Storage</span>
+                      <span className="block text-[12.5px] text-[#6B6680] mt-0.5">{storageOn ? "Upload straight from here" : "Optional · paid add-on"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {due > 0 && (
+                  <div className="rounded-[18px] bg-[#FFF3DC] px-4 py-3 flex gap-3">
+                    <Lock className="w-4 h-4 text-[#8A5A00] flex-shrink-0 mt-0.5" />
+                    <p className="text-[13px] leading-relaxed text-[#6B4700]"><b>{formatCurrency(due, booking.currency)} still due.</b> The client sees the list, but downloads stay locked until it is paid.</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── STUPANEL STORAGE, EXPLAINED (not bought yet) ── */}
+            {tab === "info" && (
+              <div className="px-5 pb-5 space-y-5">
+                <div className="rounded-[18px] bg-[#E3F4EC] px-4 py-3 flex gap-3">
+                  <Folder className="w-4 h-4 text-[#17694A] flex-shrink-0 mt-0.5" />
+                  <p className="text-[13px] leading-relaxed text-[#14523B]"><b>Google Drive is free and works for most studios.</b> Use this only if you do not want to use Drive.</p>
+                </div>
+                <div>
+                  <h3 className="text-[15px] font-extrabold text-[#17151F] px-1 mb-2">How it works</h3>
+                  <div className="bg-white rounded-[20px] divide-y divide-[#F0EDF6] shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                    {([
+                      [Wallet, "violet", "Pay for a month", "You get a fixed amount of space to use for 30 days."],
+                      [UploadCloud, "blue", "Upload up to your space", "When it is full, uploads stop. Delete old files to make room."],
+                      [Download, "green", "Clients download", "Fast, from a simple page. No Google account needed."],
+                      [Trash2, "orchid", "On the last paid day, files are deleted", "Renew before that day and everything stays."],
+                    ] as const).map(([Icon, color, t, sub]) => (
+                      <div key={t} className="flex items-center gap-3 px-4 py-3">
+                        <Tile icon={Icon} color={color} size={38} />
+                        <div className="flex-1 min-w-0"><p className="text-[14.5px] font-semibold text-[#17151F]">{t}</p><p className="text-[12.5px] text-[#6B6680] leading-snug mt-0.5">{sub}</p></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                  <p className="text-[14.5px] font-semibold text-[#17151F]">Want it for your studio?</p>
+                  <p className="text-[13px] text-[#6B6680] leading-relaxed mt-1">Message the StuPanel team and we will turn it on for you.</p>
+                  <Link href="/support" className="mt-3 h-11 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />Message StuPanel</Link>
+                </div>
+              </div>
+            )}
 
             {/* ── FILES TAB ── */}
             {tab === "files" && (
@@ -799,18 +980,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                       )}
                       <div className="flex items-center gap-2 rounded-xl bg-[#F7F5FB] px-3 py-2">
                         <p className="flex-1 text-[11px] text-[#6B6680]">Uploading doesn&apos;t email the client. When everything is in, tell them once — or it goes by itself when editing is marked complete.</p>
-                        <button type="button" disabled={telling || !driveFiles.length}
-                          onClick={async () => {
-                            const ok = await askConfirm({ title: "Tell the client?", message: "They get one email listing the folders in this delivery, with their portal link.", confirmLabel: "Send email" });
-                            if (!ok) return;
-                            setTelling(true);
-                            try {
-                              const r = await apiFetch(`${API}/google-drive/files/${booking!.id}/notify-client`, { method: "POST" });
-                              const d = await r.json().catch(() => ({}));
-                              if (!r.ok) { notify(d?.message || "Couldn't send", { error: true }); return; }
-                              notify("Email sent to the client");
-                            } finally { setTelling(false); }
-                          }}
+                        <button type="button" disabled={telling || !driveFiles.length} onClick={tellClient}
                           className="h-8 px-3 rounded-full bg-[#17151F] text-white text-[12px] font-semibold flex-shrink-0 disabled:opacity-50">
                           {telling ? "Sending…" : "Tell the client"}
                         </button>
@@ -918,15 +1088,6 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
               <div className="px-4 sm:px-5 pt-3 pb-6">
                 {linkError && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{linkError}</p>}
 
-                <FormGroup>
-                  <Field label="Delivery status">{id => (
-                    <select id={id} value={status} onChange={e => setStatus(e.target.value)} className={inputCls}>
-                      {DELIVERY_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                    </select>
-                  )}</Field>
-                  <Field label="Delivered on">{id => <input id={id} type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
-                </FormGroup>
-
                 <FormGroup title="Links" note="Google Drive, Dropbox, WeTransfer or any other link. The client opens them from their page once everything is paid.">
                   {links.map((l, i) => (
                     <div key={l.id} className="px-4 py-3.5 space-y-2">
@@ -961,6 +1122,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                 </FormGroup>
 
                 <FormGroup>
+                  <Field label="Sent on">{id => <input id={id} type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
                   <Field label="Note for the client" hint="Shown to the client beside the files.">{id => (
                     <textarea id={id} value={note} onChange={e => setNote(e.target.value)} rows={3}
                       placeholder="e.g. 500 photos and the highlight film"
@@ -973,7 +1135,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
           {tab === "link" && (
             <div className="px-4 sm:px-5 py-4 bg-white/80 backdrop-blur border-t border-[#EEEBF4] flex gap-3 flex-shrink-0">
-              <button type="button" onClick={onClose} className="h-11 px-5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Close</button>
+              <button type="button" onClick={() => setTab("home")} className="h-11 px-5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Back</button>
               <button type="button" onClick={saveLinks} disabled={linkSaving} className="flex-1 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
                 {linkSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                 Save
@@ -981,9 +1143,15 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
             </div>
           )}
 
-          {tab === "files" && (
-            <div className="px-5 pb-5 flex-shrink-0 border-t border-[#EEEBF4] pt-4 bg-white/70">
-              <button type="button" onClick={onClose} className="w-full h-11 rounded-full bg-white hover:bg-[#F7F5FB] text-sm font-semibold text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.06)]">Close</button>
+          {tab === "home" && (
+            <div className="px-5 py-4 bg-white border-t border-[#ECE8F4] flex gap-2.5 flex-shrink-0">
+              {driveFiles.length > 0 ? (
+                <button type="button" onClick={tellClient} disabled={telling} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+                  {telling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Tell the client
+                </button>
+              ) : (
+                <button type="button" onClick={onClose} className="flex-1 h-12 rounded-full bg-[#F5F3FA] hover:bg-[#ECE8F4] text-[15px] font-semibold text-[#17151F]">Close</button>
+              )}
             </div>
           )}
         </div>

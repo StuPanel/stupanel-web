@@ -346,7 +346,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
             <button onClick={() => setTray("all")} className={cn("flex-1 h-8 rounded-lg", tray === "all" ? "bg-white shadow-sm" : "text-[#6B6680]")}>All · {photos.length}</button>
           </div>
           <p className="text-[12px] text-[#6B6680]">{item?.k === "img" ? "Click a photo to put it in the chosen frame." : "Drag a photo onto a frame, or choose a frame and click a photo."}</p>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] 2xl:grid-cols-2 gap-2 overflow-y-auto min-h-0 max-h-[260px] 2xl:max-h-none pr-0.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] 2xl:grid-cols-2 auto-rows-max content-start gap-2 overflow-y-auto min-h-0 max-h-[260px] 2xl:max-h-none pr-0.5">
             {trayPhotos.map(p => (
               <button key={p.id} draggable onDragStart={e => e.dataTransfer.setData("text/photo", p.id)}
                 onClick={() => {

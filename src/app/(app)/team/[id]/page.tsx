@@ -80,7 +80,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
     apiFetch(`${API}/referrers/member/${id}`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setBrought(d); }).catch(() => {});
     apiFetch(`${API}/team/custom-roles`).then(r => (r.ok ? r.json() : [])).then(d => { if (Array.isArray(d)) setCustomRoles(d); }).catch(() => {});
     apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
-      if (Array.isArray(d?.workTypes)) setTypeNames(Object.fromEntries(d.workTypes.map((w: { id: string; name: string }) => [w.id, w.name])));
+      if (Array.isArray(d?.workTypes)) setTypeNames(Object.fromEntries(d.workTypes.map((w: { id: string; name: string; active?: boolean }) => [w.id, w.active === false ? `${w.name} (turned off)` : w.name])));
     }).catch(() => {});
     return () => clearTimeout(notesTimer.current);
   }, [load, id]);
@@ -374,7 +374,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                     {monthly > 0 && <Row icon={Wallet} color="green" title="Monthly salary" sub="Every month" right={<span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(monthly)}</span>} />}
                     {rates.map((r, i) => { const rc = role(r.roleId); return (
                       <Row key={`${r.roleId}-${r.rateType}-${r.workType ?? ""}-${i}`} icon={rc.icon} color={rc.tile} title={rc.label}
-                        sub={`${unitLabel(r.roleId, r.rateType, r.label)} · ${r.workType ? (typeNames[r.workType] ?? r.workType) : "All programs"}`}
+                        sub={`${unitLabel(r.roleId, r.rateType, r.label)} · ${r.workType ? (typeNames[r.workType] ?? "Deleted program type") : "All programs"}`}
                         right={<>
                           {r.withSetup != null ? (<>
                             <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums whitespace-nowrap">{formatCurrency(Number(r.withSetup))}<span className="text-[12px] font-medium text-[#6B6680]"> with setup</span></span>

@@ -240,7 +240,7 @@ function StudioRates() {
   return (
     <>
       <Group title="Studio prices" note={<>One price list for the whole studio. A member uses these unless their own profile has a different price. <strong>Work only</strong> = they use someone else&apos;s gear; <strong>With own setup</strong> = they bring their own. Saved by itself.</>}>
-        <RateEditor roles={withLines} lines={lines} onChange={change} workTypes={workTypes}
+        <RateEditor roles={withLines} lines={lines} onChange={change} workTypes={workTypes} allTypes={studio!.workTypes}
           emptyText="No studio prices yet — add the kinds of work below." />
       </Group>
       {without.length > 0 && (

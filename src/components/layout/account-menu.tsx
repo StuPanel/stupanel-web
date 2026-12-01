@@ -20,7 +20,8 @@ import { canOpen } from "@/lib/access";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { loadBillingStatus, type BillingAccess } from "@/components/billing/billing-banner";
 
-const TRIAL_DAYS = 14;
+// Free trial length (Admin → Plans → Starter, 30 days since Nov 2026).
+const TRIAL_DAYS = 30;
 const fmtDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function Avatar({ url, name, size }: { url?: string | null; name: string; size: number }) {

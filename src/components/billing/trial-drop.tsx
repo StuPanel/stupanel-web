@@ -20,7 +20,8 @@ import { cn } from "@/lib/utils";
 import type { TrialState } from "@/lib/billing";
 
 const KEY = "sp_trial_drop_v1";
-const TRIAL_DAYS = 14;
+// Free trial length (Admin → Plans → Starter, 30 days since Nov 2026).
+const TRIAL_DAYS = 30;
 type Stage = "calm" | "soon" | "urgent" | "today";
 const stageOf = (d: number): Stage => (d <= 0 ? "today" : d <= 3 ? "urgent" : d <= 7 ? "soon" : "calm");
 /** How long it stays away after ×; null = until the next sign-in. */

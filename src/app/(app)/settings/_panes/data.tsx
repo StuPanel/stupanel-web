@@ -21,7 +21,7 @@ export function DataPane() {
   if (!status) return <div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>;
   return (
     <>
-      <Group title="Download" note="One Excel file: every client, program, payment, invoice, quote, agreement, team member, gear, expense, song and setting — each in its own sheet. Passwords and sign-in keys are never included.">
+      <Group title="Download" note="One Excel file with everything: clients, programs, payments, invoices, quotes, team, gear, songs and settings. Passwords are never included.">
         <Row id="export" label="Download all your data" hint="Excel (.xlsx). Asks for your password; we email you each time it is done.">
           <button type="button" onClick={() => setOpen("export")} className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><Download className="w-4 h-4" />Download</button>
         </Row>

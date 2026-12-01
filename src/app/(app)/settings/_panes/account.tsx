@@ -24,7 +24,7 @@ export function SecurityPane() {
     <>
       <div id="set-profile-security" className="mb-7"><SignInSecurity /></div>
       <div id="set-profile-devices" className="mb-7"><SignedInDevices /></div>
-      <Group title="Studio sign-in" note="Never = nobody is signed out for not using StuPanel. Pick a time and anyone in your team who doesn't use it for that long is signed out on that device.">
+      <Group title="Studio sign-in" note="Signs out anyone in your team who hasn't used StuPanel for this long. Never = no one is signed out.">
         <Row id="resetEmail" label="Password reset email" hint="Gets a note when someone in your team resets their password with Forgot password">
           <TextField label="Password reset email" type="email" value={data.resetEmail ?? data.email ?? ""} placeholder="admin@yourstudio.com"
             onCommit={v => patch({ resetEmail: v })} />
@@ -34,7 +34,7 @@ export function SecurityPane() {
             onChange={v => patch({ sessionTimeoutMinutes: v })} />
         </Row>
       </Group>
-      <Group title="Who is signed in" note="Everyone in your studio and the devices they are signed in on. Sign out a lost phone, or someone who left, at once. Your own devices are above.">
+      <Group title="Who is signed in" note="Everyone in your studio and their signed-in devices. Sign out a lost phone or someone who left.">
         <div id="set-loginActivity"><StudioSessions /></div>
       </Group>
       <Group title="Studio owner" note="Give the studio to someone else. Only the owner sees this.">
@@ -86,7 +86,7 @@ export function IntegrationsPane() {
 
   return (
     <>
-      <Group title="Accounts" note="The main account is used for new program folders. Switch it when a Drive gets full. Clients don't need a Google account to open their photos.">
+      <Group title="Accounts" note="New program folders go to the main account. Switch it when a Drive gets full.">
         <div id="set-drive-accounts" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
           {loading ? (
             <div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
@@ -170,7 +170,7 @@ function RawAccountGroup({ accounts }: { accounts: Acc[] }) {
     ...accounts.map(a => ({ id: a.id, label: a.googleEmail, sub: `${Math.max(0, Math.round((a.totalStorageGb - a.usedStorageGb) * 10) / 10)} GB free` })),
   ];
   return (
-    <Group title="Raw files" note="Camera raw files uploaded from a program go to a private “StuPanel Raw” folder on this account. New uploads always go to the account chosen here; files already uploaded stay on their account and still show in the program.">
+    <Group title="Raw files" note="Raw files uploaded from a program go to a private “StuPanel Raw” folder on this account. Files already uploaded stay where they are.">
       <div id="set-raw-drive" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
         {chosen === undefined ? (
           <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>

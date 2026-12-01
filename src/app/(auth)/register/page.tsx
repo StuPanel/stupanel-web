@@ -116,7 +116,7 @@ export default function RegisterPage() {
     <div>
       <div className="mb-7">
         <h2 className="text-2xl font-bold text-[#17151F]">Create your account</h2>
-        <p className="text-[#6B6680] mt-1 text-sm">14-day free trial · No credit card required</p>
+        <p className="text-[#6B6680] mt-1 text-sm">30 days free · No card needed</p>
       </div>
 
       {error && (

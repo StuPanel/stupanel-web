@@ -38,8 +38,8 @@ function Features() {
   const set = (k: keyof typeof f, v: boolean) => patchStudio("features", { ...f, [k]: v });
   return (
     <>
-      <Group title="Photo selection" note="Turn it off if your studio doesn't use it — it leaves your menu, programs and the client portal. You can turn it back on any time.">
-        <Row id="f-photoSelection" label="Photo selection" hint="Clients pick the photos for their albums in their portal — from the program's Drive files or your upload. Off: it also leaves your menu.">
+      <Group title="Photo selection" note="Not using it? Turn it off and it leaves your menu, programs and the client portal.">
+        <Row id="f-photoSelection" label="Photo selection" hint="Clients pick album photos in their portal, from the program's Drive files or your upload.">
           <Switch label="Photo selection" on={f.photoSelection} onChange={v => set("photoSelection", v)} />
         </Row>
       </Group>
@@ -65,7 +65,7 @@ function WorkTypes() {
 
   return (
     <>
-      <Group title="Program types" note="Pick a type when you add a program (or a package) and its parts fill in as days — e.g. Wedding → Ceremony, Wedding, Reception. A type with no parts gets one day. Turn off the ones you don't do; old programs keep theirs.">
+      <Group title="Program types" note="Pick a type when you add a program and its parts fill in as days (Wedding → Ceremony, Wedding, Reception). Turn off the ones you don't do. Old programs keep theirs.">
         <div id="set-workTypes" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
           {types.map((t, i) => (
             <TypeCard key={t.id} type={t} open={open === t.id} onToggle={() => setOpen(o => o === t.id ? null : t.id)}
@@ -277,13 +277,13 @@ function DeliveryRules() {
       <Row id="d-lockWhenDue" label="Lock delivery while money is due" hint="Clients can't download their photos and videos until the program is fully paid">
         <Switch label="Lock delivery while money is due" on={d.lockWhenDue} onChange={v => patchStudio("delivery", { ...d, lockWhenDue: v })} />
       </Row>
-      <Row id="d-managerCanUnlock" label="Managers can unlock" hint="The owner can always open delivery for one program (program → Delivery), for example when the client promised to pay. Turn this on to let managers do it too." disabled={!d.lockWhenDue}>
+      <Row id="d-managerCanUnlock" label="Managers can unlock" hint="The owner can always open delivery for one program (program → Delivery). Turn this on to let managers do it too." disabled={!d.lockWhenDue}>
         <Switch label="Managers can unlock" on={d.managerCanUnlock} disabled={!d.lockWhenDue}
           onChange={v => patchStudio("delivery", { ...d, managerCanUnlock: v })} />
       </Row>
     </Group>
     <Group title="Changes after delivery" note="This is the starting point. A package can say “Included” or “Not included”, and every program has its own switch on its Editing tab.">
-      <Row id="d-clientCorrections" label="Clients can ask for changes" hint="On the client's page each delivered video or photo set gets an “Ask for a change” button. The note goes to the editors who made it and to you; they send a new version and you approve it as usual.">
+      <Row id="d-clientCorrections" label="Clients can ask for changes" hint="Each delivered video or photo set gets an “Ask for a change” button on the client's page. The note goes to the editors and to you.">
         <Switch label="Clients can ask for changes" on={!!d.clientCorrections} onChange={v => patchStudio("delivery", { ...d, clientCorrections: v })} />
       </Row>
       <Row id="d-correctionLimit" label="How many times" hint="For each video or photo set of a program" disabled={!d.clientCorrections}>
@@ -306,7 +306,7 @@ function ReferralRules() {
   const pct = r.rateType === "percent";
   return (
     <>
-      <Group title="Referral pay" note="Who referred a client or a program is always saved. Turn this on to also pay them. A program's referral pay can be paid as soon as the client has paid it in full, or any time with Pay any time on.">
+      <Group title="Referral pay" note="Who referred a client is always saved. Turn this on to also pay them.">
         <Row id="ref-pay" label="Pay people who refer programs" hint="Adds referral pay to the Referrals page, the program form, Reports, and the team member's My money">
           <Switch label="Pay people who refer programs" on={r.pay} onChange={v => set({ pay: v })} />
         </Row>
@@ -319,7 +319,7 @@ function ReferralRules() {
               suffix={pct ? "%" : undefined} onCommit={v => set({ rateValue: v })} />
           </div>
         </Row>
-        <Row id="ref-anytime" label="Pay any time" hint="Off: referral pay can be paid once the client has paid the program in full. On: you can pay it whenever you like, even while the client still owes money." disabled={!r.pay}>
+        <Row id="ref-anytime" label="Pay any time" hint="Off: pay after the client has paid in full. On: pay whenever you like." disabled={!r.pay}>
           <Switch label="Pay any time" on={!!r.payAnytime} disabled={!r.pay} onChange={v => set({ payAnytime: v })} />
         </Row>
       </Group>
@@ -332,12 +332,18 @@ export function MusicPane() {
   return <NeedStudio><MusicRules /></NeedStudio>;
 }
 type MusicMode = "off" | "me" | "clients";
+/** "All" is kept as this number (the server reads 1000 as no limit worth the name). */
+const ALL_SONGS = 1000;
+const LIMITS = [10, 30, 50, ALL_SONGS];
 const MUSIC_MODES: { value: MusicMode; label: string }[] = [{ value: "off", label: "Off" }, { value: "me", label: "Only for me" }, { value: "clients", label: "Suggest to clients" }];
 function MusicRules() {
   const { studio, patchStudio } = useSettings();
-  const m = studio!.music ?? { picks: "clients" as MusicMode, community: "me" as MusicMode, fromClients: "me" as MusicMode, share: true, outsideLimit: 10, hidden: [] };
+  const m = studio!.music ?? { picks: "clients" as MusicMode, community: "me" as MusicMode, fromClients: "me" as MusicMode, share: true, outsideLimit: 30, hidden: [] };
   const set = (p: Partial<typeof m>) => patchStudio("music", { ...m, ...p });
   const anyForClients = m.picks === "clients" || m.community === "clients" || m.fromClients === "clients";
+  // 10 / 30 / 50 / All, or the studio's own number.
+  const [custom, setCustom] = useState(false);
+  const limitMode = custom || !LIMITS.includes(m.outsideLimit) ? "custom" : String(m.outsideLimit);
   const source = (id: string, key: "picks" | "community" | "fromClients", label: string, hint: string) => (
     <Row id={id} label={label} hint={hint} stack>
       <Segmented<MusicMode> label={label} value={m[key]} options={MUSIC_MODES} onChange={v => set({ [key]: v } as Partial<typeof m>)} />
@@ -346,22 +352,26 @@ function MusicRules() {
   const f = studio!.features;
   return (
     <>
-      <Group title="Music for clients" note="Turn it off if your studio doesn't use it — Music Library leaves your menu and clients aren't asked to choose songs.">
-        <Row id="f-musicSelection" label="Music selection" hint="Clients choose songs for their video from your list or a YouTube link. Off: Music Library also leaves your menu.">
+      <Group title="Music for clients" note="Not using it? Turn it off: Music Library leaves your menu and clients aren't asked to choose songs.">
+        <Row id="f-musicSelection" label="Music selection" hint="Clients choose songs for their video from your list or a YouTube link.">
           <Switch label="Music selection" on={f.musicSelection} onChange={v => patchStudio("features", { ...f, musicSelection: v })} />
         </Row>
       </Group>
-      <Group title="Song lists" note="Your own songs (Music Library → My songs) are always suggested to your clients first. “Only for me” shows a list in your Music Library so you can add what you like; “Suggest to clients” also offers its songs to clients when they choose music.">
+      <Group title="Song lists" note="Your own songs are always suggested first. “Only for me” shows a list in your Music Library. “Suggest to clients” also offers it to your clients.">
         {source("mu-picks", "picks", "StuPanel picks", "Songs chosen by StuPanel for each kind of video")}
-        {source("mu-community", "community", "Popular in studios", "What other studios use — your country first. No studio is named.")}
+        {source("mu-community", "community", "Popular in studios", "What other studios use, your country first. No studio is named.")}
         {source("mu-clients", "fromClients", "From my clients", "Songs your own clients brought (pasted a YouTube link) when they chose music")}
-        <Row id="mu-limit" label="Outside songs for each video" hint="How many songs from these lists a client sees for one video, after your own songs" disabled={!anyForClients}>
-          <Segmented<string> label="Outside songs for each video" value={String(m.outsideLimit)} onChange={v => set({ outsideLimit: Number(v) })}
-            options={[5, 10, 20, 30].map(n => ({ value: String(n), label: String(n) }))} />
+        <Row id="mu-limit" label="Extra songs for each video" stack disabled={!anyForClients}
+          hint="Your own songs always show. This is how many more a client sees from the lists above, for one video.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented<string> label="Extra songs for each video" value={limitMode} onChange={v => { if (v === "custom") { setCustom(true); if (LIMITS.includes(m.outsideLimit)) set({ outsideLimit: 100 }); } else { setCustom(false); set({ outsideLimit: Number(v) }); } }}
+              options={[{ value: "10", label: "10" }, { value: "30", label: "30" }, { value: "50", label: "50" }, { value: String(ALL_SONGS), label: "All" }, { value: "custom", label: "Custom" }]} />
+            {limitMode === "custom" && <NumberField label="How many extra songs" value={m.outsideLimit} min={1} max={500} onCommit={v => set({ outsideLimit: v })} suffix="songs" />}
+          </div>
         </Row>
       </Group>
-      <Group title="Sharing" note="Shared: only the song (its YouTube link and name) and its tags. Never your studio's name, your own tags, or anything about your clients and programs.">
-        <Row id="mu-share" label="Share my songs with other studios" hint="Your songs count in “Popular in studios”. Turn off to keep your whole library to yourself — you still see the other lists. One song can be kept private in Music Library → Edit tags.">
+      <Group title="Sharing" note="Only the song (YouTube link and name) and its tags are shared. Never your studio's name or anything about your clients.">
+        <Row id="mu-share" label="Share my songs with other studios" hint="Your songs count in “Popular in studios”. Off: your library stays private, and you still see the other lists.">
           <Switch label="Share my songs with other studios" on={m.share} onChange={v => set({ share: v })} />
         </Row>
         <Row id="mu-hidden" label="Hidden songs" hint={m.hidden.length ? `${m.hidden.length} song${m.hidden.length === 1 ? "" : "s"} hidden. To bring back one at a time, open Music Library → Hidden` : "Songs hidden from the Music Library. One by one: Music Library → Hidden tab"} disabled={!m.hidden.length}>
@@ -394,7 +404,7 @@ export function ShiftsGroup() {
   const timeCls = "h-10 w-[132px] rounded-full bg-[#F5F3FA] px-3 text-sm text-[#17151F] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40 disabled:opacity-60";
 
   return (
-    <Group title="Shifts" note="Turn a shift off and it isn't offered anywhere — not in new programs, not when you add a shift to a day. Turn it on and it's back everywhere. Programs that already have it keep it. The time is filled in when you pick a shift for a day (you can change it for that program), and the team sees it.">
+    <Group title="Shifts" note="A shift that is off isn't offered in new programs. Programs that already have it keep it. Its time fills in when you pick it for a day, and the team sees it.">
       <div id="set-shifts" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
         <div className="px-4 sm:px-5 py-2.5 flex items-center gap-2 bg-[#FAF9FC] text-[12px] text-[#6B6680]">
           <Clock className="w-3.5 h-3.5" />
@@ -452,7 +462,7 @@ export function ProgramRulesGroup() {
       <Row id="b-askBeforeConfirm" label="Ask before confirming" hint="Show an &quot;Are you sure?&quot; step before a program is marked Confirmed">
         <Switch label="Ask before confirming" on={b.askBeforeConfirm} onChange={v => patchStudio("booking", { ...b, askBeforeConfirm: v })} />
       </Row>
-      <Row id="b-autoStatus" label="Move status by itself" hint="Confirmed → Shooting on the first day, → Editing the day after the last day, Delivered → Completed when fully paid. A status you move back by hand stays">
+      <Row id="b-autoStatus" label="Move status by itself" hint="Confirmed → Shooting on the first day → Editing the day after the last day. Delivered → Completed when fully paid. A status you move back by hand stays.">
         <Switch label="Move status by itself" on={b.autoStatus !== false} onChange={v => patchStudio("booking", { ...b, autoStatus: v })} />
       </Row>
     </Group>

@@ -2,18 +2,32 @@
 
 /**
  * Program → Delivery: the cover photo on the client's portal page.
- * The studio picks one delivered photo and taps the point that must stay in view (their faces);
+ * The studio uploads a photo from its own device (any time, even before anything is delivered)
+ * or picks one delivered photo, then taps the point that must stay in view (their faces);
  * the portal crops around that point on a phone, a tablet and a computer.
  * No cover → the client sees the studio's name and the program's name on a dark page.
  */
-import { useEffect, useMemo, useState } from "react";
-import { ImageIcon, Loader2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ImageIcon, Loader2, Upload, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { thumbAt } from "@/components/file-thumb";
 import { askConfirm, notify } from "@/components/feedback";
 
-type Cover = { fileId: string; x: number; y: number };
+type Cover = { fileId?: string; url?: string; x: number; y: number };
+/** The uploaded photo, in the same shape as a delivered one. */
+const uploaded = (url: string): DriveFile => ({ id: "", fileName: "Uploaded photo", mimeType: "image/jpeg", thumb: url });
+/** Drive thumbnails take a size; our own storage address is used as it is. */
+const pic = (f: DriveFile, size: number) => (f.id ? thumbAt(f.thumb!, size) : f.thumb!);
+
+/** Make a big camera photo small enough to upload fast (longest side 2400px, JPEG). */
+async function shrink(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error("no blob"))), "image/jpeg", 0.86));
+}
 type DriveFile = { id: string; fileName: string; mimeType: string; folderName?: string | null; path?: string; thumb?: string | null };
 
 export function PortalCoverCard({ bookingId, cover, onSaved }: { bookingId: string; cover?: Cover | null; onSaved: () => void }) {
@@ -27,7 +41,7 @@ export function PortalCoverCard({ bookingId, cover, onSaved }: { bookingId: stri
       .catch(() => { if (alive) setFiles([]); });
     return () => { alive = false; };
   }, [bookingId]);
-  const current = cover ? files?.find(f => f.id === cover.fileId) : null;
+  const current = cover ? (cover.url ? uploaded(cover.url) : files?.find(f => f.id === cover.fileId)) : null;
 
   async function remove() {
     if (!(await askConfirm({ title: "Remove the cover?", message: "The client's page shows your studio's name and the program's name instead.", confirmLabel: "Remove" }))) return;
@@ -41,27 +55,41 @@ export function PortalCoverCard({ bookingId, cover, onSaved }: { bookingId: stri
       <span className="w-[72px] h-[54px] rounded-[10px] overflow-hidden bg-[#17151F] flex-shrink-0 flex items-center justify-center">
         {current?.thumb
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={thumbAt(current.thumb, 300)} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" style={{ objectPosition: `${cover!.x}% ${cover!.y}%` }} />
+          ? <img src={pic(current, 300)} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" style={{ objectPosition: `${cover!.x}% ${cover!.y}%` }} />
           : <ImageIcon className="w-5 h-5 text-white/50" />}
       </span>
       <span className="flex-1 min-w-0">
         <span className="block text-[14px] font-bold text-[#17151F]">Cover for the client&apos;s page</span>
         <span className="block text-[12.5px] text-[#6B6680]">
-          {cover ? (files === null ? "Loading…" : current ? "Shown at the top of their portal and their files" : "The photo is no longer in the delivery folder — choose another")
-            : "Not chosen — they see your studio's name instead"}
+          {cover ? (!current && files === null ? "Loading…" : current ? "Shown at the top of their portal and their files" : "The photo is no longer in the delivery folder. Choose another.")
+            : "Not chosen. They see your studio's name instead."}
         </span>
       </span>
       {cover && <button type="button" onClick={remove} className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#B42347] hover:bg-[#FDECEF]">Remove</button>}
-      <button type="button" onClick={() => setOpen(true)} disabled={files !== null && files.length === 0}
-        title={files?.length === 0 ? "Deliver photos first" : undefined}
-        className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold disabled:opacity-40">{cover ? "Change" : "Choose"}</button>
-      {open && files && <CoverPicker bookingId={bookingId} files={files} cover={cover ?? null} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />}
+      <button type="button" onClick={() => setOpen(true)}
+        className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">{cover ? "Change" : "Choose"}</button>
+      {open && <CoverPicker bookingId={bookingId} files={files ?? []} cover={cover ?? null} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />}
     </div>
   );
 }
 
 function CoverPicker({ bookingId, files, cover, onClose, onSaved }: { bookingId: string; files: DriveFile[]; cover: Cover | null; onClose: () => void; onSaved: () => void }) {
-  const [pick, setPick] = useState<DriveFile | null>(() => (cover ? files.find(f => f.id === cover.fileId) ?? null : null));
+  const [pick, setPick] = useState<DriveFile | null>(() => (cover ? (cover.url ? uploaded(cover.url) : files.find(f => f.id === cover.fileId) ?? null) : null));
+  const [sending, setSending] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { notify("Choose a photo (JPG, PNG or WebP)", { error: true }); return; }
+    setSending(true);
+    try {
+      const body = new FormData(); body.append("file", await shrink(file), "cover.jpg");
+      const r = await apiFetch(`${API}/bookings/${bookingId}/portal-cover/upload`, { method: "POST", body });
+      const d = r.ok ? await r.json() : null;
+      if (!d?.url) throw new Error();
+      setPick(uploaded(d.url)); setFocus({ x: 50, y: 40 });
+    } catch { notify("Couldn't upload the photo. Try again.", { error: true }); } finally { setSending(false); if (input.current) input.current.value = ""; }
+  }
   const [focus, setFocus] = useState<{ x: number; y: number }>(cover ? { x: cover.x, y: cover.y } : { x: 50, y: 40 });
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,13 +110,13 @@ function CoverPicker({ bookingId, files, cover, onClose, onSaved }: { bookingId:
     if (!pick) return;
     setBusy(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/portal-cover`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fileId: pick.id, x: focus.x, y: focus.y }) });
+      const r = await apiFetch(`${API}/bookings/${bookingId}/portal-cover`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pick.id ? { fileId: pick.id, x: focus.x, y: focus.y } : { url: pick.thumb, x: focus.x, y: focus.y }) });
       if (!r.ok) throw new Error();
       notify("Cover saved"); onSaved();
     } catch { notify("Couldn't save the cover", { error: true }); } finally { setBusy(false); }
   }
 
-  const src = pick?.thumb ? thumbAt(pick.thumb, 1200) : "";
+  const src = pick?.thumb ? pic(pick, 1200) : "";
   const pos = `${focus.x}% ${focus.y}%`;
   return (
     <div className="fixed inset-0 z-[80] bg-[#17151F]/45 flex items-end sm:items-center justify-center p-0 sm:p-6" onClick={onClose}>
@@ -97,13 +125,20 @@ function CoverPicker({ bookingId, files, cover, onClose, onSaved }: { bookingId:
         <div className="flex items-start gap-3">
           <div className="flex-1">
             <h2 id="cover-title" className="text-[19px] font-extrabold text-[#17151F]">Cover for the client&apos;s page</h2>
-            <p className="mt-0.5 text-[13.5px] text-[#6B6680]">{pick ? "Tap the most important part of the photo — their faces stay in view on every screen." : "Choose a delivered photo. Pick one with the couple, not the venue."}</p>
+            <p className="mt-0.5 text-[13.5px] text-[#6B6680]">{pick ? "Tap the most important part of the photo — their faces stay in view on every screen." : files.length ? "Upload a photo, or choose a delivered one. Pick one with the couple, not the venue." : "Upload a photo of the couple. You can change it later."}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="w-10 h-10 rounded-full bg-[#F3F3F1] hover:bg-[#ECEAF0] flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
 
         {!pick ? (
           <div className="mt-4">
+            <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e => upload(e.target.files?.[0])} />
+            <button type="button" onClick={() => input.current?.click()} disabled={sending}
+              className={cn("w-full rounded-[16px] border-2 border-dashed border-[#D9D5E6] hover:border-[#7D5CEF] hover:bg-[#F7F5FE] text-[#17151F] flex items-center justify-center gap-2.5 font-semibold text-[14px] transition-colors disabled:opacity-60", files.length ? "h-14 mb-4" : "h-36 flex-col")}>
+              {sending ? <Loader2 className="w-5 h-5 animate-spin text-[#5B3FD0]" /> : <Upload className="w-5 h-5 text-[#5B3FD0]" />}
+              {sending ? "Uploading…" : "Upload a photo from this device"}
+            </button>
+            {files.length > 0 && <p className="mb-2 text-[12.5px] font-bold text-[#6B6680]">Or choose a delivered photo</p>}
             {folders.length > 1 && (
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2">
                 {["", ...folders].map(f => (

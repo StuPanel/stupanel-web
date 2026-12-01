@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Banknote, CalendarDays, Camera, ChevronRight, CreditCard,
-  Eye, EyeOff, FileSignature, Film, Images, MessageCircle, Music, Plus, Sparkles, Target, TrendingDown, TrendingUp,
+  Eye, EyeOff, FileSignature, Film, HardDrive, Hourglass, Images, MessageCircle, Music, Plus, Sparkles, Target, TrendingDown, TrendingUp,
   UserPlus, Users,
 } from "lucide-react";
 import { MyWorkCard } from "@/components/my-work-card";
@@ -38,6 +38,7 @@ const WAIT: Record<string, { icon: React.ElementType; cls: string }> = {
   payment: { icon: Banknote, cls: "bg-[#E4F6EE] text-[#177A52]" }, review: { icon: Film, cls: "bg-[#ECE8FF] text-[#5B3FD0]" }, lead: { icon: Target, cls: "bg-[#FFEDE6] text-[#C2501F]" },
   photos: { icon: Images, cls: "bg-[#E3F1FF] text-[#1F64B8]" }, team: { icon: Users, cls: "bg-[#FFF3D9] text-[#8A5A00]" }, overdue: { icon: AlertTriangle, cls: "bg-[#FDECEF] text-[#B32A49]" },
   contract: { icon: FileSignature, cls: "bg-[#EEF0F6] text-[#3A4460]" }, music: { icon: Music, cls: "bg-[#ECE8FF] text-[#5B3FD0]" }, upcoming: { icon: CalendarDays, cls: "bg-[#E3F1FF] text-[#1F64B8]" },
+  backup: { icon: HardDrive, cls: "" }, stuck: { icon: Hourglass, cls: "" },
 };
 const ACT: Record<string, { icon: React.ElementType; cls: string }> = {
   payment: { icon: ArrowDownLeft, cls: "text-[#177A52]" }, photos: { icon: Images, cls: "text-[#1F64B8]" },
@@ -85,6 +86,9 @@ export function DashboardHome({ preset }: { preset?: Home }) {
   const money = (n: number) => (show ? formatCurrency(n, "BDT") : "৳ ••••");
   const hide = (t: string) => (show ? t : t.replace(/৳\s?[\d,.]+[KM]?/g, "৳ ••••"));
   const today = new Date();
+  // "Md", "Mst" and the like are not a name to greet by: use the next name then.
+  const first = (user?.firstName ?? "").trim(), last = (user?.lastName ?? "").trim();
+  const hi = /^(md|mohammad|muhammad|mst|mr|mrs|ms|dr)\.?$/i.test(first) && last ? last.split(/\s+/)[0] : first.split(/\s+/).find(w => !/^(md|mst)\.?$/i.test(w)) ?? first;
   const todayKey = ymd(today);
   const waiting = d ? (allWaiting ? d.waiting : d.waiting.slice(0, 5)) : [];
   const chartMax = Math.max(1, ...(d?.chart ?? []).map(m => m.total));
@@ -95,7 +99,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
 
   return (
     <div className="relative">
-      <div className="relative z-[1] mx-auto max-w-[1160px] space-y-5">
+      <div className="relative z-[1] space-y-4">
 
         {/* 1 — Today */}
         <section className="sp-hero sp-rise relative overflow-hidden rounded-[28px] text-white p-5 sm:p-8">
@@ -103,7 +107,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-white/60">{today.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
               <h1 className="mt-2 text-[28px] sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
-                {greeting()}{user?.firstName ? `, ${user.firstName}` : ""}.
+                {greeting()}{hi ? `, ${hi}` : ""}.
               </h1>
               <p className="mt-2 text-[15px] sm:text-[17px] text-white/70">
                 {!d ? "…" : <>
@@ -169,7 +173,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
         <MyWorkCard hideAmounts={!show} />
 
         {/* 2 — Waiting on you · Money */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <section id="waiting" style={rise(1)} className={cn(CARD, "sp-rise lg:col-span-7 p-5 sm:p-7 scroll-mt-24")}>
             <Head title="Waiting on you" note={d ? (d.waitingTotal ? `${d.waitingTotal} open` : "") : ""} />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : d.waiting.length === 0 ? (
@@ -186,7 +190,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                           <span className={cn("block text-[14.5px] font-semibold truncate", INK)}>{w.title}</span>
                           <span className={cn("block text-[13px] truncate", SUB)}>{hide(w.body)}</span>
                         </span>
-                        {w.urgent && <span className="text-[11.5px] font-semibold text-[#9A6A12] bg-[#FBF1DC] h-6 px-2.5 rounded-full inline-flex items-center flex-shrink-0">Soon</span>}
+                        {w.urgent && <span className="text-[11.5px] font-semibold text-[#9A6A12] bg-[#FBF1DC] h-6 px-2.5 rounded-full inline-flex items-center flex-shrink-0">{["payment", "team"].includes(w.type) ? "Soon" : "Urgent"}</span>}
                         <ChevronRight className="w-4 h-4 text-[#C9C6D6] group-hover:text-[#5B3FD0] transition-colors flex-shrink-0" />
                       </Link>
                     </li>
@@ -216,7 +220,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                 const cur = i === today.getMonth();
                 return (
                   <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1.5" title={`${MONTHS[i]}: ${show ? formatCurrency(m.total, "BDT") : "hidden"}`}>
-                    <span className={cn("w-full rounded-[5px]", !d ? "sp-skel" : cn("sp-grow", cur ? "bg-[#5B3FD0]" : "bg-[#E7E3F6]"))} style={{ animationDelay: `${300 + i * 35}ms`, height: `${d ? Math.max(5, (m.total / chartMax) * 100) : 30 + ((i * 37) % 50)}%` }} />
+                    <span className={cn("w-full rounded-[5px]", !d ? "sp-skel" : cn("sp-grow", cur ? "bg-[#5B3FD0]" : "bg-[#E7E3F6]"))} style={{ animationDelay: `${300 + i * 35}ms`, height: `${d ? Math.max(4, (m.total / chartMax) * 100) : 30 + ((i * 37) % 50)}%` }} />
                     <span className={cn("text-[10.5px]", cur ? "font-semibold text-[#5B3FD0]" : MUTE)}>{MONTHS[i][0]}</span>
                   </div>
                 );
@@ -248,7 +252,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
         </section>
 
         {/* 4 — Coming up · Latest */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <section style={rise(4)} className={cn(CARD, "sp-rise p-5 sm:p-7")}>
             <Head title="Coming up" link={{ href: "/programs", label: "All" }} />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : !(d.upcoming ?? []).length ? <p className={cn("mt-4 text-[14px]", SUB)}>Nothing booked after today.</p> : (
@@ -270,7 +274,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             <Head title="Latest" />
             {!d ? <div className="sp-skel h-12 rounded-[14px] mt-4" /> : d.activity.length === 0 ? <p className={cn("mt-4 text-[14px]", SUB)}>Payments, client picks, signed contracts and new leads will show here as they happen.</p> : (
               <ul className="mt-2 divide-y divide-[#14102A]/[0.06]">
-                {d.activity.slice(0, 4).map(a => {
+                {d.activity.filter((a, i, all) => all.findIndex(x => x.text === a.text) === i).slice(0, 4).map(a => {
                   const Icon = (ACT[a.kind] ?? ACT.chat).icon;
                   const row = <><span className="w-10 h-10 rounded-full bg-[#F1EFF8] text-[#5B3FD0] flex items-center justify-center flex-shrink-0"><Icon className="w-[17px] h-[17px]" /></span>
                     <span className={cn("min-w-0 flex-1 text-[14px] leading-snug", INK)}>{hide(a.text)}</span>

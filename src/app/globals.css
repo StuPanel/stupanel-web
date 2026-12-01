@@ -428,7 +428,7 @@ html[data-backdrop="plain"] .sp-topbar { background: color-mix(in srgb, var(--sp
 .sp-appbar { isolation: isolate; }
 .sp-appbar::before {
   content: ""; position: absolute; inset: 0 0 -14px 0; z-index: -1; pointer-events: none;
-  background: color-mix(in srgb, var(--sp-base) 55%, transparent);
+  background: color-mix(in srgb, var(--sp-base) 96%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
   -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent);
   mask-image: linear-gradient(to bottom, #000 62%, transparent);

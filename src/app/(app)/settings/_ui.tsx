@@ -7,8 +7,9 @@ import type { MenuChoice } from "@/lib/studio-menu";
  * controls. Changes save on their own — toggles and pickers right away,
  * text when you leave the field.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, Loader2 } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, ChevronLeft, Info, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import type { StudioShift } from "@/lib/shifts";
@@ -96,37 +97,95 @@ function SaveBadge({ state }: { state: SaveState }) {
   return null;
 }
 
+// ─── Hint (ⓘ) ────────────────────────────────────────────────────────────────
+/** A small ⓘ beside a name. The explanation opens on hover or focus (computer) and on a press (phone);
+ *  Esc, a press elsewhere or scrolling closes it. It stays inside the screen. */
+export function Hint({ children, label }: { children: React.ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  const pinned = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const id = useId();
+
+  const place = useCallback(() => {
+    const r = btn.current?.getBoundingClientRect(); if (!r) return;
+    const w = Math.min(300, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 12));
+    const up = r.bottom + 180 > window.innerHeight && r.top > 200;
+    setPos({ left, top: up ? r.top - 8 : r.bottom + 8, up });
+  }, []);
+  const show = useCallback(() => { place(); setOpen(true); }, [place]);
+  const hide = useCallback(() => { pinned.current = false; setOpen(false); }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: Event) => { if (!btn.current?.contains(e.target as Node) && !box.current?.contains(e.target as Node)) hide(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    document.addEventListener("pointerdown", out); document.addEventListener("keydown", key);
+    window.addEventListener("scroll", hide, true); window.addEventListener("resize", hide);
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", key); window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
+  }, [open, hide]);
+
+  const over = (e: React.PointerEvent) => { if (e.pointerType !== "mouse") return; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(show, 120); };
+  const away = (e: React.PointerEvent) => { if (e.pointerType !== "mouse") return; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { if (!pinned.current) setOpen(false); }, 140); };
+
+  return (
+    <>
+      <button ref={btn} type="button" aria-label={`About ${label ?? "this"}`} aria-expanded={open} aria-describedby={open ? id : undefined}
+        onPointerEnter={over} onPointerLeave={away} onFocus={e => { if (e.target.matches(":focus-visible")) show(); }} onBlur={() => { if (!pinned.current) setOpen(false); }}
+        onClick={e => { e.preventDefault(); e.stopPropagation(); if (open && pinned.current) hide(); else { pinned.current = true; show(); } }}
+        className={cn("flex-shrink-0 w-7 h-7 -my-1 rounded-full inline-flex items-center justify-center transition-colors", open ? "bg-[#EEE8FD] text-[#5B3FD0]" : "text-[#A29DB3] hover:text-[#5B3FD0] hover:bg-[#F1EFF6]")}>
+        <Info className="w-[15px] h-[15px]" />
+      </button>
+      {/* On the page itself, not inside the pane: a moving parent would shift a fixed box. */}
+      {open && pos && createPortal(
+        <span ref={box} id={id} role="tooltip" onPointerEnter={over} onPointerLeave={away}
+          className="sp-hint fixed z-[70] block rounded-[14px] bg-[#17151F] text-white text-[12.5px] font-medium leading-relaxed px-3.5 py-2.5 shadow-[0_14px_34px_-10px_rgba(20,16,42,.45)] normal-case tracking-normal text-left"
+          style={{ left: pos.left, top: pos.top, width: Math.min(300, typeof window !== "undefined" ? window.innerWidth - 24 : 300), transform: pos.up ? "translateY(-100%)" : undefined }}>
+          {children}
+        </span>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 // ─── Group (white card of rows) ───────────────────────────────────────────────
 export function Group({ title, note, children, className }: {
   title?: string; note?: React.ReactNode; children: React.ReactNode; className?: string;
 }) {
   return (
     <section className={cn("mb-7", className)}>
-      {title && <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">{title}</h2>}
+      {title && <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658] flex items-center gap-1">{title}{note && <Hint label={title}>{note}</Hint>}</h2>}
       <div className="sp-card bg-white rounded-[20px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] divide-y divide-[#EEEBF4] overflow-hidden">
         {children}
       </div>
-      {note && <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">{note}</p>}
+      {note && !title && <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">{note}</p>}
     </section>
   );
 }
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
-/** One setting. `id` is what search jumps to. `stack` puts the control under the label. */
-export function Row({ id, label, hint, children, stack, disabled, badge }: {
+/** One setting. `id` is what search jumps to. `stack` puts the control under the label.
+ *  The explanation sits behind a small ⓘ (hover on a computer, press on a phone); `keep` leaves it in the open
+ *  for the few that warn about something. */
+export function Row({ id, label, hint, children, stack, disabled, badge, keep }: {
   id?: string; label: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode;
-  stack?: boolean; disabled?: boolean; badge?: string;
+  stack?: boolean; disabled?: boolean; badge?: string; keep?: boolean;
 }) {
   return (
     <div id={id ? `set-${id}` : undefined}
       className={cn("sp-set-row px-4 sm:px-5 py-3.5 scroll-mt-28", disabled && "opacity-55",
         stack ? "space-y-2.5" : "flex items-center gap-4 min-h-[60px]")}>
       <div className={cn("min-w-0", !stack && "flex-1")}>
-        <p className="text-sm font-semibold text-[#17151F] flex items-center gap-2">
-          {label}
-          {badge && <span className="text-[11px] font-bold uppercase tracking-wide text-[#5B3FD0] bg-[#EEE8FD] px-2 py-0.5 rounded-full">{badge}</span>}
+        <p className="text-sm font-semibold text-[#17151F] flex items-center gap-1">
+          <span className="min-w-0">{label}</span>
+          {hint && !keep && <Hint label={typeof label === "string" ? label : "this setting"}>{hint}</Hint>}
+          {badge && <span className="ml-1 text-[11px] font-bold uppercase tracking-wide text-[#5B3FD0] bg-[#EEE8FD] px-2 py-0.5 rounded-full">{badge}</span>}
         </p>
-        {hint && <p className="text-xs text-[#6B6680] mt-0.5 leading-relaxed">{hint}</p>}
+        {hint && keep && <p className="text-xs text-[#6B6680] mt-0.5 leading-relaxed">{hint}</p>}
       </div>
       {children !== undefined && (stack ? <div>{children}</div> : <div className="flex-shrink-0 max-w-[60%] flex justify-end">{children}</div>)}
     </div>

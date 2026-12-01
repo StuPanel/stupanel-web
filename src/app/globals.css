@@ -567,3 +567,10 @@ html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgb
 @keyframes sp-grow { from { transform: scaleY(0) } to { transform: none } }
 .sp-grow { transform-origin: bottom; animation: sp-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .sp-grow { animation: none; } }
+
+/* Settings ⓘ: the explanation fades in. Links inside stay readable on the dark box. */
+@keyframes sp-hint { from { opacity: 0; translate: 0 4px } to { opacity: 1; translate: 0 0 } }
+.sp-hint { animation: sp-hint .14s ease-out both; }
+.sp-hint a, .sp-hint button { color: #CFC3FF; text-decoration: underline; }
+.sp-hint b, .sp-hint strong { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .sp-hint { animation: none; } }

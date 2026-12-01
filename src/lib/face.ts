@@ -62,7 +62,7 @@ export type LivePanel = { review: boolean; max: number | null; totals: { sent: n
 
 /** Where the StuPanel Live Android app is downloaded from until it is on Google Play (public, any studio). */
 export const LIVE_APP_PAGE = "/live-app";
-export type FaceCounts = { photos: number; ready: number; waiting: number; failed: number; noFace: number; faces: number; hidden: number; guests: number; found: number };
+export type FaceCounts = { photos: number; ready: number; waiting: number; failed: number; noFace: number; faces: number; hidden: number; guests: number; /** Guests who searched with a selfie */ searched?: number; found: number };
 export type Credits = { plan: number; purchased: number; total: number; planResetAt: string | null };
 export type Cover = { /** Set for guests when the cover carries the watermark */ id?: string; driveFileId: string; width: number | null; height: number | null; /** A cover the studio uploaded from its computer or phone */ url?: string; sm?: string } | null;
 

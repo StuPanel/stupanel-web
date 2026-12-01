@@ -744,9 +744,14 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
       )}
       {album && shot !== null && shots[shot] && <PhotoViewer shots={shots} at={shot} title={album.title} onStep={step} onClose={closeShot} />}
       <div className={`stk${stuck ? " on" : ""}`} aria-hidden={!stuck}>
+        {/* Phone: the menu button. Computer: the same links as the top of the page (Faisal, 1-DEC). */}
         <button type="button" className="mbtn2" aria-label="Open the menu" onClick={() => setMenu(true)} tabIndex={stuck ? 0 : -1}><Ic d={ICON.menu} size={24} /></button>
-        <Link href={L("")} className="cz" tabIndex={stuck ? 0 : -1} style={{ fontSize: 17, letterSpacing: ".14em" }}>{studio.name}</Link>
-        <Link href={bookHref} className="cap gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: 10 }}>Book us</Link>
+        <nav className="cap snav" aria-label="Main">{left.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}</nav>
+        <Link href={L("")} className="cz sname" tabIndex={stuck ? 0 : -1} style={{ fontSize: 17, letterSpacing: ".14em" }}>{studio.name}</Link>
+        <div className="cap snav r">
+          {right.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}
+          <Link href={bookHref} className="gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: 10 }}>Book us</Link>
+        </div>
       </div>
       {wa && !album && <a className="waf" href={wa} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp"><Ic d={ICON.wa} size={26} w={1.6} /></a>}
       {/* Not inside the editor's phone frame (the studio knows it is a preview there); only on the full preview page. */}

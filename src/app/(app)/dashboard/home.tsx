@@ -10,7 +10,7 @@ import Link from "next/link";
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Banknote, CalendarDays, Camera, ChevronRight, CreditCard,
   Eye, EyeOff, FileSignature, Film, HardDrive, Hourglass, Images, MessageCircle, Music, Plus, Sparkles, Target, TrendingDown, TrendingUp,
-  UserPlus, Users,
+  Send, Timer, Truck, UserPen, UserPlus, Users,
 } from "lucide-react";
 import { MyWorkCard } from "@/components/my-work-card";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 
 type TodayProgram = { id: string; name: string; side?: string | null; client: string; time?: string | null; place?: string | null; team: number; teamMissing?: boolean };
-type Waiting = { id: string; type: string; title: string; body: string; href: string; urgent?: boolean };
+type Waiting = { id: string; type: string; title: string; body: string; href: string; urgent?: boolean; level?: "urgent" | "soon" | "normal" };
 export type Home = {
   today: TodayProgram[];
   next: { id: string; name: string; date: string; days: number } | null;
@@ -39,6 +39,7 @@ const WAIT: Record<string, { icon: React.ElementType; cls: string }> = {
   photos: { icon: Images, cls: "bg-[#E3F1FF] text-[#1F64B8]" }, team: { icon: Users, cls: "bg-[#FFF3D9] text-[#8A5A00]" }, overdue: { icon: AlertTriangle, cls: "bg-[#FDECEF] text-[#B32A49]" },
   contract: { icon: FileSignature, cls: "bg-[#EEF0F6] text-[#3A4460]" }, music: { icon: Music, cls: "bg-[#ECE8FF] text-[#5B3FD0]" }, upcoming: { icon: CalendarDays, cls: "bg-[#E3F1FF] text-[#1F64B8]" },
   backup: { icon: HardDrive, cls: "" }, stuck: { icon: Hourglass, cls: "" },
+  editor: { icon: UserPen, cls: "" }, late: { icon: Timer, cls: "" }, delivery: { icon: Truck, cls: "" }, ready: { icon: Send, cls: "" },
 };
 const ACT: Record<string, { icon: React.ElementType; cls: string }> = {
   payment: { icon: ArrowDownLeft, cls: "text-[#177A52]" }, photos: { icon: Images, cls: "text-[#1F64B8]" },
@@ -182,15 +183,18 @@ export function DashboardHome({ preset }: { preset?: Home }) {
               <ul className="mt-2 divide-y divide-[#14102A]/[0.06]">
                 {waiting.map(w => {
                   const Icon = (WAIT[w.type] ?? WAIT.upcoming).icon;
+                  // Older answers only had "urgent" (payment / team ones meant "soon").
+                  const level = w.level ?? (w.urgent ? (["payment", "team"].includes(w.type) ? "soon" : "urgent") : "normal");
                   return (
                     <li key={w.id}>
                       <Link href={w.href} className="group flex items-center gap-4 py-3.5 -mx-2 px-2 rounded-[14px] hover:bg-[#F6F5FA] transition-colors">
-                        <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", w.urgent ? "bg-[#14102A] text-white" : "bg-[#F1EFF8] text-[#5B3FD0]")}><Icon className="w-[17px] h-[17px]" /></span>
+                        <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", level === "urgent" ? "bg-[#14102A] text-white" : "bg-[#F1EFF8] text-[#5B3FD0]")}><Icon className="w-[17px] h-[17px]" /></span>
                         <span className="min-w-0 flex-1">
                           <span className={cn("block text-[14.5px] font-semibold truncate", INK)}>{w.title}</span>
                           <span className={cn("block text-[13px] truncate", SUB)}>{hide(w.body)}</span>
                         </span>
-                        {w.urgent && <span className="text-[11.5px] font-semibold text-[#9A6A12] bg-[#FBF1DC] h-6 px-2.5 rounded-full inline-flex items-center flex-shrink-0">{["payment", "team"].includes(w.type) ? "Soon" : "Urgent"}</span>}
+                        {level === "urgent" && <span className="text-[11.5px] font-semibold text-[#9A6A12] bg-[#FBF1DC] h-6 px-2.5 rounded-full inline-flex items-center flex-shrink-0">Urgent</span>}
+                        {level === "soon" && <span className="text-[11.5px] font-semibold text-[#5B3FD0] bg-[#F1EFF8] h-6 px-2.5 rounded-full inline-flex items-center flex-shrink-0">Soon</span>}
                         <ChevronRight className="w-4 h-4 text-[#C9C6D6] group-hover:text-[#5B3FD0] transition-colors flex-shrink-0" />
                       </Link>
                     </li>

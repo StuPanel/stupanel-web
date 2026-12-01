@@ -612,7 +612,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
         })}
       </div>
 
-      {driveOk === false ? <p className={cn("bg-white rounded-[20px] p-4 text-sm text-[#4A4658]", CARD_SHADOW)}>Google Drive is not connected. Connect it in <Link href="/settings?pane=drive" className="font-semibold text-[#5B3FD0]">Settings</Link> first.</p>
+      {driveOk === false ? <p className={cn("bg-white rounded-[20px] p-4 text-sm text-[#4A4658]", CARD_SHADOW)}>Google Drive is not connected. Connect it in <Link href="/settings?pane=integrations" className="font-semibold text-[#5B3FD0]">Settings</Link> first.</p>
         : way === "upload" ? (
           <>
             <div className="mb-4 rounded-[16px] bg-[#EEE8FD] px-3.5 py-3 flex gap-3">

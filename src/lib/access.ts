@@ -33,26 +33,26 @@ export const AREAS = [
   { key: "website", group: "Studio", label: "Website", hint: "Studio website: pages, packages, photos, publish" },
   // Settings, one page at a time (Faisal 30-NOV-2026). Plan & Billing, the owner's profile, Security and
   // Your data are never given. `risk` ones are never ticked by a button; the owner ticks them by hand.
-  { key: "set-general", group: "Settings", label: "General", hint: "Studio name, contact, currency, time zone", pane: "general" },
-  { key: "set-branding", group: "Settings", label: "Branding", hint: "Logo on quotes, invoices and emails", pane: "branding" },
-  { key: "set-online", group: "Settings", label: "Social & Links", hint: "Website and social profiles", pane: "online" },
-  { key: "set-appearance", group: "Settings", label: "Appearance", hint: "Backdrop and glass look", pane: "appearance" },
-  { key: "set-menu", group: "Settings", label: "Menu", hint: "Side menu and phone buttons", pane: "menu" },
-  { key: "set-payment", group: "Settings", label: "Payment Methods", hint: "bKash, Nagad and bank shown to clients", pane: "payment", risk: "Can change the numbers clients send money to" },
-  { key: "set-quotes", group: "Settings", label: "Quotations", hint: "What every new quote starts with", pane: "quotes" },
-  { key: "set-invoices", group: "Settings", label: "Invoices", hint: "Invoice design and due date", pane: "invoices" },
-  { key: "set-numbering", group: "Settings", label: "Numbering", hint: "Codes for programs, invoices, quotes", pane: "numbering" },
+  { key: "set-general", group: "Settings", label: "Studio details", hint: "Name, phone, address, currency, time zone", pane: "general" },
+  { key: "set-branding", group: "Settings", label: "Logo", hint: "Logo on quotes, invoices and emails", pane: "branding" },
+  { key: "set-online", group: "Settings", label: "Website & social", hint: "Website and social pages", pane: "online" },
+  { key: "set-appearance", group: "Settings", label: "Backdrop", hint: "The studio backdrop (Logo & look page)", pane: "branding" },
+  { key: "set-menu", group: "Settings", label: "Side menu", hint: "Side menu and phone buttons", pane: "menu" },
+  { key: "set-payment", group: "Settings", label: "How clients pay you", hint: "bKash, Nagad and bank shown to clients", pane: "payment", risk: "Can change the numbers clients send money to" },
+  { key: "set-quotes", group: "Settings", label: "Quotes", hint: "What every new quote starts with", pane: "quotes" },
+  { key: "set-invoices", group: "Settings", label: "Invoices & receipts", hint: "Invoice design and due date", pane: "invoices" },
+  { key: "set-numbering", group: "Settings", label: "Codes & numbers", hint: "Codes for programs, invoices, quotes", pane: "numbering" },
   { key: "set-tax", group: "Settings", label: "Tax", hint: "Tax on programs, quotes and invoices", pane: "tax" },
-  { key: "set-catalog", group: "Settings", label: "Service Catalog", hint: "Ready-made invoice lines", pane: "catalog" },
-  { key: "set-worktypes", group: "Settings", label: "Program Types", hint: "Kinds of programs and their days", pane: "worktypes" },
-  { key: "set-bookings", group: "Settings", label: "Programs", hint: "Shifts, rules, cancellation", pane: "bookings" },
-  { key: "set-team", group: "Settings", label: "Team & Pay", hint: "How the team is paid, studio rates", pane: "team", risk: "Can change team pay rates, their own too" },
-  { key: "set-referrals", group: "Settings", label: "Referrals", hint: "Pay for people who bring programs", pane: "referrals" },
-  { key: "set-portal", group: "Settings", label: "Client Portal", hint: "What clients see in their portal", pane: "portal" },
+  { key: "set-catalog", group: "Settings", label: "Services list", hint: "Ready-made invoice lines", pane: "catalog" },
+  { key: "set-worktypes", group: "Settings", label: "Program types", hint: "Kinds of programs and their days", pane: "worktypes" },
+  { key: "set-bookings", group: "Settings", label: "Shifts & program rules", hint: "Shifts, rules, cancellation, reminders", pane: "bookings", also: ["shifts", "reminders"] },
+  { key: "set-team", group: "Settings", label: "Team pay", hint: "How the team is paid, studio prices", pane: "team", risk: "Can change team pay rates, their own too" },
+  { key: "set-referrals", group: "Settings", label: "Referral pay", hint: "Pay for people who bring programs", pane: "referrals" },
+  { key: "set-portal", group: "Settings", label: "Client portal", hint: "What clients see in their portal", pane: "portal" },
   { key: "set-delivery", group: "Settings", label: "Delivery", hint: "When clients get their files", pane: "delivery" },
-  { key: "set-features", group: "Settings", label: "Photo Selection", hint: "Album photo choosing on or off", pane: "features" },
-  { key: "set-music", group: "Settings", label: "Music", hint: "Song choosing and lists", pane: "music" },
-  { key: "set-notifications", group: "Settings", label: "Notifications", hint: "Which emails go out", pane: "notifications", risk: "Can turn off the emails that come to you" },
+  { key: "set-features", group: "Settings", label: "Photo selection", hint: "Album photo choosing on or off", pane: "features" },
+  { key: "set-music", group: "Settings", label: "Music for videos", hint: "Song choosing and lists", pane: "music" },
+  { key: "set-notifications", group: "Settings", label: "Emails & reminders", hint: "Which emails and reminders go out", pane: "notifications", also: ["reminders"], risk: "Can turn off the emails that come to you" },
   { key: "set-integrations", group: "Settings", label: "Google Drive", hint: "Connect Drive for deliveries and raw files", pane: "integrations" },
 ] as const;
 export type AreaKey = (typeof AREAS)[number]["key"];
@@ -66,7 +66,7 @@ export const SAFE_AREAS: AreaKey[] = ALL_AREAS.filter(k => !RISKY.has(k));
 export function settingsPanesFor(user: Who): Set<string> | null {
   if (!user || user.role !== "manager") return null;
   const mine = new Set(user.permissions ?? []);
-  return new Set(AREAS.flatMap(a => ("pane" in a && mine.has(a.key) ? [a.pane] : [])));
+  return new Set(AREAS.flatMap(a => ("pane" in a && mine.has(a.key) ? [a.pane, ...("also" in a ? a.also : [])] : [])));
 }
 
 const ROUTE_AREA: Record<string, AreaKey | "any" | "owner"> = {

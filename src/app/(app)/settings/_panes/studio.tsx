@@ -38,7 +38,6 @@ export function GeneralPane() {
       <Group title="Studio">
         <Row id="name" label="Studio name"><TextField label="Studio name" value={data.name ?? ""} onCommit={save("name")} placeholder="My Photography Studio" /></Row>
         <Row id="phone" label="Phone" hint="Clients use this to call or WhatsApp you"><TextField label="Phone" type="tel" value={data.phone ?? ""} onCommit={save("phone")} placeholder="Phone number" /></Row>
-        <Row id="website" label="Website"><TextField label="Website" type="url" value={data.website ?? ""} onCommit={save("website")} placeholder="https://yourstudio.com" /></Row>
       </Group>
 
       <Group title="Location">
@@ -200,7 +199,10 @@ export function OnlinePane() {
 
   return (
     <>
-      <Group title="Social profiles" note="Shown at the bottom of the client portal and of quotes, with your website (set in General).">
+      <Group title="Website" note="Your own website, if you have one. Your free StuPanel website is set up under Website in the menu.">
+        <Row id="website" label="Website"><TextField label="Website" type="url" value={data.website ?? ""} onCommit={v => patch({ website: v })} placeholder="https://yourstudio.com" /></Row>
+      </Group>
+      <Group title="Social profiles" note="Shown at the bottom of the client portal and of quotes, next to your website.">
         {SOCIAL.map(s => (
           <Row key={s.key} id={s.key} label={s.label}>
             <TextField label={s.label} type="url" value={data[s.key] ?? ""} placeholder={s.ph} onCommit={v => patch({ [s.key]: v })} />

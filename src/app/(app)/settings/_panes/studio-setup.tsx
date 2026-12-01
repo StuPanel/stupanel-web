@@ -12,7 +12,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { RateEditor, TEAM_ROLES, firstLine, linesToRates, ratesToLines, type RateLine, type RoleInfo } from "../../team/_components/rate-card";
 import { askConfirm } from "@/components/feedback";
-import { Group, NumberField, Row, Segmented, Select, SoonRow, Switch, useSettings, useSynced, type WorkType } from "../_ui";
+import { Group, NumberField, Row, Segmented, Select, Switch, useSettings, useSynced, type WorkType } from "../_ui";
 import { fmtMoney } from "@/lib/format";
 import { DEFAULT_SHIFTS, type StudioShift } from "@/lib/shifts";
 
@@ -42,9 +42,6 @@ function Features() {
         <Row id="f-photoSelection" label="Photo selection" hint="Clients pick album photos in their portal, from the program's Drive files or your upload.">
           <Switch label="Photo selection" on={f.photoSelection} onChange={v => set("photoSelection", v)} />
         </Row>
-      </Group>
-      <Group title="Coming soon">
-        <SoonRow id="f-albumTracking" label="Album tracking" hint="Follow each album from design to print to hand-over" />
       </Group>
     </>
   );

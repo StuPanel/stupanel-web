@@ -6,16 +6,17 @@
  */
 import {
   Building2, Palette, Globe, CreditCard, FileText, Receipt, Percent, BookOpen,
-  CalendarDays, Hash, Monitor, Bell, Shield, HardDrive, Images, Layers, UserCog, PackageCheck, CircleUserRound, MessageSquareText, SwatchBook, Music2, Database, PanelLeft, Crown, Handshake,
+  CalendarDays, Hash, Monitor, Bell, Shield, HardDrive, Images, Layers, UserCog, PackageCheck, CircleUserRound, MessageSquareText, Music2, Database, PanelLeft, Crown, Handshake, Clock, Mail,
 } from "lucide-react";
 
 export type PaneId =
-  | "general" | "branding" | "online"
-  | "payment" | "quotes" | "invoices" | "numbering" | "tax" | "catalog"
-  | "features" | "worktypes" | "team" | "referrals" | "delivery" | "music"
-  | "bookings" | "portal" | "notifications" | "whatsapp"
-  | "profile" | "appearance" | "security" | "integrations" | "data"
-  | "menu" | "billing";
+  | "general" | "branding" | "online" | "menu"
+  | "worktypes" | "shifts" | "bookings"
+  | "payment" | "quotes" | "invoices" | "tax" | "catalog" | "numbering"
+  | "team" | "referrals"
+  | "portal" | "delivery" | "features" | "music" | "integrations"
+  | "notifications" | "reminders" | "whatsapp"
+  | "profile" | "security" | "billing" | "data";
 
 export type Pane = { id: PaneId; title: string; sub: string; icon: React.ElementType; color: string; keywords?: string };
 export type Entry = { id: string; pane: PaneId; section: string; label: string; keywords?: string };
@@ -26,73 +27,83 @@ const C = {
   blue: "#1F5C99", orchid: "#9E3A8C", green: "#1F8A5B", red: "#C2304F", lavender: "#B29DF8",
 };
 
+/** Plain names a new studio understands, in the order a studio thinks about them (Faisal 2-DEC-2026). */
 export const GROUPS: { title: string; panes: Pane[] }[] = [
   {
-    title: "Studio",
+    title: "Your studio",
     panes: [
-      { id: "general", title: "General", sub: "Studio name, contact, currency and time zone", icon: Building2, color: C.blue, keywords: "studio profile" },
-      { id: "branding", title: "Branding", sub: "Your logo on quotes, invoices, emails and client pages", icon: Palette, color: C.violet, keywords: "logo" },
-      { id: "online", title: "Social & Links", sub: "Website and social profiles shown to clients", icon: Globe, color: C.teal, keywords: "facebook website" },
-      { id: "appearance", title: "Appearance", sub: "Backdrop and glass look — the same for your whole studio", icon: SwatchBook, color: C.violet, keywords: "theme backdrop background colour color glass look team member panel" },
-      { id: "menu", title: "Menu", sub: "Hide or reorder the side menu, and the phone buttons", icon: PanelLeft, color: C.ink, keywords: "sidebar side menu order hide show phone bottom bar buttons navigation customise customize" },
+      { id: "general", title: "Studio details", sub: "Name, phone, address, currency, time zone and language", icon: Building2, color: C.blue, keywords: "general studio profile country" },
+      { id: "branding", title: "Logo & look", sub: "Your logo, and the backdrop for your whole studio", icon: Palette, color: C.violet, keywords: "logo branding appearance theme backdrop background colour color glass look" },
+      { id: "online", title: "Website & social", sub: "Your website and social pages, shown to clients", icon: Globe, color: C.teal, keywords: "facebook instagram youtube tiktok links social" },
+      { id: "menu", title: "Side menu", sub: "Hide or reorder menu items, and the phone buttons", icon: PanelLeft, color: C.ink, keywords: "sidebar side menu order hide show phone bottom bar buttons navigation customise customize" },
+    ],
+  },
+  {
+    title: "Programs",
+    panes: [
+      { id: "worktypes", title: "Program types", sub: "Kinds of programs and the days each one has", icon: Layers, color: C.orchid, keywords: "wedding corporate holud biye parts work types" },
+      { id: "shifts", title: "Shifts", sub: "Shift names and their usual times", icon: Clock, color: C.deep, keywords: "shift time day evening night full day morning start end" },
+      { id: "bookings", title: "Program rules", sub: "Double booking, confirming, status and cancellation", icon: CalendarDays, color: C.blue, keywords: "booking event rules cancel policy" },
     ],
   },
   {
     title: "Money",
     panes: [
-      { id: "payment", title: "Payment Methods", sub: "How clients pay you — shown on quotes and invoices", icon: CreditCard, color: C.green, keywords: "bank bkash nagad" },
-      { id: "quotes", title: "Quotations", sub: "Filled in for every new quotation", icon: FileText, color: C.deep, keywords: "quote" },
-      { id: "invoices", title: "Invoices", sub: "Invoice designer and due date", icon: Receipt, color: C.orchid, keywords: "invoice" },
-      { id: "numbering", title: "Numbering", sub: "Codes and numbers for programs, invoices, quotes, receipts and agreements", icon: Hash, color: C.ink, keywords: "number prefix code serial id PRG INV QT RCT AGR" },
-      { id: "tax", title: "Tax", sub: "Tax added to programs, quotes and invoices", icon: Percent, color: C.red, keywords: "vat" },
-      { id: "catalog", title: "Service Catalog", sub: "Ready-made services for quick invoice lines", icon: BookOpen, color: C.teal, keywords: "services price" },
+      { id: "payment", title: "How clients pay you", sub: "bKash, Nagad, Rocket and bank, shown on quotes and invoices", icon: CreditCard, color: C.green, keywords: "payment methods bank bkash nagad rocket" },
+      { id: "quotes", title: "Quotes", sub: "What every new quote starts with", icon: FileText, color: C.deep, keywords: "quote quotation" },
+      { id: "invoices", title: "Invoices & receipts", sub: "Invoice design and payment due date", icon: Receipt, color: C.orchid, keywords: "invoice receipt" },
+      { id: "tax", title: "Tax", sub: "Tax added to programs, quotes and invoices", icon: Percent, color: C.red, keywords: "vat gst" },
+      { id: "catalog", title: "Services list", sub: "Ready-made lines for invoices", icon: BookOpen, color: C.teal, keywords: "service catalog services price" },
+      { id: "numbering", title: "Codes & numbers", sub: "Codes for programs, invoices, quotes, receipts and agreements", icon: Hash, color: C.ink, keywords: "numbering number prefix code serial id PRG INV QT RCT AGR" },
     ],
   },
   {
-    title: "Programs & team",
+    title: "Team",
     panes: [
-      { id: "worktypes", title: "Program Types", sub: "Kinds of programs and the parts (days) each one has", icon: Layers, color: C.orchid, keywords: "wedding corporate shift holud biye" },
-      { id: "bookings", title: "Programs", sub: "Shifts, rules and cancellation policy for programs", icon: CalendarDays, color: C.deep, keywords: "booking event shift time" },
-      { id: "team", title: "Team & Pay", sub: "How your team is paid", icon: UserCog, color: C.blue, keywords: "salary freelancer payment rate price studio prices" },
-      { id: "referrals", title: "Referrals", sub: "Pay the people who bring you programs", icon: Handshake, color: C.teal, keywords: "referral refer commission bring client reference রেফারেল কমিশন" },
-      { id: "portal", title: "Client Portal", sub: "What clients see in their portal", icon: Monitor, color: C.blue, keywords: "client portal" },
+      { id: "team", title: "Team pay", sub: "How your team is paid, and your studio prices", icon: UserCog, color: C.blue, keywords: "salary freelancer payment rate price studio prices" },
+      { id: "referrals", title: "Referral pay", sub: "Pay the people who bring you programs", icon: Handshake, color: C.teal, keywords: "referral refer commission bring client reference রেফারেল কমিশন" },
     ],
   },
   {
-    title: "Delivery & gallery",
+    title: "Clients & delivery",
     panes: [
-      { id: "delivery", title: "Delivery", sub: "When clients can get their photos and videos", icon: PackageCheck, color: C.teal, keywords: "lock due drive" },
-      { id: "features", title: "Photo Selection", sub: "Clients choose their album photos — on or off", icon: Images, color: C.red, keywords: "photo selection album pick favourite feature on off album tracking" },
-      { id: "music", title: "Music", sub: "Song choosing for videos, the song lists, and sharing", icon: Music2, color: C.orchid, keywords: "music song library community stupanel picks share suggest clients popular feature on off" },
+      { id: "portal", title: "Client portal", sub: "What clients see in their portal", icon: Monitor, color: C.blue, keywords: "client portal" },
+      { id: "delivery", title: "Delivery", sub: "When clients can get their photos and videos", icon: PackageCheck, color: C.teal, keywords: "lock due drive changes corrections" },
+      { id: "features", title: "Photo selection", sub: "Clients choose their album photos — on or off", icon: Images, color: C.red, keywords: "photo selection album pick favourite feature on off" },
+      { id: "music", title: "Music for videos", sub: "Song choosing, song lists and sharing", icon: Music2, color: C.orchid, keywords: "music song library community stupanel picks share suggest clients popular feature on off" },
+      { id: "integrations", title: "Google Drive", sub: "Drive accounts for deliveries and raw files", icon: HardDrive, color: C.green, keywords: "integrations drive google raw" },
     ],
   },
   {
     title: "Messages",
     panes: [
-      { id: "notifications", title: "Notifications", sub: "Which emails go to you and to clients, and how many were sent", icon: Bell, color: C.red, keywords: "email alert payment reminder usage limit" },
-      { id: "whatsapp", title: "WhatsApp Templates", sub: "Ready messages you send to clients from a program", icon: MessageSquareText, color: C.green, keywords: "whatsapp message template sms" },
+      { id: "notifications", title: "Emails", sub: "Which emails go to you, your team and clients", icon: Mail, color: C.red, keywords: "notifications email alert usage limit log" },
+      { id: "reminders", title: "Reminders", sub: "Program and payment reminders that go out by themselves", icon: Bell, color: C.violet, keywords: "reminder payment due event program tomorrow baki" },
+      { id: "whatsapp", title: "WhatsApp messages", sub: "Ready messages you send to clients from a program", icon: MessageSquareText, color: C.green, keywords: "whatsapp message template sms" },
     ],
   },
   {
-    title: "Account & plan",
+    title: "Account",
     panes: [
-      { id: "billing", title: "Plan & Billing", sub: "Your plan, days left and payments", icon: Crown, color: C.deep, keywords: "plan billing subscription trial renew pay upgrade package" },
-      { id: "profile", title: "My Profile", sub: "Your name, phone, sign-in and password", icon: CircleUserRound, color: C.deep, keywords: "account me name password phone" },
-      { id: "security", title: "Security", sub: "Sign-in safety for your team", icon: Shield, color: C.ink, keywords: "password" },
-      { id: "integrations", title: "Google Drive", sub: "Connect Drive for deliveries and raw files", icon: HardDrive, color: C.green, keywords: "integrations drive google raw" },
+      { id: "profile", title: "My account", sub: "Your name, phone, password, sign-in email and devices", icon: CircleUserRound, color: C.deep, keywords: "profile account me name password phone 2-step two factor" },
+      { id: "security", title: "Team sign-in & safety", sub: "Who is signed in, signing out, and the studio owner", icon: Shield, color: C.ink, keywords: "security session timeout owner ownership" },
+      { id: "billing", title: "Plan & billing", sub: "Your plan, days left and payments", icon: Crown, color: C.deep, keywords: "plan billing subscription trial renew pay upgrade package" },
       { id: "data", title: "Your data", sub: "Download everything as Excel, or delete the studio", icon: Database, color: C.red, keywords: "export excel download backup delete close remove account studio data" },
     ],
   },
 ];
 
+/** Older links and names that still open the right page. */
+export const PANE_ALIASES: Record<string, PaneId> = { appearance: "branding" };
+
 export const PANES: Pane[] = GROUPS.flatMap(g => g.panes);
-export const paneById = (id: string) => PANES.find(p => p.id === id);
+export const paneById = (id: string) => PANES.find(p => p.id === (PANE_ALIASES[id] ?? id));
 
 export const ENTRIES: Entry[] = [
   // General
   { id: "name", pane: "general", section: "Studio", label: "Studio name", keywords: "company business" },
   { id: "phone", pane: "general", section: "Studio", label: "Phone", keywords: "mobile contact number" },
-  { id: "website", pane: "general", section: "Studio", label: "Website", keywords: "url site" },
+  
   { id: "address", pane: "general", section: "Location", label: "Address", keywords: "location" },
   { id: "city", pane: "general", section: "Location", label: "City", keywords: "town" },
   { id: "state", pane: "general", section: "Location", label: "State / Division", keywords: "region division" },
@@ -104,8 +115,7 @@ export const ENTRIES: Entry[] = [
   // Features
   { id: "f-photoSelection", pane: "features", section: "Photo selection", label: "Photo selection", keywords: "pick favourite album select" },
   { id: "f-musicSelection", pane: "music", section: "Music for clients", label: "Music selection", keywords: "song youtube" },
-  { id: "f-albumTracking", pane: "features", section: "Coming soon", label: "Album tracking", keywords: "print album" },
-  { id: "menu-order", pane: "menu", section: "Side menu", label: "Side menu order and hidden items", keywords: "sidebar hide show order" },
+    { id: "menu-order", pane: "menu", section: "Side menu", label: "Side menu order and hidden items", keywords: "sidebar hide show order" },
   { id: "menu-phone", pane: "menu", section: "Phone bottom bar", label: "Phone bottom bar buttons", keywords: "mobile bottom tab" },
   { id: "billing-open", pane: "billing", section: "Plan", label: "Plan & billing", keywords: "plan trial renew" },
 
@@ -127,16 +137,19 @@ export const ENTRIES: Entry[] = [
   { id: "mu-picks", pane: "music", section: "Song lists", label: "StuPanel picks", keywords: "stupanel songs suggest" },
   { id: "mu-community", pane: "music", section: "Song lists", label: "Popular in studios", keywords: "community other studios popular" },
   { id: "mu-clients", pane: "music", section: "Song lists", label: "From my clients", keywords: "client songs pasted" },
-  { id: "mu-limit", pane: "music", section: "Song lists", label: "Outside songs for each video", keywords: "limit how many" },
+  { id: "mu-limit", pane: "music", section: "Song lists", label: "Extra songs for each video", keywords: "limit how many outside" },
   { id: "mu-share", pane: "music", section: "Sharing", label: "Share my songs with other studios", keywords: "share community private" },
   { id: "mu-hidden", pane: "music", section: "Sharing", label: "Hidden songs", keywords: "hide hidden bring back" },
   { id: "d-managerCanUnlock", pane: "delivery", section: "Payment", label: "Managers can unlock", keywords: "manager unlock" },
+  { id: "d-clientCorrections", pane: "delivery", section: "Changes after delivery", label: "Clients can ask for changes", keywords: "correction change revision edit after delivery" },
+  { id: "d-correctionLimit", pane: "delivery", section: "Changes after delivery", label: "How many times", keywords: "correction limit revision" },
 
   // Branding
   { id: "logo", pane: "branding", section: "Logo", label: "Studio logo", keywords: "image upload picture" },
   { id: "logo-preview", pane: "branding", section: "Preview", label: "Where your logo appears", keywords: "preview" },
 
   // Online
+  { id: "website", pane: "online", section: "Website", label: "Website", keywords: "url site own domain" },
   { id: "facebookUrl", pane: "online", section: "Social profiles", label: "Facebook", keywords: "fb" },
   { id: "instagramUrl", pane: "online", section: "Social profiles", label: "Instagram", keywords: "insta" },
   { id: "youtubeUrl", pane: "online", section: "Social profiles", label: "YouTube", keywords: "video" },
@@ -178,7 +191,7 @@ export const ENTRIES: Entry[] = [
 
   // Bookings / programs
   { id: "defaultCancellationPolicy", pane: "bookings", section: "Cancellation", label: "Cancellation policy", keywords: "cancel refund" },
-  { id: "shifts", pane: "bookings", section: "Shifts", label: "Shifts and their time", keywords: "shift time day evening night full day morning start end" },
+  { id: "shifts", pane: "shifts", section: "Shifts", label: "Shifts and their time", keywords: "shift time day evening night full day morning start end" },
   { id: "b-warnDoubleBooking", pane: "bookings", section: "Rules", label: "Warn about double booking", keywords: "same day clash conflict" },
   { id: "b-askBeforeConfirm", pane: "bookings", section: "Rules", label: "Ask before confirming", keywords: "confirm check" },
   { id: "b-autoStatus", pane: "bookings", section: "Rules", label: "Move status by itself", keywords: "automatic status shooting editing completed date passed" },
@@ -199,13 +212,13 @@ export const ENTRIES: Entry[] = [
   { id: "n-onInvoicePaid", pane: "notifications", section: "Emails to you", label: "Invoice fully paid" },
   { id: "n-onNewClient", pane: "notifications", section: "Emails to you", label: "New client added" },
   { id: "n-onDeliveryUploaded", pane: "notifications", section: "Emails to you", label: "Delivery files uploaded" },
-  { id: "er-team", pane: "notifications", section: "Program reminders", label: "Remind the team", keywords: "event program reminder tomorrow team staff" },
-  { id: "er-client", pane: "notifications", section: "Program reminders", label: "Remind the client", keywords: "event program reminder tomorrow client" },
-  { id: "er-days", pane: "notifications", section: "Program reminders", label: "How early (days before)", keywords: "event reminder days remind alert before" },
-  { id: "pr-enabled", pane: "notifications", section: "Payment reminders", label: "Remind clients about due payments", keywords: "payment reminder due baki" },
-  { id: "pr-daysBefore", pane: "notifications", section: "Payment reminders", label: "Reminder before the program", keywords: "payment reminder days" },
-  { id: "pr-afterEveryDays", pane: "notifications", section: "Payment reminders", label: "Reminder after the program, every", keywords: "payment reminder days" },
-  { id: "pr-maxAfter", pane: "notifications", section: "Payment reminders", label: "Reminders after the program", keywords: "payment reminder times" },
+  { id: "er-team", pane: "reminders", section: "Program reminders", label: "Remind the team", keywords: "event program reminder tomorrow team staff" },
+  { id: "er-client", pane: "reminders", section: "Program reminders", label: "Remind the client", keywords: "event program reminder tomorrow client" },
+  { id: "er-days", pane: "reminders", section: "Program reminders", label: "How early (days before)", keywords: "event reminder days remind alert before" },
+  { id: "pr-enabled", pane: "reminders", section: "Payment reminders", label: "Remind clients about due payments", keywords: "payment reminder due baki" },
+  { id: "pr-daysBefore", pane: "reminders", section: "Payment reminders", label: "Reminder before the program", keywords: "payment reminder days" },
+  { id: "pr-afterEveryDays", pane: "reminders", section: "Payment reminders", label: "Reminder after the program, every", keywords: "payment reminder days" },
+  { id: "pr-maxAfter", pane: "reminders", section: "Payment reminders", label: "Reminders after the program", keywords: "payment reminder times" },
   { id: "n-sendBookingConfirmation", pane: "notifications", section: "Emails to clients", label: "Program confirmation", keywords: "booking client email" },
   { id: "n-sendQuoteEmail", pane: "notifications", section: "Emails to clients", label: "Quotation sent", keywords: "client email" },
   { id: "n-sendInvoiceEmail", pane: "notifications", section: "Emails to clients", label: "Invoice sent", keywords: "client email" },
@@ -219,8 +232,8 @@ export const ENTRIES: Entry[] = [
   // My profile
   { id: "profile-info", pane: "profile", section: "Personal info", label: "Name and phone", keywords: "first last name mobile" },
   { id: "profile-password", pane: "profile", section: "Password", label: "Change password", keywords: "password" },
-  { id: "profile-security", pane: "security", section: "Sign-in & security", label: "Sign-in email, recovery email, 2-step sign-in", keywords: "2fa two factor otp google authenticator app code recovery email change email gmail lost" },
-  { id: "profile-devices", pane: "security", section: "Signed-in devices", label: "Signed-in devices", keywords: "session device log out sign out phone lost login" },
+  { id: "profile-security", pane: "profile", section: "Sign-in & security", label: "Sign-in email, recovery email, 2-step sign-in", keywords: "2fa two factor otp google authenticator app code recovery email change email gmail lost" },
+  { id: "profile-devices", pane: "profile", section: "Signed-in devices", label: "Signed-in devices", keywords: "session device log out sign out phone lost login" },
 
   // Security
   { id: "resetEmail", pane: "security", section: "Studio sign-in", label: "Password reset email", keywords: "forgot password" },

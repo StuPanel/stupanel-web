@@ -18,12 +18,20 @@ const SESSION = [
   { value: 10080, label: "1 week" },
 ];
 
-export function SecurityPane() {
-  const { data, patch } = useSettings();
+/** Sign-in email, 2-step sign-in and this person's own devices: shown under My account. */
+export function MySignIn() {
   return (
     <>
       <div id="set-profile-security" className="mb-7"><SignInSecurity /></div>
       <div id="set-profile-devices" className="mb-7"><SignedInDevices /></div>
+    </>
+  );
+}
+
+export function SecurityPane() {
+  const { data, patch } = useSettings();
+  return (
+    <>
       <Group title="Studio sign-in" note="Signs out anyone in your team who hasn't used StuPanel for this long. Never = no one is signed out.">
         <Row id="resetEmail" label="Password reset email" hint="Gets a note when someone in your team resets their password with Forgot password">
           <TextField label="Password reset email" type="email" value={data.resetEmail ?? data.email ?? ""} placeholder="admin@yourstudio.com"

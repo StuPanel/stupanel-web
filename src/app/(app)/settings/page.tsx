@@ -8,18 +8,19 @@
  * Every change saves by itself (see _ui.tsx).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Search, X } from "lucide-react";
+import { Check, ChevronRight, Search, Sparkles, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
-import { GROUPS, paneById, searchSettings, type PaneId } from "./_registry";
+import { GROUPS, PANE_ALIASES, paneById, searchSettings, type PaneId } from "./_registry";
+import { NotSet, SETUP, SetupBar, SetupFooter, SetupHome, panesToDo, setupDone, type SetupStepId } from "./_setup";
 import { PaneHeader, SettingsCtx, Tile, type Company, type SaveState, type StudioSettings } from "./_ui";
 import { BrandingPane, GeneralPane, OnlinePane } from "./_panes/studio";
 import { CatalogPane, InvoicesPane, PaymentPane, QuotesPane, TaxPane } from "./_panes/money";
 import { NumberingPane } from "./_panes/numbering";
-import { BookingsPane, NotificationsPane, PortalPane } from "./_panes/work";
-import { IntegrationsPane, SecurityPane } from "./_panes/account";
+import { BookingsPane, NotificationsPane, PortalPane, RemindersPane, ShiftsPane } from "./_panes/work";
+import { IntegrationsPane, MySignIn, SecurityPane } from "./_panes/account";
 import { AppearancePane } from "./_panes/appearance";
 import { DataPane } from "./_panes/data";
 import { MyProfile } from "@/components/account/my-profile";
@@ -31,14 +32,28 @@ import { announceMenu } from "@/lib/studio-menu";
 import { useAuth } from "@/context/auth-context";
 import { settingsPanesFor } from "@/lib/access";
 
+/** Logo & look: the logo and the studio's backdrop on one page, each part for whoever may change it. */
+function LookPane() {
+  const { user } = useAuth();
+  const manager = user?.role === "manager";
+  const mine = new Set(user?.permissions ?? []);
+  return (
+    <>
+      {(!manager || mine.has("set-branding")) && <BrandingPane />}
+      {(!manager || mine.has("set-appearance")) && <div className="mt-2"><AppearancePane /></div>}
+    </>
+  );
+}
+
 const PANE_VIEWS: Record<PaneId, () => React.ReactElement> = {
-  general: GeneralPane, branding: BrandingPane, online: OnlinePane,
-  payment: PaymentPane, quotes: QuotesPane, invoices: InvoicesPane, numbering: NumberingPane, tax: TaxPane, catalog: CatalogPane,
-  features: FeaturesPane, worktypes: WorkTypesPane, team: TeamPayPane, referrals: ReferralsPane, delivery: DeliveryRulesPane, music: MusicPane,
-  bookings: BookingsPane, portal: PortalPane, notifications: NotificationsPane,
-  whatsapp: () => <WhatsAppTemplates embedded />,
-  profile: () => <MyProfile embedded />, appearance: AppearancePane, security: SecurityPane, integrations: IntegrationsPane, data: DataPane,
-  menu: MenuPane, billing: BillingPane,
+  general: GeneralPane, branding: LookPane, online: OnlinePane, menu: MenuPane,
+  worktypes: WorkTypesPane, shifts: ShiftsPane, bookings: BookingsPane,
+  payment: PaymentPane, quotes: QuotesPane, invoices: InvoicesPane, tax: TaxPane, catalog: CatalogPane, numbering: NumberingPane,
+  team: TeamPayPane, referrals: ReferralsPane,
+  portal: PortalPane, delivery: DeliveryRulesPane, features: FeaturesPane, music: MusicPane, integrations: IntegrationsPane,
+  notifications: NotificationsPane, reminders: RemindersPane, whatsapp: () => <WhatsAppTemplates embedded />,
+  profile: () => <><MyProfile embedded /><div className="mt-7"><MySignIn /></div></>,
+  security: SecurityPane, billing: BillingPane, data: DataPane,
 };
 
 // Old links used ?tab=… — keep them working.
@@ -51,7 +66,8 @@ const OLD_TABS: Record<string, PaneId> = {
 function paneFromUrl(): PaneId | null {
   if (typeof window === "undefined") return null;
   const p = new URLSearchParams(window.location.search);
-  const id = p.get("pane") ?? OLD_TABS[p.get("tab") ?? ""];
+  const raw = p.get("pane") ?? OLD_TABS[p.get("tab") ?? ""];
+  const id = raw ? (PANE_ALIASES[raw] ?? raw) : null;
   return id && paneById(id) ? (id as PaneId) : null;
 }
 
@@ -61,6 +77,11 @@ export default function SettingsPage() {
   const [failed, setFailed] = useState(false);
   const [pane, setPane] = useState<PaneId>("general");
   const [mobileOpen, setMobileOpen] = useState(false); // mobile: showing a pane (not the list)
+  // Studio setup: the guide's own page, and the step open in it (null = the list of steps).
+  const [guide, setGuide] = useState(false);
+  const [stepIdx, setStepIdx] = useState<number | null>(null);
+  const [stepBusy, setStepBusy] = useState(false);
+  const chosePane = useRef(false);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
   const [state, setState] = useState<SaveState>("idle");
@@ -77,8 +98,10 @@ export default function SettingsPage() {
   // Phone Back from a pane returns to the list.
   useEffect(() => {
     const onPop = () => {
-      const id = new URLSearchParams(window.location.search).get("pane");
-      if (id && paneById(id)) { setPane(id as PaneId); setMobileOpen(true); } else setMobileOpen(false);
+      const raw = new URLSearchParams(window.location.search).get("pane");
+      if (raw === "setup") { setGuide(true); setMobileOpen(true); return; }
+      const id = raw ? (PANE_ALIASES[raw] ?? raw) : null;
+      if (id && paneById(id)) { setGuide(false); setPane(id as PaneId); setMobileOpen(true); } else setMobileOpen(false);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -86,15 +109,17 @@ export default function SettingsPage() {
 
   // Links like /settings?pane=profile open that pane, also when Settings is already open.
   useEffect(() => {
-    const id = params.get("pane");
+    const raw = params.get("pane");
+    const id = raw ? (PANE_ALIASES[raw] ?? raw) : null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (id && paneById(id)) { setPane(id as PaneId); setMobileOpen(true); }
+    if (raw === "setup") { chosePane.current = true; setGuide(true); setMobileOpen(true); }
+    else if (id && paneById(id)) { chosePane.current = true; setGuide(false); setPane(id as PaneId); setMobileOpen(true); }
   }, [params]);
 
   useEffect(() => {
     const fromUrl = paneFromUrl();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (fromUrl) { setPane(fromUrl); setMobileOpen(true); }
+    if (fromUrl) { chosePane.current = true; setPane(fromUrl); setMobileOpen(true); }
     apiFetch(`${API}/companies/me`)
       .then(r => (r.ok ? r.json() : Promise.reject()))
       .then(setData)
@@ -160,11 +185,59 @@ export default function SettingsPage() {
     }
   }, []);
 
+  // Studio setup (owner only): which steps are done, and the pages still to do.
+  const owner = user?.role === "owner";
+  const done = useMemo(() => setupDone(data, studio), [data, studio]);
+  const guideOn = owner && !!studio && !studio.setup?.hidden;
+  const allDone = SETUP.every(x => done.has(x.id));
+  const todo = useMemo(() => (guideOn && !allDone ? panesToDo(done) : new Set<PaneId>()), [guideOn, allDone, done]);
+  const countDone = SETUP.filter(x => done.has(x.id)).length;
+
+  // A new studio on a computer lands on the guide, unless a link asked for a page.
+  useEffect(() => {
+    if (!guideOn || allDone || chosePane.current) return;
+    chosePane.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (window.matchMedia("(min-width: 768px)").matches) setGuide(true);
+  }, [guideOn, allDone]);
+
+  const openGuide = useCallback((i: number | null = null) => {
+    chosePane.current = true;
+    setGuide(true); setStepIdx(i); setMobileOpen(true); setQ("");
+    const url = `${window.location.pathname}?pane=setup`;
+    const phoneList = window.matchMedia("(max-width: 767px)").matches && !new URLSearchParams(window.location.search).get("pane");
+    if (phoneList) window.history.pushState({ ...(window.history.state ?? {}), spPane: "setup" }, "", url);
+    else window.history.replaceState(window.history.state, "", url);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const finishStep = useCallback(async (i: number, markDone: boolean) => {
+    const id = SETUP[i].id as SetupStepId;
+    if (markDone) {
+      const stored = (studio?.setup?.done ?? []) as SetupStepId[];
+      if (!stored.includes(id)) {
+        setStepBusy(true);
+        await patchStudio("setup", { done: [...stored, id], hidden: false });
+        setStepBusy(false);
+      }
+    }
+    setStepIdx(i + 1 < SETUP.length ? i + 1 : null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [studio, patchStudio]);
+
+  const hideGuide = useCallback(async () => {
+    await patchStudio("setup", { done: (studio?.setup?.done ?? []) as SetupStepId[], hidden: true });
+    setGuide(false); setStepIdx(null); setMobileOpen(false);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [studio, patchStudio]);
+
   const results = useMemo(() => searchSettings(q).filter(r => !allowed || allowed.has(r.pane.id)), [q, allowed]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setCursor(0); }, [q]);
 
   const openPane = useCallback((id: PaneId, rowId?: string) => {
+    chosePane.current = true;
+    setGuide(false); setStepIdx(null);
     setPane(id);
     setMobileOpen(true);
     const url = `${window.location.pathname}?pane=${id}`;
@@ -281,17 +354,29 @@ export default function SettingsPage() {
         <aside className="hidden md:flex flex-col sticky top-[68px] max-h-[calc(100vh-5.5rem)] sp-glass bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">
           <div className="p-3 pb-2">{searchBox(searchRef, "settings-search")}</div>
           <nav className="flex-1 overflow-y-auto px-2 pb-3" aria-label="Settings sections">
+            {!q && owner && studio && (
+              <button onClick={() => openGuide(null)} aria-current={guide ? "page" : undefined}
+                className={cn("w-full h-11 mt-1 px-2.5 rounded-[12px] flex items-center gap-3 text-sm font-bold transition-colors",
+                  guideOn && !allDone ? "bg-[#16141D] text-white hover:bg-[#2A2735]" : guide ? "bg-[#EEE8FD] text-[#5B3FD0]" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
+                <span className={cn("w-[26px] h-[26px] rounded-[8px] flex items-center justify-center flex-shrink-0", guideOn && !allDone ? "bg-[#7D5CEF]" : "bg-[#1F8A5B]")}>
+                  {allDone ? <Check className="w-4 h-4 text-white" strokeWidth={3} /> : <Sparkles className="w-[15px] h-[15px] text-white" />}
+                </span>
+                <span className="flex-1 text-left truncate">Studio setup</span>
+                <span className={cn("text-xs font-semibold tabular-nums", guideOn && !allDone ? "text-white/70" : "text-[#8A8599]")}>{allDone ? "Done" : `${countDone} of 8`}</span>
+              </button>
+            )}
             {q ? resultList("settings-search") : groups.map(g => (
               <div key={g.title} className="mt-3 first:mt-1">
                 <p className="px-2.5 mb-1 text-xs font-bold text-[#6B6680]">{g.title}</p>
                 {g.panes.map(p => {
-                  const active = p.id === shownPane;
+                  const active = !guide && p.id === shownPane;
                   return (
                     <button key={p.id} onClick={() => openPane(p.id)} aria-current={active ? "page" : undefined}
                       className={cn("w-full h-10 px-2.5 rounded-[12px] flex items-center gap-3 text-sm transition-colors",
                         active ? "bg-[#EEE8FD] text-[#5B3FD0] font-bold" : "text-[#17151F] font-medium hover:bg-[#F5F3FA]")}>
                       <Tile icon={p.icon} color={p.color} size={26} />
-                      <span className="truncate">{p.title}</span>
+                      <span className="truncate flex-1 text-left">{p.title}</span>
+                      {todo.has(p.id) && <NotSet />}
                     </button>
                   );
                 })}
@@ -304,6 +389,14 @@ export default function SettingsPage() {
         <div className={cn("md:hidden", mobileOpen && "hidden")}>
           <h1 className="text-[28px] font-extrabold tracking-[-0.02em] text-[#17151F] px-1 pt-1">Settings</h1>
           <div className="mt-3 mb-5">{searchBox(mobileSearchRef, "settings-search-m", false)}</div>
+          {!q && guideOn && !allDone && (
+            <button onClick={() => openGuide(null)} className="sp-rise w-full mb-6 text-left rounded-[20px] bg-[#16141D] text-white p-4 relative overflow-hidden active:scale-[.99] transition-transform">
+              <span aria-hidden="true" className="absolute -right-16 -top-20 w-56 h-56 rounded-full" style={{ background: "radial-gradient(circle, rgba(233,194,122,.28), rgba(125,92,239,.16) 45%, transparent 70%)" }} />
+              <span className="relative flex items-center justify-between"><span className="text-base font-extrabold">Set up your studio</span><span className="text-[13px] font-semibold text-[#E9C27A]">{countDone} of 8</span></span>
+              <span className="relative mt-3 grid grid-cols-8 gap-1">{SETUP.map(x => <span key={x.id} className={cn("h-[5px] rounded-full", done.has(x.id) ? "bg-[#E9C27A]" : "bg-white/15")} />)}</span>
+              <span className="relative mt-3 flex items-center justify-between text-[13.5px] text-white/75">Next: {SETUP.find(x => !done.has(x.id))?.title}<ChevronRight className="w-4 h-4" /></span>
+            </button>
+          )}
           {q ? (
             <div className="bg-white rounded-[20px] p-1.5 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">{resultList("settings-search-m", true)}</div>
           ) : groups.map(g => (
@@ -316,7 +409,7 @@ export default function SettingsPage() {
                     <Tile icon={p.icon} color={p.color} size={30} />
                     <span className={cn("flex-1 min-w-0 py-3 flex items-center gap-2", i > 0 && "border-t border-[#EEEBF4]")}>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-[15px] font-semibold text-[#17151F]">{p.title}</span>
+                        <span className="flex items-center gap-2"><span className="text-[15px] font-semibold text-[#17151F]">{p.title}</span>{todo.has(p.id) && <NotSet />}</span>
                         <span className="block text-xs text-[#6B6680] truncate">{p.sub}</span>
                       </span>
                       <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
@@ -330,14 +423,46 @@ export default function SettingsPage() {
 
         {/* ── Pane ── */}
         <div ref={contentRef} className={cn("min-w-0 w-full scroll-mt-24", !mobileOpen && "hidden md:block")}>
-          <div key={pane} className="sp-pane-in">
-            <PaneHeader icon={current.icon} color={current.color} title={current.title} sub={current.sub}
-              onBack={() => {
-                if (window.history.state?.spPane) { window.history.back(); return; }
-                setMobileOpen(false); window.history.replaceState(window.history.state, "", window.location.pathname);
-              }} />
-            <View />
-          </div>
+          {guide && owner ? (
+            <div key={`setup-${stepIdx ?? "home"}`} className="sp-pane-in">
+              {stepIdx === null && <button onClick={() => {
+                  if (window.history.state?.spPane) { window.history.back(); return; }
+                  setMobileOpen(false); window.history.replaceState(window.history.state, "", window.location.pathname);
+                }}
+                className="md:hidden -ml-2 mb-3 h-10 pl-1 pr-3 rounded-full inline-flex items-center gap-1 text-sm font-semibold text-[#5B3FD0] hover:bg-[#EEE8FD]">
+                <ChevronRight className="w-5 h-5 rotate-180" /> Settings
+              </button>}
+              {stepIdx === null ? (
+                <SetupHome done={done} onOpen={i => openGuide(i)} onHide={hideGuide} />
+              ) : (
+                <>
+                  <SetupBar idx={stepIdx} done={done} onExit={() => setStepIdx(null)} />
+                  {SETUP[stepIdx].panes.map((pid, n) => {
+                    const p = paneById(pid)!;
+                    const StepView = PANE_VIEWS[pid];
+                    return (
+                      <section key={pid} className={cn("sp-rise", n > 0 && "mt-10")} style={{ animationDelay: `${n * 90}ms` }}>
+                        <PaneHeader icon={p.icon} color={p.color} title={p.title} sub={p.sub} />
+                        <StepView />
+                      </section>
+                    );
+                  })}
+                  <SetupFooter idx={stepIdx} busy={stepBusy}
+                    onBack={() => { setStepIdx(stepIdx - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    onSkip={() => finishStep(stepIdx, false)} onNext={() => finishStep(stepIdx, true)} />
+                </>
+              )}
+            </div>
+          ) : (
+            <div key={pane} className="sp-pane-in">
+              <PaneHeader icon={current.icon} color={current.color} title={current.title} sub={current.sub}
+                onBack={() => {
+                  if (window.history.state?.spPane) { window.history.back(); return; }
+                  setMobileOpen(false); window.history.replaceState(window.history.state, "", window.location.pathname);
+                }} />
+              <View />
+            </div>
+          )}
         </div>
       </div>
     </SettingsCtx.Provider>

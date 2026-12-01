@@ -54,6 +54,13 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
   weekendDay?: number;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  // Esc closes the day panel.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState<"" | "in-left" | "in-right">("");
   const start = useRef<{ x: number; y: number; t: number; locked?: "x" | "y" } | null>(null);
@@ -184,9 +191,9 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
         const label = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
         return (
           <>
-            <div className="sp-backdrop" onClick={() => setOpen(null)} />
-            <aside className="sp-drawer flex flex-col" role="dialog" aria-modal="true" aria-label={label}>
-              <div className="px-6 pt-6 pb-4 flex items-start justify-between gap-3 border-b border-[#EEEBF4]">
+            <div className="sp-backdrop z-40" onClick={() => setOpen(null)} />
+            <aside className="sp-drawer sm:max-w-[480px] z-50 flex flex-col bg-[#F5F3FA]" role="dialog" aria-modal="true" aria-label={label}>
+              <div className="px-6 pt-6 pb-4 flex items-start justify-between gap-3 border-b border-[#EEEBF4] bg-white">
                 <div>
                   <p className="text-xs font-semibold text-[#6B6680]">{openList.length} {openList.length === 1 ? "program" : "programs"}</p>
                   <h2 className="text-lg font-bold text-[#17151F]">{label}</h2>

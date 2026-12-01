@@ -50,7 +50,7 @@ type ProgramHub = {
   editorAssignments: {
     id: string; userId: string; role: string; status: string;
     editingDeadline?: string; deliveryDeadline?: string;
-    user: { firstName: string; lastName?: string };
+    user: { id?: string; firstName: string; lastName?: string };
     submissions?: { reviewStatus: string; deliverableType: string; deliveryLink?: string }[];
   }[];
   deliveryLink?: string;
@@ -346,10 +346,12 @@ export default function ProgramHubPage() {
                       const asc = ASSIGNMENT_STATUS[a.status] ?? { label: a.status.replace(/_/g, " "), tone: "grey" as Tone };
                       const due = [a.editingDeadline && `Editing by ${fmtDate(a.editingDeadline)}`, a.deliveryDeadline && `Delivery by ${fmtDate(a.deliveryDeadline)}`].filter(Boolean).join(" · ");
                       const sent = a.submissions?.[0]?.deliveryLink;
+                      // My own editing opens its page; someone else's only shows where it stands.
+                      const mine = !!hub.me && (a.user?.id ?? a.userId) === hub.me;
                       return (
-                        <Row key={a.id} href={sent || undefined} external icon={Video} color={a.role === "photo_editor" ? "deep" : "orchid"}
-                          title={`${a.user.firstName} ${a.user.lastName ?? ""}`.trim()}
-                          sub={[roleLabel(a.role), due, sent && "Open what was sent"].filter(Boolean).join(" · ")}
+                        <Row key={a.id} href={mine ? `/member/editing/${a.id}` : undefined} icon={Video} color={a.role === "photo_editor" ? "deep" : "orchid"}
+                          title={mine ? "My editing" : `${a.user.firstName} ${a.user.lastName ?? ""}`.trim()}
+                          sub={[roleLabel(a.role), due, !mine && sent && "Sent to the studio"].filter(Boolean).join(" · ")}
                           right={<Chip tone={asc.tone}>{asc.label}</Chip>} />
                       );
                     })}

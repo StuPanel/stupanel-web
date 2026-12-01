@@ -2,7 +2,7 @@
  * What a manager can open. The owner ticks each feature for each manager on the Team page;
  * the API enforces the same areas (stupanel-api src/modules/auth/permissions.ts).
  */
-export const FEATURE_GROUPS = ["Programs", "Clients", "Money", "Team", "Studio"] as const;
+export const FEATURE_GROUPS = ["Programs", "Clients", "Money", "Team", "Studio", "Settings"] as const;
 
 /** Every feature the owner can tick for a manager, one by one (Faisal 25-NOV-2026). Same keys as the API. */
 export const AREAS = [
@@ -29,11 +29,45 @@ export const AREAS = [
   { key: "packages", group: "Studio", label: "Packages", hint: "Packages and add-ons" },
   { key: "equipment", group: "Studio", label: "Equipment", hint: "Equipment list" },
   { key: "chat", group: "Studio", label: "Chat", hint: "Team chat and messages" },
-  { key: "whatsapp", group: "Studio", label: "WhatsApp templates", hint: "Ready messages for WhatsApp" },
+  { key: "whatsapp", group: "Studio", label: "WhatsApp templates", hint: "Ready messages for WhatsApp (also opens them in Settings)", pane: "whatsapp" },
   { key: "website", group: "Studio", label: "Website", hint: "Studio website: pages, packages, photos, publish" },
+  // Settings, one page at a time (Faisal 30-NOV-2026). Plan & Billing, the owner's profile, Security and
+  // Your data are never given. `risk` ones are never ticked by a button; the owner ticks them by hand.
+  { key: "set-general", group: "Settings", label: "General", hint: "Studio name, contact, currency, time zone", pane: "general" },
+  { key: "set-branding", group: "Settings", label: "Branding", hint: "Logo on quotes, invoices and emails", pane: "branding" },
+  { key: "set-online", group: "Settings", label: "Social & Links", hint: "Website and social profiles", pane: "online" },
+  { key: "set-appearance", group: "Settings", label: "Appearance", hint: "Backdrop and glass look", pane: "appearance" },
+  { key: "set-menu", group: "Settings", label: "Menu", hint: "Side menu and phone buttons", pane: "menu" },
+  { key: "set-payment", group: "Settings", label: "Payment Methods", hint: "bKash, Nagad and bank shown to clients", pane: "payment", risk: "Can change the numbers clients send money to" },
+  { key: "set-quotes", group: "Settings", label: "Quotations", hint: "What every new quote starts with", pane: "quotes" },
+  { key: "set-invoices", group: "Settings", label: "Invoices", hint: "Invoice design and due date", pane: "invoices" },
+  { key: "set-numbering", group: "Settings", label: "Numbering", hint: "Codes for programs, invoices, quotes", pane: "numbering" },
+  { key: "set-tax", group: "Settings", label: "Tax", hint: "Tax on programs, quotes and invoices", pane: "tax" },
+  { key: "set-catalog", group: "Settings", label: "Service Catalog", hint: "Ready-made invoice lines", pane: "catalog" },
+  { key: "set-worktypes", group: "Settings", label: "Program Types", hint: "Kinds of programs and their days", pane: "worktypes" },
+  { key: "set-bookings", group: "Settings", label: "Programs", hint: "Shifts, rules, cancellation", pane: "bookings" },
+  { key: "set-team", group: "Settings", label: "Team & Pay", hint: "How the team is paid, studio rates", pane: "team", risk: "Can change team pay rates, their own too" },
+  { key: "set-referrals", group: "Settings", label: "Referrals", hint: "Pay for people who bring programs", pane: "referrals" },
+  { key: "set-portal", group: "Settings", label: "Client Portal", hint: "What clients see in their portal", pane: "portal" },
+  { key: "set-delivery", group: "Settings", label: "Delivery", hint: "When clients get their files", pane: "delivery" },
+  { key: "set-features", group: "Settings", label: "Photo Selection", hint: "Album photo choosing on or off", pane: "features" },
+  { key: "set-music", group: "Settings", label: "Music", hint: "Song choosing and lists", pane: "music" },
+  { key: "set-notifications", group: "Settings", label: "Notifications", hint: "Which emails go out", pane: "notifications", risk: "Can turn off the emails that come to you" },
+  { key: "set-integrations", group: "Settings", label: "Google Drive", hint: "Connect Drive for deliveries and raw files", pane: "integrations" },
 ] as const;
 export type AreaKey = (typeof AREAS)[number]["key"];
 export const ALL_AREAS: AreaKey[] = AREAS.map(a => a.key);
+/** Settings pages that carry a risk: no button ticks them, the owner does it by hand. */
+export const RISKY = new Set<string>(AREAS.flatMap(a => ("risk" in a ? [a.key] : [])));
+/** "Give full access" and "Everyday settings" never include the risky ones. */
+export const SAFE_AREAS: AreaKey[] = ALL_AREAS.filter(k => !RISKY.has(k));
+
+/** Settings pages a manager may open (owner: every page). null = everything. */
+export function settingsPanesFor(user: Who): Set<string> | null {
+  if (!user || user.role !== "manager") return null;
+  const mine = new Set(user.permissions ?? []);
+  return new Set(AREAS.flatMap(a => ("pane" in a && mine.has(a.key) ? [a.pane] : [])));
+}
 
 const ROUTE_AREA: Record<string, AreaKey | "any" | "owner"> = {
   "/dashboard": "dashboard", "/reports": "reports",
@@ -56,6 +90,8 @@ export function canOpen(user: Who, href: string): boolean {
   const base = "/" + (href.split("?")[0].split("/")[1] ?? "");
   const need = ROUTE_AREA[base];
   if (need === undefined || need === "any") return true;
+  // Settings: a manager with at least one settings page ticked.
+  if (base === "/settings") return (settingsPanesFor(user)?.size ?? 0) > 0;
   if (need === "owner") return false;
   return (user.permissions ?? []).includes(need);
 }

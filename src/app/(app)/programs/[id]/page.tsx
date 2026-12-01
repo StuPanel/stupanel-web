@@ -5,6 +5,7 @@
  * Left: what it is + quick actions, where it stands (status), and the money at a glance.
  * Right: what to do next, then tabs — Overview, Money, Team, Editing, Delivery, Documents.
  */
+import { askStatusEmail, emailAsks } from "@/lib/ask-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
@@ -170,6 +171,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     : b.status === "delivered" && Number(b.grandTotal) - Number(b.paidAmount) > 0.009 ? "Becomes Completed when it is fully paid"
     : null;
   const next = step >= 0 && step < STATUS_PIPELINE.length - 1 ? STATUS_PIPELINE[step + 1] : null;
+  /** Shooting, editing and delivery steps on a program whose first day has not come: most likely a slip. */
+  const tooEarly = (s: string) => !!firstDate && firstDate > localDateStr() && ["in_progress", "editing", "ready_for_delivery", "delivered", "completed"].includes(s);
   async function setUnlocked(unlocked: boolean) {
     if (unlocked && !(await askConfirm({
       title: "Unlock delivery for this client?", confirmLabel: "Unlock",
@@ -191,17 +194,19 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     if (s === b!.status || statusBusy) return;
     const label = STATUS_CFG[s]?.label ?? s;
     // Settings → Programs → "Ask before confirming".
-    if (s === "confirmed" && askBeforeConfirm && !(await askConfirm({
+    if (s === "confirmed" && askBeforeConfirm && !(await emailAsks("sendBookingConfirmation", b!.client?.email ?? null)) && !(await askConfirm({
       title: "Mark this program Confirmed?", message: "The client is told their program is confirmed, if that email is on in Settings → Notifications.", confirmLabel: "Mark confirmed",
     }))) return;
     // Work that comes after the program, on a program that hasn't happened yet — most likely a slip.
-    const first = days.find(d => d.date)?.date?.slice(0, 10) ?? b!.eventDate?.slice(0, 10);
-    if (first && first > localDateStr() && ["editing", "ready_for_delivery", "delivered", "completed"].includes(s) && !(await askConfirm({
-      title: "This program hasn't happened yet", message: `Its date is ${fmtDate(first)}. Mark it ${label} anyway?`, confirmLabel: `Mark ${label}`,
+    if (tooEarly(s) && !(await askConfirm({
+      title: "This program hasn't happened yet", message: `Its date is ${fmtDate(firstDate)}. Mark it ${label} anyway? It will not move by itself after that.`, confirmLabel: `Mark ${label}`,
     }))) return;
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askStatusEmail(b!.status, s, b!.client, `Mark ${label}`);
+    if (q === null) return;
     setStatusBusy(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: s }) });
+      const r = await apiFetch(`${API}/bookings/${id}/status${q}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: s }) });
       if (r.ok) {
         // The program may move one more step by itself (Delivered and fully paid → Completed): say where it ended.
         const saved = await r.json().catch(() => null);
@@ -409,21 +414,21 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 {autoNext && <p className="mt-1 text-[12.5px] text-[#6B6680]">{autoNext}</p>}
                 <div className="mt-3 flex gap-1" role="group" aria-label="Program steps">
                   {STATUS_PIPELINE.map((s, i) => (
-                    <button key={s} type="button" disabled={statusBusy} onClick={() => setStatus(s)} title={STATUS_CFG[s]?.label} aria-label={`${STATUS_CFG[s]?.label}${i === step ? " (now)" : ""}`} aria-current={i === step ? "step" : undefined}
-                      className="group flex-1 py-2 -my-2">
-                      <span className={cn("block h-2 rounded-full transition-colors", i < step ? "bg-[#7D5CEF]" : i === step ? "bg-[#17151F]" : "bg-[#E9E6F0] group-hover:bg-[#D4CEE4]")} />
-                    </button>
+                    // Not buttons: the thin bars were too easy to press by mistake. "Change" is the way to move.
+                    <span key={s} title={STATUS_CFG[s]?.label} aria-label={`${STATUS_CFG[s]?.label}${i === step ? " (now)" : ""}`} aria-current={i === step ? "step" : undefined} role="img"
+                      className={cn("flex-1 block h-2 rounded-full", i < step ? "bg-[#7D5CEF]" : i === step ? "bg-[#17151F]" : "bg-[#E9E6F0]")} />
                   ))}
                 </div>
                 <div className="mt-1.5 flex justify-between text-[11.5px] text-[#8A8599]"><span>{STATUS_CFG[STATUS_PIPELINE[0]].label}</span><span>{STATUS_CFG[STATUS_PIPELINE[STATUS_PIPELINE.length - 1]].label}</span></div>
                 <div className="mt-3 flex gap-2">
-                  {next && (
+                  {/* No one-press "Move to" for a step that cannot be true yet (the program has not happened). */}
+                  {next && !tooEarly(next) && (
                     <button type="button" disabled={statusBusy} onClick={() => setStatus(next)} className="flex-1 min-w-0 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 px-3">
                       {statusBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4 flex-shrink-0" />}<span className="truncate">Move to {STATUS_CFG[next].label}</span>
                     </button>
                   )}
                   <select aria-label="Change status" value="" disabled={statusBusy} onChange={e => { if (e.target.value) setStatus(e.target.value); }}
-                    className={cn("h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-sm font-semibold pl-4 pr-2 cursor-pointer", next ? "w-[108px] flex-shrink-0" : "flex-1")}>
+                    className={cn("h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-sm font-semibold pl-4 pr-2 cursor-pointer", next && !tooEarly(next) ? "w-[108px] flex-shrink-0" : "flex-1")}>
                     <option value="" disabled hidden>Change</option>
                     {STATUS_PIPELINE.map(s => <option key={s} value={s} disabled={s === b.status}>{STATUS_CFG[s].label}{s === b.status ? " (now)" : ""}</option>)}
                   </select>

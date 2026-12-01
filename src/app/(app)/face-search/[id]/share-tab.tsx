@@ -28,7 +28,9 @@ export function shareMessage(kind: Kind, title: string, link: string, code: stri
 }
 
 export function ShareTab({ g, onSaved, onSettings }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onSettings: () => void }) {
-  const s = g.settings;
+  /** A switch just pressed: it shows at once, while the save is on its way. */
+  const [over, setOver] = useState<Partial<FaceSettings>>({});
+  const s = { ...g.settings, ...over };
   const [which, setWhich] = useState<Kind>("guest");
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,11 +54,12 @@ export function ShareTab({ g, onSaved, onSettings }: { g: FaceDetail; onSaved: (
   }
   async function save(patch: Partial<FaceSettings>) {
     const next = { ...latest.current, ...patch };
-    latest.current = next; setBusy(true);
+    latest.current = next; setOver(o => ({ ...o, ...patch }));
     const r = await apiFetch(`${API}/face-search/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: next }) }).catch(() => null);
-    setBusy(false);
-    if (!r?.ok) return notify("Could not save. Please try again.", { error: true });
+    // Failed: the switch goes back to what is really saved.
+    if (!r?.ok) { latest.current = g.settings; setOver({}); return notify("Could not save. Please try again.", { error: true }); }
     onSaved(await r.json());
+    if (latest.current === next) setOver({});
   }
   async function renew(kind: "full" | "vip") {
     if (!(await askConfirm({ title: `Make a new ${NAME[kind]} link?`, message: "The link you shared before stops working. People who already opened it keep their photos.", confirmLabel: "Make new link" }))) return;
@@ -120,15 +123,15 @@ export function ShareTab({ g, onSaved, onSettings }: { g: FaceDetail; onSaved: (
 
         {card("full", Images, "bg-[#E6F6EE] text-[#0B7A47]", "For the couple and family. Opens every photo at once, no selfie needed. They can still take a selfie to find their own.", <>
           {row("Ask for the all-photos code too", s.fullPin ? (s.fullAskPin ? <>On. They type <b className="tabular-nums text-[#17151F]">{s.fullPin}</b> after opening the link.</> : "Off. The link alone opens the photos.") : "Set an all-photos code in Settings first.",
-            s.fullPin ? <Switch label="Ask for the all-photos code too" on={!!s.fullAskPin} disabled={busy} onChange={v => save({ fullAskPin: v })} /> : toSettings)}
+            s.fullPin ? <Switch label="Ask for the all-photos code too" on={!!s.fullAskPin} onChange={v => save({ fullAskPin: v })} /> : toSettings)}
           {row("Ask for name and number first", s.fullRegister ? "On. They fill it in before the photos open." : "Off. The photos open straight away.",
-            <Switch label="Ask for name and number first" on={!!s.fullRegister} disabled={busy} onChange={v => save({ fullRegister: v })} />)}
+            <Switch label="Ask for name and number first" on={!!s.fullRegister} onChange={v => save({ fullRegister: v })} />)}
           {fresh("full")}
         </>)}
 
         {card("vip", Crown, "bg-[#FFF3E0] text-[#8A5300]", "For special guests. A selfie, then their own photos. No name or number is asked, so they can't be told about photos added later.", <>
           {row("Ask for the guests' code too", s.pin ? (s.vipAskPin ? <>On. They type <b className="tabular-nums text-[#17151F]">{s.pin}</b> before the selfie.</> : "Off. The link alone is enough.") : "The gallery has no guests' code.",
-            s.pin ? <Switch label="Ask for the guests' code too" on={!!s.vipAskPin} disabled={busy} onChange={v => save({ vipAskPin: v })} /> : null)}
+            s.pin ? <Switch label="Ask for the guests' code too" on={!!s.vipAskPin} onChange={v => save({ vipAskPin: v })} /> : null)}
           {fresh("vip")}
         </>)}
 

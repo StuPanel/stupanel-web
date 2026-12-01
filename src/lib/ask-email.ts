@@ -1,0 +1,88 @@
+/**
+ * Settings → Notifications → "Ask before emailing a client".
+ *
+ * Off (the default): nothing changes — every client email goes as before.
+ * On: before a change that would email the client, the studio picks "Change only" or
+ * "Change and email". The answer becomes a query string for the request:
+ *
+ *   const q = await askEmail("sendDeliveryReady", { to: client.email, what: "Mark Ready" });
+ *   if (q === null) return;               // cancelled
+ *   apiFetch(`${API}/bookings/${id}/status${q}`, …)   // q = "" (email) or "?notify=0" (no email)
+ */
+import { apiFetch, API_URL as API } from "@/lib/api";
+import { askMail } from "@/components/feedback";
+
+export type ClientEmail = "sendBookingConfirmation" | "sendQuoteEmail" | "sendInvoiceEmail" | "sendPaymentReceipt" | "sendDeliveryReady";
+
+const DEFAULTS: Record<ClientEmail | "askFirst", boolean> = {
+  sendBookingConfirmation: true, sendQuoteEmail: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, askFirst: false,
+};
+/** What the client gets, in the studio's words. */
+export const EMAIL_NAME: Record<ClientEmail, string> = {
+  sendBookingConfirmation: "program confirmation",
+  sendQuoteEmail: "quotation",
+  sendInvoiceEmail: "invoice",
+  sendPaymentReceipt: "payment receipt",
+  sendDeliveryReady: "“your photos & videos are ready”",
+};
+
+let cache: { at: number; prefs: Record<string, unknown> } | null = null;
+
+/** Call after the Notifications switches change. */
+export function forgetEmailPrefs() { cache = null; }
+
+async function prefs(): Promise<Record<string, unknown>> {
+  if (cache && Date.now() - cache.at < 60_000) return cache.prefs;
+  try {
+    const r = await apiFetch(`${API}/companies/me`);
+    const c = r.ok ? await r.json() : null;
+    cache = { at: Date.now(), prefs: (c?.notificationPrefs?.client ?? {}) as Record<string, unknown> };
+  } catch { cache = { at: Date.now(), prefs: {} }; }
+  return cache.prefs;
+}
+
+const on = (p: Record<string, unknown>, k: ClientEmail | "askFirst") => (typeof p[k] === "boolean" ? (p[k] as boolean) : DEFAULTS[k]);
+
+/**
+ * "" = go ahead (email as usual), "?notify=0" = change only, null = cancelled.
+ * Asks only when the switch is on, that email is on, and the client has an email address
+ * (`to: null` / "" = no address → nothing to ask).
+ */
+export async function askEmail(key: ClientEmail | ClientEmail[], o: { to?: string | null; name?: string | null; what?: string; only?: string; both?: string } = {}): Promise<"" | "?notify=0" | null> {
+  if (o.to === null || o.to === "") return "";
+  const p = await prefs();
+  const keys = (Array.isArray(key) ? key : [key]).filter((k) => on(p, k));
+  if (!on(p, "askFirst") || !keys.length) return "";
+  const names = keys.map((k) => EMAIL_NAME[k]);
+  const pick = await askMail({
+    title: "Email the client too?",
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get the ${names.join(" and the ")} email${names.length > 1 ? "s" : ""}.`,
+    both: o.both ?? (o.what ? `${o.what} and email` : "Change and email"),
+    only: o.only ?? (o.what ? `${o.what} only` : "Change only"),
+  });
+  return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
+}
+
+/** Will askEmail show its question for this email? (So another "are you sure?" can be skipped.) */
+export async function emailAsks(key: ClientEmail, to?: string | null) {
+  if (to === null || to === "") return false;
+  const p = await prefs();
+  return on(p, "askFirst") && on(p, key);
+}
+
+const DELIVERY = ["ready_for_delivery", "delivered"];
+/** The client email a status change sends, if any (the server sends the same ones). */
+export function statusEmail(from: string | undefined, to: string): ClientEmail | null {
+  if (to === "confirmed" && from !== "confirmed") return "sendBookingConfirmation";
+  if (DELIVERY.includes(to) && !DELIVERY.includes(from ?? "")) return "sendDeliveryReady";
+  return null;
+}
+
+/** For a program's status change: "" / "?notify=0" / null (cancelled). */
+export async function askStatusEmail(from: string | undefined, to: string, client?: { firstName?: string | null; lastName?: string | null; email?: string | null } | null, what?: string) {
+  const key = statusEmail(from, to);
+  if (!key) return "" as const;
+  const name = [client?.firstName, client?.lastName].filter(Boolean).join(" ") || null;
+  // email undefined = not loaded here (ask anyway); null = the client has none (nothing to ask).
+  return askEmail(key, { to: client?.email, name, what });
+}

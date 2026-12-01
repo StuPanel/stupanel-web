@@ -140,7 +140,7 @@ export default function CompleteProfilePage() {
             <Input
               value={form.companyName}
               onChange={set("companyName")}
-              placeholder="e.g. Golden Frame Studio"
+              placeholder="Your studio name"
               className="pl-10 h-11 border-[#E4E0EC]"
               required
             />

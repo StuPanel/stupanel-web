@@ -28,6 +28,8 @@ import { DeliveryRulesPane, FeaturesPane, MusicPane, ReferralsPane, TeamPayPane,
 import { MenuPane } from "./_panes/menu";
 import { BillingPane } from "./_panes/billing";
 import { announceMenu } from "@/lib/studio-menu";
+import { useAuth } from "@/context/auth-context";
+import { settingsPanesFor } from "@/lib/access";
 
 const PANE_VIEWS: Record<PaneId, () => React.ReactElement> = {
   general: GeneralPane, branding: BrandingPane, online: OnlinePane,
@@ -67,6 +69,10 @@ export default function SettingsPage() {
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const params = useSearchParams();
+  const { user } = useAuth();
+  /** A manager sees only the pages the owner ticked for them (Team → their name → Manager → Settings). */
+  const allowed = useMemo(() => settingsPanesFor(user), [user]);
+  const groups = useMemo(() => allowed ? GROUPS.map(g => ({ ...g, panes: g.panes.filter(p => allowed.has(p.id)) })).filter(g => g.panes.length) : GROUPS, [allowed]);
 
   // Phone Back from a pane returns to the list.
   useEffect(() => {
@@ -154,7 +160,7 @@ export default function SettingsPage() {
     }
   }, []);
 
-  const results = useMemo(() => searchSettings(q), [q]);
+  const results = useMemo(() => searchSettings(q).filter(r => !allowed || allowed.has(r.pane.id)), [q, allowed]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setCursor(0); }, [q]);
 
@@ -219,8 +225,10 @@ export default function SettingsPage() {
 
   if (!data) return <SettingsSkeleton />;
 
-  const current = paneById(pane)!;
-  const View = PANE_VIEWS[pane];
+  // A page this manager may not open falls back to their first one.
+  const shownPane: PaneId = !allowed || allowed.has(pane) ? pane : (groups[0]?.panes[0]?.id ?? pane);
+  const current = paneById(shownPane)!;
+  const View = PANE_VIEWS[shownPane];
 
   const searchBox = (ref: React.RefObject<HTMLInputElement | null>, id: string, onWhite = true) => (
     <div className="relative">
@@ -273,11 +281,11 @@ export default function SettingsPage() {
         <aside className="hidden md:flex flex-col sticky top-[68px] max-h-[calc(100vh-5.5rem)] sp-glass bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">
           <div className="p-3 pb-2">{searchBox(searchRef, "settings-search")}</div>
           <nav className="flex-1 overflow-y-auto px-2 pb-3" aria-label="Settings sections">
-            {q ? resultList("settings-search") : GROUPS.map(g => (
+            {q ? resultList("settings-search") : groups.map(g => (
               <div key={g.title} className="mt-3 first:mt-1">
                 <p className="px-2.5 mb-1 text-xs font-bold text-[#6B6680]">{g.title}</p>
                 {g.panes.map(p => {
-                  const active = p.id === pane;
+                  const active = p.id === shownPane;
                   return (
                     <button key={p.id} onClick={() => openPane(p.id)} aria-current={active ? "page" : undefined}
                       className={cn("w-full h-10 px-2.5 rounded-[12px] flex items-center gap-3 text-sm transition-colors",
@@ -298,7 +306,7 @@ export default function SettingsPage() {
           <div className="mt-3 mb-5">{searchBox(mobileSearchRef, "settings-search-m", false)}</div>
           {q ? (
             <div className="bg-white rounded-[20px] p-1.5 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">{resultList("settings-search-m", true)}</div>
-          ) : GROUPS.map(g => (
+          ) : groups.map(g => (
             <section key={g.title} className="mb-6">
               <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">{g.title}</h2>
               <div className="bg-white rounded-[20px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">

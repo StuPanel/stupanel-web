@@ -208,6 +208,8 @@ export default function EditorWorkspacePage() {
   const toFix = groups.filter(g => g.latest.reviewStatus === "revision_requested");
   const isRevision = toFix.length > 0;
   const sendLabel = isRevision ? "Send the changes" : submissions.length ? "Send more work" : "Submit work";
+  /** The studio is checking what was sent: nothing to do but wait (more work can still be sent). */
+  const waiting = ["submitted", "under_review", "resubmitted"].includes(assignment.status);
   const prog = ws.progress;
   const showProg = !!prog && (prog.plan.length > 0 || prog.done > 0);
   const canComplete = !done && !!prog?.canComplete;
@@ -299,12 +301,18 @@ export default function EditorWorkspacePage() {
                     {updatingStatus ? <Loader2 className="w-4 h-4 animate-spin" /> : st.next === "delivered" ? <CheckCircle2 className="w-4 h-4" /> : <Play className="w-4 h-4" />}{st.nextLabel}
                   </button>
                 )}
-                {!done && (
+                {/* One next step at a time: start → send → wait for the studio. */}
+                {!done && !canComplete && !(st.next && st.next !== "delivered") && (waiting ? (
                   <button type="button" onClick={() => setShowSubmitForm(true)}
-                    className="w-full h-11 rounded-full bg-[#17151F] hover:bg-black text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
+                    className="w-full h-11 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#17151F] text-sm font-semibold inline-flex items-center justify-center gap-2">
+                    <Upload className="w-4 h-4" />Send more work
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setShowSubmitForm(true)}
+                    className="w-full h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
                     <Upload className="w-4 h-4" />{sendLabel}
                   </button>
-                )}
+                ))}
               </div>
             )}
           </div>
@@ -360,8 +368,7 @@ export default function EditorWorkspacePage() {
               </Section>
             )}
 
-            <Section title="Work I've sent"
-              action={!done && groups.length > 0 ? <button type="button" onClick={() => setShowSubmitForm(true)} className={linkBtn}><Upload className="w-3.5 h-3.5" />{sendLabel}</button> : undefined}>
+            <Section title="Work I've sent">
               {groups.length === 0 ? (
                 <Empty icon={Upload} title="Nothing sent yet" text="When your edit is ready, send it here for the studio to check.">
                   {!done && <button type="button" onClick={() => setShowSubmitForm(true)} className={softBtn}><Upload className="w-4 h-4" />Submit work</button>}

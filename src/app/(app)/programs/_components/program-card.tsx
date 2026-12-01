@@ -16,7 +16,8 @@ import { formatCurrency } from "@/lib/format";
 import type { Booking } from "./types";
 import { askConfirm } from "@/components/feedback";
 
-/** One program as a row (Apple style). Tap opens it; "…" has Edit / Delete. */
+/** One program as a row (Apple style). Tap opens it; on a computer "…" has Edit / Delete.
+ *  On a phone the row stays plain: no side tag, no colour dot, no "…" (tap opens the program). */
 export function ProgramRow({ b, onView, onEdit, onDelete }: {
   b: Booking;
   onView: () => void;
@@ -38,11 +39,11 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-[#17151F] flex items-center gap-1.5 min-w-0">
           <span className="truncate">{b.eventName || "Untitled program"}</span>
-          <SideBadge side={b.coverageSide} short className="flex-shrink-0" />
+          <SideBadge side={b.coverageSide} short className="flex-shrink-0 max-md:hidden" />
         </p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {client}
-          {b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}
+          {b.eventLocation ? <span className="max-md:hidden"> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</span> : null}
           {days > 1 ? ` · ${days} days` : ""}
         </p>
         <p className="text-xs text-[#9893A8] font-mono mt-0.5 sm:hidden">{b.bookingNumber}</p>
@@ -61,8 +62,7 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
           : <p className="text-xs font-semibold text-[#1F8A5B]">Paid</p>}
       </div>
       <span className={cn("hidden md:inline-flex px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap", sc.badge)}>{sc.label}</span>
-      <span className={cn("md:hidden w-2.5 h-2.5 rounded-full flex-shrink-0", sc.dot)} title={sc.label} />
-      <div className="relative flex-shrink-0" ref={menuRef} onClick={e => e.stopPropagation()}>
+      <div className="relative flex-shrink-0 max-md:hidden" ref={menuRef} onClick={e => e.stopPropagation()}>
         <button onClick={() => setMenuOpen(o => !o)} aria-label={`More for ${b.eventName ?? b.bookingNumber}`} aria-expanded={menuOpen}
           className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#EEEBF4] text-[#6B6680]">
           <MoreHorizontal className="w-4 h-4" />

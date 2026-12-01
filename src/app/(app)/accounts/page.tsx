@@ -113,7 +113,7 @@ function AccountsInner() {
         <StatCard icon={ArrowUpRight} color="red" label="Out this month" value={data ? money(data.thisMonth.out) : "…"} />
       </div>
 
-      <Group title="Your accounts" action={<button onClick={() => setDrawer({ kind: "account" })} className="text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1"><Plus className="w-4 h-4" />Add account</button>}>
+      <Group title="Your accounts" action={<button onClick={() => setDrawer({ kind: "account" })} className="text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 min-h-[40px] px-2 -mx-2 -my-2.5 rounded-full hover:bg-[#F1EEF9]"><Plus className="w-4 h-4" />Add account</button>}>
         {!data ? <RowsSkeleton n={2} /> : data.accounts.map(a => {
           const t = TYPE[a.type] ?? TYPE.other;
           const on = accountId === a.id;

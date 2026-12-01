@@ -1,5 +1,6 @@
 "use client";
 
+import { askEmail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -118,6 +119,14 @@ function CatalogModal({ onSelect, onClose, currency }: {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("");
+  // Categories that have at least one service (empty ones are not shown as filters).
+  const [allCats, setAllCats] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    apiFetch(`${API}/service-catalog?limit=100`).then(r => r.json()).then(d => {
+      const list: ServiceCatalogItem[] = Array.isArray(d) ? d : (d?.data ?? []);
+      setAllCats(new Set(list.filter(x => (x as { isActive?: boolean }).isActive !== false).map(x => String(x.category ?? ""))));
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -144,7 +153,7 @@ function CatalogModal({ onSelect, onClose, currency }: {
           <div className="px-4 sm:px-5 pb-3 space-y-3">
             <SearchField value={search} onChange={setSearch} placeholder="Search services" />
             <Chips label="Category" value={cat || "all"} onChange={v => setCat(v === "all" ? "" : v)}
-              options={[{ value: "all", label: "All" }, ...CATEGORIES.map(c => ({ value: c, label: c }))]} />
+              options={[{ value: "all", label: "All" }, ...CATEGORIES.filter(c => cat === c || !allCats || allCats.has(c)).map(c => ({ value: c, label: c }))]} />
           </div>
           <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5">
             {loading ? (
@@ -287,9 +296,12 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
     if (!amt || amt <= 0) { setError("Enter a valid amount."); jumpToField("amount"); return; }
     if (amt > balance) { setError(`That's more than what's still due (${formatCurrency(balance, inv.currency)}).`); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money went into."); jumpToField("wallet"); return; }
+    // Settings → Notifications → "Ask before emailing a client".
+    const q = await askEmail("sendPaymentReceipt", { to: inv.client.email, name: [inv.client.firstName, inv.client.lastName].filter(Boolean).join(" ") || null, what: "Save" });
+    if (q === null) return;
     setSaving(true); setError("");
     try {
-      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/payments`, {
+      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/payments${q}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: amt, paymentMethod: method,
@@ -946,7 +958,7 @@ function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void }) {
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [stats, setStats] = useState({ total: 0, totalValue: 0, totalCollected: 0, totalDue: 0, paid: 0, draft: 0, overdue: 0 });
+  const [stats, setStats] = useState<{ total: number; totalValue: number; totalCollected: number; totalDue: number; paid: number; draft: number; overdue: number; unpaid?: number; partlyPaid?: number; cancelled?: number; quotations?: number }>({ total: 0, totalValue: 0, totalCollected: 0, totalDue: 0, paid: 0, draft: 0, overdue: 0 });
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -1006,7 +1018,11 @@ export default function InvoicesPage() {
       </div>
 
       <Chips label="Filter by status" value={statusFilter || "all"} onChange={v => setStatusFilter(v === "all" ? "" : v)}
-        options={[{ value: "all", label: "All" }, ...Object.entries(STATE).map(([k, v]) => ({ value: k, label: v.label, dot: v.text })), { value: "quotation", label: "Quotations", dot: "#5B3FD0" }]} />
+        options={[{ value: "all", label: "All" },
+          // States with no invoice are hidden; a count the server doesn't send yet keeps its chip.
+          ...Object.entries(STATE).map(([k, v]) => ({ value: k, label: v.label, dot: v.text,
+            count: ({ unpaid: stats.unpaid, partly_paid: stats.partlyPaid, paid: stats.paid, overdue: stats.overdue, cancelled: stats.cancelled } as Record<string, number | undefined>)[k] })),
+          { value: "quotation", label: "Quotations", dot: "#5B3FD0", count: stats.quotations }]} />
 
       {loading ? (
         <RowsSkeleton n={6} />

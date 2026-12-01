@@ -21,6 +21,7 @@ import { useTab } from "@/components/ui/profile-page";
 import { ShareTab } from "./share-tab";
 import { GallerySettings } from "./gallery-settings";
 import { GuestsTab } from "./guests-tab";
+import { ClientTab } from "./client-tab";
 import { LiveTab } from "./live-tab";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { ClientPreview } from "@/components/client-preview";
@@ -47,7 +48,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   /** "Live settings" in the Live tab opens Settings on its StuPanel Live section. */
-  const [settingsAt, setSettingsAt] = useState<"live" | undefined>(undefined);
+  const [settingsAt, setSettingsAt] = useState<"live" | "add" | undefined>(undefined);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
 
@@ -147,10 +148,12 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
           <Stat label="No face found" value={num(c.noFace)} sub="Shown only as Highlights" />
           <Stat label="Guests" value={num(c.guests)} sub="Searched with a selfie" />
           <Stat label="Found their photos" value={num(c.found)} sub={c.guests ? `${foundPct}% of guests` : "No guests yet"} good={c.guests > 0} />
-          <Stat label="Credits used here" value={num(g.creditsUsed)} sub={`${num(g.credits.total)} left`} />
+          <Stat label="Credits used here" value={num(g.creditsUsed)} sub={g.creditsUsed > c.photos ? `${num(g.credits.total)} left · incl. removed` : `${num(g.credits.total)} left`} />
         </div>
       )}
 
+      {/* Photos the client or guests sent wait here for a yes or a no (nothing shows when none are waiting). */}
+      {tab === "photos" && <ClientTab part="queue" g={g} onChanged={() => { load(); setTick(n => n + 1); }} onSettings={() => { setSettingsAt("add"); setTab("settings"); }} />}
       {tab === "photos" && <Photos g={g} tick={tick} onChanged={load} onAdd={() => setAdding(true)} />}
       {previewing && <ClientPreview src={`${g.link}?preview=1`} title="Guest preview" onClose={() => setPreviewing(false)}
         note={g.status === "published" ? "What guests see when they open the link. Taps here are not counted." : "What guests will see once you publish. A search works only after Publish."} />}
@@ -287,7 +290,9 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   );
 
   const filters: { value: Filter; label: string; count?: number; dot?: string }[] = [
-    { value: "", label: "All", count: c.photos }, { value: "ready", label: "Ready", count: c.ready, dot: "#1F8A5B" },
+    { value: "", label: "All", count: c.photos },
+    // "Ready" only helps while some photos are still being read or failed; when all are ready it repeats "All".
+    ...(c.ready !== c.photos ? [{ value: "ready" as Filter, label: "Ready", count: c.ready, dot: "#1F8A5B" }] : []),
     ...(c.waiting ? [{ value: "waiting" as Filter, label: "Being read", count: c.waiting, dot: "#D98A00" }] : []),
     ...(c.noFace ? [{ value: "noface" as Filter, label: "No face found", count: c.noFace, dot: "#8A8599" }] : []),
     ...(c.failed ? [{ value: "failed" as Filter, label: "Could not be read", count: c.failed, dot: "#C2304F" }] : []),
@@ -297,7 +302,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   const folderAt = folder === null ? "all" : String(g.folders.findIndex(f => f.name === folder));
 
   return (
-    <div className={picked.size ? "pb-24" : ""}>
+    <div className={picked.size ? "pb-36 sm:pb-24" : ""}>
       {/* One quiet bar: which folder, and which photos. It looks different from the section bar above on purpose. */}
       <div className={cn("bg-white rounded-[18px] p-2 mb-3 flex flex-col sm:flex-row sm:items-center gap-2", CARD_SHADOW)}>
         {g.folders.length > 1 && (
@@ -396,21 +401,50 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
         );
       })()}
 
-      {picked.size > 0 && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+84px)] lg:bottom-6 z-30 max-w-[calc(100vw-24px)]">
-          <div className="bg-[#17151F] text-white rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-1 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] overflow-x-auto [scrollbar-width:none]">
-            <span className="text-[13px] font-bold tabular-nums whitespace-nowrap mr-1">{picked.size} chosen</span>
-            <Act icon={Star} label="Highlight" onClick={() => change({ highlight: true }, "Marked as Highlights")} />
-            <Act icon={X} label="No highlight" onClick={() => change({ highlight: false }, "Highlight removed")} />
-            <Act icon={EyeOff} label="Hide" onClick={() => change({ hidden: true }, "Hidden from guests")} />
-            <Act icon={Check} label="Show" onClick={() => change({ hidden: false }, "Shown to guests again")} />
-            {picked.size === 1 && <Act icon={Images} label="Cover" onClick={cover} />}
-            <Act icon={Trash2} label="Remove" onClick={remove} danger />
-            <button type="button" onClick={() => setPicked(new Set())} aria-label="Clear" className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
-          </div>
-        </div>
-      )}
+      {picked.size > 0 && (() => {
+        // Phone: one switch each for Highlight and Hide, so every action fits on screen without sliding.
+        const chosen = (list?.photos ?? []).filter(p => picked.has(p.id));
+        const allStar = chosen.length > 0 && chosen.every(p => p.highlight);
+        const allHidden = chosen.length > 0 && chosen.every(p => p.hidden);
+        return (
+          <>
+            <div role="toolbar" aria-label="Chosen photos" className="sm:hidden fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-30 bg-[#17151F] text-white rounded-[24px] px-2 pt-1.5 pb-2 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] animate-[sp-sheet-up_.22s_cubic-bezier(.2,.8,.2,1)_both]">
+              <div className="flex items-center justify-between pl-3">
+                <span className="text-[13.5px] font-bold tabular-nums" aria-live="polite">{picked.size} chosen</span>
+                <button type="button" onClick={() => setPicked(new Set())} className="h-11 px-3 rounded-full text-[13.5px] font-semibold text-white/80 active:bg-white/10">Cancel</button>
+              </div>
+              <div className="flex gap-1">
+                <Tile icon={Star} label={allStar ? "No highlight" : "Highlight"} on={allStar} onClick={() => change({ highlight: !allStar }, allStar ? "Highlight removed" : "Marked as Highlights")} />
+                <Tile icon={allHidden ? Eye : EyeOff} label={allHidden ? "Show" : "Hide"} onClick={() => change({ hidden: !allHidden }, allHidden ? "Shown to guests again" : "Hidden from guests")} />
+                {picked.size === 1 && <Tile icon={Images} label="Cover" onClick={cover} />}
+                <Tile icon={Trash2} label="Remove" onClick={remove} danger />
+              </div>
+            </div>
+            <div className="max-sm:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+84px)] lg:bottom-6 z-30 max-w-[calc(100vw-24px)]">
+              <div className="bg-[#17151F] text-white rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-1 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] overflow-x-auto [scrollbar-width:none]">
+                <span className="text-[13px] font-bold tabular-nums whitespace-nowrap mr-1">{picked.size} chosen</span>
+                <Act icon={Star} label="Highlight" onClick={() => change({ highlight: true }, "Marked as Highlights")} />
+                <Act icon={X} label="No highlight" onClick={() => change({ highlight: false }, "Highlight removed")} />
+                <Act icon={EyeOff} label="Hide" onClick={() => change({ hidden: true }, "Hidden from guests")} />
+                <Act icon={Check} label="Show" onClick={() => change({ hidden: false }, "Shown to guests again")} />
+                {picked.size === 1 && <Act icon={Images} label="Cover" onClick={cover} />}
+                <Act icon={Trash2} label="Remove" onClick={remove} danger />
+                <button type="button" onClick={() => setPicked(new Set())} aria-label="Clear" className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
+              </div>
+            </div>
+          </>
+        );
+      })()}
     </div>
+  );
+}
+
+function Tile({ icon: Icon, label, onClick, danger, on }: { icon: React.ElementType; label: string; onClick: () => void; danger?: boolean; on?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} className={cn("flex-1 min-w-0 h-[58px] rounded-[16px] flex flex-col items-center justify-center gap-1 text-[12px] font-semibold bg-white/[.07] active:bg-white/15 active:scale-[.97] transition", danger && "text-[#FF9DB0]")}>
+      <Icon className="w-[18px] h-[18px]" fill={on ? "currentColor" : "none"} aria-hidden />
+      <span className="truncate max-w-full px-1">{label}</span>
+    </button>
   );
 }
 

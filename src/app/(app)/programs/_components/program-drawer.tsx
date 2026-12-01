@@ -9,6 +9,8 @@
  * Saves the same booking fields as before; the team bill is written to costEntries
  * (with itemised lines), so profile / salary / reports / profit all stay in sync.
  */
+import { askEmail } from "@/lib/ask-email";
+import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
@@ -948,6 +950,16 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         if (!go) { jumpToField(`pay-${zero[0].id}`); return; }
       }
     }
+    // A new program is Confirmed: the client gets the confirmation (and the advance receipt).
+    // Settings → Notifications → "Ask before emailing a client".
+    let quiet: "" | "?notify=0" = "";
+    if (!isEdit) {
+      const to = client ? client.email : newClient.email.trim() || null;
+      const name = client ? [client.firstName, client.lastName].filter(Boolean).join(" ") : [newClient.firstName, newClient.lastName].filter(Boolean).join(" ");
+      const q = await askEmail(advance > 0 ? ["sendBookingConfirmation", "sendPaymentReceipt"] : "sendBookingConfirmation", { to, name: name || null, what: "Save" });
+      if (q === null) return;
+      quiet = q;
+    }
     setSaving(true);
     try {
       let clientId = client?.id;
@@ -971,7 +983,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         ...(billLocked ? {} : { costEntries: bill.entries.filter(e => e.memberName || e.totalBill), ...(unlocked ? { unlockBill: true } : {}) }),
         ...(isEdit ? {} : { status: "confirmed" }),
       };
-      const url = isEdit ? `${API}/bookings/${initialBooking!.id}` : `${API}/bookings`;
+      const url = isEdit ? `${API}/bookings/${initialBooking!.id}` : `${API}/bookings${quiet}`;
       const r = await apiFetch(url, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the program."); return; }
@@ -1076,17 +1088,12 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                 <Card>
                   <div className="p-4">
                     <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Type</p>
-                    <div role="radiogroup" aria-label="Program type" className="flex flex-wrap gap-2">
-                      {studio.workTypes.map(w => (
-                        <button key={w.id} type="button" role="radio" aria-checked={programType === w.id} onClick={() => pickType(w.id)}
-                          className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold", programType === w.id ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{w.name}</button>
-                      ))}
-                    </div>
+                    <TypePicker types={studio.workTypes} value={programType} onChange={pickType} />
                   </div>
                   {askSide && (
                     <div className="p-4 border-t border-[#EEEBF4]">
-                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Whose side? <span className="font-normal text-[#6B6680]">— who booked you. Your team and the client see it.</span></p>
-                      <SidePicker value={side} onChange={chooseSide} />
+                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Whose side?</p>
+                      <SidePicker value={side} onChange={chooseSide} segment />
                     </div>
                   )}
                   <div className="border-t border-[#EEEBF4] grid sm:grid-cols-[1fr_240px]">

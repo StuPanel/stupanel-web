@@ -21,7 +21,11 @@ export function ShareDialog({ album, onClose, onChange }: { album: AlbumDetail; 
     if (!url) return;
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { notify("Could not copy. Select the link and copy it.", { error: true }); }
   }
-  const wa = url ? `https://wa.me/?text=${encodeURIComponent(`আপনার অ্যালবাম দেখুন, প্রতিটা পাতায় মন্তব্য দিন, আর ঠিক থাকলে "সব ঠিক আছে" চাপুন:\n${url}`)}` : null;
+  // The WhatsApp message in the album's language (like the client's page).
+  const msg = album.names?.lang === "bn"
+    ? `আপনার অ্যালবাম দেখুন, প্রতিটা পাতায় মন্তব্য দিন, আর ঠিক থাকলে "সব ঠিক আছে" চাপুন:\n${url}`
+    : `Here is your album. Look at each page, leave a note where you want a change, and press "All good" when it is right:\n${url}`;
+  const wa = url ? `https://wa.me/?text=${encodeURIComponent(msg)}` : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-[rgba(23,21,31,.45)] flex items-center justify-center p-3" role="dialog" aria-modal aria-label="Share with client">

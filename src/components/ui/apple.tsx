@@ -12,12 +12,13 @@ import { cn } from "@/lib/utils";
 
 /** The only tile colours (all from the design tokens). */
 export const TILE = {
-  violet: "#7D5CEF",
-  deep: "#5B3FD0",
-  ink: "#16141D",
+  // var(--tx-…): these follow the Teal Glass backdrop (postcss-sp-theme.cjs)
+  violet: "var(--tx-7D5CEF, #7D5CEF)",
+  deep: "var(--tx-5B3FD0, #5B3FD0)",
+  ink: "var(--tx-16141D, #16141D)",
   teal: "#126B66",
   blue: "#1F5C99",
-  orchid: "#9E3A8C",
+  orchid: "var(--tx-9E3A8C, #9E3A8C)",
   green: "#1F8A5B",
   red: "#C2304F",
 } as const;

@@ -42,7 +42,7 @@ export type StudioSettings = {
   /** Music library: which outside lists the studio and its clients see (older servers: missing). */
   music?: { picks: "off" | "me" | "clients"; community: "off" | "me" | "clients"; fromClients: "off" | "me" | "clients"; share: boolean; outsideLimit: number; hidden: string[] };
   /** The backdrop for the whole studio (null = not chosen yet). */
-  appearance?: { backdrop: "violet" | "golden" | "mehendi" | "lagoon" | "plain" | null };
+  appearance?: { backdrop: "violet" | "golden" | "mehendi" | "lagoon" | "teal" | "plain" | null };
   /** Codes and starting numbers for programs, quotes, receipts and agreements (the invoice code is invoicePrefix). */
   numbering?: Record<"program" | "quote" | "receipt" | "agreement", { prefix: string; start: number }>;
   /** The studio's side menu (Settings → Menu); older servers: missing. */

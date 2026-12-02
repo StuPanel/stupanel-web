@@ -141,10 +141,10 @@ export function FloatingUploadPanel() {
   const place = "bottom-[calc(env(safe-area-inset-bottom)+92px)] lg:bottom-4";
   const total = uploads.filter(u => !u.cancelled).length;
   const pill = active.length > 0
-    ? { text: waiting ? "No internet" : paused ? "Paused" : `${overall}%`, sub: `${done.length}/${total}`, tone: waiting || paused ? "#B29DF8" : "#7D5CEF", pct: overall }
-    : unfinished.length > 0 ? { text: `${unfinished.length} unfinished`, sub: "", tone: "#5B3FD0", pct: 0 }
+    ? { text: waiting ? "No internet" : paused ? "Paused" : `${overall}%`, sub: `${done.length}/${total}`, tone: waiting || paused ? "#B29DF8" : "var(--tx-7D5CEF, #7D5CEF)", pct: overall }
+    : unfinished.length > 0 ? { text: `${unfinished.length} unfinished`, sub: "", tone: "var(--tx-5B3FD0, #5B3FD0)", pct: 0 }
     : failed.length > 0 ? { text: `${failed.length} failed`, sub: "", tone: "#C2304F", pct: 100 }
-    : uploads.length === 0 ? { text: "Uploading in another tab", sub: "", tone: "#7D5CEF", pct: 0 }
+    : uploads.length === 0 ? { text: "Uploading in another tab", sub: "", tone: "var(--tx-7D5CEF, #7D5CEF)", pct: 0 }
     : { text: `${done.length} uploaded`, sub: "", tone: "#1F8A5B", pct: 100 };
 
   return (
@@ -155,7 +155,7 @@ export function FloatingUploadPanel() {
         className={`sm:hidden fixed ${place} right-3 z-40 h-11 pl-1.5 pr-3.5 rounded-full bg-white border border-[#E3DFEC] shadow-[0_2px_4px_rgba(22,18,40,.06),0_12px_24px_rgba(22,18,40,.14)] inline-flex items-center gap-2 active:scale-95 transition-transform`}>
         <span className="relative w-8 h-8 flex items-center justify-center flex-shrink-0">
           <svg viewBox="0 0 36 36" className="absolute inset-0 w-8 h-8 -rotate-90" aria-hidden>
-            <circle cx="18" cy="18" r="15" fill="none" stroke="#EEE8FD" strokeWidth="4" />
+            <circle cx="18" cy="18" r="15" fill="none" stroke="var(--tx-EEE8FD, #EEE8FD)" strokeWidth="4" />
             <circle cx="18" cy="18" r="15" fill="none" stroke={pill.tone} strokeWidth="4" strokeLinecap="round" pathLength={100} strokeDasharray={`${pill.pct} 100`} className="transition-all duration-300" />
           </svg>
           {active.length > 0 ? (paused ? <Pause className="w-3.5 h-3.5" style={{ color: pill.tone }} /> : waiting ? <WifiOff className="w-3.5 h-3.5" style={{ color: pill.tone }} /> : <ChevronUp className="w-3.5 h-3.5" style={{ color: pill.tone }} />)

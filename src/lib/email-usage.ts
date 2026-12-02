@@ -10,7 +10,7 @@ export type EmailKindRow = { kind: string; who: EmailWho; sent: number; failed: 
 export type EmailMonth = { limit: number | null; limitFrom: "studio" | "plan" | "none"; used: number; left: number | null; since: string };
 
 export const WHO: { id: EmailWho; label: string; short: string; color: string }[] = [
-  { id: "client", label: "To clients", short: "Clients", color: "#7D5CEF" },
+  { id: "client", label: "To clients", short: "Clients", color: "var(--tx-7D5CEF, #7D5CEF)" },
   { id: "member", label: "To team members", short: "Team", color: "#1E9E8F" },
   { id: "studio", label: "To the studio", short: "Studio", color: "#E0A030" },
   { id: "guest", label: "To event guests", short: "Guests", color: "#D9488A" },

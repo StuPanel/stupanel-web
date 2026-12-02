@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 type Icon = React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
 const TONE: Record<string, [string, string]> = {
-  violet: ["#EEE8FD", "#5B3FD0"], blue: ["#E3EEF9", "#1F5C99"], green: ["#E2F4EA", "#1F8A5B"], rose: ["#FBE7EC", "#B4294A"],
-  amber: ["#FCF0DE", "#9A5B0B"], teal: ["#DFF3F1", "#13756B"], slate: ["#EEEBF4", "#4A4658"],
+  violet: ["var(--tx-EEE8FD, #EEE8FD)", "var(--tx-5B3FD0, #5B3FD0)"], blue: ["#E3EEF9", "#1F5C99"], green: ["#E2F4EA", "#1F8A5B"], rose: ["#FBE7EC", "#B4294A"],
+  amber: ["#FCF0DE", "#9A5B0B"], teal: ["#DFF3F1", "#13756B"], slate: ["var(--tx-EEEBF4, #EEEBF4)", "var(--tx-4A4658, #4A4658)"],
 };
 
 /** One part of the editor: icon, title, what it does, where it shows; the boxes sit in a white card below. */

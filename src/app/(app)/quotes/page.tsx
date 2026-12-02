@@ -125,9 +125,9 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
   const DeviceIcon = (t?: string) => t === "mobile" ? Smartphone : t === "tablet" ? Tablet : Monitor;
   const views = (q.viewLogs ?? []).filter(l => l.action === "viewed").slice(0, 3);
   const timeline = [
-    { label: "Created", at: (detail as { createdAt?: string } | null)?.createdAt, dot: "#8A8599" },
+    { label: "Created", at: (detail as { createdAt?: string } | null)?.createdAt, dot: "var(--tx-8A8599, #8A8599)" },
     { label: "Sent", at: q.sentAt, dot: "#2F6FB3" },
-    { label: "Viewed", at: q.viewedAt, dot: "#7D5CEF" },
+    { label: "Viewed", at: q.viewedAt, dot: "var(--tx-7D5CEF, #7D5CEF)" },
     { label: "Accepted", at: q.acceptedAt, dot: "#1F8A5B" },
     { label: "Declined", at: q.rejectedAt, dot: "#C2304F" },
     { label: "Booked", at: q.convertedAt, dot: "#126B66" },
@@ -393,9 +393,9 @@ const PAY_METHODS = [
 
 // ─── Quote row (Apple style) ───────────────────────────────────────────────────
 const STATUS_HEX: Record<string, { bg: string; text: string }> = {
-  draft: { bg: "#EEEDF2", text: "#4A4658" }, sent: { bg: "#E6F0FB", text: "#1F5C99" }, viewed: { bg: "#EEE8FD", text: "#5B3FD0" },
+  draft: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-4A4658, #4A4658)" }, sent: { bg: "#E6F0FB", text: "#1F5C99" }, viewed: { bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" },
   accepted: { bg: "#E9F5EF", text: "#1F8A5B" }, rejected: { bg: "#FDECEF", text: "#C2304F" },
-  expired: { bg: "#FBF2FA", text: "#9E3A8C" }, converted: { bg: "#E0F2F1", text: "#126B66" },
+  expired: { bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" }, converted: { bg: "#E0F2F1", text: "#126B66" },
 };
 function QuoteRow({ q, onView, onEdit, onDuplicate, onDelete, onSend }: {
   q: Quote;

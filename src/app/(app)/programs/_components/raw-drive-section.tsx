@@ -750,7 +750,7 @@ function RawBackups({ bookingId, state, driveCount, nLinks, shotOver, onSaved }:
   }
 
   const pct = Math.min(100, Math.round((state.copies / state.needed) * 100));
-  const tone = state.safe ? "#1F8A5B" : shotOver ? "#C2304F" : "#7D5CEF";
+  const tone = state.safe ? "#1F8A5B" : shotOver ? "#C2304F" : "var(--tx-7D5CEF, #7D5CEF)";
   const when = (iso: string) => {
     if (!iso) return "";
     const d = new Date(iso);

@@ -28,7 +28,7 @@ const stageOf = (d: number): Stage => (d <= 0 ? "today" : d <= 3 ? "urgent" : d 
 const AWAY: Record<Stage, number | null> = { calm: null, soon: 6 * 3600e3, urgent: 3600e3, today: 20 * 60e3 };
 
 const LOOK: Record<Stage, { ring: string; track: string; glow: string; chip: string; btn: string }> = {
-  calm: { ring: "#7D5CEF", track: "#E9E3FC", glow: "rgba(125,92,239,.22)", chip: "bg-[#EEE8FD] text-[#5B3FD0]", btn: "bg-[#17151F] hover:bg-[#2D2A38]" },
+  calm: { ring: "var(--tx-7D5CEF, #7D5CEF)", track: "var(--tx-E9E3FC, #E9E3FC)", glow: "rgba(125,92,239,.22)", chip: "bg-[#EEE8FD] text-[#5B3FD0]", btn: "bg-[#17151F] hover:bg-[#2D2A38]" },
   soon: { ring: "#D98A12", track: "#FBEBCF", glow: "rgba(217,138,18,.22)", chip: "bg-[#FFF1D6] text-[#8A5A00]", btn: "bg-[#17151F] hover:bg-[#2D2A38]" },
   urgent: { ring: "#E0513A", track: "#FBDDD6", glow: "rgba(224,81,58,.24)", chip: "bg-[#FDE5DF] text-[#A33A27]", btn: "bg-[#E0513A] hover:bg-[#C8432E]" },
   today: { ring: "#C2304F", track: "#F8D7DE", glow: "rgba(194,48,79,.28)", chip: "bg-[#FDECEF] text-[#A82743]", btn: "bg-[#C2304F] hover:bg-[#A82743]" },

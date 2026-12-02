@@ -23,8 +23,8 @@ export type Entry = { id: string; pane: PaneId; section: string; label: string; 
 
 // Tile colours come from the design-system tokens only.
 const C = {
-  violet: "#7D5CEF", deep: "#5B3FD0", ink: "#16141D", teal: "#126B66",
-  blue: "#1F5C99", orchid: "#9E3A8C", green: "#1F8A5B", red: "#C2304F", lavender: "#B29DF8",
+  violet: "var(--tx-7D5CEF, #7D5CEF)", deep: "var(--tx-5B3FD0, #5B3FD0)", ink: "var(--tx-16141D, #16141D)", teal: "#126B66",
+  blue: "#1F5C99", orchid: "var(--tx-9E3A8C, #9E3A8C)", green: "#1F8A5B", red: "#C2304F", lavender: "#B29DF8",
 };
 
 /** Plain names a new studio understands, in the order a studio thinks about them (Faisal 2-DEC-2026). */

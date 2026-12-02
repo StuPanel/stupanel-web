@@ -12,8 +12,8 @@ import { API_URL as API } from "@/lib/api";
 import { STATUS_CFG } from "./_components/constants";
 
 const STATUS_HEX: Record<string, string> = {
-  inquiry: "#C2304F", quote_sent: "#9E3A8C", confirmed: "#7D5CEF", advance_received: "#5B3FD0", in_progress: "#126B66",
-  editing: "#1F5C99", ready_for_delivery: "#7D5CEF", delivered: "#4A4658", completed: "#1F8A5B", cancelled: "#8A2E2E", refunded: "#8A2E2E",
+  inquiry: "#C2304F", quote_sent: "var(--tx-9E3A8C, #9E3A8C)", confirmed: "var(--tx-7D5CEF, #7D5CEF)", advance_received: "var(--tx-5B3FD0, #5B3FD0)", in_progress: "#126B66",
+  editing: "#1F5C99", ready_for_delivery: "var(--tx-7D5CEF, #7D5CEF)", delivered: "var(--tx-4A4658, #4A4658)", completed: "#1F8A5B", cancelled: "#8A2E2E", refunded: "#8A2E2E",
 };
 import { ProgramRow, DeleteDialog } from "./_components/program-card";
 import { ProgramDrawer, type ProgramDraft } from "./_components/program-drawer";

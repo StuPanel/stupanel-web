@@ -58,7 +58,7 @@ export default function PublicInvoicePage({ params }: { params: Promise<{ token:
   const share = `${title} ${data.number} from ${data.studio.name}` + (data.kind === "invoice" ? ` — total ${data.total.toLocaleString("en-IN")} ${data.currency}, due ${data.due.toLocaleString("en-IN")}` : "");
 
   return (
-    <DocViewer data={data} design={design} fileName={`${title}-${data.number}`} shareText={share}
+    <DocViewer data={data} design={design} fileName={`${title}-${data.number}`} shareText={share} noBrand={!!raw.noBrand}
       extra={receipts.length > 0 && (
         <div className="bg-white rounded-[20px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">
           <p className="px-5 pt-4 pb-2 text-[13px] font-bold text-[#4A4658]">Money receipts</p>

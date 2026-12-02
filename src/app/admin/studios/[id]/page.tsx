@@ -18,7 +18,7 @@ interface Overview {
     createdAt: string; deletedAt?: string | null; isActive: boolean; subscriptionStatus: string;
     trialEndsAt?: string | null; subscriptionEndsAt?: string | null; storageUsedMb: number; r2Enabled: boolean; r2StorageLimitMb: number;
     plan?: { id?: string; name: string; priceMonthly: string | number } | null; planId?: string | null;
-    access: { state: string; daysLeft: number | null; endsAt: string | null };
+    access: { state: string; daysLeft: number | null; endsAt: string | null; free?: boolean };
   };
   counts: { programs: number; clients: number; users: number; programsLast30: number; clientPayments: number; logins30: number };
   money: { planIncome: number; planPayments: number; pendingRequests: number; clientPaymentsTotal: number };
@@ -119,7 +119,7 @@ export default function Studio360Page() {
   if (!d) return <div className="p-8 text-slate-500 text-sm">Loading…</div>;
 
   const s = d.studio;
-  const acc = ACCESS[s.access.state] ?? { label: s.subscriptionStatus, cls: "bg-slate-700 text-slate-300 border-slate-600" };
+  const acc = s.access.free ? { label: "Free access", cls: "bg-sky-900/40 text-sky-300 border-sky-700" } : ACCESS[s.access.state] ?? { label: s.subscriptionStatus, cls: "bg-slate-700 text-slate-300 border-slate-600" };
   const owner = d.users.find(u => u.isOwner);
   const health = d.activity.health;
   const healthTone = health >= 70 ? "green" : health >= 40 ? "amber" : "red";

@@ -17,6 +17,7 @@ function authHeaders() {
 interface DashData {
   totalStudios: number;
   activeStudios: number;
+  freeStudios?: number;
   trialingStudios: number;
   suspendedStudios: number;
   endingStudios?: number;
@@ -84,7 +85,7 @@ export default function AdminDashboard() {
       {/* Stats grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={Building2} label="Total Studios" value={data?.totalStudios ?? 0} color="bg-indigo-600" />
-        <StatCard icon={Activity} label="Paid (active)" value={data?.activeStudios ?? 0} color="bg-emerald-600" />
+        <StatCard icon={Activity} label={data?.freeStudios ? `Paid (active) · ${data.freeStudios} free` : "Paid (active)"} value={data?.activeStudios ?? 0} color="bg-emerald-600" />
         <StatCard icon={AlertTriangle} label="On trial" value={data?.trialingStudios ?? 0} color="bg-amber-600" />
         <StatCard icon={AlertTriangle} label="Expired / view-only" value={(data?.expiredStudios ?? 0) + (data?.endingStudios ?? 0)} color="bg-orange-600" />
       </div>

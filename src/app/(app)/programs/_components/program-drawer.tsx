@@ -1057,8 +1057,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       <button type="button" onClick={() => setOfferNo(known?.clientId ?? null)} className="h-8 px-3 rounded-full bg-white text-[#4A4658] text-[13px] font-semibold">No</button>
                     </div>
                   )}
-                  <ReferrerPicker label="Who brought this program?" value={shownReferrer}
-                    onChange={r => { setReferrer(r); setRefTouched(true); }} hint="Optional. A team member, a client or anyone else." />
+                  <ReferrerPicker label="Reference" value={shownReferrer}
+                    onChange={r => { setReferrer(r); setRefTouched(true); }} hint="Optional. A team member, a client or anyone else who sent this client to you." />
                   {refRules?.pay && shownReferrer && (
                     <div className="mt-2.5 rounded-[14px] bg-[#F5F3FA] px-3.5 py-3">
                       <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Referral pay for {shownReferrer.name}</p>

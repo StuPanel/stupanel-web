@@ -31,7 +31,7 @@ function Face({ name, src, kind }: { name: string; src?: string | null; kind: Re
   return <span className={cn("w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold flex-shrink-0", KIND_TONE[kind])}>{letters}</span>;
 }
 
-export function ReferrerPicker({ value, onChange, label = "Who referred?", hint }: {
+export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
   value: Referrer | null; onChange: (r: Referrer | null) => void; label?: string; hint?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -95,7 +95,7 @@ export function ReferrerPicker({ value, onChange, label = "Who referred?", hint 
       ) : (
         <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
           className="w-full h-12 rounded-[14px] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] bg-white px-3.5 text-left text-[15px] text-[#6B6680] inline-flex items-center gap-2.5">
-          <Users className="w-4 h-4 text-[#7D5CEF]" />Choose a team member, a client or someone else
+          <Users className="w-4 h-4 text-[#7D5CEF] flex-shrink-0" />Who referred this client?
         </button>
       )}
       {hint && <p className="mt-1 text-[12.5px] text-[#8A8599]">{hint}</p>}

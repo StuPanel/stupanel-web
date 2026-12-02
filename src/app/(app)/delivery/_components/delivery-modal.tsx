@@ -542,7 +542,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
               <h2 className="text-[19px] font-extrabold tracking-[-0.01em] text-[#17151F] leading-tight truncate">{tab === "home" ? (booking.eventName ?? booking.bookingNumber) : VIEW_TITLE[tab]}</h2>
               <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">
                 {tab === "home" ? <>{booking.client.firstName} {booking.client.lastName ?? ""}{booking.eventDate ? ` · ${fmtDate(booking.eventDate)}` : ""}</>
-                  : tab === "info" ? "Optional · for studios that do not want to use Google Drive"
+                  : tab === "info" ? (storage?.ended ? "Your storage has ended" : "Coming soon · use Google Drive for now")
                   : (booking.eventName ?? booking.bookingNumber)}
               </p>
             </div>

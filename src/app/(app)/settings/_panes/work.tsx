@@ -5,6 +5,7 @@ import { forgetEmailPrefs } from "@/lib/ask-email";
 import { ProgramRulesGroup, ShiftsGroup } from "./studio-setup";
 import { Group, NumberField, Row, Switch, TextArea, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
+import { Clock3 } from "lucide-react";
 
 // ─── Programs ────────────────────────────────────────────────────────────────
 export function ShiftsPane() {
@@ -66,7 +67,7 @@ const DEF: Prefs = {
   team: { onAssigned: true, onEditorAssigned: true },
 };
 const TEAM_ROWS = [
-  { key: "onAssigned", label: "Added, moved or removed from a program", hint: "One email about 10 minutes after your last change: their new days, shift and role" },
+  { key: "onAssigned", label: "Added, moved or removed from a program", hint: "Their days, shift and role. Sent 10 minutes after your last team change (see below)" },
   { key: "onEditorAssigned", label: "New editing work", hint: "What to deliver and the deadline, when you give them editing" },
 ];
 const STUDIO_ROWS = [
@@ -111,6 +112,7 @@ export function NotificationsPane() {
             <Switch label={r.label} on={prefs.team[r.key]} onChange={v => toggle("team", r.key, v)} />
           </Row>
         ))}
+        <TeamWaitNote />
       </Group>
       <Group title="Emails to clients" note="Sent automatically to the client's email address, if they have one.">
         <Row id="n-askFirst" label="Ask before emailing a client" hint="When a change would email the client, you choose: Change only, or Change and email">
@@ -190,5 +192,23 @@ function EventRemindersGroup() {
           onCommit={v => patch({ bookingReminderDays: v })} /></fieldset>
       </Row>
     </Group>
+  );
+}
+
+/** Why team emails wait 10 minutes (Faisal 2-DEC-2026): shown under the team switches. */
+function TeamWaitNote() {
+  return (
+    <div className="mx-4 my-3 rounded-[16px] bg-[#F6F3FF] border border-[#E6DFFF] px-4 py-3.5 flex gap-3">
+      <span className="w-8 h-8 rounded-full bg-white flex items-center justify-center flex-shrink-0 text-[#5B3FD0]"><Clock3 className="w-4 h-4" /></span>
+      <div className="text-[13px] leading-relaxed text-[#4A4658] min-w-0">
+        <p className="font-semibold text-[#17151F]">Why team emails wait 10 minutes</p>
+        <p className="mt-1">On a busy day you may move people between programs a few times. StuPanel waits until you stop changing the team for 10 minutes, then sends each person <b>one</b> email with their final plan, not one email for every click.</p>
+        <ul className="mt-2 space-y-1">
+          <li>• Moved to another program the same day: one email, &ldquo;Your program on 4 Dec changed&rdquo;, showing the old one and the new one.</li>
+          <li>• Removed from a program: they are told they are no longer on it.</li>
+          <li>• Changed it and changed it back within 10 minutes: no email at all.</li>
+        </ul>
+      </div>
+    </div>
   );
 }

@@ -43,7 +43,7 @@ function grid(year: number, month: number) {
   return Array.from({ length: 42 }, (_, i) => new Date(year, month, 1 - first + i));
 }
 
-export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay, weekendDay = 5 }: {
+export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay, weekendDay = 5, openDay }: {
   year: number; month: number;
   onMonth: (year: number, month: number) => void;
   entries: CalEntry[];
@@ -52,8 +52,12 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
   emptyDay?: (date: string) => React.ReactNode;
   /** The weekly day off shown in red (Friday in Bangladesh). */
   weekendDay?: number;
+  /** A day to open on arrival (YYYY-MM-DD), e.g. a day picked on the dashboard. */
+  openDay?: string | null;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (openDay) setOpen(openDay); }, [openDay]);
   // Esc closes the day panel.
   useEffect(() => {
     if (!open) return;

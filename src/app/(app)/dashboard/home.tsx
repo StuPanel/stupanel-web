@@ -160,7 +160,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             <div className="flex items-center justify-between mb-3"><p className="text-[12.5px] font-medium text-white/55">Next 14 days</p><Link href="/calendar" className="text-[12.5px] font-semibold text-white/80 hover:text-white inline-flex items-center gap-1">Calendar<ArrowUpRight className="w-3.5 h-3.5" /></Link></div>
             <div className="grid grid-cols-7 lg:grid-cols-[repeat(14,minmax(0,1fr))] gap-1.5">
               {ribbon.map((r, i) => (
-                <Link key={r.key} href="/calendar" aria-label={`${r.dt.toDateString()}, ${plural(r.n, "program")}`}
+                <Link key={r.key} href={`/calendar?date=${r.key}`} aria-label={`${r.dt.toDateString()}, ${plural(r.n, "program")}`}
                   className={cn("rounded-[14px] py-2 text-center transition-colors", i === 0 ? "bg-white text-[#14102A]" : "hover:bg-white/[0.08]")}>
                   <span className={cn("block text-[10.5px] font-medium", i === 0 ? "text-[#5E5A72]" : "text-white/45")}>{DAYS[r.dt.getDay()]}</span>
                   <span className={cn("block text-[16px] font-semibold tabular-nums leading-snug", i !== 0 && !r.n && "text-white/55")}>{r.dt.getDate()}</span>
@@ -245,7 +245,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
             <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-[9px] h-px bg-[#14102A]/10" />
             {(d?.pipeline ?? Array.from({ length: 5 }, (_, i) => ({ key: String(i), label: "", count: 0 }))).map(p => (
               <li key={p.key} className="relative text-center">
-                <Link href="/programs" className="group block rounded-[14px] pb-2 hover:bg-[#F6F5FA] transition-colors">
+                <Link href={d ? `/programs?status=${p.key}` : "/programs"} className="group block rounded-[14px] pb-2 hover:bg-[#F6F5FA] transition-colors">
                   <span className={cn("relative mx-auto block w-[19px] h-[19px] rounded-full border-[5px] bg-white", p.count ? "border-[#5B3FD0]" : "border-[#DAD7E6]")} />
                   <span className={cn("mt-3 block text-[26px] sm:text-[32px] font-semibold tracking-[-0.03em] leading-none tabular-nums", p.count ? INK : MUTE)}>{d ? p.count : "–"}</span>
                   <span className={cn("mt-1.5 block text-[11px] sm:text-[13px] px-0.5", SUB)}>{p.label || " "}</span>

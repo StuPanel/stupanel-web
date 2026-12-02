@@ -64,6 +64,15 @@ export default function CalendarPage() {
   const [month, setMonth] = useState(now.getMonth());
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  // ?date=YYYY-MM-DD (a day picked on the dashboard): that month, with the day open.
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get("date");
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const [y, m] = d.split("-").map(Number);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setYear(y); setMonth(m - 1); setOpenDay(d);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -84,7 +93,7 @@ export default function CalendarPage() {
   return (
     <div>
       <PageHeader icon={HeaderIcon} color="red" title="Calendar" sub="Every day of every program — swipe the month to go back and forth" />
-      <MonthCalendar year={year} month={month} onMonth={(y, m) => { setYear(y); setMonth(m); }} entries={entries} loading={loading}
+      <MonthCalendar year={year} month={month} onMonth={(y, m) => { setYear(y); setMonth(m); }} entries={entries} loading={loading} openDay={openDay}
         emptyDay={() => <Link href="/programs" className="mt-4 inline-flex h-10 px-4 rounded-full bg-[#16141D] text-white text-sm font-semibold items-center">Add program</Link>} />
       {!loading && (thisMonth.length === 0 ? (
         <EmptyState icon={CalendarDays} title="No programs this month" text="Swipe to another month, or add a program."

@@ -150,6 +150,11 @@ export function AutoArt({ name, className }: { name: string; className?: string 
   );
 }
 
+/** A story's cover; a story without one (the starter guides a new site gets) shows the look's own pattern, not an empty box. */
+export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: string; sizes: string; crop?: SiteCrop }) {
+  return p ? <Ph p={p} alt="" sizes={sizes} crop={crop} /> : <AutoArt name={title} className="stauto" />;
+}
+
 /** An album as a clean photo; its name and "View gallery" come in on hover (always shown on touch screens). */
 export function AlbumCard({ a, photo, crop, onOpen, i, eager, count }: { a: SiteAlbum; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
   return (
@@ -239,7 +244,7 @@ export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; 
     <div className="mrows">
       {stories.map(x => (
         <Link key={x.id} href={L(`/stories/${x.id}`)} className="mrow">
-          <span className="mri"><Ph p={photos[x.cover ?? ""]} alt="" sizes="(max-width: 860px) 92vw, 480px" crop={crops?.[`story:${x.id}`]} /></span>
+          <span className="mri"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 480px" crop={crops?.[`story:${x.id}`]} /></span>
           <span className="mrt">
             <span className="mrh">{x.title}</span>
             <span className="mrd">{[shortDate(x.date), "View"].filter(Boolean).join("  ·  ")}</span>
@@ -260,7 +265,7 @@ function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; phot
         <div style={{ textAlign: "center" }}><Heading script="from our" title="Stories" /></div>
         <div className={`hstg${rest.length ? "" : " one"}`}>
           <Link href={L(`/stories/${f.id}`)} className="hstf rv">
-            <span className="hstp"><span className="hsti"><Ph p={photos[f.cover ?? ""]} alt="" sizes="(max-width: 860px) 92vw, 720px" crop={crops?.[`story:${f.id}`]} /></span></span>
+            <span className="hstp"><span className="hsti"><StoryPic p={photos[f.cover ?? ""]} title={f.title} sizes="(max-width: 860px) 92vw, 720px" crop={crops?.[`story:${f.id}`]} /></span></span>
             <span className="hstx">
               {f.date && <span className="cap hstd">{shortDate(f.date)}</span>}
               <span className="hstt pf">{f.title}</span>
@@ -272,7 +277,7 @@ function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; phot
             <div className="hstl">
               {rest.map(x => (
                 <Link key={x.id} href={L(`/stories/${x.id}`)} className="hstrw rv">
-                  <span className="hstti"><Ph p={photos[x.cover ?? ""]} alt="" sizes="160px" crop={crops?.[`story:${x.id}`]} /></span>
+                  <span className="hstti"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="160px" crop={crops?.[`story:${x.id}`]} /></span>
                   <span className="hstrx">
                     {x.date && <span className="cap hstd">{shortDate(x.date)}</span>}
                     <span className="hstrt pf">{x.title}</span>

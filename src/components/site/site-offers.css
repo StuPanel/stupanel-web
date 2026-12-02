@@ -386,6 +386,10 @@
 .sg .ofautf{position:absolute;inset:14px;border:1px solid currentColor;opacity:.45;pointer-events:none}
 .sg .ofautl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--fd);font-weight:var(--fdw,400);font-size:clamp(64px,11vw,150px);line-height:1;color:var(--ond2);text-shadow:0 2px 24px rgba(0,0,0,.25)}
 .sg .ofi .ofauto{position:absolute;inset:0}
+/* A story with no cover yet: the same art, filling its frame; the letter smaller in the small home rows */
+.sg .stauto{position:absolute;inset:0}
+.sg .hstti .stauto .ofautl{font-size:44px}
+.sg .hstti .stauto .ofautf{inset:6px}
 .sg .ofhi .ofauto{position:absolute;inset:0}
 .sg .ofhi .ofauto .ofautl{font-size:clamp(120px,22vw,300px);opacity:.5}
 .sg .ofmos .ofauto,.sg .ofstack .ofauto{height:100%;min-height:clamp(260px,40vw,560px)}

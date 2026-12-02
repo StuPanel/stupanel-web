@@ -105,6 +105,11 @@ async function siteForDomain(host: string): Promise<string | null> {
 /** Hosts that are StuPanel itself or a preview, never a studio's own domain. */
 const isOwnHost = (h: string) => h === SITE_ROOT || h.endsWith(`.${SITE_ROOT}`) || h.endsWith(".vercel.app") || h === "localhost" || h.startsWith("localhost:") || /^[\d.:]+$/.test(h) || h.startsWith("127.0.0.1");
 
+/** A studio website's sitemap.xml / robots.txt go to /api/site-file (see that route for why). */
+// The address travels in the x-site-host header set just before.
+const siteFile = (pathname: string) =>
+  pathname === "/sitemap.xml" ? "/api/site-file/sitemap" : pathname === "/robots.txt" ? "/api/site-file/robots" : null;
+
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const host = request.headers.get("host") || "";
@@ -119,6 +124,8 @@ export async function middleware(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.delete("x-site-domain");
     headers.set("x-site-host", site);
+    const file = siteFile(pathname);
+    if (file) return NextResponse.rewrite(new URL(file, request.url), { request: { headers } });
     return NextResponse.rewrite(new URL(`/site/${site}${pathname === "/" ? "" : pathname}${search}`, request.url), { request: { headers } });
   }
 
@@ -133,6 +140,8 @@ export async function middleware(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.set("x-site-host", slug);
     headers.set("x-site-domain", bare);
+    const file = siteFile(pathname);
+    if (file) return NextResponse.rewrite(new URL(file, request.url), { request: { headers } });
     return NextResponse.rewrite(new URL(`/site/${slug}${pathname === "/" ? "" : pathname}${search}`, request.url), { request: { headers } });
   }
 

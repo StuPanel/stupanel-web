@@ -69,6 +69,8 @@ export type SiteContent = {
   offers?: SiteOffer[];
 };
 export type SiteData = {
+  /** The studio's plan takes the "Made with StuPanel" line off. */
+  noBrand?: boolean;
   /** The studio's own domain when it works (visitors on the stupanel.com address are sent there). */
   domain?: string | null;
   /** When the published copy was made (sitemap date). */
@@ -661,7 +663,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         <footer className="wrap mft">
           <div>
             <span>© {new Date().getFullYear()} {studio.name}</span>
-            <span className="mfl"><Link href={L("/privacy")}>Privacy Policy</Link><Link href={L("/terms")}>Terms &amp; Conditions</Link><a href="https://stupanel.com" target="_blank" rel="noopener noreferrer">Made with StuPanel</a></span>
+            <span className="mfl"><Link href={L("/privacy")}>Privacy Policy</Link><Link href={L("/terms")}>Terms &amp; Conditions</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer">Made with StuPanel</a>}</span>
           </div>
           <div className="mfl">
             {c.instagram && <a href={c.instagram} target="_blank" rel="noopener noreferrer">Instagram</a>}
@@ -718,7 +720,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         </div>
         <div className="wrap" style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 20, flexWrap: "wrap", paddingTop: 22, paddingBottom: 26, fontSize: 12 }}>
           <span style={{ opacity: 0.75 }}>© {new Date().getFullYear()} {studio.name}. All rights reserved.</span>
-          <span style={{ display: "flex", gap: 22, opacity: 0.75, flexWrap: "wrap" }}><Link className="fl" href={L("/privacy")}>Privacy</Link><Link className="fl" href={L("/terms")}>Terms</Link><a href="https://stupanel.com" target="_blank" rel="noopener noreferrer" className="fl">Made with StuPanel</a></span>
+          <span style={{ display: "flex", gap: 22, opacity: 0.75, flexWrap: "wrap" }}><Link className="fl" href={L("/privacy")}>Privacy</Link><Link className="fl" href={L("/terms")}>Terms</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer" className="fl">Made with StuPanel</a>}</span>
           <a href="#top" className="cap ftop" style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 10, color: "var(--ond2)" }}>Back to top<span style={{ width: 44, height: 44, border: "1px solid var(--ond2)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={<path d="M12 20V5M5 11l7-7 7 7" />} size={14} w={1.6} /></span></a>
         </div>
       </footer>

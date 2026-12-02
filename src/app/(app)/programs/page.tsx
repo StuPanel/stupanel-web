@@ -113,6 +113,10 @@ export default function ProgramsPage() {
   // "Add your first program" in emails (/programs/new or ?new=1)
   useEffect(() => {
     if (searchParams.get("new") !== "1") return;
+    // From the dashboard "Is the date free?": the program starts on that date.
+    const date = searchParams.get("date");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) setNewDraft({ dates: [date] });
     router.replace("/programs", { scroll: false });
     // Not cleared: replacing the address runs this again before the timer fires.
     setTimeout(() => setNewOpen(true), 0);

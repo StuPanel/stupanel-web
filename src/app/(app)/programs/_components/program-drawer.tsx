@@ -14,7 +14,7 @@ import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
-  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff,
+  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -34,6 +34,7 @@ import { BILL_LOCKED_STATUSES } from "./types";
 import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
 import { managerPeople, notePeople } from "./types";
 import { NotePoints } from "@/lib/note-points";
+import { PackageSummary } from "./package-summary";
 import { SIDES, SidePicker, cleanSide, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
@@ -568,6 +569,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const [eventName, setEventName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
   const [packageId, setPackageId] = useState("");
+  /** The "What's included" sheet for the chosen package. */
+  const [pkgInfo, setPkgInfo] = useState(false);
   /** Packages fresh each time the drawer opens (a package made a minute ago shows too). */
   const [pkgs, setPkgs] = useState<Package[]>(packages);
   const [days, setDays] = useState<EventDay[]>([]);
@@ -790,6 +793,12 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   }
   /** Offered packages, plus the one this program already uses even if it is hidden now. */
   const offered = pkgs.filter(p => p.isActive !== false || p.id === packageId);
+  /** The chosen type's packages first, the rest after (Faisal 2-DEC-2026). */
+  const sameType = (p: Package) => !!typeName && (p.category ?? "").trim().toLowerCase() === typeName.trim().toLowerCase();
+  const forType = offered.filter(sameType);
+  const otherPkgs = offered.filter(p => !sameType(p));
+  const chosenPkg = pkgs.find(p => p.id === packageId);
+  const pkgOption = (p: Package) => <option key={p.id} value={p.id}>{p.name}{p.basePrice ? ` — ${formatCurrency(p.basePrice, p.currency)}` : ""}</option>;
 
   /** Pick a type. Days are not added by themselves — its parts show as "+ part" buttons. */
   function pickType(id: string) {
@@ -1099,12 +1108,26 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                   <div className="border-t border-[#EEEBF4] grid sm:grid-cols-[1fr_240px]">
                     <Field label="Name" required name="eventName">{id => <input id={id} value={eventName} onChange={e => { setEventName(e.target.value); setNameTouched(true); }} placeholder="e.g. Wedding at the community hall" className={inputCls} />}</Field>
                     <Field label="Package">{id => (
-                      <select id={id} value={packageId} onChange={e => choosePackage(e.target.value)}
-                        className={cn(inputCls, "cursor-pointer")}>
-                        <option value="">No package</option>
-                        {offered.map(p => <option key={p.id} value={p.id}>{p.name}{p.basePrice ? ` — ${formatCurrency(p.basePrice, p.currency)}` : ""}</option>)}
-                      </select>
+                      <>
+                        <select id={id} value={packageId} onChange={e => choosePackage(e.target.value)}
+                          className={cn(inputCls, "cursor-pointer")}>
+                          <option value="">No package</option>
+                          {forType.length > 0 ? (
+                            <>
+                              <optgroup label={`For ${typeName}`}>{forType.map(pkgOption)}</optgroup>
+                              {otherPkgs.length > 0 && <optgroup label="Other packages">{otherPkgs.map(pkgOption)}</optgroup>}
+                            </>
+                          ) : offered.map(pkgOption)}
+                        </select>
+                        {chosenPkg && (
+                          <button type="button" onClick={() => setPkgInfo(true)}
+                            className="sp-pop-in mt-2 h-9 pl-2 pr-3.5 rounded-full bg-[#F1ECFF] hover:bg-[#E7DFFF] text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 active:scale-[.97] transition-transform">
+                            <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center"><Info className="w-3.5 h-3.5" /></span>What&apos;s included
+                          </button>
+                        )}
+                      </>
                     )}</Field>
+                    {pkgInfo && chosenPkg && <PackageSummary pkg={chosenPkg} dayName={dayName} onClose={() => setPkgInfo(false)} />}
                   </div>
                 </Card>
               </Section>

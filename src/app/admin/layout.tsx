@@ -121,8 +121,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   function logout() { platformLogout(); }
 
-  function Sidebar() {
-    return (
+  // A plain element, not a component made inside this one: a component defined here is new on every
+  // render, so React rebuilt the whole menu after each click and its scroll jumped (Faisal 2-DEC-2026).
+  const sidebar = (
       <aside className="flex flex-col w-60 h-full bg-slate-950 border-r border-slate-800">
         {/* Logo */}
         <div className="flex items-center justify-between px-5 py-5 border-b border-slate-800">
@@ -205,14 +206,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </button>
         </div>
       </aside>
-    );
-  }
+  );
 
   return (
     <div className="flex h-screen bg-slate-900 overflow-hidden">
       {/* Desktop sidebar */}
       <div className="hidden lg:flex flex-shrink-0">
-        <Sidebar />
+        {sidebar}
       </div>
 
       {/* Mobile overlay */}
@@ -220,7 +220,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <>
           <div className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
           <div className="fixed inset-y-0 left-0 z-50 lg:hidden">
-            <Sidebar />
+            {sidebar}
           </div>
         </>
       )}

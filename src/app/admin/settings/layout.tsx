@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, ExternalLink, Flag, Music2, ScanFace, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react";
+import { CreditCard, ExternalLink, Music2, ScanFace, ShieldCheck, SlidersHorizontal, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { can, getPlatformUser } from "@/lib/platform-api";
 
@@ -19,7 +19,6 @@ const PARTS: { group: string; items: Part[] }[] = [
   ] },
   { group: "Platform", items: [
     { label: "Payments", sub: "Numbers studios pay to", href: "/admin/settings/payments", icon: CreditCard, perm: "settings.manage" },
-    { label: "Feature flags", sub: "Turn features on for some plans", href: "/admin/settings/features", icon: Flag, perm: "settings.manage" },
   ] },
   { group: "Products", items: [
     { label: "AI Face Search", sub: "On or off, welcome credits, limits", href: "/admin/face-search?tab=settings", icon: ScanFace, perm: "settings.manage", away: true },

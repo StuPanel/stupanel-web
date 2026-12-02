@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, HardDrive, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
+import { Loader2, HardDrive, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
@@ -17,19 +17,6 @@ function fmtBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-function UsageBar({ used, max }: { used: number; max: number }) {
-  const pct = max > 0 ? Math.min((used / (max * 1024 * 1024 * 1024)) * 100, 100) : 0;
-  const color = pct > 90 ? "bg-red-500" : pct > 70 ? "bg-amber-500" : "bg-indigo-500";
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 bg-slate-700 rounded-full overflow-hidden">
-        <div className={cn("h-full rounded-full transition-all", color)} style={{ width: `${pct}%` }} />
-      </div>
-      <span className="text-xs text-slate-400 tabular-nums w-10 text-right">{pct.toFixed(0)}%</span>
-    </div>
-  );
 }
 
 export default function AdminStoragePage() {
@@ -94,15 +81,13 @@ export default function AdminStoragePage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-700">
-                  {["Studio", "Plan", "Used", "Limit", "Usage", "Status"].map(h => (
+                  {["Studio", "Plan", "Used", "Status"].map(h => (
                     <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-700/50">
                 {(data?.studios ?? []).map((s: any) => {
-                  const pct = s.maxGb > 0 ? (s.storageGb / s.maxGb) * 100 : 0;
-                  const isHigh = pct > 90;
                   return (
                     <tr key={s.id} className="hover:bg-slate-700/30 transition-colors">
                       <td className="px-4 py-3">
@@ -111,20 +96,12 @@ export default function AdminStoragePage() {
                       </td>
                       <td className="px-4 py-3 text-slate-300 text-xs">{s.plan?.name ?? "—"}</td>
                       <td className="px-4 py-3">
-                        <span className={cn("font-mono text-sm", isHigh ? "text-red-400" : "text-white")}>
+                        <span className="font-mono text-sm text-white">
                           {fmtBytes(s.storageUsedBytes)}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-400 text-sm">{s.maxGb} GB</td>
-                      <td className="px-4 py-3 min-w-[140px]">
-                        <UsageBar used={s.storageUsedBytes} max={s.maxGb} />
-                      </td>
                       <td className="px-4 py-3">
-                        {isHigh ? (
-                          <span className="flex items-center gap-1 text-xs text-red-400 font-medium">
-                            <AlertTriangle className="w-3 h-3" />Near limit
-                          </span>
-                        ) : (
+                        {(
                           <span className={cn("text-xs px-2 py-0.5 rounded-full border font-medium",
                             s.subscriptionStatus === "active"
                               ? "bg-emerald-500/20 text-emerald-400 border-emerald-600/30"

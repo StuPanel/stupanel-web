@@ -1,5 +1,6 @@
 "use client";
 import { PushBoot } from "@/components/push-boot";
+import { SetupNudge } from "@/components/setup-nudge";
 
 import { rememberPanel } from "@/components/layout/panel-switch";
 import { useEffect, useState } from "react";
@@ -162,6 +163,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
     <div className="min-h-full sp-shell">
       <div className="sp-scene" aria-hidden="true" />
       <PushBoot />
+      <SetupNudge locked={lock.locked} />
       <StudioBackdrop adopt={user?.role === "owner"} />
       {/* Desktop floating sidebar */}
       <div className={cn(

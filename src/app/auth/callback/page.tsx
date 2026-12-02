@@ -27,6 +27,7 @@ function CallbackHandler() {
 
     localStorage.setItem("access_token", token);
     localStorage.setItem("user_role", role);
+    localStorage.setItem("sp_signin_at", String(Date.now())); // a new sign-in (components/setup-nudge)
     setAccessTokenCookie(token);
 
     // Came from an invite link → back there to accept it. From an email link → that page (not for a brand-new studio).

@@ -576,3 +576,13 @@ html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgb
 @keyframes sp-drift { 0%, 100% { transform: translate(0, 0) scale(1) } 50% { transform: translate(-30px, 20px) scale(1.08) } }
 .sp-drift { animation: sp-drift 12s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .sp-pop, .sp-draw, .sp-drift { animation: none; } }
+
+/* Finish-setup reminder after sign-in (components/setup-nudge): fade in, rise (computer) or slide up (phone). */
+@keyframes sp-nudge-fade { from { opacity: 0 } to { opacity: 1 } }
+.sp-nudge-fade { animation: sp-nudge-fade .3s ease-out both; }
+@keyframes sp-nudge-up { from { transform: translateY(100%) } to { transform: none } }
+@keyframes sp-nudge-pop { from { opacity: 0; transform: translateY(28px) scale(.96) } to { opacity: 1; transform: none } }
+.sp-nudge-in { animation: sp-nudge-up .5s cubic-bezier(.2, .9, .25, 1) .05s both; }
+@media (min-width: 768px) { .sp-nudge-in { animation: sp-nudge-pop .6s cubic-bezier(.2, .9, .25, 1.05) .08s both; } }
+.sp-nudge-out { transition: transform .26s ease-in, opacity .26s ease-in; transform: translateY(24px); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .sp-nudge-fade, .sp-nudge-in { animation: none; } .sp-nudge-out { transition: none; } }

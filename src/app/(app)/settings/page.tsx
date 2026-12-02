@@ -111,8 +111,13 @@ export default function SettingsPage() {
   useEffect(() => {
     const raw = params.get("pane");
     const id = raw ? (PANE_ALIASES[raw] ?? raw) : null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (raw === "setup") { chosePane.current = true; setGuide(true); setMobileOpen(true); }
+    if (raw === "setup") {
+      chosePane.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setGuide(true); setMobileOpen(true);
+      const n = Number(params.get("step"));
+      if (n >= 1 && n <= SETUP.length) setStepIdx(n - 1); // the reminder after sign-in opens its next step
+    }
     else if (id && paneById(id)) { chosePane.current = true; setGuide(false); setPane(id as PaneId); setMobileOpen(true); }
   }, [params]);
 

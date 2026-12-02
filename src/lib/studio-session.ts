@@ -23,6 +23,7 @@ export const isChoice = (d: unknown): d is StudioChoice => !!d && typeof d === "
 export function saveSession(d: Session) {
   localStorage.setItem("access_token", d.accessToken);
   localStorage.setItem("user_role", d.user.role);
+  localStorage.setItem("sp_signin_at", String(Date.now())); // a new sign-in (components/setup-nudge)
   setAccessTokenCookie(d.accessToken);
 }
 

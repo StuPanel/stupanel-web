@@ -13,6 +13,7 @@ import {
   Send, Timer, Truck, UserPen, UserPlus, Users,
 } from "lucide-react";
 import { MyWorkCard } from "@/components/my-work-card";
+import { DateCheck } from "@/components/date-check";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { dashRead, dashWrite } from "@/lib/dash-cache";
 import { useAuth } from "@/context/auth-context";
@@ -172,6 +173,8 @@ export function DashboardHome({ preset }: { preset?: Home }) {
         </section>
 
         <MyWorkCard hideAmounts={!show} />
+
+        <DateCheck />
 
         {/* 2 — Waiting on you · Money */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

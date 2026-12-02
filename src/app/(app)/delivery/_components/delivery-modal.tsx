@@ -30,6 +30,7 @@ const STAGES = [
 type View = "home" | "drive" | "link" | "files" | "info";
 const VIEW_TITLE: Record<View, string> = { home: "", drive: "Google Drive", link: "Links and note", files: "StuPanel Storage", info: "StuPanel Storage" };
 import type { Booking, R2File, DriveFile, UploadItem, DeliveryLink } from "./types";
+import { StoragePlanCard, type StorageStatus } from "@/components/storage-plan-card";
 import { notify, askConfirm, askDriveDelete } from "@/components/feedback";
 
 export function DeliveryModal({ booking, onClose, onSaved }: {
@@ -41,6 +42,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   const [tab, setTab] = useState<View>("home");
   /** StuPanel Storage is an optional paid add-on: null = not known yet. */
   const [storageOn, setStorageOn] = useState<boolean | null>(null);
+  const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [stageSaving, setStageSaving] = useState(false);
 
   const [links, setLinks] = useState<DeliveryLink[]>([]);
@@ -108,7 +110,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       setUploads([]);
       setTab("home");
       loadFiles();
-      if (storageOn === null) apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => setStorageOn(!!d?.r2Enabled)).catch(() => setStorageOn(false));
+      // StuPanel Storage: on or off, size, used and the last paid day.
+      apiFetch(`${API}/storage`).then(r => (r.ok ? r.json() : null)).then((d: StorageStatus | null) => { setStorage(d); setStorageOn(!!d?.enabled); }).catch(() => setStorageOn(false));
       if (booking.driveFolderUrl) loadDriveFiles();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -630,7 +633,9 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                     <button type="button" onClick={() => setTab(storageOn ? "files" : "info")} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
                       <Tile icon={Cloud} color="violet" size={34} />
                       <span className="block text-[14px] font-bold text-[#17151F] mt-2">StuPanel Storage</span>
-                      <span className="block text-[12.5px] text-[#6B6680] mt-0.5">{storageOn ? "Upload straight from here" : "Optional · paid add-on"}</span>
+                      <span className={cn("block text-[12.5px] mt-0.5", storageOn && storage?.daysLeft != null && storage.daysLeft <= 7 ? "text-[#8A4F00] font-semibold" : "text-[#6B6680]")}>
+                        {storageOn ? (storage?.daysLeft != null && storage.daysLeft <= 7 ? (storage.daysLeft <= 1 ? "Last day today" : `Ends in ${storage.daysLeft} days`) : "Upload straight from here") : storage?.ended ? "Ended" : "Optional · paid add-on"}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -647,6 +652,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
             {/* ── STUPANEL STORAGE, EXPLAINED (not bought yet) ── */}
             {tab === "info" && (
               <div className="px-5 pb-5 space-y-5">
+                {storage?.ended && <StoragePlanCard s={storage} />}
                 <div className="rounded-[18px] bg-[#E3F4EC] px-4 py-3 flex gap-3">
                   <Folder className="w-4 h-4 text-[#17694A] flex-shrink-0 mt-0.5" />
                   <p className="text-[13px] leading-relaxed text-[#14523B]"><b>Google Drive is free and works for most studios.</b> Use this only if you do not want to use Drive.</p>
@@ -655,10 +661,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                   <h3 className="text-[15px] font-extrabold text-[#17151F] px-1 mb-2">How it works</h3>
                   <div className="bg-white rounded-[20px] divide-y divide-[#F0EDF6] shadow-[0_1px_2px_rgba(22,18,40,.06)]">
                     {([
-                      [Wallet, "violet", "Pay for a month", "You get a fixed amount of space to use for 30 days."],
-                      [UploadCloud, "blue", "Upload up to your space", "When it is full, uploads stop. Delete old files to make room."],
+                      [Wallet, "violet", "Choose a size and how long", "Pay the StuPanel team for a size (for example 50 GB) for one month or more. A month is 30 days."],
+                      [UploadCloud, "blue", "Upload up to your space", "When it is full, uploads stop. Delete old files to make room, or ask for more."],
                       [Download, "green", "Clients download", "Fast, from a simple page. No Google account needed."],
-                      [Trash2, "orchid", "On the last paid day, files are deleted", "Renew before that day and everything stays."],
+                      [Trash2, "orchid", "After your last paid day, files are deleted", "We email you 7 days, 3 days and 1 day before. Renew before then and everything stays. Google Drive files are never touched."],
                     ] as const).map(([Icon, color, t, sub]) => (
                       <div key={t} className="flex items-center gap-3 px-4 py-3">
                         <Tile icon={Icon} color={color} size={38} />
@@ -678,7 +684,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
             {/* ── FILES TAB ── */}
             {tab === "files" && (
               <div className="p-5 space-y-4">
-                <p className="px-1 text-[13px] text-[#6B6680] leading-relaxed">Files are kept in StuPanel storage. The client can download them once everything is paid.</p>
+                {storage && <StoragePlanCard s={storage} />}
+                <p className="px-1 text-[13px] text-[#6B6680] leading-relaxed">Files are kept in StuPanel Storage. The client can download them once everything is paid.</p>
 
                 {(() => {
                   const existingFolders = [...new Set(r2Files.map(f => f.folderName).filter(Boolean))] as string[];

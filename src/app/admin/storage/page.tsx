@@ -6,6 +6,7 @@ import { Loader2, HardDrive, ChevronLeft, ChevronRight, AlertTriangle } from "lu
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { StoragePlans } from "./storage-plans";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
 function authH() { return { Authorization: `Bearer ${getToken()}` }; }
@@ -36,6 +37,9 @@ export default function AdminStoragePage() {
   const [data, setData] = useState<any>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setOpenFor(new URLSearchParams(window.location.search).get("studio")); }, []);
 
   const load = useCallback(async (p = 1) => {
     setLoading(true);
@@ -54,9 +58,13 @@ export default function AdminStoragePage() {
   return (
     <div className="p-6 md:p-8 space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-white">Storage Monitor</h1>
-        <p className="text-sm text-slate-400 mt-0.5">File storage usage across all studios</p>
+        <h1 className="text-2xl font-bold text-white">Storage</h1>
+        <p className="text-sm text-slate-400 mt-0.5">StuPanel Storage that studios paid for, and file storage across all studios</p>
       </div>
+
+      <StoragePlans openFor={openFor} />
+
+      <h2 className="text-lg font-bold text-white pt-4">All studios — storage used</h2>
 
       {/* Platform total card */}
       {total && (

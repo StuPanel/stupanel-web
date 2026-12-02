@@ -661,7 +661,7 @@ export default function AdminStudiosPage() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <button onClick={() => setR2Target(studio)}
+                          <button onClick={() => router.push(`/admin/storage?studio=${studio.id}`)} title="StuPanel Storage: add paid time and space"
                             className={cn("inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg border font-medium transition-colors",
                               studio.r2Enabled ? "bg-indigo-500/15 text-indigo-400 border-indigo-600/30 hover:bg-indigo-500/25" : "bg-slate-700/50 text-slate-500 border-slate-600 hover:bg-slate-700")}>
                             <HardDrive className="w-3 h-3" />

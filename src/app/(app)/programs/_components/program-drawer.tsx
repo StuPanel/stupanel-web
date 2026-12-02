@@ -35,6 +35,7 @@ import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearC
 import { managerPeople, notePeople } from "./types";
 import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
+import { EditingPicker } from "./editing-picker";
 import { SIDES, SidePicker, cleanSide, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
@@ -1006,7 +1007,6 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   }
 
   if (!open) return null;
-  const editorPeople = team.filter(m => m.memberRoles.includes("photo_editor") || m.memberRoles.includes("video_editor"));
   const assignDay = days.find(d => d.id === (assign.editing?.slot.dayId ?? assign.start?.dayId));
 
   const summary = (
@@ -1312,28 +1312,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                 )}
                 <datalist id="sp-day-names">{(programType ? parts : [...new Set(studio.workTypes.flatMap(w => partsOf(w.id)))]).map(n => <option key={n} value={n} />)}</datalist>
 
-                {editorPeople.length > 0 && (
-                  <Card className="mt-3 p-4">
-                    <p className="text-[13px] font-bold text-[#4A4658]">Editing <span className="font-medium text-[#6B6680]">— optional, can be set later</span></p>
-                    <div className="mt-2 space-y-2">
-                      {editorPeople.map(m => (
-                        <div key={m.id} className="flex items-center gap-2 flex-wrap">
-                          <span className="flex-1 min-w-[120px] text-sm text-[#17151F]">{fullName(m)}</span>
-                          {(["photo_editor", "video_editor"] as const).filter(r => m.memberRoles.includes(r)).map(r => {
-                            const on = editors.some(e => e.userId === m.id && e.role === r);
-                            return (
-                              <button key={r} type="button" role="checkbox" aria-checked={on}
-                                onClick={() => setEditors(on ? editors.filter(e => !(e.userId === m.id && e.role === r)) : [...editors, { userId: m.id, role: r, deliverables: r === "video_editor" ? ["teaser", "highlight_video"] : ["photo_delivery"] }])}
-                                className={cn("h-8 px-3 rounded-full text-[12px] font-semibold inline-flex items-center gap-1", on ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>
-                                {on && <Check className="w-3 h-3" />}{ROLE_NAME[r]}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ))}
-                    </div>
-                  </Card>
-                )}
+                <EditingPicker team={team} days={days} pkg={chosenPkg} editors={editors} onChange={setEditors} />
               </Section>
 
               <Section n={4} title="Money from the client" done={step4}>

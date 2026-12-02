@@ -32,7 +32,11 @@ export default function ProgramsPage() {
   const [meta, setMeta] = useState({ total: 0, totalPages: 1, statusCounts: {} as Record<string, number>, sideCounts: {} as Record<string, number> });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  // ?status=editing (a step picked on the dashboard) opens the list on that status.
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const s = searchParams.get("status");
+    return s && STATUS_CFG[s] ? s : "all";
+  });
   const [page, setPage] = useState(1);
   const [packages, setPackages] = useState<Package[]>(_cachedPackages);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(_cachedTeam);

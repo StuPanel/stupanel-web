@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ChevronsLeft, ChevronsRight, X, Settings, LifeBuoy, MessageSquareText } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, X, Settings, LifeBuoy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CHAT_READ_EVENT, loadChatUnread } from "@/lib/chat-unread";
 import { LEADS_SEEN_EVENT, loadLeadUnseen } from "@/lib/lead-unseen";
@@ -16,10 +16,9 @@ import { Tile, type TileColor } from "@/components/ui/apple";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { arrange, switchedOff, useStudioMenu, type MenuItem } from "@/lib/studio-menu";
 
-/** Below the groups, the same for every studio: Settings (owners) and Support; WhatsApp templates for managers. */
+/** Below the groups, the same for every studio: Settings and Support. WhatsApp templates live in Settings → Messages, for managers too. */
 const BOTTOM = [
   { id: "settings", name: "Settings", href: "/settings", icon: Settings, color: "ink" as TileColor },
-  { id: "whatsapp", name: "WhatsApp", href: "/whatsapp", icon: MessageSquareText, color: "green" as TileColor, managersOnly: true },
   { id: "support", name: "Support", href: "/support", icon: LifeBuoy, color: "teal" as TileColor },
 ];
 
@@ -52,7 +51,7 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle }: AppSideba
   const groups = arrange(menu)
     .map(g => ({ ...g, items: g.items.filter(i => !i.hidden && canOpen(user, i.href) && !switchedOff(i.href, features)) }))
     .filter(g => g.items.length > 0);
-  const bottom = BOTTOM.filter(i => canOpen(user, i.href) && !(i.managersOnly && user?.role !== "manager"));
+  const bottom = BOTTOM.filter(i => canOpen(user, i.href));
   const [chatUnread, setChatUnread] = useState(0);
   /** New leads nobody has opened the Leads page for yet (website bookings…). */
   const [leadsNew, setLeadsNew] = useState(0);

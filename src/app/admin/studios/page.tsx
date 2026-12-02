@@ -651,7 +651,7 @@ export default function AdminStudiosPage() {
                         <td className="px-4 py-3 text-slate-300 text-xs">{studio.email ?? "—"}</td>
                         <td className="px-4 py-3">
                           <span className={cn("inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium", (studio.access ? ACCESS_COLOR[studio.access.state] : statusColors[studio.subscriptionStatus]) ?? "bg-slate-700 text-slate-400 border-slate-600")}>
-                            {studio.access ? ACCESS_LABEL[studio.access.state] ?? studio.subscriptionStatus : studio.subscriptionStatus}
+                            {studio.access ? (studio.access.free ? "Free access" : ACCESS_LABEL[studio.access.state] ?? studio.subscriptionStatus) : studio.subscriptionStatus}
                             {studio.access?.daysLeft != null && studio.access.state !== "expired" && studio.access.state !== "suspended" && <span className="opacity-70">· {studio.access.daysLeft}d</span>}
                           </span>
                           {!studio.isActive && (

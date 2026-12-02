@@ -79,7 +79,9 @@ export default function MyRatesPage() {
           ) : (
             <List>
               {data.monthly > 0 && <Row icon={Wallet} color="green" title="Monthly salary" sub="Every month" right={<span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(data.monthly)}</span>} />}
-              {data.rates.map((r, i) => {
+              {[...data.rates].sort((a, b) => (a.roleId ?? "").localeCompare(b.roleId ?? "")
+                || (a.workType ?? "").localeCompare(b.workType ?? "")
+                || (a.rateType ?? "").localeCompare(b.rateType ?? "")).map((r, i) => {
                 const rc = roleInfo(r.roleId);
                 return <Row key={`${r.roleId}-${r.rateType}-${r.workType ?? ""}-${i}`} icon={rc.icon} color={rc.tile as TileColor} title={rc.label} sub={rateSub(r, data.workTypes)} right={<RatePrice r={r} />} />;
               })}

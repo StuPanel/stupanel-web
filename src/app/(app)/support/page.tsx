@@ -328,7 +328,7 @@ export default function SupportPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <AStat label="Open" value={String(stats.open ?? 0)} icon={Inbox} color="red" />
           <AStat label="In progress" value={String(stats.inProgress ?? 0)} icon={Clock} color="blue" />
-          <AStat label="Resolved" value={String(stats.resolved ?? 0)} icon={CheckCircle} color="green" />
+          <AStat label="Done" value={String(Math.max(0, (stats.total ?? 0) - (stats.open ?? 0) - (stats.inProgress ?? 0)))} icon={CheckCircle} color="green" />
           <AStat label="Total" value={String(stats.total ?? 0)} icon={HeaderIcon} color="teal" />
         </div>
       )}

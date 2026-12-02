@@ -66,7 +66,7 @@ const DEF: Prefs = {
   team: { onAssigned: true, onEditorAssigned: true },
 };
 const TEAM_ROWS = [
-  { key: "onAssigned", label: "Added to a program", hint: "Their days, shift and role, when you put them on a program" },
+  { key: "onAssigned", label: "Added, moved or removed from a program", hint: "One email about 10 minutes after your last change: their new days, shift and role" },
   { key: "onEditorAssigned", label: "New editing work", hint: "What to deliver and the deadline, when you give them editing" },
 ];
 const STUDIO_ROWS = [

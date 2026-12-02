@@ -62,7 +62,7 @@ export default function ContractSignPage({ params }: { params: Promise<{ token: 
   const signed = c.status === "signed";
   return (
     <PublicShell studio={c.studio} sub={signed ? "Signed agreement" : "Agreement to sign"} width="max-w-[860px]" className="print:p-0 print:max-w-none"
-      footer={<span className="block px-6"><ShieldCheck className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Signed online with the date, time and device saved · Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></span>}
+      footer={<span className="block px-6"><ShieldCheck className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Signed online with the date, time and device saved{!c.studio?.noBrand && <> · Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></>}</span>}
       right={
         <>
           <span className={cn("hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-semibold items-center gap-1.5",

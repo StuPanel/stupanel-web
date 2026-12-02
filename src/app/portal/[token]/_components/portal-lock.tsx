@@ -9,7 +9,7 @@ import { setPortalSession, waLink } from "@/lib/portal-session";
 
 export type PortalMeta = {
   active: boolean;
-  studio: { name: string; logoUrl?: string | null; whatsapp?: string | null; country?: string | null };
+  studio: { name: string; logoUrl?: string | null; whatsapp?: string | null; country?: string | null; noBrand?: boolean };
   /** For "Forgot your code?": the client's name and a studio link to their portal code (needs a studio login). */
   client?: { name: string; studioLink: string } | null;
 };
@@ -152,7 +152,7 @@ export function PortalLock({ token, kind, meta, onUnlocked }: {
           )}
         </div>
       </main>
-      <footer className="pb-7 text-center text-[12px] text-[#8A8599]">Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></footer>
+      {!meta?.studio.noBrand && <footer className="pb-7 text-center text-[12px] text-[#8A8599]">Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></footer>}
     </div>
   );
 }

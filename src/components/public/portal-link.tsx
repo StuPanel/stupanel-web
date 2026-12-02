@@ -6,6 +6,8 @@ import { ArrowRight } from "lucide-react";
 export type LinkBrand = {
   studio: string; logoUrl: string | null; phone: string | null; color: string | null;
   firstName: string; portalUrl: string | null;
+  /** The studio's plan takes the "Sent with StuPanel" line off */
+  noBrand?: boolean;
 };
 
 export function PortalLink({ url, icon: Icon }: { url: string; icon: React.ElementType }) {

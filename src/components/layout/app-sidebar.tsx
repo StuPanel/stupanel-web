@@ -3,9 +3,9 @@
 import { PanelSwitch } from "@/components/layout/panel-switch";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ChevronsLeft, ChevronsRight, X, Settings, LifeBuoy } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, X, Settings, LifeBuoy, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CHAT_READ_EVENT, loadChatUnread } from "@/lib/chat-unread";
 import { LEADS_SEEN_EVENT, loadLeadUnseen } from "@/lib/lead-unseen";
@@ -14,7 +14,8 @@ import { useAuth } from "@/context/auth-context";
 import { StudioSwitcher } from "@/components/layout/studio-switcher";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { AccountMenu } from "@/components/layout/account-menu";
-import { arrange, switchedOff, useStudioMenu, type MenuItem } from "@/lib/studio-menu";
+import { arrange, ownOff, planLocked, useStudioMenu, type MenuItem } from "@/lib/studio-menu";
+import { askConfirm, notify } from "@/components/feedback";
 
 /** Below the groups, the same for every studio: Settings and Support. WhatsApp templates live in Settings → Messages, for managers too. */
 const BOTTOM = [
@@ -46,10 +47,10 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle }: AppSideba
   const pathname = usePathname();
   const { companyLogo, companyName, user } = useAuth();
   // The studio's own menu (Settings → Menu); managers only see the parts the owner gave them;
-  // features switched off in Settings are not in the menu.
+  // features switched off in Settings are not in the menu; ones the plan leaves out stay, with a lock.
   const { features, menu } = useStudioMenu();
   const groups = arrange(menu)
-    .map(g => ({ ...g, items: g.items.filter(i => !i.hidden && canOpen(user, i.href) && !switchedOff(i.href, features)) }))
+    .map(g => ({ ...g, items: g.items.filter(i => !i.hidden && canOpen(user, i.href) && !ownOff(i.href, features)) }))
     .filter(g => g.items.length > 0);
   const bottom = BOTTOM.filter(i => canOpen(user, i.href));
   const [chatUnread, setChatUnread] = useState(0);
@@ -95,8 +96,43 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle }: AppSideba
 
   const wide = !collapsed;
 
+  const router = useRouter();
+  /** A page the plan leaves out: say so, and offer the plans (owners and managers who can open Plan & billing). */
+  async function askUpgrade(name: string) {
+    if (isMobile) onClose?.();
+    if (!canOpen(user, "/billing")) return notify(`${name} is not part of the studio's plan. Ask the studio owner to change the plan.`);
+    const go = await askConfirm({
+      title: `${name} is not in your plan`,
+      message: `Your plan does not include ${name}. Move to a plan that has it and it opens at once. Nothing you have made is lost.`,
+      confirmLabel: "See plans", cancelLabel: "Not now",
+    });
+    if (go) router.push("/billing");
+  }
+
   const navLink = (item: Pick<MenuItem, "id" | "name" | "href" | "icon" | "color">) => {
     const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+    if (planLocked(item.href, features)) {
+      return (
+        <li key={item.id}>
+          <button
+            type="button"
+            title={collapsed ? `${item.name} (not in your plan)` : undefined}
+            aria-label={`${item.name}, not in your plan`}
+            onClick={() => askUpgrade(item.name)}
+            className={cn(
+              "group relative w-full flex items-center rounded-[12px] text-sm text-left transition-colors text-[#6B6680] font-medium hover:bg-[#F5F3FA]",
+              wide ? "gap-3 px-2 h-10" : "justify-center p-1.5",
+            )}
+          >
+            <Tile icon={item.icon} color={item.color} size={wide ? 26 : 30} className="opacity-60" />
+            {wide && <span className="flex-1 truncate">{item.name}</span>}
+            {wide
+              ? <Lock className="w-3.5 h-3.5 text-[#8A8599] flex-shrink-0" aria-hidden="true" />
+              : <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-white flex items-center justify-center"><Lock className="w-2.5 h-2.5 text-[#6B6680]" aria-hidden="true" /></span>}
+          </button>
+        </li>
+      );
+    }
     return (
       <li key={item.id}>
         <Link

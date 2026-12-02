@@ -4,17 +4,17 @@
  * Plan & billing: the plan now (with what it allows and what is used), the plans to choose from, and every payment.
  * Paying happens on its own page: /billing/checkout.
  */
+import { PlanCard, allFeatures } from "./_components/plan-card";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import {
-  ArrowRight, CalendarPlus, Check, CheckCircle2, Clock, Crown, Gift, Loader2, Lock, Sparkles, XCircle,
+  CalendarPlus, CheckCircle2, Clock, Crown, Gift, Loader2, Lock, XCircle,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/apple";
 import { apiFetch, API_URL } from "@/lib/api";
 import { loadBillingStatus } from "@/components/billing/billing-banner";
 import { cn } from "@/lib/utils";
 import {
-  METHOD_LABEL, checkoutHref, fmtDate, money, planLines, priceOf, yearlySavePercent,
+  METHOD_LABEL, fmtDate, money, yearlySavePercent,
   type BillingStatus, type Interval, type Plan, type TrialState, type Use,
 } from "@/lib/billing";
 
@@ -22,7 +22,7 @@ export default function BillingPage() {
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
-  const [interval, setIv] = useState<Interval>("monthly");
+  const [interval, setIv] = useState<Interval>("yearly");
   const [trial, setTrial] = useState<TrialState | null>(null);
   const [extending, setExtending] = useState(false);
   const [extendMsg, setExtendMsg] = useState<{ ok?: string; error?: string }>({});
@@ -62,6 +62,7 @@ export default function BillingPage() {
   const pending = status.pendingRequest;
   const offer = status.offer ?? null;
   const maxSave = Math.max(0, ...plans.map(yearlySavePercent));
+  const features = allFeatures(plans);
   const currentSlug = status.plan?.slug ?? plans.find(p => p.id === status.plan?.id)?.slug ?? null;
 
   return (
@@ -126,40 +127,8 @@ export default function BillingPage() {
               ))}
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {plans.map((p) => {
-              const price = priceOf(p, interval, offer);
-              const full = interval === "yearly" ? p.priceYearly : p.priceMonthly;
-              const mine = currentSlug === p.slug;
-              const save = interval === "yearly" ? p.priceMonthly * 12 - p.priceYearly : 0;
-              return (
-                <div key={p.id} className={cn("relative rounded-[22px] border bg-white p-6 flex flex-col",
-                  p.isPopular ? "border-[#7D5CEF] shadow-[0_18px_40px_-24px_rgba(125,92,239,.7)]" : "border-[#E3DFEC]")}>
-                  {p.isPopular && <span className="absolute -top-3 left-6 rounded-full bg-[#7D5CEF] px-3 py-1 text-xs font-bold text-white inline-flex items-center gap-1"><Sparkles className="w-3 h-3" />Most chosen</span>}
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[17px] font-bold text-[#17151F]">{p.name}</p>
-                    {mine && <span className="rounded-full bg-[#EEE8FD] px-2.5 py-0.5 text-xs font-bold text-[#5B3FD0]">Your plan</span>}
-                  </div>
-                  {p.tagline && <p className="text-[13px] text-[#6B6680] mt-0.5">{p.tagline}</p>}
-                  <p className="mt-4 flex items-baseline gap-1.5 flex-wrap">
-                    {price < full && <span className="text-sm text-[#9C97AC] line-through">{money(full, p.currency)}</span>}
-                    <span className="text-[30px] font-extrabold tracking-[-0.02em] tabular-nums text-[#17151F]">{money(price, p.currency)}</span>
-                    <span className="text-sm text-[#6B6680]">/ {interval === "yearly" ? "year" : "month"}</span>
-                  </p>
-                  <p className="text-xs font-semibold text-[#1F8A5B] min-h-[18px] mt-0.5">
-                    {price < full ? `First month, then ${money(full, p.currency)} a month` : save > 0 ? `${money(save, p.currency)} less than paying monthly` : ""}
-                  </p>
-                  <ul className="mt-4 space-y-2 text-[14px] text-[#4A4658] flex-1">
-                    {planLines(p, 7).map(l => <li key={l} className="flex gap-2"><Check className="w-4 h-4 text-[#7D5CEF] flex-shrink-0 mt-0.5" strokeWidth={3} />{l}</li>)}
-                  </ul>
-                  <Link href={checkoutHref(p.slug, interval)}
-                    className={cn("mt-6 h-12 rounded-full text-[15px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors",
-                      p.isPopular ? "bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white" : "bg-[#F5F3FA] hover:bg-[#ECE8F5] text-[#17151F]")}>
-                    {mine ? `Renew ${p.name}` : `Choose ${p.name}`}<ArrowRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              );
-            })}
+          <div className={cn("grid gap-5", plans.length === 2 ? "md:grid-cols-2 max-w-[920px]" : "md:grid-cols-3")}>
+            {plans.map((p) => <PlanCard key={p.id} plan={p} interval={interval} offer={offer} mine={currentSlug === p.slug} features={features} />)}
           </div>
         </section>
       )}

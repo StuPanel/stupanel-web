@@ -97,9 +97,16 @@ export function phoneItems(choice: MenuChoice | null | undefined): MenuItem[] {
 }
 
 /** Pages a studio switched off in their own settings leave the menu by themselves. */
+export function ownOff(href: string, f: Features | null | undefined) {
+  return ((href === "/photo-selection" || href === "/album-studio") && f?.photoSelection === false) || (href === "/music" && f?.musicSelection === false);
+}
+/** Pages the studio's plan leaves out. The side menu keeps them, with a lock that leads to the plans. */
+export function planLocked(href: string, f: Features | null | undefined) {
+  return (PLAN_KEY[href] ?? []).some((k) => !!f?.planOff?.includes(k));
+}
+/** Off for either reason (the phone bar and Settings → Menu leave these out). */
 export function switchedOff(href: string, f: Features | null | undefined) {
-  return ((href === "/photo-selection" || href === "/album-studio") && f?.photoSelection === false) || (href === "/music" && f?.musicSelection === false)
-    || (PLAN_KEY[href] ?? []).some((k) => !!f?.planOff?.includes(k));
+  return ownOff(href, f) || planLocked(href, f);
 }
 
 // ── Loaded once per session, updated at once when Settings saves ──────────────

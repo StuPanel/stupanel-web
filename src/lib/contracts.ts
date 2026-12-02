@@ -11,7 +11,7 @@ export interface ContractDetails {
   events: ContractEvent[]; packageName: string; total: number; advance: number;
   balanceDue: string; deliveryDays: number; currency: string; showFees: boolean;
 }
-export interface ContractStudio { name: string; email?: string | null; phone?: string | null; address?: string | null; logoUrl?: string | null }
+export interface ContractStudio { name: string; email?: string | null; phone?: string | null; address?: string | null; logoUrl?: string | null; /** The plan takes the StuPanel line off the client's page */ noBrand?: boolean }
 export interface ContractSignature { name: string | null; kind: "drawn" | "typed" | null; image: string | null; signedAt: string | null; device?: string | null }
 export interface ContractTemplate { id: string; name: string; description?: string | null; category?: string | null; sections: ContractSection[] }
 export type ContractStatus = "draft" | "sent" | "viewed" | "signed";

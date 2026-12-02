@@ -1,0 +1,103 @@
+"use client";
+
+/**
+ * One plan on Plan & billing (Faisal 2-DEC-2026): the price, the plan's numbers in one small table, then every
+ * feature on its own line, the same lines in the same order on every card, so two plans are easy to tell apart.
+ * A feature the plan leaves out stays in the list, greyed, with a dash. The plan marked popular is the dark card.
+ */
+import Link from "next/link";
+import { ArrowRight, Check, Minus } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { checkoutHref, money, priceOf, unlimited, type Interval, type Plan } from "@/lib/billing";
+
+export type FeatureLine = { key: string; label: string };
+
+/** Every feature any plan has, in the order of the plan that has the most. */
+export function allFeatures(plans: Plan[]): FeatureLine[] {
+  const out: FeatureLine[] = [];
+  for (const p of [...plans].sort((a, b) => (b.features?.length ?? 0) - (a.features?.length ?? 0))) {
+    for (const f of p.features ?? []) if (!out.some(o => o.key === f.featureKey)) out.push({ key: f.featureKey, label: f.featureLabel });
+  }
+  return out;
+}
+
+const count = (n: number | undefined, per = "") => (unlimited(n ?? 0) ? "Unlimited" : `${(n ?? 0).toLocaleString("en-US")}${per}`);
+
+export function PlanCard({ plan: p, interval, offer, mine, features }: {
+  plan: Plan; interval: Interval; offer?: { percent: number } | null; mine: boolean; features: FeatureLine[];
+}) {
+  const dark = p.isPopular;
+  const yearly = interval === "yearly";
+  const first = priceOf(p, interval, offer);
+  const perMonth = yearly ? Math.round(p.priceYearly / 12) : first;
+  const save = p.priceMonthly * 12 - p.priceYearly;
+  const has = new Set((p.features ?? []).map(f => f.featureKey));
+  const soft = dark ? "text-[#C3BDD6]" : "text-[#5A566B]";
+  const line = dark ? "border-[#332F42]" : "border-[#EEEAF6]";
+  const limits: [string, string][] = [
+    ["Team members", count(p.maxTeamMembers)],
+    ["Programs", count(p.maxBookingsPerMonth, " a month")],
+    ["Clients", count(p.maxClients)],
+    ["Emails", p.maxEmailsPerMonth ? `${p.maxEmailsPerMonth.toLocaleString("en-US")} a month` : "Unlimited"],
+    ["Website photos", p.maxSitePhotos === 0 ? "Unlimited" : (p.maxSitePhotos ?? 300).toLocaleString("en-US")],
+    ["Face Search credits", p.faceCreditsMonthly ? `${p.faceCreditsMonthly.toLocaleString("en-US")} free a month` : "Buy as you need"],
+  ];
+  return (
+    <section aria-label={`${p.name} plan`} className={cn("rounded-[22px] border p-6 sm:p-7 flex flex-col gap-6",
+      dark ? "bg-[#17151F] border-[#17151F] text-white shadow-[0_28px_56px_-24px_rgba(64,38,160,.6)]" : "bg-white border-[#E2DCF1] text-[#17151F] shadow-[0_1px_2px_rgba(23,21,31,.04),0_16px_32px_-20px_rgba(23,21,31,.14)]")}>
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-[20px] font-bold">{p.name}</h3>
+          <span className="flex items-center gap-2">
+            {mine && <span className={cn("rounded-full px-2.5 py-1 text-xs font-bold", dark ? "bg-white/15 text-white" : "bg-[#EEE8FD] text-[#5B3FD0]")}>Your plan</span>}
+            {p.isPopular && <span className="rounded-full bg-[#7D5CEF] px-3 py-1 text-xs font-bold text-white">Most popular</span>}
+          </span>
+        </div>
+        {p.tagline && <p className={cn("text-[15px] leading-normal mt-1.5", soft)}>{p.tagline}</p>}
+      </div>
+
+      <div>
+        <p className="flex items-baseline gap-2 flex-wrap">
+          {!yearly && first < p.priceMonthly && <span className={cn("text-base line-through", soft)}>{money(p.priceMonthly, p.currency)}</span>}
+          <span className="text-[48px] leading-none font-extrabold tracking-[-0.03em] tabular-nums">{money(perMonth, p.currency)}</span>
+          <span className={cn("text-base font-semibold", soft)}>/ month</span>
+        </p>
+        <p className={cn("text-[15px] mt-2", soft)}>
+          {yearly ? `${money(p.priceYearly, p.currency)} billed once a year`
+            : first < p.priceMonthly ? `First month, then ${money(p.priceMonthly, p.currency)} a month` : "Billed every month"}
+        </p>
+        <p className={cn("text-sm font-semibold mt-0.5 min-h-5", dark ? "text-[#B4A2FF]" : "text-[#5B3FD0]")}>
+          {save > 0 ? (yearly ? `You save ${money(save, p.currency)} a year` : `${money(Math.round(p.priceYearly / 12), p.currency)} a month if you pay yearly`) : ""}
+        </p>
+      </div>
+
+      <Link href={checkoutHref(p.slug, interval)}
+        className={cn("h-[52px] rounded-[14px] text-base font-bold inline-flex items-center justify-center gap-1.5 transition-colors",
+          dark ? "bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white" : "bg-[#17151F] hover:bg-[#2A2638] text-white")}>
+        {mine ? `Renew ${p.name}` : `Choose ${p.name}`}<ArrowRight className="w-4 h-4" aria-hidden="true" />
+      </Link>
+
+      <div>
+        <h4 className={cn("text-[13px] font-bold mb-2", dark ? "text-[#B4A2FF]" : "text-[#5B3FD0]")}>Limits</h4>
+        <dl className="text-[15px]">
+          {limits.map(([k, v], i) => (
+            <div key={k} className={cn("flex justify-between gap-3 py-2.5 border-t", line, i === limits.length - 1 && "border-b")}>
+              <dt className={soft}>{k}</dt><dd className="font-bold text-right">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      {features.length > 0 && (
+        <div>
+          <h4 className={cn("text-[13px] font-bold mb-3", dark ? "text-[#B4A2FF]" : "text-[#5B3FD0]")}>Features</h4>
+          <ul className="space-y-3 text-[15px] leading-snug">
+            {features.map(f => has.has(f.key)
+              ? <li key={f.key} className="flex gap-3"><Check className={cn("w-5 h-5 flex-shrink-0", dark ? "text-[#B4A2FF]" : "text-[#6A48E0]")} strokeWidth={2.6} aria-hidden="true" /><span>{f.label}</span></li>
+              : <li key={f.key} className={cn("flex gap-3", dark ? "text-[#A39DB8]" : "text-[#6F6B80]")}><Minus className="w-5 h-5 flex-shrink-0 opacity-70" aria-hidden="true" /><span>{f.label}<span className="sr-only"> (not in this plan)</span></span></li>)}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

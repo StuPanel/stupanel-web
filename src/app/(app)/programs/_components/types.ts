@@ -19,6 +19,17 @@ export interface Package {
   /** Day names the package covers. */
   eventTypesIncluded?: string[];
   isActive?: boolean;
+  /** Who works it: [{ role: "photographer" | "cinematographer" | "drone_pilot" | "assistant", level?, count }] */
+  staffing?: { role: string; level?: string; count: number }[];
+  durationUnit?: string | null;
+  durationHours?: number | string | null;
+  durationDays?: number | null;
+  photoEditCount?: number | null;
+  trailerCount?: number | null;
+  fullVideoCount?: number | null;
+  ritualsIncluded?: string[];
+  deliveryMethod?: string | null;
+  deliveryDays?: number | null;
 }
 
 export interface TeamMember {

@@ -199,13 +199,15 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
             <aside className="sp-drawer sm:max-w-[480px] z-50 flex flex-col bg-[#F5F3FA]" role="dialog" aria-modal="true" aria-label={label}>
               <div className="px-6 pt-6 pb-4 flex items-start justify-between gap-3 border-b border-[#EEEBF4] bg-white">
                 <div>
-                  <p className="text-xs font-semibold text-[#6B6680]">{openList.length} {openList.length === 1 ? "program" : "programs"}</p>
+                  <p className="text-xs font-semibold text-[#6B6680]">{loading ? "Loading…" : `${openList.length} ${openList.length === 1 ? "program" : "programs"}`}</p>
                   <h2 className="text-lg font-bold text-[#17151F]">{label}</h2>
                 </div>
                 <button type="button" onClick={() => setOpen(null)} aria-label="Close" className="w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
               </div>
               <div className="overflow-y-auto flex-1 p-4">
-                {openList.length === 0 ? (
+                {loading && openList.length === 0 ? (
+                  <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>
+                ) : openList.length === 0 ? (
                   <div className="py-12 text-center">
                     <span className="w-12 h-12 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto"><CalendarDays className="w-5 h-5 text-[#5B3FD0]" /></span>
                     <p className="mt-3 text-sm font-bold text-[#17151F]">Free day</p>

@@ -415,7 +415,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
               {c.referrals.length > 0 && (
                 <Section title={`Brought ${c.referrals.length} client${c.referrals.length === 1 ? "" : "s"}`}>
                   <List>{c.referrals.map(r => (
-                    <Row key={r.id} href={`/clients/${r.id}`} lead={<Avatar name={fullName(r)} color="#7D5CEF" size={38} />} title={fullName(r)} sub={`Added ${fmtDate(r.createdAt)}`} />
+                    <Row key={r.id} href={`/clients/${r.id}`} lead={<Avatar name={fullName(r)} color="var(--tx-7D5CEF, #7D5CEF)" size={38} />} title={fullName(r)} sub={`Added ${fmtDate(r.createdAt)}`} />
                   ))}</List>
                 </Section>
               )}

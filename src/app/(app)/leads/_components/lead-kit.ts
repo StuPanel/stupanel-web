@@ -54,9 +54,9 @@ export interface LeadStats {
 }
 
 export const STAGES: { key: LeadStage; label: string; color: string; soft: string }[] = [
-  { key: "new", label: "New", color: "#7D5CEF", soft: "#EEE8FD" },
+  { key: "new", label: "New", color: "var(--tx-7D5CEF, #7D5CEF)", soft: "var(--tx-EEE8FD, #EEE8FD)" },
   { key: "contacted", label: "Contacted", color: "#1F5C99", soft: "#E3EEF9" },
-  { key: "quote_sent", label: "Quote sent", color: "#9E3A8C", soft: "#F7E6F3" },
+  { key: "quote_sent", label: "Quote sent", color: "var(--tx-9E3A8C, #9E3A8C)", soft: "#F7E6F3" },
   { key: "negotiation", label: "Negotiation", color: "#B4690E", soft: "#FCF0DE" },
   { key: "booked", label: "Booked", color: "#1F8A5B", soft: "#E2F4EA" },
   { key: "lost", label: "Lost", color: "#6B6680", soft: "#EEEBF4" },

@@ -4,13 +4,15 @@
  * looks like the studio app. It is also kept on the device so the first paint is already right.
  * `plain` turns the glass off.
  */
-export type BackdropKey = "violet" | "golden" | "mehendi" | "lagoon" | "plain";
+export type BackdropKey = "violet" | "golden" | "mehendi" | "lagoon" | "teal" | "plain";
 
 export const BACKDROPS: { key: BackdropKey; name: string; sub: string; base: string; a: string; b: string }[] = [
   { key: "golden", name: "Golden Hour", sub: "Warm like an evening shoot — the default", base: "#FBF6EE", a: "#F8C77A", b: "#F3A0B0" },
   { key: "violet", name: "StuPanel Violet", sub: "Our violet with a rosy glow", base: "#F4F1FB", a: "#B9A5FB", b: "#FFC2B3" },
   { key: "mehendi", name: "Mehendi", sub: "Fresh green and marigold", base: "#F3F7EF", a: "#9CCB8F", b: "#F6D36B" },
   { key: "lagoon", name: "Lagoon", sub: "Calm teal and blue", base: "#EEF5F7", a: "#86CFC7", b: "#9DB9E8" },
+  // Teal Glass also turns the buttons, links and text teal (postcss-sp-theme.cjs), not only the glow.
+  { key: "teal", name: "Teal Glass", sub: "Mint and teal everywhere, like our videos", base: "#F4F7F6", a: "#7DCEBD", b: "#1FAE7E" },
   { key: "plain", name: "Plain", sub: "Simple, no glass", base: "#F5F3FA", a: "#F5F3FA", b: "#F5F3FA" },
 ];
 

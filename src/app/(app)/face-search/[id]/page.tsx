@@ -298,8 +298,8 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
     ...(c.waiting ? [{ value: "waiting" as Filter, label: "Being read", count: c.waiting, dot: "#D98A00" }] : []),
     ...(c.noFace ? [{ value: "noface" as Filter, label: "No face found", count: c.noFace, dot: "#8A8599" }] : []),
     ...(c.failed ? [{ value: "failed" as Filter, label: "Could not be read", count: c.failed, dot: "#C2304F" }] : []),
-    { value: "highlights", label: "Highlights", dot: "#7D5CEF" },
-    ...(c.hidden ? [{ value: "hidden" as Filter, label: "Hidden", count: c.hidden, dot: "#17151F" }] : []),
+    { value: "highlights", label: "Highlights", dot: "var(--tx-7D5CEF, #7D5CEF)" },
+    ...(c.hidden ? [{ value: "hidden" as Filter, label: "Hidden", count: c.hidden, dot: "var(--tx-17151F, #17151F)" }] : []),
   ];
   const folderAt = folder === null ? "all" : String(g.folders.findIndex(f => f.name === folder));
 

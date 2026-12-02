@@ -165,7 +165,7 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                   className={cn("rounded-[14px] py-2 text-center transition-colors", i === 0 ? "bg-white text-[#14102A]" : "hover:bg-white/[0.08]")}>
                   <span className={cn("block text-[10.5px] font-medium", i === 0 ? "text-[#5E5A72]" : "text-white/45")}>{DAYS[r.dt.getDay()]}</span>
                   <span className={cn("block text-[16px] font-semibold tabular-nums leading-snug", i !== 0 && !r.n && "text-white/55")}>{r.dt.getDate()}</span>
-                  <span className="flex justify-center gap-[3px] h-1.5 mt-0.5">{Array.from({ length: Math.min(r.n, 3) }, (_, k) => <span key={k} className="w-1.5 h-1.5 rounded-full" style={{ background: i === 0 ? "#5B3FD0" : GOLD }} />)}</span>
+                  <span className="flex justify-center gap-[3px] h-1.5 mt-0.5">{Array.from({ length: Math.min(r.n, 3) }, (_, k) => <span key={k} className="w-1.5 h-1.5 rounded-full" style={{ background: i === 0 ? "var(--tx-5B3FD0, #5B3FD0)" : GOLD }} />)}</span>
                 </Link>
               ))}
             </div>

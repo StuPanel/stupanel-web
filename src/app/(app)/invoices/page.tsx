@@ -81,11 +81,11 @@ interface ServiceCatalogItem {
 }
 /** Status everyone sees — worked out by the API from payments and the due date. */
 const STATE: Record<string, { label: string; bg: string; text: string }> = {
-  unpaid: { label: "Unpaid", bg: "#FBF2FA", text: "#9E3A8C" },
+  unpaid: { label: "Unpaid", bg: "#FBF2FA", text: "var(--tx-9E3A8C, #9E3A8C)" },
   partly_paid: { label: "Partly paid", bg: "#FBF2FA", text: "#823072" },
   paid: { label: "Paid", bg: "#E9F5EF", text: "#1F8A5B" },
   overdue: { label: "Overdue", bg: "#FDECEF", text: "#C2304F" },
-  cancelled: { label: "Cancelled", bg: "#EEEDF2", text: "#6B6680" },
+  cancelled: { label: "Cancelled", bg: "var(--tx-EEEDF2, #EEEDF2)", text: "#6B6680" },
 };
 
 interface Invoice {
@@ -758,7 +758,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
   const paid = Number(inv.paidAmount);
   const isQuote = inv.docType === "quotation";
   const money = (n: number | string) => formatCurrency(Number(n), inv.currency);
-  const chip = isQuote ? { label: "Quotation", bg: "#EEE8FD", text: "#5B3FD0" }
+  const chip = isQuote ? { label: "Quotation", bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" }
     : STATE[inv.state ?? ""] ?? { label: s.label, ...(STATUS_HEX[inv.status] ?? STATUS_HEX.draft) };
   const pct = grand > 0 ? Math.min(100, Math.round((paid / grand) * 100)) : 0;
   const canPay = balance > 0 && inv.status !== "void" && !isQuote && (inv.booking || ["sent","viewed","partially_paid","overdue"].includes(inv.status));
@@ -767,7 +767,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
     { label: "Issued", date: inv.issueDate, dot: "#8A8599" },
     { label: "Pay by", date: inv.dueDate, dot: "#D88A12" },
     { label: "Sent", date: inv.sentAt, dot: "#2F6FB3" },
-    { label: "Viewed", date: inv.viewedAt, dot: "#7D5CEF" },
+    { label: "Viewed", date: inv.viewedAt, dot: "var(--tx-7D5CEF, #7D5CEF)" },
     { label: "Paid", date: inv.paidAt, dot: "#1F8A5B" },
   ].filter(x => x.date);
 
@@ -921,15 +921,15 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
 
 // ─── Invoice row (Apple style) ───────────────────────────────────────────────
 const STATUS_HEX: Record<string, { bg: string; text: string }> = {
-  draft: { bg: "#EEEDF2", text: "#4A4658" }, sent: { bg: "#E6F0FB", text: "#1F5C99" }, viewed: { bg: "#EEE8FD", text: "#5B3FD0" },
-  paid: { bg: "#E9F5EF", text: "#1F8A5B" }, partially_paid: { bg: "#FBF2FA", text: "#9E3A8C" },
-  overdue: { bg: "#FDECEF", text: "#C2304F" }, void: { bg: "#EEEDF2", text: "#6B6680" },
+  draft: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-4A4658, #4A4658)" }, sent: { bg: "#E6F0FB", text: "#1F5C99" }, viewed: { bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" },
+  paid: { bg: "#E9F5EF", text: "#1F8A5B" }, partially_paid: { bg: "#FBF2FA", text: "var(--tx-9E3A8C, #9E3A8C)" },
+  overdue: { bg: "#FDECEF", text: "#C2304F" }, void: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "#6B6680" },
 };
 function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void }) {
   const quote = inv.docType === "quotation";
   const st = STATE[inv.state ?? ""] ?? null;
   const s = quote ? { label: "Quotation" } : st ? { label: st.label } : (STATUS[inv.status] ?? STATUS.draft);
-  const h = quote ? { bg: "#EEE8FD", text: "#5B3FD0" } : st ? { bg: st.bg, text: st.text } : (STATUS_HEX[inv.status] ?? STATUS_HEX.draft);
+  const h = quote ? { bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" } : st ? { bg: st.bg, text: st.text } : (STATUS_HEX[inv.status] ?? STATUS_HEX.draft);
   const c = sym(inv.currency);
   // A cancelled (void) invoice asks for nothing, whatever is left on it.
   const due = inv.status === "void" ? 0 : Number(inv.balanceDue);
@@ -1022,7 +1022,7 @@ export default function InvoicesPage() {
           // States with no invoice are hidden; a count the server doesn't send yet keeps its chip.
           ...Object.entries(STATE).map(([k, v]) => ({ value: k, label: v.label, dot: v.text,
             count: ({ unpaid: stats.unpaid, partly_paid: stats.partlyPaid, paid: stats.paid, overdue: stats.overdue, cancelled: stats.cancelled } as Record<string, number | undefined>)[k] })),
-          { value: "quotation", label: "Quotations", dot: "#5B3FD0", count: stats.quotations }]} />
+          { value: "quotation", label: "Quotations", dot: "var(--tx-5B3FD0, #5B3FD0)", count: stats.quotations }]} />
 
       {loading ? (
         <RowsSkeleton n={6} />

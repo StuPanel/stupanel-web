@@ -394,6 +394,16 @@ html[data-backdrop="violet"] {
 }
 html[data-backdrop="mehendi"] { --sp-base: #F1F6EC; --sp-glow-a: rgba(80, 158, 76, .44); --sp-glow-b: rgba(240, 186, 30, .44); --sp-glow-c: rgba(214, 238, 200, .95); }
 html[data-backdrop="lagoon"] { --sp-base: #ECF4F6; --sp-glow-a: rgba(26, 150, 140, .42); --sp-glow-b: rgba(64, 116, 214, .40); --sp-glow-c: rgba(200, 232, 238, .95); }
+/* Teal Glass (APP-THEME-SPEC, 3-DEC-2026): the scene here; the violet → teal swap of every colour code is in postcss-sp-theme.cjs. */
+html[data-backdrop="teal"] { --sp-base: #F4F7F6; --sp-glow-a: rgba(125, 206, 189, .55); --sp-glow-b: rgba(49, 186, 139, .30); --sp-glow-c: rgba(227, 244, 238, .95); }
+html[data-backdrop="teal"]:has(.sp-shell) {
+  --background: 244 247 246; --foreground: 15 46 42; --card-foreground: 15 46 42; --popover-foreground: 15 46 42;
+  --primary: 11 127 96; --ring: 11 127 96; --secondary: 232 239 237; --secondary-foreground: 15 46 42;
+  --muted: 244 247 246; --muted-foreground: 74 103 98; --accent: 227 244 238; --accent-foreground: 10 114 89;
+  --border: 220 230 227; --input: 220 230 227;
+  --sidebar-foreground: 47 79 74; --sidebar-primary: 11 127 96; --sidebar-accent: 227 244 238; --sidebar-accent-foreground: 10 114 89;
+  --sidebar-border: 220 230 227; --sidebar-ring: 11 127 96;
+}
 html[data-backdrop="plain"] { --sp-base: #F5F3FA; --sp-glow-a: transparent; --sp-glow-b: transparent; --sp-glow-c: transparent; }
 
 .sp-shell { position: relative; isolation: isolate; background: var(--sp-base); }
@@ -563,6 +573,7 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
   background: radial-gradient(700px 380px at 88% -10%, var(--g1), transparent 65%), radial-gradient(520px 320px at 0% 110%, var(--g2), transparent 70%), linear-gradient(160deg, #1B1438 0%, #120E24 100%); }
 html[data-backdrop="violet"] .sp-hero, html[data-backdrop="plain"] .sp-hero { --g1: rgba(140, 108, 255, .55); --g2: rgba(233, 194, 122, .16); }
 html[data-backdrop="mehendi"] .sp-hero { --g1: rgba(110, 190, 120, .4); --g2: rgba(246, 211, 107, .18); }
+html[data-backdrop="teal"] .sp-hero { --g1: rgba(31, 174, 126, .5); --g2: rgba(125, 206, 189, .2); }
 html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgba(157, 185, 232, .2); }
 @keyframes sp-grow { from { transform: scaleY(0) } to { transform: none } }
 .sp-grow { transform-origin: bottom; animation: sp-grow .7s cubic-bezier(.2, .8, .2, 1) both; }

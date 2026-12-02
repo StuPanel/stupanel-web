@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { EmailLogGroup } from "./email-log";
 import { forgetEmailPrefs } from "@/lib/ask-email";
 import { ProgramRulesGroup, ShiftsGroup } from "./studio-setup";
 import { Group, NumberField, Row, Switch, TextArea, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
-import { Clock3 } from "lucide-react";
+import { ChevronDown, Clock3 } from "lucide-react";
 
 // ─── Programs ────────────────────────────────────────────────────────────────
 export function ShiftsPane() {
@@ -195,19 +196,29 @@ function EventRemindersGroup() {
   );
 }
 
-/** Why team emails wait 10 minutes (Faisal 2-DEC-2026): shown under the team switches. */
+/** Why team emails wait 10 minutes (Faisal 2-DEC-2026): one line under the team switches; tap to read why. */
 function TeamWaitNote() {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mx-4 my-3 rounded-[16px] bg-[#F6F3FF] border border-[#E6DFFF] px-4 py-3.5 flex gap-3">
-      <span className="w-8 h-8 rounded-full bg-white flex items-center justify-center flex-shrink-0 text-[#5B3FD0]"><Clock3 className="w-4 h-4" /></span>
-      <div className="text-[13px] leading-relaxed text-[#4A4658] min-w-0">
-        <p className="font-semibold text-[#17151F]">Why team emails wait 10 minutes</p>
-        <p className="mt-1">On a busy day you may move people between programs a few times. StuPanel waits until you stop changing the team for 10 minutes, then sends each person <b>one</b> email with their final plan, not one email for every click.</p>
-        <ul className="mt-2 space-y-1">
-          <li>• Moved to another program the same day: one email, &ldquo;Your program on 4 Dec changed&rdquo;, showing the old one and the new one.</li>
-          <li>• Removed from a program: they are told they are no longer on it.</li>
-          <li>• Changed it and changed it back within 10 minutes: no email at all.</li>
-        </ul>
+    <div className="mx-4 my-3 rounded-[16px] bg-[#F6F3FF] border border-[#E6DFFF] overflow-hidden">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="team-wait-note"
+        className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#EFEAFF] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7D5CEF]/40">
+        <span className="w-8 h-8 rounded-full bg-white flex items-center justify-center flex-shrink-0 text-[#5B3FD0]"><Clock3 className="w-4 h-4" /></span>
+        <span className="flex-1 text-[13.5px] font-semibold text-[#17151F]">Why team emails wait 10 minutes</span>
+        <span className="text-[12.5px] font-semibold text-[#5B3FD0] hidden sm:inline">{open ? "Hide" : "Read"}</span>
+        <ChevronDown className={`w-4 h-4 text-[#5B3FD0] flex-shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      <div id="team-wait-note" className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+        <div className="overflow-hidden" inert={!open}>
+          <div className="px-4 pb-3.5 pl-[60px] text-[13px] leading-relaxed text-[#4A4658]">
+            <p>On a busy day you may move people between programs a few times. StuPanel waits until you stop changing the team for 10 minutes, then sends each person <b>one</b> email with their final plan, not one email for every click.</p>
+            <ul className="mt-2 space-y-1">
+              <li>• Moved to another program the same day: one email, &ldquo;Your program on 4 Dec changed&rdquo;, showing the old one and the new one.</li>
+              <li>• Removed from a program: they are told they are no longer on it.</li>
+              <li>• Changed it and changed it back within 10 minutes: no email at all.</li>
+            </ul>
+          </div>
+        </div>
       </div>
     </div>
   );

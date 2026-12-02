@@ -6,9 +6,8 @@ import {
   X, Loader2, Link2, Check, ExternalLink, Copy,
   CheckCircle2, UploadCloud, Trash2, Download, FileArchive,
   Plus, HardDrive, FolderOpen,
-  ChevronDown, ChevronUp, AlertTriangle, ChevronLeft, ChevronRight, Folder, Cloud, Lock, Send, Wallet, MessageCircle,
+  ChevronDown, ChevronUp, AlertTriangle, ChevronLeft, ChevronRight, Folder, Cloud, Lock, Send,
 } from "lucide-react";
-import Link from "next/link";
 import { formatCurrency, localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
@@ -632,9 +631,9 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                     </button>
                     <button type="button" onClick={() => setTab(storageOn ? "files" : "info")} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
                       <Tile icon={Cloud} color="violet" size={34} />
-                      <span className="block text-[14px] font-bold text-[#17151F] mt-2">StuPanel Storage</span>
+                      <span className="flex items-center gap-1.5 flex-wrap mt-2"><span className="text-[14px] font-bold text-[#17151F]">StuPanel Storage</span>{!storageOn && !storage?.ended && <span className="h-5 px-2 rounded-full bg-[#EFEAFE] text-[#5B3FD0] text-[11px] font-bold inline-flex items-center">Coming soon</span>}</span>
                       <span className={cn("block text-[12.5px] mt-0.5", storageOn && storage?.daysLeft != null && storage.daysLeft <= 7 ? "text-[#8A4F00] font-semibold" : "text-[#6B6680]")}>
-                        {storageOn ? (storage?.daysLeft != null && storage.daysLeft <= 7 ? (storage.daysLeft <= 1 ? "Last day today" : `Ends in ${storage.daysLeft} days`) : "Upload straight from here") : storage?.ended ? "Ended" : "Optional · paid add-on"}
+                        {storageOn ? (storage?.daysLeft != null && storage.daysLeft <= 7 ? (storage.daysLeft <= 1 ? "Last day today" : `Ends in ${storage.daysLeft} days`) : "Upload straight from here") : storage?.ended ? "Ended" : "Not available yet"}
                       </span>
                     </button>
                   </div>
@@ -653,30 +652,12 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
             {tab === "info" && (
               <div className="px-5 pb-5 space-y-5">
                 {storage?.ended && <StoragePlanCard s={storage} />}
-                <div className="rounded-[18px] bg-[#E3F4EC] px-4 py-3 flex gap-3">
-                  <Folder className="w-4 h-4 text-[#17694A] flex-shrink-0 mt-0.5" />
-                  <p className="text-[13px] leading-relaxed text-[#14523B]"><b>Google Drive is free and works for most studios.</b> Use this only if you do not want to use Drive.</p>
-                </div>
-                <div>
-                  <h3 className="text-[15px] font-extrabold text-[#17151F] px-1 mb-2">How it works</h3>
-                  <div className="bg-white rounded-[20px] divide-y divide-[#F0EDF6] shadow-[0_1px_2px_rgba(22,18,40,.06)]">
-                    {([
-                      [Wallet, "violet", "Choose a size and how long", "Pay the StuPanel team for a size (for example 50 GB) for one month or more. A month is 30 days."],
-                      [UploadCloud, "blue", "Upload up to your space", "When it is full, uploads stop. Delete old files to make room, or ask for more."],
-                      [Download, "green", "Clients download", "Fast, from a simple page. No Google account needed."],
-                      [Trash2, "orchid", "After your last paid day, files are deleted", "We email you 7 days, 3 days and 1 day before. Renew before then and everything stays. Google Drive files are never touched."],
-                    ] as const).map(([Icon, color, t, sub]) => (
-                      <div key={t} className="flex items-center gap-3 px-4 py-3">
-                        <Tile icon={Icon} color={color} size={38} />
-                        <div className="flex-1 min-w-0"><p className="text-[14.5px] font-semibold text-[#17151F]">{t}</p><p className="text-[12.5px] text-[#6B6680] leading-snug mt-0.5">{sub}</p></div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
-                  <p className="text-[14.5px] font-semibold text-[#17151F]">Want it for your studio?</p>
-                  <p className="text-[13px] text-[#6B6680] leading-relaxed mt-1">Message the StuPanel team and we will turn it on for you.</p>
-                  <Link href="/support" className="mt-3 h-11 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />Message StuPanel</Link>
+                <div className="bg-white rounded-[20px] p-5 text-center shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                  <div className="flex justify-center"><Tile icon={Cloud} color="violet" size={48} /></div>
+                  <span className="mt-3 h-6 px-2.5 rounded-full bg-[#EFEAFE] text-[#5B3FD0] text-[12px] font-bold inline-flex items-center">Coming soon</span>
+                  <p className="text-[16px] font-bold text-[#17151F] mt-2">StuPanel Storage is on its way</p>
+                  <p className="text-[13px] text-[#6B6680] leading-relaxed mt-1">Soon you will be able to keep delivery files with StuPanel and let clients download them without Google Drive. Until then, use Google Drive. It is free.</p>
+                  <button type="button" onClick={() => setTab("drive")} className="mt-4 w-full h-11 rounded-full bg-[#1F8A5B] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2"><UploadCloud className="w-4 h-4" />Upload to Google Drive</button>
                 </div>
               </div>
             )}

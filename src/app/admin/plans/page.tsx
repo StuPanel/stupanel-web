@@ -25,6 +25,8 @@ interface Plan {
   maxTeamMembers: number;
   maxBookingsPerMonth: number;
   maxEmailsPerMonth?: number;
+  /** Free Face Search credits each month (0 = none) */
+  faceCreditsMonthly?: number;
   /** Photos a studio may keep on its website (0 = no limit) */
   maxSitePhotos?: number;
   trialDays: number;
@@ -40,7 +42,7 @@ const emptyForm = {
   name: "", slug: "",
   priceMonthly: "", priceYearly: "",
   maxClients: "50", maxTeamMembers: "3",
-  maxBookingsPerMonth: "20", maxEmailsPerMonth: "0", maxSitePhotos: "300", trialDays: "14",
+  maxBookingsPerMonth: "20", maxEmailsPerMonth: "0", faceCreditsMonthly: "0", maxSitePhotos: "300", trialDays: "14",
   isActive: true, isPopular: false,
   tagline: "", description: "", sortOrder: "0",
 };
@@ -82,6 +84,7 @@ export default function AdminPlansPage() {
       maxTeamMembers: String(plan.maxTeamMembers),
       maxBookingsPerMonth: String(plan.maxBookingsPerMonth),
       maxEmailsPerMonth: String(plan.maxEmailsPerMonth ?? 0),
+      faceCreditsMonthly: String(plan.faceCreditsMonthly ?? 0),
       maxSitePhotos: String(plan.maxSitePhotos ?? 300),
       trialDays: String(plan.trialDays),
       isActive: plan.isActive,
@@ -104,6 +107,7 @@ export default function AdminPlansPage() {
       maxTeamMembers: parseInt(form.maxTeamMembers) || 3,
       maxBookingsPerMonth: parseInt(form.maxBookingsPerMonth) || 20,
       maxEmailsPerMonth: Math.max(0, parseInt(form.maxEmailsPerMonth) || 0),
+      faceCreditsMonthly: Math.max(0, parseInt(form.faceCreditsMonthly) || 0),
       maxSitePhotos: form.maxSitePhotos.trim() === "" ? 300 : Number(form.maxSitePhotos),
       trialDays: parseInt(form.trialDays) || 14,
       isActive: form.isActive,
@@ -206,6 +210,7 @@ export default function AdminPlansPage() {
                 <span>🙍 {plan.maxClients} clients</span>
                 <span>📅 {plan.maxBookingsPerMonth} bookings/mo</span>
                 <span>✉️ {plan.maxEmailsPerMonth ? `${plan.maxEmailsPerMonth.toLocaleString()} emails/mo` : "Unlimited emails"}</span>
+                {!!plan.faceCreditsMonthly && <span>🔎 {plan.faceCreditsMonthly.toLocaleString()} Face Search credits/mo</span>}
                 <span>🖼️ {plan.maxSitePhotos === 0 ? "No limit on website photos" : `${(plan.maxSitePhotos ?? 300).toLocaleString()} website photos`}</span>
                 <span>🎁 {plan.trialDays}d trial</span>
               </div>
@@ -281,6 +286,12 @@ export default function AdminPlansPage() {
                 <label className="text-xs text-slate-400">Emails / Month (0 = no limit)</label>
                 <Input type="number" min={0} value={form.maxEmailsPerMonth} onChange={e => setForm(p => ({ ...p, maxEmailsPerMonth: e.target.value }))}
                   className="bg-slate-800 border-slate-700 text-white h-9" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400">Free Face Search credits / Month (0 = none)</label>
+                <Input type="number" min={0} value={form.faceCreditsMonthly} onChange={e => setForm(p => ({ ...p, faceCreditsMonthly: e.target.value }))}
+                  className="bg-slate-800 border-slate-700 text-white h-9" />
+                <p className="text-[11px] text-slate-500">What is left ends with the month. Bought credits stay.</p>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-400">Website photos (0 = no limit)</label>

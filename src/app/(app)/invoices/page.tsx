@@ -81,11 +81,11 @@ interface ServiceCatalogItem {
 }
 /** Status everyone sees — worked out by the API from payments and the due date. */
 const STATE: Record<string, { label: string; bg: string; text: string }> = {
-  unpaid: { label: "Unpaid", bg: "#FBF2FA", text: "var(--tx-9E3A8C, #9E3A8C)" },
-  partly_paid: { label: "Partly paid", bg: "#FBF2FA", text: "#823072" },
+  unpaid: { label: "Unpaid", bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" },
+  partly_paid: { label: "Partly paid", bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-823072, #823072)" },
   paid: { label: "Paid", bg: "#E9F5EF", text: "#1F8A5B" },
   overdue: { label: "Overdue", bg: "#FDECEF", text: "#C2304F" },
-  cancelled: { label: "Cancelled", bg: "var(--tx-EEEDF2, #EEEDF2)", text: "#6B6680" },
+  cancelled: { label: "Cancelled", bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-6B6680, #6B6680)" },
 };
 
 interface Invoice {
@@ -764,7 +764,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
   const canPay = balance > 0 && inv.status !== "void" && !isQuote && (inv.booking || ["sent","viewed","partially_paid","overdue"].includes(inv.status));
   const copy = (msg: string) => { navigator.clipboard.writeText(url); setToast({ msg, type: "success" }); };
   const timeline = [
-    { label: "Issued", date: inv.issueDate, dot: "#8A8599" },
+    { label: "Issued", date: inv.issueDate, dot: "var(--tx-8A8599, #8A8599)" },
     { label: "Pay by", date: inv.dueDate, dot: "#D88A12" },
     { label: "Sent", date: inv.sentAt, dot: "#2F6FB3" },
     { label: "Viewed", date: inv.viewedAt, dot: "var(--tx-7D5CEF, #7D5CEF)" },
@@ -922,8 +922,8 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
 // ─── Invoice row (Apple style) ───────────────────────────────────────────────
 const STATUS_HEX: Record<string, { bg: string; text: string }> = {
   draft: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-4A4658, #4A4658)" }, sent: { bg: "#E6F0FB", text: "#1F5C99" }, viewed: { bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" },
-  paid: { bg: "#E9F5EF", text: "#1F8A5B" }, partially_paid: { bg: "#FBF2FA", text: "var(--tx-9E3A8C, #9E3A8C)" },
-  overdue: { bg: "#FDECEF", text: "#C2304F" }, void: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "#6B6680" },
+  paid: { bg: "#E9F5EF", text: "#1F8A5B" }, partially_paid: { bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" },
+  overdue: { bg: "#FDECEF", text: "#C2304F" }, void: { bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-6B6680, #6B6680)" },
 };
 function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void }) {
   const quote = inv.docType === "quotation";

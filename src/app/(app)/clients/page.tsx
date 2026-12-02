@@ -156,7 +156,7 @@ export default function ClientsPage() {
       </PageHeader>
 
       <Chips label="Filter clients" value={vipOnly ? "vip" : "all"} onChange={v => setVipOnly(v === "vip")}
-        options={[{ value: "all", label: "All clients" }, { value: "vip", label: "VIP", dot: "#9E3A8C", count: vipCount }]} />
+        options={[{ value: "all", label: "All clients" }, { value: "vip", label: "VIP", dot: "var(--tx-9E3A8C, #9E3A8C)", count: vipCount }]} />
 
       {loading ? (
         <RowsSkeleton n={6} />

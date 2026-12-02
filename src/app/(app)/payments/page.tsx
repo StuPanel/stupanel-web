@@ -69,11 +69,11 @@ const METHOD_CONFIG: Record<PaymentMethod, { label: string; icon: React.ElementT
 };
 
 const STATUS_CONFIG: Record<PaymentStatus, { label: string; bg: string; text: string }> = {
-  pending:            { label: "Pending",        bg: "#FBF2FA", text: "#9E3A8C" },
+  pending:            { label: "Pending",        bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" },
   completed:          { label: "Received",       bg: "#E9F5EF", text: "#1F8A5B" },
   failed:             { label: "Failed",         bg: "#FDECEF", text: "#C2304F" },
-  refunded:           { label: "Refunded",       bg: "#EEEDF2", text: "#4A4658" },
-  partially_refunded: { label: "Part. refunded", bg: "#FBF2FA", text: "#9E3A8C" },
+  refunded:           { label: "Refunded",       bg: "var(--tx-EEEDF2, #EEEDF2)", text: "var(--tx-4A4658, #4A4658)" },
+  partially_refunded: { label: "Part. refunded", bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" },
 };
 
 const PAYMENT_TYPES = [

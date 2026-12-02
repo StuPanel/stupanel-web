@@ -44,7 +44,7 @@ export default function PublicReceiptPage({ params }: { params: Promise<{ token:
   const design = withDefaults(raw.design);
   const share = `Money receipt ${data.number} from ${data.studio.name} — received ${Number(raw.amount).toLocaleString("en-IN")} ${data.currency}`;
   return (
-    <DocViewer data={data} design={design} fileName={`Receipt-${data.number}`} shareText={share}
+    <DocViewer data={data} design={design} fileName={`Receipt-${data.number}`} shareText={share} noBrand={!!raw.noBrand}
       extra={raw.invoice?.publicToken && (
         <a href={`/inv/${raw.invoice.publicToken}`} className="flex items-center justify-center gap-2 h-11 rounded-full bg-white text-sm font-semibold text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.06)]">
           <FileText className="w-4 h-4" />See the full invoice {raw.invoice.number}

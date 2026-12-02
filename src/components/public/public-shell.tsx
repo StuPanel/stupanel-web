@@ -10,8 +10,15 @@ import { cn } from "@/lib/utils";
 import { StudioLogo } from "@/components/studio-logo";
 import { CARD_SHADOW } from "@/components/ui/apple";
 
+/** The quiet StuPanel line under a client page. Left out when the studio's plan says so. */
+export function SentWith({ off }: { off?: boolean }) {
+  if (off) return null;
+  return <>Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></>;
+}
+
 export function PublicShell({ studio, sub, right, children, width = "max-w-[880px]", footer, className }: {
-  studio?: { name?: string | null; logoUrl?: string | null } | null;
+  /** noBrand: the studio's plan takes the "Sent with StuPanel" line off */
+  studio?: { name?: string | null; logoUrl?: string | null; noBrand?: boolean } | null;
   /** Small line under the studio name, e.g. "Client portal" */
   sub?: string;
   /** Buttons on the right of the top bar */
@@ -37,9 +44,11 @@ export function PublicShell({ studio, sub, right, children, width = "max-w-[880p
         </header>
       )}
       <main className={cn("flex-1 w-full mx-auto px-3 sm:px-4 py-5 sm:py-8", width, className)}>{children}</main>
-      <footer className="pb-7 pt-2 text-center text-[12px] text-[#8A8599] print:hidden">
-        {footer ?? <>Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></>}
-      </footer>
+      {(footer || !studio?.noBrand) && (
+        <footer className="pb-7 pt-2 text-center text-[12px] text-[#8A8599] print:hidden">
+          {footer ?? <SentWith />}
+        </footer>
+      )}
     </div>
   );
 }

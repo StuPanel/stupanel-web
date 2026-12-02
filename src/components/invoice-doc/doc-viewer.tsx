@@ -11,11 +11,13 @@ import { PAPER, type InvoiceDesign } from "./design";
 import { InvoiceDocument, type DocData } from "./invoice-document";
 import { DesignFonts, ScaledBox } from "./scaled";
 
-export function DocViewer({ data, design, fileName, shareText, extra, doc, top }: {
+export function DocViewer({ data, design, fileName, shareText, extra, doc, top, noBrand }: {
   data?: DocData; design: InvoiceDesign; fileName: string; shareText?: string; extra?: React.ReactNode;
   /** Draw something other than an invoice (e.g. a statement) on the same page size. */
   doc?: React.ReactNode;
   top?: React.ReactNode;
+  /** The studio's plan takes the "Sent with StuPanel" line off */
+  noBrand?: boolean;
 }) {
   const page = doc ?? (data ? <InvoiceDocument data={data} design={design} /> : null);
   const printRef = useRef<HTMLDivElement>(null);
@@ -80,7 +82,7 @@ export function DocViewer({ data, design, fileName, shareText, extra, doc, top }
           {top}
           <div className="rounded-[6px] overflow-hidden shadow-[0_1px_2px_rgba(22,18,40,.06),0_24px_60px_-24px_rgba(40,28,96,.35)]"><ScaledBox width={paper.w}>{page}</ScaledBox></div>
           {extra && <div className="mt-6">{extra}</div>}
-          <p className="text-center text-[12px] text-[#8A8599] mt-8">Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></p>
+          {!noBrand && <p className="text-center text-[12px] text-[#8A8599] mt-8">Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></p>}
         </div>
       </div>
 

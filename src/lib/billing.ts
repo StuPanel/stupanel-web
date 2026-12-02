@@ -12,6 +12,7 @@ export interface Plan {
   id: string; name: string; slug: string; description: string | null; tagline: string | null; isPopular: boolean;
   priceMonthly: number; priceYearly: number; currency: string;
   maxClients: number; maxTeamMembers: number; maxBookingsPerMonth: number;
+  maxEmailsPerMonth?: number; maxSitePhotos?: number; faceCreditsMonthly?: number;
   features?: { featureKey: string; featureLabel: string; featureValue: string | null }[];
 }
 export interface Account { method: Method; number: string }

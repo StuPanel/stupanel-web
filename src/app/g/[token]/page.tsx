@@ -50,7 +50,7 @@ export default function FamilyGalleryPage({ params }: { params: Promise<{ token:
 
   return (
     <PublicShell studio={g.studio} sub="Photos to view" width="max-w-[1280px]"
-      footer={<>Shared by {g.studio.name} · <span className="font-semibold text-[#4A4658]">StuPanel</span></>}>
+      footer={<>Shared by {g.studio.name}{!g.studio.noBrand && <> · <span className="font-semibold text-[#4A4658]">StuPanel</span></>}</>}>
       <section className="mb-5">
         <h1 className="text-[26px] sm:text-[32px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">{g.event.name || g.title}</h1>
         <p className="mt-1 text-[13.5px] text-[#6B6680]">{[date, `${g.photos.length} photos`].filter(Boolean).join(" · ")}</p>

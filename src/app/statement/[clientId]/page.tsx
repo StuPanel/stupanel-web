@@ -37,7 +37,7 @@ export default function StatementPage({ params }: { params: Promise<{ clientId: 
   const inp = "h-10 px-3 rounded-full bg-white/85 border border-white text-sm text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.06)]";
 
   return (
-    <DocViewer design={design} fileName={`Statement-${name.replace(/\s+/g, "-")}`}
+    <DocViewer design={design} fileName={`Statement-${name.replace(/\s+/g, "-")}`} noBrand={!!raw.noBrand}
       doc={<StatementDocument data={data} design={design} />}
       top={
         <div className="flex flex-wrap items-center gap-2 justify-center mb-5">

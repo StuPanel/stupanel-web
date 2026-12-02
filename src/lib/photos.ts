@@ -221,7 +221,7 @@ export const folderName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replac
 /** The family's view-only page. */
 export type SharedGallery = {
   id: string; title: string;
-  studio: { name: string; logoUrl: string | null; phone: string | null };
+  studio: { name: string; logoUrl: string | null; phone: string | null; noBrand?: boolean };
   client: string;
   event: { name: string | null; date: string | null };
   albums: { id: string; name: string }[];

@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BarChart3, BellRing, CalendarDays, MessageCircle, Phone, Plus, Sparkles, Target, Trophy, Wallet } from "lucide-react";
+import { BarChart3, BellRing, CalendarDays, CalendarX2, Camera, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, Plus, Sparkles, Target, Trophy, Undo2, UserRound, Wallet } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -11,7 +11,7 @@ import { CLIENT_SOURCES } from "@/components/client-form-fields";
 import { waLink } from "@/lib/portal-session";
 import { LeadDrawer } from "./_components/lead-drawer";
 import {
-  LOST_REASONS, STAGES, ago, cameAgo, followUpInfo, lostLabel, money, shortDay, stageOf,
+  LOST_REASONS, STAGES, ago, cameAgo, followUpInfo, lostLabel, money, shortDay, stageOf, todayStr,
   type Lead, type LeadStage, type LeadStats,
 } from "./_components/lead-kit";
 import { fmtMoney, fmtMoneyShort } from "@/lib/format";
@@ -33,6 +33,8 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
   const fu = lead.stage !== "booked" && lead.stage !== "lost" ? followUpInfo(lead.followUpAt) : null;
   const wa = waLink(lead.phone, `Hi ${lead.name.split(" ")[0]}, `);
   const value = money(lead.booking?.grandTotal ?? lead.quote?.grandTotal ?? lead.budget);
+  const open = lead.stage !== "booked" && lead.stage !== "lost";
+  const passed = open && dates.length > 0 && dates[dates.length - 1] < todayStr();
   return (
     <div role="button" tabIndex={0} draggable onDragStart={onDragStart} onClick={onOpen}
       onKeyDown={e => { if (e.key === "Enter") onOpen(); }}
@@ -50,10 +52,16 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
           {lead.eventType && <span className="truncate">{dates.length > 0 ? "· " : ""}{lead.eventType}</span>}
         </p>
       )}
-      {lead.client && <p className="mt-1 text-[12px] text-[#1F5C99] font-semibold truncate">Already your client</p>}
       {lead.stage === "lost" && <p className="mt-1 text-[12px] text-[#6B6680]">{lostLabel(lead.lostReason)}</p>}
-      {lead.stage === "booked" && lead.booking && <p className="mt-1 text-[12px] text-[#1F8A5B] font-semibold truncate">✓ {lead.booking.eventName || lead.booking.bookingNumber}</p>}
-      {lead.stage !== "booked" && lead.quote && <p className="mt-1 text-[12px] text-[#9E3A8C] font-semibold">Quote {lead.quote.quoteNumber} · {lead.quote.status}</p>}
+      {passed && <p className="mt-1 text-[12px] text-[#C2304F] font-semibold inline-flex items-center gap-1"><CalendarX2 className="w-3.5 h-3.5" />Event date has passed</p>}
+      {/* Where it stands: client → quote → program */}
+      {(lead.client || lead.quote || lead.booking) && (
+        <div className="mt-2 flex items-center gap-1 text-[11.5px] font-semibold min-w-0">
+          {lead.client && <span className="h-6 px-2 rounded-full bg-[#E3EEF9] text-[#1F5C99] inline-flex items-center gap-1 flex-shrink-0"><UserRound className="w-3 h-3" />Client</span>}
+          {lead.quote && !lead.booking && <span className="h-6 px-2 rounded-full bg-[#F7E6F3] text-[#9E3A8C] inline-flex items-center gap-1 min-w-0"><FileText className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.quote.quoteNumber} · {lead.quote.status}</span></span>}
+          {lead.booking && <span className="h-6 px-2 rounded-full bg-[#E2F4EA] text-[#1F8A5B] inline-flex items-center gap-1 min-w-0"><Camera className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.booking.eventName || lead.booking.bookingNumber}</span></span>}
+        </div>
+      )}
       <div className="mt-2.5 flex items-center gap-1.5">
         {fu && <span className={cn("h-6 px-2 rounded-full text-[11px] font-bold inline-flex items-center gap-1", FU_TONE[fu.tone])}>
           {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3" />}{fu.text}
@@ -73,6 +81,25 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
         ? <p className="mt-2 text-[11px] text-[#A29DB3]">Last talked {ago(lead.lastContactAt)}</p>
         : <p className={cn("mt-2 text-[11px]", fresh ? "text-[#C2304F] font-semibold" : "text-[#A29DB3]")}>Came {cameAgo(lead.createdAt, now)}</p>}
     </div>
+  );
+}
+
+/** How many cards a column shows before the rest go into a pile. */
+const PILE = 6;
+
+/** The rest of a long column, tucked under like a stack of cards. One tap opens them. */
+function Pile({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label={`Show ${count} more leads`} className="group relative block w-full pt-0 pb-3 outline-none">
+      <span aria-hidden className="absolute inset-x-5 bottom-0 h-6 rounded-[14px] bg-white/70 shadow-[0_1px_3px_rgba(23,21,31,0.10)]" />
+      <span aria-hidden className="absolute inset-x-2.5 bottom-1.5 h-8 rounded-[15px] bg-white/90 shadow-[0_1px_3px_rgba(23,21,31,0.10)]" />
+      <span className={cn("relative h-11 rounded-[16px] bg-white px-3.5 flex items-center gap-2 text-[13px] font-bold text-[#17151F] group-hover:-translate-y-px transition-transform group-focus-visible:ring-2 group-focus-visible:ring-[#7D5CEF]", CARD_SHADOW)}>
+        <span className="h-6 min-w-6 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[12px] inline-flex items-center justify-center">+{count}</span>
+        more
+        <span className="flex-1" />
+        <span className="text-[12px] font-semibold text-[#6B6680] inline-flex items-center gap-0.5">Show all<ChevronDown className="w-3.5 h-3.5" /></span>
+      </span>
+    </button>
   );
 }
 
@@ -140,22 +167,32 @@ function LeadsBoard() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<{ stage: LeadStage; index: number } | null>(null);
   const [lostAsk, setLostAsk] = useState<{ id: string; index: number } | null>(null);
+  /** Dropped on Booked without a program: book it now, or only mark it. */
+  const [bookAsk, setBookAsk] = useState<{ id: string; index: number } | null>(null);
+  /** The last move, for a few seconds: one tap puts it back. */
+  const [undo, setUndo] = useState<{ id: string; text: string } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Long columns show the first few cards; the rest wait in a pile. */
+  const [openCols, setOpenCols] = useState<Set<LeadStage>>(new Set());
+  /** Booked / Lost older than 30 days stay off the board until asked for. */
+  const [older, setOlder] = useState(false);
+  const [hidden, setHidden] = useState<{ booked: number; lost: number }>({ booked: 0, lost: 0 });
   const colRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   /** Leads that came since the studio last opened this page: marked "New" for this visit. */
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
     try {
-      const r = await apiFetch(`${API}/leads`);
+      const r = await apiFetch(`${API}/leads${older ? "?older=1" : ""}`);
       if (r.ok) {
         const d = await r.json();
         const list = (d.leads ?? []) as Lead[];
-        setLeads(list); setStats(d.stats ?? null);
+        setLeads(list); setStats(d.stats ?? null); setHidden(d.hidden ?? { booked: 0, lost: 0 });
         const unseen = list.filter(l => !l.seenAt).map(l => l.id);
         if (unseen.length) { setFresh(f => new Set([...f, ...unseen])); markLeadsSeen(); }
       }
     } catch { /* keep what we have */ } finally { setLoading(false); }
-  }, []);
+  }, [older]);
   // "Came … ago": every second while a lead is under a minute old, else every half minute. New leads come in by themselves.
   const [now, setNow] = useState(() => Date.now());
   const youngest = leads.reduce((m, l) => Math.max(m, new Date(l.createdAt).getTime()), 0);
@@ -207,10 +244,14 @@ function LeadsBoard() {
     if (first) setMobileStage(first.key);
   }, [leads.length, byStage]);
 
-  async function move(id: string, stage: LeadStage, index: number, lostReason?: string) {
+  async function move(id: string, stage: LeadStage, index: number, lostReason?: string, sure = false) {
     const lead = leads.find(l => l.id === id);
     if (!lead) return;
-    if (stage === "lost" && lead.stage !== "lost" && !lostReason) { setLostAsk({ id, index }); return; }
+    const changes = stage !== lead.stage;
+    // A lead with a program stays in Booked: the program decides, not a slip of the hand.
+    if (changes && lead.booking) { notify(`${lead.name} has a program. Cancel the program to open the lead again.`, { error: true }); return; }
+    if (stage === "lost" && changes && !lostReason) { setLostAsk({ id, index }); return; }
+    if (stage === "booked" && changes && !sure) { setBookAsk({ id, index }); return; }
     // Optimistic: place it, then save
     setLeads(prev => {
       const rest = prev.filter(l => l.id !== id);
@@ -224,8 +265,24 @@ function LeadsBoard() {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stage, position: index, ...(lostReason ? { lostReason } : {}) }),
     }).catch(() => null);
-    if (!r?.ok) notify("Couldn't move it — try again", { error: true });
-    else if (stage !== lead.stage) notify(`${lead.name} → ${stageOf(stage).label}`);
+    if (!r?.ok) {
+      const d = await r?.json().catch(() => null);
+      notify((typeof d?.message === "string" && d.message) || "Couldn't move it — try again", { error: true });
+    } else if (changes) {
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+      setUndo({ id, text: `${lead.name} moved to ${stageOf(stage).label}` });
+      undoTimer.current = setTimeout(() => setUndo(null), 10_000);
+    }
+    load();
+  }
+
+  async function undoMove() {
+    const u = undo;
+    if (!u) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo(null);
+    const r = await apiFetch(`${API}/leads/${u.id}/undo`, { method: "POST" }).catch(() => null);
+    notify(r?.ok ? "Put back where it was" : "Couldn't undo — move it back by hand", r?.ok ? undefined : { error: true });
     load();
   }
 
@@ -238,6 +295,7 @@ function LeadsBoard() {
   }
 
   const openNew = () => setDrawer({ open: true, lead: null });
+  const mobilePiled = !openCols.has(mobileStage) && !search.trim() && byStage[mobileStage].length > PILE + 1;
   const st = stats;
 
   return (
@@ -303,9 +361,15 @@ function LeadsBoard() {
             {stats?.perStage[mobileStage]?.value ? <p className="px-1 mb-2 text-[12.5px] text-[#6B6680]">{fmtMoney(stats.perStage[mobileStage].value)} in {stageOf(mobileStage).label.toLowerCase()}</p> : null}
             <div className="space-y-2.5">
               {byStage[mobileStage].length === 0 && <p className="text-center text-[13px] text-[#A29DB3] py-10">Nothing here.</p>}
-              {byStage[mobileStage].map(l => (
+              {(mobilePiled ? byStage[mobileStage].slice(0, PILE) : byStage[mobileStage]).map(l => (
                 <LeadCard key={l.id} lead={l} fresh={fresh.has(l.id)} now={now} dragging={false} onDragStart={e => e.preventDefault()} onOpen={() => setDrawer({ open: true, lead: l })} />
               ))}
+              {mobilePiled && <Pile count={byStage[mobileStage].length - PILE} onOpen={() => setOpenCols(c => new Set(c).add(mobileStage))} />}
+              {((mobileStage === "booked" && hidden.booked > 0) || (mobileStage === "lost" && hidden.lost > 0) || (older && (mobileStage === "booked" || mobileStage === "lost"))) && (
+                <button type="button" onClick={() => setOlder(o => !o)} className="w-full h-10 rounded-[14px] bg-white text-[13px] font-semibold text-[#6B6680]">
+                  {older ? "Hide older than 30 days" : `Show ${mobileStage === "booked" ? hidden.booked : hidden.lost} older`}
+                </button>
+              )}
             </div>
           </div>
 
@@ -315,11 +379,19 @@ function LeadsBoard() {
               const list = byStage[s.key];
               const value = list.reduce((n, l) => n + money(l.booking?.grandTotal ?? l.quote?.grandTotal ?? l.budget), 0);
               const isOver = over?.stage === s.key;
+              const piled = !openCols.has(s.key) && !search.trim() && list.length > PILE + 1;
+              const cards = piled ? list.slice(0, PILE) : list;
+              const gone = s.key === "booked" ? hidden.booked : s.key === "lost" ? hidden.lost : 0;
               return (
                 <div key={s.key} className={cn("w-[272px] flex-shrink-0 rounded-[20px] p-2 transition-colors", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
                   onDragOver={e => { if (!dragId) return; e.preventDefault(); const index = dropIndex(s.key, e.clientY); if (over?.stage !== s.key || over.index !== index) setOver({ stage: s.key, index }); }}
                   onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
-                  onDrop={e => { e.preventDefault(); const id = dragId; const index = dropIndex(s.key, e.clientY); setDragId(null); setOver(null); if (id) move(id, s.key, index); }}>
+                  onDrop={e => {
+                    e.preventDefault(); const id = dragId; let index = dropIndex(s.key, e.clientY); setDragId(null); setOver(null);
+                    // Dropped under the last card of a piled column: goes on top, so it doesn't vanish into the pile.
+                    if (piled && index >= cards.filter(l => l.id !== id).length) index = 0;
+                    if (id) move(id, s.key, index);
+                  }}>
                   <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5">
                     <span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />
                     <p className="text-[13.5px] font-bold text-[#17151F]">{s.label}</p>
@@ -328,7 +400,7 @@ function LeadsBoard() {
                     {value > 0 && <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{fmtMoneyShort(value)}</span>}
                   </div>
                   <div ref={el => { colRefs.current[s.key] = el; }} className="space-y-2 min-h-[80px]">
-                    {list.map((l, i) => (
+                    {cards.map((l, i) => (
                       <div key={l.id}>
                         {isOver && over!.index === i && dragId !== l.id && <div className="h-1 rounded-full bg-[#7D5CEF] mb-2" />}
                         <LeadCard lead={l} fresh={fresh.has(l.id)} now={now} dragging={dragId === l.id}
@@ -336,7 +408,18 @@ function LeadsBoard() {
                           onOpen={() => setDrawer({ open: true, lead: l })} />
                       </div>
                     ))}
-                    {isOver && over!.index >= list.filter(l => l.id !== dragId).length && <div className="h-1 rounded-full bg-[#7D5CEF]" />}
+                    {isOver && over!.index >= cards.filter(l => l.id !== dragId).length && <div className="h-1 rounded-full bg-[#7D5CEF]" />}
+                    {piled && <Pile count={list.length - PILE} onOpen={() => setOpenCols(c => new Set(c).add(s.key))} />}
+                    {!piled && openCols.has(s.key) && list.length > PILE + 1 && (
+                      <button type="button" onClick={() => setOpenCols(c => { const n = new Set(c); n.delete(s.key); return n; })}
+                        className="w-full h-9 rounded-[14px] text-[12.5px] font-semibold text-[#6B6680] hover:bg-white/70 inline-flex items-center justify-center gap-1"><ChevronUp className="w-3.5 h-3.5" />Show fewer</button>
+                    )}
+                    {(gone > 0 || (older && (s.key === "booked" || s.key === "lost"))) && (
+                      <button type="button" onClick={() => setOlder(o => !o)}
+                        className="w-full h-9 rounded-[14px] text-[12.5px] font-semibold text-[#6B6680] hover:bg-white/70">
+                        {older ? "Hide older than 30 days" : `Show ${gone} older`}
+                      </button>
+                    )}
                     {s.key === "new" && (
                       <button type="button" onClick={openNew}
                         className="w-full h-10 rounded-[14px] border-2 border-dashed border-[#D9D3EA] text-[13px] font-semibold text-[#6B6680] hover:border-[#7D5CEF] hover:text-[#5B3FD0] inline-flex items-center justify-center gap-1.5">
@@ -368,6 +451,35 @@ function LeadsBoard() {
             <button type="button" onClick={() => setLostAsk(null)} className="mt-3 w-full h-10 text-[13px] font-semibold text-[#6B6680]">Cancel</button>
           </div>
         </>
+      )}
+
+      {bookAsk && (() => {
+        const lead = leads.find(l => l.id === bookAsk.id);
+        if (!lead) return null;
+        return (
+          <>
+            <div className="fixed inset-0 z-[60] bg-black/25" onClick={() => setBookAsk(null)} />
+            <div role="dialog" aria-modal="true" aria-label="Book this lead?"
+              className="fixed z-[70] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-32px)] max-w-sm bg-white rounded-[22px] p-5 shadow-2xl">
+              <p className="text-[17px] font-bold text-[#17151F]">{lead.name} said yes?</p>
+              <p className="text-[13px] text-[#6B6680] mt-0.5 mb-4">Book the program and this lead moves to Booked by itself, with the real amount.</p>
+              <div className="grid gap-2">
+                <button type="button" onClick={() => { setBookAsk(null); setDrawer({ open: true, lead }); }}
+                  className="h-11 rounded-[14px] bg-[#1F8A5B] hover:bg-[#19744C] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2"><Camera className="w-4 h-4" />Open the lead to book the program</button>
+                <button type="button" onClick={() => { const a = bookAsk; setBookAsk(null); move(a.id, "booked", a.index, undefined, true); }}
+                  className="h-11 rounded-[14px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[14px] font-semibold text-[#17151F]">Only mark as booked</button>
+              </div>
+              <button type="button" onClick={() => setBookAsk(null)} className="mt-3 w-full h-10 text-[13px] font-semibold text-[#6B6680]">Cancel</button>
+            </div>
+          </>
+        );
+      })()}
+
+      {undo && (
+        <div role="status" className="fixed z-[55] left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+88px)] lg:bottom-8 max-w-[calc(100%-32px)] h-12 pl-4 pr-1.5 rounded-full bg-[#17151F] text-white shadow-2xl flex items-center gap-3">
+          <span className="text-[13.5px] font-semibold truncate">{undo.text}</span>
+          <button type="button" onClick={undoMove} className="h-9 px-3.5 rounded-full bg-white text-[#17151F] text-[13px] font-bold inline-flex items-center gap-1.5 flex-shrink-0"><Undo2 className="w-4 h-4" />Undo</button>
+        </div>
       )}
 
       <LeadDrawer open={drawer.open} lead={drawer.lead} workTypes={workTypes}

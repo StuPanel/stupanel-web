@@ -13,6 +13,7 @@ import { PhotoViewer } from "@/components/photo-viewer";
 import { faceFileUrl, facePhotoUrl, faceSaveUrl, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
+import { useStudioLook } from "@/lib/use-studio-look";
 import "./guest.css";
 
 type Ask = "hide" | "optional" | "required";
@@ -21,7 +22,7 @@ type Rules = { name: Ask; phone: Ask; email: Ask; oneOf: boolean };
 type DownloadSize = "original" | "medium" | "small";
 type BookWhen = "end" | "results" | "downloaded" | "afterFollow";
 type FollowWhen = "off" | "before" | "results" | "open" | "download" | "downloaded";
-type Open = { /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
+type Open = { /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
 type Result = { key: string; registered: boolean; /** This guest is never asked who they are */ noDetails?: boolean; /** false = came by the all-photos link and took no selfie */ selfie?: boolean; /** Set when the gallery has a watermark: its version, part of every photo link */ watermark?: string | null; /** Photos are held back until the guest gives their details */ needsRegister?: boolean; /** The photos are not out yet: the guest is on the list and will be told */ waiting?: boolean; count?: number; photos: FacePhoto[]; /** Near misses: "these might be you too" (the guest says yes) */ maybe?: FacePhoto[]; /** How many photos were looked through */ searched?: number; more: FacePhoto[]; moreKind: "all" | "highlights"; downloads: boolean; /** Many at once: Download all and Choose */ downloadAll?: boolean };
 type List = "mine" | "more" | "maybe";
 /** Near misses the guest said "Yes, it's me" to, on this phone. */
@@ -82,7 +83,7 @@ function PreviewHost() {
     window.parent.postMessage({ type: "sp-face-preview-ready" }, window.location.origin);
     return () => window.removeEventListener("message", on);
   }, []);
-  if (!d) return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "#7D5CEF" }} /><i style={{ background: "#7D5CEF" }} /><i style={{ background: "#7D5CEF" }} /></span></div></Shell>;
+  if (!d) return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /></span></div></Shell>;
   const g = d.open;
   const n = d.photos.length;
   const early = g.status === "draft";
@@ -93,7 +94,7 @@ function PreviewHost() {
     <Shell>
       {d.screen === "land" && <Landing g={g} base="" note="" onStart={() => undefined} onCode={() => undefined} />}
       {d.screen === "register" && (noForm
-        ? <div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 22, fontWeight: 800 }}>{T("No details are asked")}</h1><p style={{ color: "#4A4658", fontSize: 15 }}>{T("Guests go straight to their photos after the selfie.")}</p></div>
+        ? <div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 22, fontWeight: 800 }}>{T("No details are asked")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 15 }}>{T("Guests go straight to their photos after the selfie.")}</p></div>
         : <Register key={JSON.stringify(rules) + g.register} base="" dry res={res} rules={rules} studio={g.studio.name} selfie="" must={g.register === "required" || early} onDone={() => undefined} onSkip={() => undefined} />)}
       {d.screen === "wait" && <Waiting studio={g.studio.name} title={g.title} selfie="" sentTo={rules.email !== "hide" ? { email: "name@example.com" } : { phone: "01XXXXXXXXX" }} onRetake={() => undefined} />}
       {(d.screen === "results" || d.screen === "follow") && <div inert style={{ display: "contents" }}><Results g={g} res={{ ...res, waiting: false, needsRegister: false }} selfie="" base="" onOpen={() => undefined} onRetake={() => undefined} /></div>}
@@ -114,6 +115,7 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   const base = `${API}/public/face/${encodeURIComponent(token)}`;
   const store = `sp-face:${token}`;
   const [g, setG] = useState<Open | null>(null);
+  useStudioLook(g ? g.backdrop ?? null : undefined);
   const [step, setStep] = useState<Step>("load");
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
@@ -356,8 +358,8 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, nPhotos]);
 
-  if (step === "bad") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Photos not found")}</h1><p style={{ color: "#4A4658", fontSize: 16 }}>{err}</p></div></Shell>;
-  if (step === "load" || !g) return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "#7D5CEF" }} /><i style={{ background: "#7D5CEF" }} /><i style={{ background: "#7D5CEF" }} /></span></div></Shell>;
+  if (step === "bad") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Photos not found")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 16 }}>{err}</p></div></Shell>;
+  if (step === "load" || !g) return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /></span></div></Shell>;
 
   const all = g.link === "full";
   const start = () => {
@@ -410,7 +412,7 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
                     if (gates()) { e.preventDefault(); const url = faceSaveUrl(p); moment("download", () => { counted(base, res.key, 1); window.open(url, "_blank", "noopener"); }); return; }
                     counted(base, res.key, 1); setTimeout(() => moment("downloaded"), 1200);
                   }}
-                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, background: "#7D5CEF", color: "#fff", fontWeight: 700, fontSize: 16, textDecoration: "none" }}>
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontWeight: 700, fontSize: 16, textDecoration: "none" }}>
                   <Ic d={DL} />{T("Download")}
                 </a>}
                 {g.shareButton !== false && <ShareButton photo={p} caption={captionFor(g)} />}
@@ -425,7 +427,8 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="gf-page"><div className="gf gf-live"><div className="gf-scene" aria-hidden="true" />{children}</div></div>;
+  // The hidden mark turns the studio theme's colours on for this page (see postcss-sp-theme.cjs).
+  return <div className="gf-page"><span className="sp-shell hidden" aria-hidden="true" /><div className="gf gf-live"><div className="gf-scene" aria-hidden="true" />{children}</div></div>;
 }
 
 async function thumbOfSelfie(dataUrl: string) {
@@ -482,7 +485,7 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
     : g.status === "closed" ? T("Please ask {studio} if you still need your photos.", { studio: g.studio.name }) : T("{studio} is still adding the photos. Please scan again a little later.", { studio: g.studio.name });
   return (
     <div className="gf-step">
-      <div style={{ position: "relative", flex: "1 1 54%", minHeight: 300, overflow: "hidden", borderRadius: "0 0 40px 40px", background: "#2A2140" }}>
+      <div style={{ position: "relative", flex: "1 1 54%", minHeight: 300, overflow: "hidden", borderRadius: "0 0 40px 40px", background: "var(--tx-2A2140, #2A2140)" }}>
         {g.cover && (
           <div style={{ position: "absolute", inset: 0, ...coverZoom(g.coverFocus) }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -494,7 +497,7 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
           {g.studio.logoUrl
             // eslint-disable-next-line @next/next/no-img-element
             ? <StudioLogo url={g.studio.logoUrl} name={g.studio.name} size={34} tone="onDark" />
-            : <span style={{ width: 34, height: 34, borderRadius: 12, background: "#17151F", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>{initials(g.studio.name)}</span>}
+            : <span style={{ width: 34, height: 34, borderRadius: 12, background: "var(--tx-17151F, #17151F)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>{initials(g.studio.name)}</span>}
           <span style={{ fontWeight: 700, fontSize: 14 }}>{g.studio.name}</span>
         </div>
         <div style={{ position: "absolute", left: 22, right: 22, bottom: 26, color: "#fff", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -505,7 +508,7 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
       <div style={{ flex: "1 1 46%", padding: "24px 22px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="gf-rise" style={{ display: "flex", flexDirection: "column", gap: 6, animationDelay: ".6s" }}>
           <h2 style={{ fontSize: 23, fontWeight: 800, letterSpacing: "-.02em" }}>{title}</h2>
-          <p style={{ fontSize: 16, lineHeight: 1.5, color: "#4A4658" }}>{body}</p>
+          <p style={{ fontSize: 16, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)" }}>{body}</p>
           {note && <p role="alert" style={{ fontSize: 14, fontWeight: 600, color: "#C2304F" }}>{note}</p>}
         </div>
         <div className="gf-rise" style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10, animationDelay: ".75s" }}>
@@ -517,9 +520,9 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
           )}
           {/* The couple and family may have a code that opens every photo; other guests just start */}
           {live && !g.needsPin && g.hasFullCode && (
-            <button type="button" onClick={onCode} style={{ height: 44, border: 0, background: "transparent", fontSize: 14, fontWeight: 700, color: "#4B32B8" }}>{T("I have a code for all photos")}</button>
+            <button type="button" onClick={onCode} style={{ height: 44, border: 0, background: "transparent", fontSize: 14, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{T("I have a code for all photos")}</button>
           )}
-          <p style={{ fontSize: 12, color: "#6B6680", textAlign: "center" }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>
+          <p style={{ fontSize: 12, color: "var(--tx-6B6680, #6B6680)", textAlign: "center" }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>
         </div>
       </div>
     </div>
@@ -551,7 +554,7 @@ function Pin({ base, link, value, note, onChange, onBack, onDone }: { base: stri
       <button type="button" aria-label="Back" onClick={onBack} style={{ width: 46, height: 46, borderRadius: 16, border: 0, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={BACK} w={2.4} /></button>
       <div className="gf-rise" style={{ marginTop: 40, display: "flex", flexDirection: "column", gap: 8, textAlign: "center" }}>
         <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em" }}>{T("Enter the code")}</h1>
-        <p style={{ fontSize: 15, color: "#4A4658" }}>{T("The 4-digit code from the studio or the couple.")}</p>
+        <p style={{ fontSize: 15, color: "var(--tx-4A4658, #4A4658)" }}>{T("The 4-digit code from the studio or the couple.")}</p>
       </div>
       <label htmlFor="gf-pin" style={{ position: "absolute", left: -9999 }}>4-digit code</label>
       <div className={`gf-otp${state === "ok" ? " ok" : ""}`} style={{ marginTop: 30, position: "relative", opacity: state === "checking" ? .6 : 1 }} onClick={() => input.current?.focus()}>
@@ -561,7 +564,7 @@ function Pin({ base, link, value, note, onChange, onBack, onDone }: { base: stri
           onChange={e => { const v = e.target.value.replace(/\D/g, "").slice(0, 4); if (wrong) setWrong(""); onChange(v); if (v.length === 4) void check(v); }}
           style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", height: "100%", fontSize: 16 }} />
       </div>
-      <p id="gf-pin-msg" role={message ? "alert" : "status"} style={{ marginTop: 14, minHeight: 22, textAlign: "center", fontSize: 14, fontWeight: 600, color: message ? "#C2304F" : state === "ok" ? "#1F8A5B" : "#6B6680" }}>
+      <p id="gf-pin-msg" role={message ? "alert" : "status"} style={{ marginTop: 14, minHeight: 22, textAlign: "center", fontSize: 14, fontWeight: 600, color: message ? "#C2304F" : state === "ok" ? "#1F8A5B" : "var(--tx-6B6680, #6B6680)" }}>
         {message || (state === "checking" ? T("Checking…") : state === "ok" ? T("Code is right") : T("It is checked as soon as you type the fourth number."))}
       </p>
     </div>
@@ -624,8 +627,8 @@ function Register({ base, res, rules, studio, selfie, must, onDone, onSkip, dry 
     onDone({ ...(hasMail ? { email: mail.trim().toLowerCase() } : {}), ...(hasPhone ? { phone: digits } : {}) });
   }
 
-  const field = (bad?: string): React.CSSProperties => ({ width: "100%", height: 56, borderRadius: 18, border: `2px solid ${bad ? "#E0607A" : "transparent"}`, background: "#fff", padding: "0 18px", fontSize: 17, fontWeight: 600, color: "#17151F", outline: "none" });
-  const label: React.CSSProperties = { display: "block", fontSize: 13, fontWeight: 700, color: "#4A4658", marginBottom: 6 };
+  const field = (bad?: string): React.CSSProperties => ({ width: "100%", height: 56, borderRadius: 18, border: `2px solid ${bad ? "#E0607A" : "transparent"}`, background: "#fff", padding: "0 18px", fontSize: 17, fontWeight: 600, color: "var(--tx-17151F, #17151F)", outline: "none" });
+  const label: React.CSSProperties = { display: "block", fontSize: 13, fontWeight: 700, color: "var(--tx-4A4658, #4A4658)", marginBottom: 6 };
   const errText = (id: string, m?: string) => (m ? <p id={id} role="alert" style={{ marginTop: 6, fontSize: 13.5, fontWeight: 600, color: "#C2304F" }}>{m}</p> : null);
   // Email first: with an email the photos arrive by themselves, so it is the one we ask for first.
   const emailField = mailAsk !== "hide" && (
@@ -637,10 +640,10 @@ function Register({ base, res, rules, studio, selfie, must, onDone, onSkip, dry 
         style={field(errs.mail)} aria-invalid={!!errs.mail} aria-describedby={`gf-mail-note${errs.mail ? " gf-mail-err" : ""}`} onKeyDown={e => { if (e.key === "Enter") void send(); }} />
       {fix
         ? <button type="button" onClick={() => { setMail(fix); setFix(""); setErrs({ ...errs, mail: undefined }); }} style={{ marginTop: 8, width: "100%", minHeight: 44, padding: "8px 14px", borderRadius: 14, border: 0, background: "#FFF3E0", color: "#6B4100", fontSize: 14, textAlign: "left" }}>
-            {T("Did you mean")} <b style={{ overflowWrap: "anywhere" }}>{fix}</b>? <span style={{ color: "#4B32B8", fontWeight: 700 }}>{T("Use this")}</span>
+            {T("Did you mean")} <b style={{ overflowWrap: "anywhere" }}>{fix}</b>? <span style={{ color: "var(--tx-4B32B8, #4B32B8)", fontWeight: 700 }}>{T("Use this")}</span>
           </button>
         : errText("gf-mail-err", errs.mail)}
-      {!fix && !errs.mail && <p id="gf-mail-note" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.45, color: "#4B32B8", display: "flex", gap: 6 }}>
+      {!fix && !errs.mail && <p id="gf-mail-note" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.45, color: "var(--tx-4B32B8, #4B32B8)", display: "flex", gap: 6 }}>
         <Ic size={15} w={2.2} d={<><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M4 7l8 6 8-6" /></>} />
         <span>{T("Your private link to your photos is sent to this email. Please check it is right.")}</span>
       </p>}
@@ -663,7 +666,7 @@ function Register({ base, res, rules, studio, selfie, must, onDone, onSkip, dry 
           ? <img src={selfie} alt="" style={{ width: 76, height: 76, borderRadius: "50%", objectFit: "cover", boxShadow: "0 0 0 4px #fff, 0 10px 24px -10px rgba(40,28,96,.5)" }} />
           : null}
         <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em", lineHeight: 1.15 }}>{waiting ? T("Where should we send your photos?") : noSelfie ? T("Almost there") : T("We found {photos} of you", { photos: P(n) })}</h1>
-        <p style={{ fontSize: 15, color: "#4A4658", maxWidth: 320 }}>{waiting ? T("Your selfie is saved. {studio} sends your photos here when they are ready.", { studio }) : must ? T("Tell us who you are to see them.") : T("Add your details, and the studio can send you new photos too.")}</p>
+        <p style={{ fontSize: 15, color: "var(--tx-4A4658, #4A4658)", maxWidth: 320 }}>{waiting ? T("Your selfie is saved. {studio} sends your photos here when they are ready.", { studio }) : must ? T("Tell us who you are to see them.") : T("Add your details, and the studio can send you new photos too.")}</p>
       </div>
       <div style={{ marginTop: 26, display: "flex", flexDirection: "column", gap: 14 }}>
         {nameAsk !== "hide" && <div>
@@ -675,17 +678,17 @@ function Register({ base, res, rules, studio, selfie, must, onDone, onSkip, dry 
         {/* WhatsApp or Email, one is enough: the two sit together under one line that says so */}
         {oneOf ? (
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-            <legend style={{ fontSize: 13.5, fontWeight: 700, color: "#4B32B8", marginBottom: 10, padding: 0 }}>{T("Email or WhatsApp: give one or both")}</legend>
+            <legend style={{ fontSize: 13.5, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)", marginBottom: 10, padding: 0 }}>{T("Email or WhatsApp: give one or both")}</legend>
             {contactFields}
           </fieldset>
         ) : contactFields}
         {errs.form
           ? <p id="gf-reg-err" role="alert" style={{ fontSize: 14, fontWeight: 600, color: "#C2304F" }}>{errs.form}</p>
-          : <p id="gf-reg-help" style={{ fontSize: 13, color: "#6B6680" }}>{T("Only {studio} sees this. It is used to send you your photos.", { studio })}</p>}
+          : <p id="gf-reg-help" style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)" }}>{T("Only {studio} sees this. It is used to send you your photos.", { studio })}</p>}
       </div>
       <div style={{ marginTop: "auto", paddingTop: 22, display: "flex", flexDirection: "column", gap: 10 }}>
         <button type="button" className="gf-cta" disabled={busy} onClick={send} style={{ opacity: busy ? .6 : 1 }}>{busy ? T("Saving…") : waiting ? T("Tell me when they are ready") : noSelfie ? T("See all photos") : T(n === 1 ? "See my photo" : "See my photos")}</button>
-        {!must && <button type="button" onClick={onSkip} style={{ height: 48, border: 0, background: "transparent", fontSize: 15, fontWeight: 700, color: "#4A4658" }}>{T("Not now")}</button>}
+        {!must && <button type="button" onClick={onSkip} style={{ height: 48, border: 0, background: "transparent", fontSize: 15, fontWeight: 700, color: "var(--tx-4A4658, #4A4658)" }}>{T("Not now")}</button>}
       </div>
     </div>
   );
@@ -702,16 +705,16 @@ function Waiting({ studio, title, selfie, sentTo, onRetake }: { studio: string; 
       <div className="gf-mail" aria-hidden="true">
         <svg viewBox="0 0 220 150" width="220" height="150">
           <g className="gf-mail-env">
-            <rect x="50" y="62" width="120" height="78" rx="12" fill="#7D5CEF" />
+            <rect x="50" y="62" width="120" height="78" rx="12" fill="var(--tx-7D5CEF, #7D5CEF)" />
             <g className="gf-mail-card">
-              <rect x="66" y="18" width="88" height="70" rx="8" fill="#fff" stroke="#E4DDF7" strokeWidth="2" />
+              <rect x="66" y="18" width="88" height="70" rx="8" fill="#fff" stroke="var(--tx-E4DDF7, #E4DDF7)" strokeWidth="2" />
               {selfie ? <image href={selfie} x="72" y="24" width="76" height="46" preserveAspectRatio="xMidYMid slice" clipPath="inset(0 round 5px)" /> : <>
-                <rect x="72" y="24" width="76" height="46" rx="5" fill="#F3EEFF" />
-                <circle cx="94" cy="40" r="7" fill="#FFC56B" /><path d="M76 66l20-17 14 11 12-9 22 15z" fill="#C9B8FA" />
+                <rect x="72" y="24" width="76" height="46" rx="5" fill="var(--tx-F3EEFF, #F3EEFF)" />
+                <circle cx="94" cy="40" r="7" fill="#FFC56B" /><path d="M76 66l20-17 14 11 12-9 22 15z" fill="var(--tx-C9B8FA, #C9B8FA)" />
               </>}
             </g>
-            <path d="M50 74l60 40 60-40v54a12 12 0 0 1-12 12H62a12 12 0 0 1-12-12z" fill="#8B6CF2" />
-            <path className="gf-mail-flap" d="M50 74a12 12 0 0 1 12-12h96a12 12 0 0 1 12 12l-60 40z" fill="#5B3FD0" />
+            <path d="M50 74l60 40 60-40v54a12 12 0 0 1-12 12H62a12 12 0 0 1-12-12z" fill="var(--tx-8B6CF2, #8B6CF2)" />
+            <path className="gf-mail-flap" d="M50 74a12 12 0 0 1 12-12h96a12 12 0 0 1 12 12l-60 40z" fill="var(--tx-5B3FD0, #5B3FD0)" />
           </g>
           <g className="gf-mail-done">
             <circle cx="110" cy="76" r="34" fill="#1F8A5B" />
@@ -720,8 +723,8 @@ function Waiting({ studio, title, selfie, sentTo, onRetake }: { studio: string; 
         </svg>
       </div>
       <h1 className="gf-mail-text" style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em", lineHeight: 1.15, animationDelay: "1.9s" }}>{T("You are on the list")}</h1>
-      <p className="gf-mail-text" style={{ marginTop: 8, fontSize: 15.5, lineHeight: 1.5, color: "#4A4658", maxWidth: 330, animationDelay: "2.05s" }}>
-        {where ? <>{T("When {studio} has your photos from {event} ready, your private link comes {by} to", { studio, event: title, by })} <b style={{ color: "#17151F", overflowWrap: "anywhere" }}>{where}</b></> : T("{studio} will send you your photos from {event} when they are ready. You can close this page now.", { studio, event: title })}
+      <p className="gf-mail-text" style={{ marginTop: 8, fontSize: 15.5, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)", maxWidth: 330, animationDelay: "2.05s" }}>
+        {where ? <>{T("When {studio} has your photos from {event} ready, your private link comes {by} to", { studio, event: title, by })} <b style={{ color: "var(--tx-17151F, #17151F)", overflowWrap: "anywhere" }}>{where}</b></> : T("{studio} will send you your photos from {event} when they are ready. You can close this page now.", { studio, event: title })}
       </p>
       {/* What happens next, in order */}
       <ol className="gf-steps gf-mail-text" style={{ animationDelay: "2.2s" }} aria-label={T("What happens next")}>
@@ -730,8 +733,8 @@ function Waiting({ studio, title, selfie, sentTo, onRetake }: { studio: string; 
         <li style={{ animationDelay: "2.6s" }}><span className="gf-dot">3</span><span><b>{T("Your link arrives")}</b>{sentTo.email ? T("Check your inbox, and your spam folder too.") : T("Open it to see and save your photos. No new selfie needed.")}</span></li>
       </ol>
       <div className="gf-mail-text" style={{ marginTop: "auto", width: "100%", display: "flex", flexDirection: "column", gap: 6, animationDelay: "2.8s" }}>
-        <p style={{ fontSize: 13, color: "#6B6680" }}>{T("You can close this page now. Scanning the code again on this phone also shows your photos when they are ready.")}</p>
-        <button type="button" onClick={onRetake} style={{ height: 46, border: 0, background: "transparent", fontSize: 15, fontWeight: 700, color: "#4A4658" }}>{T("Take the selfie again")}</button>
+        <p style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)" }}>{T("You can close this page now. Scanning the code again on this phone also shows your photos when they are ready.")}</p>
+        <button type="button" onClick={onRetake} style={{ height: 46, border: 0, background: "transparent", fontSize: 15, fontWeight: 700, color: "var(--tx-4A4658, #4A4658)" }}>{T("Take the selfie again")}</button>
       </div>
     </div>
   );
@@ -786,8 +789,8 @@ function PageRow({ p, onOpened }: { p: Page; onOpened: () => void }) {
         <Ic size={22} w={2.2} d={<><circle cx="10" cy="8" r="3.4" /><path d="M3.8 19.5c.9-3.300 3.400-5 6.200-5s5.300 1.700 6.200 5" /><path d="M18.5 8v6M15.5 11h6" /></>} />
       </span>
       <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
-        <span style={{ display: "block", fontSize: 16, fontWeight: 700, color: "#17151F" }}>{T("Follow on {site}", { site: SITE[p.site] })}</span>
-        {handle && <span style={{ display: "block", fontSize: 13, color: "#6B6680", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.site === "instagram" ? `@${handle}` : handle}</span>}
+        <span style={{ display: "block", fontSize: 16, fontWeight: 700, color: "var(--tx-17151F, #17151F)" }}>{T("Follow on {site}", { site: SITE[p.site] })}</span>
+        {handle && <span style={{ display: "block", fontSize: 13, color: "var(--tx-6B6680, #6B6680)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.site === "instagram" ? `@${handle}` : handle}</span>}
       </span>
       <Ic d={<path d="M9 6l6 6-6 6" />} w={2.4} />
     </a>
@@ -814,7 +817,7 @@ function useCameBack(onBack: () => void) {
 function BackHint() {
   if (typeof window === "undefined" || !window.matchMedia("(pointer: coarse)").matches) return null;
   return (
-    <p style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "12px 4px 0", fontSize: 13, lineHeight: 1.45, color: "#6B6680" }}>
+    <p style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "12px 4px 0", fontSize: 13, lineHeight: 1.45, color: "var(--tx-6B6680, #6B6680)" }}>
       <Ic size={16} w={2.2} d={<><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.500 5.500 0 0 1 0 11H11" /></>} />
       <span>{T("After following, come back here with your phone's Back button. Your photos stay open.")}</span>
     </p>
@@ -836,7 +839,7 @@ function BookBody({ g, onTap }: { g: Open; onTap?: (kind: "book" | "review") => 
         <Avatar g={g} size={48} />
         <div style={{ minWidth: 0 }}>
           <h2 id="gf-book-t" style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-.01em", lineHeight: 1.25 }}>{book ? T("Planning an event?") : T("Loved your photos?")}</h2>
-          <p style={{ fontSize: 14, lineHeight: 1.45, color: "#4A4658" }}>{book ? T("{studio} can photograph your day too.", { studio: g.studio.name }) : T("Tell others about {studio}.", { studio: g.studio.name })}</p>
+          <p style={{ fontSize: 14, lineHeight: 1.45, color: "var(--tx-4A4658, #4A4658)" }}>{book ? T("{studio} can photograph your day too.", { studio: g.studio.name }) : T("Tell others about {studio}.", { studio: g.studio.name })}</p>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
@@ -906,7 +909,7 @@ const Thanks = ({ studio }: { studio: string }) => (
       <path className="gf-thanks-tick" d="M20 33l8 8 16-17" fill="none" stroke="#1F8A5B" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
     </svg>
     <b style={{ fontSize: 20 }}>{T("Thank you!")}</b>
-    <span style={{ fontSize: 14, color: "#4A4658" }}>{T("You will see new work from {studio}.", { studio })}</span>
+    <span style={{ fontSize: 14, color: "var(--tx-4A4658, #4A4658)" }}>{T("You will see new work from {studio}.", { studio })}</span>
   </div>
 );
 
@@ -942,7 +945,7 @@ function FollowSheet({ g, gate, onFollowed, onSkip, onClose }: { g: Open; gate?:
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
             <span className="gf-ava-ring"><Avatar g={g} /></span>
             <h2 id="gf-sheet-t" style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-.02em", lineHeight: 1.2 }}>{g.followTitle || T("Enjoying your photos?")}</h2>
-            <p style={{ fontSize: 15, lineHeight: 1.5, color: "#4A4658", maxWidth: 320 }}>{g.followText || T("Follow {studio} to see more of their work.", { studio: g.studio.name })}</p>
+            <p style={{ fontSize: 15, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)", maxWidth: 320 }}>{g.followText || T("Follow {studio} to see more of their work.", { studio: g.studio.name })}</p>
           </div>
           <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 10 }}>
             {g.follow!.map(p => <PageRow key={p.site} p={p} onOpened={opened} />)}
@@ -950,7 +953,7 @@ function FollowSheet({ g, gate, onFollowed, onSkip, onClose }: { g: Open; gate?:
           <BackHint />
           <div style={{ marginTop: 10, display: "flex", flexDirection: "column" }}>
             {must
-              ? <p style={{ textAlign: "center", fontSize: 13, color: "#6B6680", padding: "10px 0 2px" }}>{T("Open a page, then come back here for your download.")}</p>
+              ? <p style={{ textAlign: "center", fontSize: 13, color: "var(--tx-6B6680, #6B6680)", padding: "10px 0 2px" }}>{T("Open a page, then come back here for your download.")}</p>
               : <button type="button" onClick={skip} className="gf-sheet-skip">{gate ? T("Skip and download") : T("Not now")}</button>}
           </div>
         </> : <>
@@ -973,7 +976,7 @@ function Follow({ g, count, onFollowed, onSkip, onTapped }: { g: Open; count: nu
       <div className="gf-rise" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
         <span className="gf-ava-ring"><Avatar g={g} size={76} /></span>
         <h1 style={{ fontSize: 27, fontWeight: 800, letterSpacing: "-.03em", lineHeight: 1.15 }}>{g.followTitle || T("One small thing first")}</h1>
-        <p style={{ fontSize: 15, color: "#4A4658", maxWidth: 320 }}>{g.followText || T("{studio} took these photos. Follow their page, then open your {photos}.", { studio: g.studio.name, photos: P(count) })}</p>
+        <p style={{ fontSize: 15, color: "var(--tx-4A4658, #4A4658)", maxWidth: 320 }}>{g.followText || T("{studio} took these photos. Follow their page, then open your {photos}.", { studio: g.studio.name, photos: P(count) })}</p>
       </div>
       <div className="gf-rise" style={{ marginTop: 26, display: "flex", flexDirection: "column", gap: 10, animationDelay: ".12s" }}>
         {done ? <Thanks studio={g.studio.name} /> : <>{g.follow!.map(p => <PageRow key={p.site} p={p} onOpened={opened} />)}<BackHint /></>}
@@ -982,7 +985,7 @@ function Follow({ g, count, onFollowed, onSkip, onTapped }: { g: Open; count: nu
         <button type="button" className="gf-cta" disabled={!done && g.followSkip === false} onClick={done ? onFollowed : onSkip} style={{ opacity: !done && g.followSkip === false ? .5 : 1 }}>
           {T(count === 1 ? "See my photo" : "See my photos")}
         </button>
-        {!done && g.followSkip === false && <p style={{ textAlign: "center", fontSize: 13, color: "#6B6680", paddingTop: 6 }}>{T("Open a page first, then come back here.")}</p>}
+        {!done && g.followSkip === false && <p style={{ textAlign: "center", fontSize: 13, color: "var(--tx-6B6680, #6B6680)", paddingTop: 6 }}>{T("Open a page first, then come back here.")}</p>}
       </div>
     </div>
   );
@@ -1016,7 +1019,7 @@ function SaveOne({ photo, sheet, gate, onSaved }: { photo: FacePhoto; /** iPhone
   };
   return (
     <button type="button" className={state === "ready" ? "gf-ready" : undefined} onClick={() => (state === "ready" ? go() : gate(go))} disabled={state === "getting"}
-      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, border: 0, background: "#7D5CEF", color: "#fff", fontWeight: 700, fontSize: 16 }}>
+      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, border: 0, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontWeight: 700, fontSize: 16 }}>
       {state === "getting" ? <span className="gf-dots" aria-hidden="true"><i style={{ background: "#fff" }} /><i style={{ background: "#fff" }} /><i style={{ background: "#fff" }} /></span> : <Ic d={DL} />}
       {state === "getting" ? T("Getting the photo") : state === "ready" ? T("Save photo") : done ? T("Saved") : T("Download")}
     </button>
@@ -1142,12 +1145,12 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
     <div className="gf-step gf-cam">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 18px 0", flex: "none" }}>
         <button type="button" aria-label="Back" onClick={onBack} style={{ width: 46, height: 46, borderRadius: 16, border: 0, background: "rgba(255,255,255,.12)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={BACK} w={2.4} /></button>
-        <span style={{ fontSize: 14, fontWeight: 600, color: "#C9C4D8", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 10px" }}>{title}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--tx-C9C4D8, #C9C4D8)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 10px" }}>{title}</span>
         <span style={{ width: 46 }} aria-hidden="true" />
       </div>
       <div className="gf-rise" style={{ padding: "16px 28px 0", textAlign: "center", display: "flex", flexDirection: "column", gap: 6, flex: "none" }}>
         <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-.025em", lineHeight: 1.12 }}>{denied ? T("The camera did not open") : locked ? T("Got it") : T("Look at the camera")}</h1>
-        <p style={{ fontSize: 15, minHeight: 23, fontWeight: 600, color: note || bad ? "#FF9DB0" : face === "good" ? "#3DD68C" : "#C9C4D8" }} role={note || bad ? "alert" : "status"} aria-live="polite">
+        <p style={{ fontSize: 15, minHeight: 23, fontWeight: 600, color: note || bad ? "#FF9DB0" : face === "good" ? "#3DD68C" : "var(--tx-C9C4D8, #C9C4D8)" }} role={note || bad ? "alert" : "status"} aria-live="polite">
           {bad || note || (denied ? T("No problem. Take your selfie with your phone's camera.")
             : face === "off" ? T("Keep your face inside the oval, then press the round button.")
             : face === "wait" ? T("Keep your face inside the oval.")
@@ -1163,7 +1166,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         ) : (
         <div className={`gf-oval${locked ? " gf-lock" : ""}`}>
           <span className="gf-br tl" aria-hidden="true" /><span className="gf-br tr" aria-hidden="true" /><span className="gf-br bl" aria-hidden="true" /><span className="gf-br br" aria-hidden="true" />
-          <div className="gf-ovalclip" style={{ background: "#1F1B2B" }}>
+          <div className="gf-ovalclip" style={{ background: "var(--tx-1F1B2B, #1F1B2B)" }}>
             <video ref={video} playsInline muted className={facing === "environment" ? "back" : ""} aria-label="Camera preview" />
             {live && seen && <Mesh now />}
             {live && seen && <div className="gf-beam" aria-hidden="true" />}
@@ -1176,7 +1179,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         {denied ? (
           <div className="gf-rise" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
             <button type="button" onClick={() => cam.current?.click()} className="gf-press"
-              style={{ height: 58, borderRadius: 20, border: 0, background: "#7D5CEF", color: "#fff", fontSize: 17, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, boxShadow: "0 14px 30px -12px rgba(125,92,239,.9)" }}>
+              style={{ height: 58, borderRadius: 20, border: 0, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontSize: 17, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, boxShadow: "0 14px 30px -12px color-mix(in srgb, var(--tx-7D5CEF, #7D5CEF) 90%, transparent)" }}>
               <Ic d={<><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>} w={2.2} />{T("Take a selfie")}
             </button>
             <div style={{ display: "flex", gap: 10 }}>
@@ -1195,7 +1198,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
           <button type="button" style={ghost} onClick={() => file.current?.click()}>{T("Use a photo")}</button>
-          <button type="button" aria-label="Take the selfie now" onClick={shoot} disabled={!live} style={{ width: 72, height: 72, borderRadius: "50%", border: "5px solid #fff", background: "#7D5CEF", boxShadow: "0 0 0 6px rgba(125,92,239,.35)", opacity: live ? 1 : .4 }} />
+          <button type="button" aria-label="Take the selfie now" onClick={shoot} disabled={!live} style={{ width: 72, height: 72, borderRadius: "50%", border: "5px solid #fff", background: "var(--tx-7D5CEF, #7D5CEF)", boxShadow: "0 0 0 6px color-mix(in srgb, var(--tx-7D5CEF, #7D5CEF) 35%, transparent)", opacity: live ? 1 : .4 }} />
           <button type="button" style={ghost} onClick={() => setFacing(f => (f === "user" ? "environment" : "user"))}>{T("Flip")}</button>
         </div>
         </>)}
@@ -1223,7 +1226,7 @@ function Searching({ selfie, count }: { selfie: string; count: number }) {
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }} role="status" aria-live="polite">
         <span key={count} className="gf-count gf-bump-a">{N(count)}</span>
         <span style={{ fontSize: 18, fontWeight: 700 }}>{count === 1 ? T("photo of you so far") : T("photos of you so far")}</span>
-        <span style={{ fontSize: 14, color: "#6B6680", marginTop: 6 }}>{T("Matching your face with the event photos")}</span>
+        <span style={{ fontSize: 14, color: "var(--tx-6B6680, #6B6680)", marginTop: 6 }}>{T("Matching your face with the event photos")}</span>
       </div>
     </div>
   );
@@ -1375,7 +1378,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={facePhotoUrl(p, 480)} alt="" loading={i > 11 ? "lazy" : undefined} decoding="async" referrerPolicy="no-referrer" className="gf-wait"
           onLoad={e => e.currentTarget.classList.remove("gf-wait")}
-          style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5", background: "#F1EFF6" }} />
+          style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5", background: "var(--tx-F1EFF6, #F1EFF6)" }} />
         {picking && <span className="gf-tick" aria-hidden="true">{on && <Ic size={16} w={3.2} d={<path d="M5 12.5l4.5 4.500L19 7.500" />} />}</span>}
       </button>
     );
@@ -1386,7 +1389,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
       <button type="button" onClick={() => onOpen("maybe", i)} aria-label={`Open photo ${i + 1} that might be you`} className="gf-maybe-pic">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={facePhotoUrl(p, 480)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-          style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5", background: "#F1EFF6" }} />
+          style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5", background: "var(--tx-F1EFF6, #F1EFF6)" }} />
       </button>
       <button type="button" className="gf-yes" onClick={() => onItsMe?.(p.id)}><Ic size={15} w={3} d={<path d="M5 12.5l4.5 4.5L19 7.5" />} />{T("It's me")}</button>
     </div>
@@ -1398,21 +1401,21 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {selfie
           // eslint-disable-next-line @next/next/no-img-element
           ? <img className="gf-drop" src={selfie} alt="Your selfie" style={{ width: 48, height: 48, borderRadius: "50%", boxShadow: "0 0 0 3px #fff", objectFit: "cover" }} />
-          : noSelfie ? null : <span style={{ width: 48, height: 48, borderRadius: "50%", background: "#EEE8FD", flex: "none" }} aria-hidden="true" />}
+          : noSelfie ? null : <span style={{ width: 48, height: 48, borderRadius: "50%", background: "var(--tx-EEE8FD, #EEE8FD)", flex: "none" }} aria-hidden="true" />}
         <div className="gf-rise" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <h1 style={{ fontSize: 23, fontWeight: 800, letterSpacing: "-.025em" }}>{n ? T("{photos} of you", { photos: P(n) }) : noSelfie ? T("All event photos") : T("No photos of you yet")}</h1>
-          <span style={{ fontSize: 13, color: "#6B6680", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{noSelfie ? `${P(res.more.length)} · ` : ""}{T("{event}, by {studio}", { event: g.title, studio: g.studio.name })}</span>
+          <span style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{noSelfie ? `${P(res.more.length)} · ` : ""}{T("{event}, by {studio}", { event: g.title, studio: g.studio.name })}</span>
         </div>
         {picking
-          ? <button type="button" onClick={() => { setHeld(null); setPicked(picked.length === everyone.length ? [] : everyone.map(p => p.id)); }} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "#4B32B8", fontSize: 13, fontWeight: 700, flex: "none" }}>{picked.length === everyone.length ? T("Clear all") : T("Choose all")}</button>
-          : <button type="button" onClick={onRetake} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "#17151F", fontSize: 13, fontWeight: 700, flex: "none" }}>{noSelfie ? T("Find my photos") : T("New selfie")}</button>}
+          ? <button type="button" onClick={() => { setHeld(null); setPicked(picked.length === everyone.length ? [] : everyone.map(p => p.id)); }} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 13, fontWeight: 700, flex: "none" }}>{picked.length === everyone.length ? T("Clear all") : T("Choose all")}</button>
+          : <button type="button" onClick={onRetake} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 13, fontWeight: 700, flex: "none" }}>{noSelfie ? T("Find my photos") : T("New selfie")}</button>}
       </div>
-      {picking && <p role="status" style={{ flex: "none", margin: "0 18px 8px", padding: "9px 14px", borderRadius: 14, background: "rgba(125,92,239,.14)", color: "#4B32B8", fontSize: 14, fontWeight: 700 }}>{picked.length ? T("{n} chosen. Tap more, or press Download.", { n: N(picked.length) }) : T("Tap the photos you want to download.")}</p>}
+      {picking && <p role="status" style={{ flex: "none", margin: "0 18px 8px", padding: "9px 14px", borderRadius: 14, background: "color-mix(in srgb, var(--tx-7D5CEF, #7D5CEF) 14%, transparent)", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 14, fontWeight: 700 }}>{picked.length ? T("{n} chosen. Tap more, or press Download.", { n: N(picked.length) }) : T("Tap the photos you want to download.")}</p>}
       <div className="gf-scroll">
         {n === 0 && !noSelfie && (
           <div className="gf-glass gf-rise" style={{ padding: "16px 16px", borderRadius: 22, marginBottom: 14, display: "flex", flexDirection: "column", gap: 6 }}>
             <b style={{ fontSize: 16 }}>{T("We looked through every photo.")}</b>
-            <span style={{ fontSize: 14, lineHeight: 1.5, color: "#4A4658" }}>{T("More photos may still be added. Open this page again later and your photos will show here by themselves. A clearer selfie also helps: face the light and take off sunglasses.")}</span>
+            <span style={{ fontSize: 14, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)" }}>{T("More photos may still be added. Open this page again later and your photos will show here by themselves. A clearer selfie also helps: face the light and take off sunglasses.")}</span>
           </div>
         )}
         {!picking && !noSelfie && took != null && (res.searched ?? 0) > 0 && (
@@ -1424,9 +1427,9 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, margin: "0 2px 10px" }}>
               <div>
                 <h2 style={{ fontSize: 17, fontWeight: 800 }}>{T("These might be you too")}</h2>
-                <p style={{ fontSize: 13.5, color: "#5B5670", marginTop: 2, lineHeight: 1.45 }}>{T("We are not sure about these. Tap It's me on the ones you are in, and they join your photos.")}</p>
+                <p style={{ fontSize: 13.5, color: "var(--tx-5B5670, #5B5670)", marginTop: 2, lineHeight: 1.45 }}>{T("We are not sure about these. Tap It's me on the ones you are in, and they join your photos.")}</p>
               </div>
-              <button type="button" onClick={() => setShowMaybe(false)} style={{ height: 36, padding: "0 12px", borderRadius: 12, border: 0, background: "rgba(23,21,31,.06)", fontSize: 13, fontWeight: 700, color: "#4A4658", flex: "none" }}>{T("Hide")}</button>
+              <button type="button" onClick={() => setShowMaybe(false)} style={{ height: 36, padding: "0 12px", borderRadius: 12, border: 0, background: "rgba(23,21,31,.06)", fontSize: 13, fontWeight: 700, color: "var(--tx-4A4658, #4A4658)", flex: "none" }}>{T("Hide")}</button>
             </div>
             <div className="gf-cols">{maybe.map((p, i) => unsure(p, i))}</div>
           </section>
@@ -1438,7 +1441,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
             </span>
             <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", flex: 1, minWidth: 0 }}>
               <b style={{ fontSize: 15.5 }}>{T("Show me more photos")}</b>
-              <span style={{ fontSize: 13, color: "#5B5670" }}>{T("{photos} might be you too", { photos: P(maybe.length) })}</span>
+              <span style={{ fontSize: 13, color: "var(--tx-5B5670, #5B5670)" }}>{T("{photos} might be you too", { photos: P(maybe.length) })}</span>
             </span>
             <Ic size={18} w={2.4} d={<path d="M9 5l7 7-7 7" />} />
           </button>
@@ -1458,8 +1461,8 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
           {saveNote && <p role="alert" style={{ fontSize: 13, fontWeight: 600, color: "#A82743", textAlign: "center" }}>{saveNote}</p>}
           <div style={{ display: "flex", gap: 8, width: "100%" }}>
             {picking
-              ? <button type="button" onClick={stopPicking} disabled={!!saving || !!storing} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "#17151F", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Cancel")}</button>
-              : !held && !saving && m > 0 && everyone.length > 1 && <button type="button" onClick={() => { setPicking(true); setSaveNote(""); }} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "#17151F", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Choose")}</button>}
+              ? <button type="button" onClick={stopPicking} disabled={!!saving || !!storing} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Cancel")}</button>
+              : !held && !saving && m > 0 && everyone.length > 1 && <button type="button" onClick={() => { setPicking(true); setSaveNote(""); }} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Choose")}</button>}
             <button type="button" className={`gf-cta${held ? " gf-ready" : ""}`} onClick={() => (!picking && !m ? setPicking(true) : held ? download([]) : gate(() => void download(picking ? chosen : mainList)))} disabled={!!saving || !!storing || (picking && !chosen.length)} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18, opacity: picking && !chosen.length ? .5 : 1 }}>
               <Ic d={DL} w={2.3} />{saving ? T("Getting {a} of {b}", { a: N(saving), b: N(total) }) : storing ? T("Saving {a} of {b}", { a: N(storing), b: N(total) }) : held ? T("Save {photos}", { photos: P(held.length) }) : picking ? (chosen.length ? T("Download {n}", { n: N(chosen.length) }) : T("Download")) : m ? T("Download all {n}", { n: N(m) }) : T("Choose photos to download")}
             </button>

@@ -69,7 +69,9 @@ const HEX = /#([0-9a-fA-F]{6})(?![0-9a-fA-F])/g;
 /** rgb(125, 92, 239) and rgba(125, 92, 239, .2): shadows and glows are written this way. */
 const RGB = /rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+%?)\s*)?\)/g;
 /** Codes written in style={{}} as var(--tx-…) that may never show up in the CSS itself. */
-const ALWAYS = [...new Set([...Object.keys(ANCHORS), '16141D', '17151F', '4A4658', '5B3FD0', '6B6680', '7D5CEF', '823072', '8A8599', '9E3A8C', 'E9E3FC', 'EEE8FD', 'EEEBF4', 'EEEDF2', 'F7E6F3', 'FBF2FA'])];
+const ALWAYS = [...new Set([...Object.keys(ANCHORS), '16141D', '17151F', '4A4658', '5B3FD0', '6B6680', '7D5CEF', '823072', '8A8599', '9E3A8C', 'E9E3FC', 'EEE8FD', 'EEEBF4', 'EEEDF2', 'F7E6F3', 'FBF2FA',
+  // guest Face Search page (inline styles)
+  'C9C4D8', '5B5670', 'F3EEFF', 'E4DDF7', 'C9B8FA', '8B6CF2', '2A2140', '1F1B2B'].filter((h) => twin(h)))];
 const plugin = () => ({
   postcssPlugin: 'sp-theme',
   OnceExit(root, { Rule, Declaration }) {

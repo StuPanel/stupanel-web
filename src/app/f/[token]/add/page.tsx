@@ -7,6 +7,7 @@
  * Photos go from the phone straight to the studio's Google Drive, wait for the studio's yes, and only then can
  * guests find themselves in them.
  */
+import { useStudioLook } from "@/lib/use-studio-look";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, CheckCircle2, ImagePlus, Loader2, RotateCw, ShieldCheck, X } from "lucide-react";
 
@@ -15,7 +16,7 @@ const MAX_BYTES = 40 * 1024 * 1024;
 const OK_NAME = /\.(jpe?g|png|heic|heif|webp)$/i;
 const AT_ONCE = 3;
 
-type Open = { title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number; /** false = photos join the gallery at once, the studio does not look first */ review?: boolean };
+type Open = { backdrop?: string | null; title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number; /** false = photos join the gallery at once, the studio does not look first */ review?: boolean };
 type Item = { id: string; file: File; url: string | null; state: "wait" | "up" | "done" | "fail" | "skip"; pct: number; why?: string };
 
 const fp = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
@@ -33,6 +34,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   const base = `${API}/public/face/${encodeURIComponent(token)}/${isGuest ? "guest-add" : "client"}`;
   const hdr = useMemo(() => ({ "Content-Type": "application/json", ...(isGuest ? { "x-guest-key": guest ?? "" } : {}) }), [isGuest, guest]);
   const [info, setInfo] = useState<Open | null>(null);
+  useStudioLook(info ? info.backdrop ?? null : undefined);
   const [bad, setBad] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -146,7 +148,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   }, [going]);
 
   const shell = (children: React.ReactNode) => (
-    <main className="min-h-dvh text-[#17151F]" style={{ background: "radial-gradient(60% 40% at 10% 0%,rgba(245,165,50,.30),transparent 70%),radial-gradient(55% 40% at 100% 100%,rgba(232,92,120,.22),transparent 72%),#FAF4EB", fontFamily: '"Plus Jakarta Sans",system-ui,sans-serif' }}>
+    <main className="min-h-dvh text-[#17151F] sp-shell" style={{ background: "radial-gradient(60% 40% at 10% 0%,color-mix(in srgb, var(--sp-glow-a, rgba(245,165,50,.48)) 62%, transparent),transparent 70%),radial-gradient(55% 40% at 100% 100%,color-mix(in srgb, var(--sp-glow-b, rgba(232,92,120,.40)) 55%, transparent),transparent 72%),var(--sp-base, #FAF4EB)", fontFamily: '"Plus Jakarta Sans",system-ui,sans-serif' }}>
       <div className="mx-auto w-full max-w-[560px] px-4 pt-6 pb-[calc(28px+env(safe-area-inset-bottom))]">{children}</div>
     </main>
   );

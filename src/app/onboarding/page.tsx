@@ -162,7 +162,7 @@ export default function OnboardingPage() {
   const chips = [`${country.currency} money`, `Phone ${country.dial}`, country.tzLabel, `Tax: ${country.tax}`, WORKS[0].sub(country)];
 
   return (
-    <div className="min-h-dvh flex text-[#17151F]" style={{ background: "linear-gradient(135deg, #FBE7D6 0%, #F8EEE6 45%, #F1E8F7 100%)" }}>
+    <div className="min-h-dvh flex text-[#17151F] sp-shell" style={{ background: "var(--onb-bg, linear-gradient(135deg, #FBE7D6 0%, #F8EEE6 45%, #F1E8F7 100%))" }}>
       {/* Computer: the studio taking shape */}
       <aside className="hidden lg:flex w-[460px] xl:w-[520px] flex-shrink-0 bg-[#16141D] text-white relative overflow-hidden flex-col gap-9 p-11">
         <div aria-hidden="true" className="sp-drift pointer-events-none absolute -right-40 -top-32 w-[520px] h-[520px] rounded-full"

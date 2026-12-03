@@ -597,3 +597,22 @@ html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgb
 @media (min-width: 768px) { .sp-nudge-in { animation: sp-nudge-pop .6s cubic-bezier(.2, .9, .25, 1.05) .08s both; } }
 .sp-nudge-out { transition: transform .26s ease-in, opacity .26s ease-in; transform: translateY(24px); opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .sp-nudge-fade, .sp-nudge-in { animation: none; } .sp-nudge-out { transition: none; } }
+
+
+/* ─── Teal Glass design system, shared touches (3-DEC-2026) ──────────────────
+   Login panel and the sign-up steps in the Teal Glass look. */
+html[data-backdrop="teal"] {
+  --auth-panel: linear-gradient(150deg, #071512 0%, #0E3A30 48%, #0B7F60 100%);
+  --onb-bg: linear-gradient(135deg, #E3F4EE 0%, #F4F7F6 48%, #E6F0FB 100%);
+}
+/* Main buttons (the brand-coloured ones with white text) get the design system's soft glow and press, everywhere,
+   without touching each page. Switches, dots and chips don't match: they have no white text or no button height. */
+.sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 20px -8px rgba(125, 92, 239, .55);
+  transition: background-color .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s cubic-bezier(.2, .8, .2, 1), transform .12s cubic-bezier(.2, .8, .2, 1);
+}
+.sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]):hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 12px 24px -8px rgba(125, 92, 239, .6); }
+.sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]):active { transform: scale(.97); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 4px 10px -6px rgba(125, 92, 239, .5); }
+@media (prefers-reduced-motion: reduce) {
+  .sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]) { transition: none; }
+}

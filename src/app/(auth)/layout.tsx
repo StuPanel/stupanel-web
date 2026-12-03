@@ -15,14 +15,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
       {/* ── LEFT — Brand panel (desktop) ── */}
       <div className="hidden lg:flex lg:w-[50%] xl:w-[52%] relative overflow-hidden flex-col justify-between p-12 m-3 rounded-[28px]"
-        style={{ background: "linear-gradient(150deg, #16141D 0%, #2A1F5C 45%, #5B3FD0 100%)" }}
+        style={{ background: "var(--auth-panel, linear-gradient(150deg, #16141D 0%, #2A1F5C 45%, #5B3FD0 100%))" }}
       >
         {/* Ambient glow */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-24 -right-24 w-[28rem] h-[28rem] rounded-full opacity-40"
-            style={{ background: "radial-gradient(circle, #7D5CEF 0%, transparent 65%)", filter: "blur(40px)" }} />
+            style={{ background: "radial-gradient(circle, var(--tx-7D5CEF, #7D5CEF) 0%, transparent 65%)", filter: "blur(40px)" }} />
           <div className="absolute -bottom-32 -left-20 w-96 h-96 rounded-full opacity-25"
-            style={{ background: "radial-gradient(circle, #B29DF8 0%, transparent 65%)", filter: "blur(50px)" }} />
+            style={{ background: "radial-gradient(circle, var(--tx-B29DF8, #B29DF8) 0%, transparent 65%)", filter: "blur(50px)" }} />
         </div>
         <div className="absolute inset-0 opacity-[0.05]"
           style={{ backgroundImage: "radial-gradient(circle, #ffffff 1px, transparent 1px)", backgroundSize: "26px 26px" }} />

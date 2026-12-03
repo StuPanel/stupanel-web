@@ -258,7 +258,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
 
           {waiting && (tab === "overview" || tab === "prices") && (
             <div className="mb-6">
-              <RateRequestCard memberId={m.id} name={m.firstName} req={waiting} onAnswered={setPrefs} onPrices={() => edit("pay")} />
+              <RateRequestCard memberId={m.id} name={m.firstName} req={waiting} workTypes={typeNames} onAnswered={setPrefs} onPrices={() => edit("pay")} onApplied={load} />
             </div>
           )}
 
@@ -397,7 +397,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                   ); })}</List>
                 )}
               </Section>
-              {prefs && <PastRateRequests list={prefs.rateRequests} />}
+              {prefs && <PastRateRequests list={prefs.rateRequests} workTypes={typeNames} />}
             </>
           )}
 

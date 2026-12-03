@@ -1,5 +1,6 @@
 "use client";
 
+import { useStudioLook } from "@/lib/use-studio-look";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Lock, MessageCircle, LinkIcon, ShieldCheck } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
@@ -9,7 +10,7 @@ import { setPortalSession, waLink } from "@/lib/portal-session";
 
 export type PortalMeta = {
   active: boolean;
-  studio: { name: string; logoUrl?: string | null; whatsapp?: string | null; country?: string | null; noBrand?: boolean };
+  studio: { name: string; logoUrl?: string | null; whatsapp?: string | null; country?: string | null; noBrand?: boolean; backdrop?: string | null };
   /** For "Forgot your code?": the client's name and a studio link to their portal code (needs a studio login). */
   client?: { name: string; studioLink: string } | null;
 };
@@ -25,6 +26,7 @@ export function PortalLock({ token, kind, meta, onUnlocked }: {
   meta: PortalMeta | null;
   onUnlocked: () => void;
 }) {
+  useStudioLook(meta ? meta.studio.backdrop : undefined);
   const studio = meta?.studio.name ?? "your studio";
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);

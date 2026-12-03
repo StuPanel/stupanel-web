@@ -8,6 +8,7 @@ export type LinkBrand = {
   firstName: string; portalUrl: string | null;
   /** The studio's plan takes the "Sent with StuPanel" line off */
   noBrand?: boolean;
+  backdrop?: string | null;
 };
 
 export function PortalLink({ url, icon: Icon }: { url: string; icon: React.ElementType }) {

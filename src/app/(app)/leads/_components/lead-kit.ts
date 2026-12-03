@@ -144,3 +144,8 @@ export function followUpChoices(now = new Date()) {
 }
 
 export const todayStr = () => localDateStr();
+
+/** The same kind of contact was logged in the last 10 minutes: a second tap on Call adds nothing. */
+export function recentlyLogged(lead: Pick<Lead, "activity">, kind: string, now = Date.now()) {
+  return (lead.activity ?? []).some(a => a.kind === kind && now - new Date(a.at).getTime() < 10 * 60_000);
+}

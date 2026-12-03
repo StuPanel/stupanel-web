@@ -14,7 +14,7 @@ import { Field, FormDrawer, FormGroup, PillPicker, inputCls } from "@/components
 import { CLIENT_SOURCES } from "@/components/client-form-fields";
 import { waLink } from "@/lib/portal-session";
 import {
-  LOST_REASONS, STAGES, ago, followUpChoices, followUpInfo, longDay, lostLabel, money, stageOf, todayStr,
+  LOST_REASONS, STAGES, ago, followUpChoices, recentlyLogged, followUpInfo, longDay, lostLabel, money, stageOf, todayStr,
   type Lead, type LeadStage,
 } from "./lead-kit";
 import { currencySymbol, fmtMoney } from "@/lib/format";
@@ -201,6 +201,19 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
     onSaved(d);
   }
 
+  /** Tapping Call / WhatsApp / Email is the contact: it goes on the timeline and a New lead becomes Contacted. */
+  async function touch(kind: "call" | "whatsapp" | "email") {
+    if (!l || l.stage === "booked" || l.stage === "lost" || recentlyLogged(l, kind)) return;
+    const r = await apiFetch(`${API}/leads/${l.id}/activity`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }),
+    }).catch(() => null);
+    if (!r?.ok) return;
+    const d = await r.json();
+    setCurrent({ ...l, ...d }); setF(p => ({ ...p, stage: d.stage }));
+    if (d.stage !== l.stage) notify(`Moved to ${stageOf(d.stage).label}`);
+    onSaved({ ...l, ...d });
+  }
+
   /** Change only the follow-up date: nothing is logged and the stage stays. */
   async function setFollow(at: string | null) {
     if (!l) return;
@@ -298,7 +311,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
         <>
           {/* Stage + contact */}
           <div className={cn("bg-white rounded-[20px] p-4 mb-5", CARD_SHADOW)}>
-            <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 [scrollbar-width:none]" role="radiogroup" aria-label="Stage">
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Stage">
               {STAGES.map(s => {
                 const on = s.key === l.stage;
                 return (
@@ -325,15 +338,15 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
               </div>
             )}
             <div className="grid grid-cols-3 gap-2 mt-3">
-              <a href={f.phone ? `tel:${f.phone}` : undefined} aria-disabled={!f.phone}
+              <a href={f.phone ? `tel:${f.phone}` : undefined} aria-disabled={!f.phone} onClick={() => touch("call")}
                 className={cn("h-10 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold", f.phone ? "bg-[#E3EEF9] text-[#1F5C99]" : "bg-[#F5F3FA] text-[#A29DB3] pointer-events-none")}>
                 <Phone className="w-4 h-4" />Call
               </a>
-              <a href={wa ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!wa}
+              <a href={wa ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!wa} onClick={() => touch("whatsapp")}
                 className={cn("h-10 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold", wa ? "bg-[#E2F4EA] text-[#1F8A5B]" : "bg-[#F5F3FA] text-[#A29DB3] pointer-events-none")}>
                 <MessageCircle className="w-4 h-4" />WhatsApp
               </a>
-              <a href={f.email ? `mailto:${f.email}` : undefined} aria-disabled={!f.email}
+              <a href={f.email ? `mailto:${f.email}` : undefined} aria-disabled={!f.email} onClick={() => touch("email")}
                 className={cn("h-10 rounded-[12px] inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold", f.email ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#F5F3FA] text-[#A29DB3] pointer-events-none")}>
                 <Mail className="w-4 h-4" />Email
               </a>

@@ -5,6 +5,7 @@ import { PushBoot } from "@/components/push-boot";
 import { PanelSwitch, rememberPanel } from "@/components/layout/panel-switch";
 import { IdleSignOut } from "@/components/idle-sign-out";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { FloatingUploadPanel } from "@/components/floating-upload-panel";
 import { StudioBackdrop } from "@/components/studio-backdrop";
 import { StudioSwitcher } from "@/components/layout/studio-switcher";
@@ -12,7 +13,7 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
   LayoutDashboard, Camera, LogOut, X, UserCircle,
-  Wallet, CalendarDays, MessageCircle, LayoutGrid, BadgeDollarSign, Music2, Wand2, ChevronsUpDown,
+  Wallet, CalendarDays, MessageCircle, LayoutGrid, BadgeDollarSign, Music2, Wand2, ChevronsUpDown, ChevronsLeft, ChevronsRight,
 } from "lucide-react";
 import { MemberPhoto, PROFILE_EVENT } from "./_components/kit";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ import { LockedForTeam } from "@/components/billing/locked-studio";
 import { BrandMark } from "@/components/layout/app-sidebar";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { useBackClose } from "@/lib/back-stack";
+import { ErrorBoundary } from "@/components/error-boundary";
 
 // Same look as the studio app sidebar: each page has its own coloured tile.
 // Short list, so no group names (Faisal): everyday work, then editing (editors only), then money, with a little space between. Profile and log out sit in the account button at the bottom.
@@ -66,12 +68,15 @@ function hiddenPages(profile: Profile | null) {
 }
 
 /** Bottom-left: who you are; opens My profile and Log out (same place as the studio's account menu). */
-function MemberAccount({ profile, onClose, onLogout }: { profile: Profile | null; onClose?: () => void; onLogout: () => void }) {
+function MemberAccount({ profile, onClose, onLogout, compact }: { profile: Profile | null; onClose?: () => void; onLogout: () => void; /** Narrow sidebar: only the photo; the menu opens beside it */ compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // Narrow sidebar: the menu is drawn on the page itself, beside the sidebar (the sidebar's glass would cut it off).
+  const wrap = (menu: React.ReactNode) => (compact ? createPortal(menu, document.body) : menu);
   useEffect(() => {
     if (!open) return;
-    const off = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const off = (e: MouseEvent) => { const t = e.target as Node; if (box.current && !box.current.contains(t) && !pop.current?.contains(t)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", off);
     document.addEventListener("keydown", esc);
@@ -80,8 +85,8 @@ function MemberAccount({ profile, onClose, onLogout }: { profile: Profile | null
   const roles = (profile?.memberRoles ?? []).map(r => r.replace(/_/g, " ")).join(" · ");
   return (
     <div ref={box} className="relative">
-      {open && (
-        <div role="menu" aria-label="Account" className="absolute bottom-full left-0 right-0 mb-2 bg-white rounded-[18px] p-1.5 shadow-[0_18px_40px_-14px_rgba(22,18,40,.35),0_0_0_1px_rgba(22,18,40,.05)] z-10">
+      {open && wrap(
+        <div ref={pop} role="menu" aria-label="Account" className={cn("bg-white rounded-[18px] p-1.5 shadow-[0_18px_40px_-14px_rgba(22,18,40,.35),0_0_0_1px_rgba(22,18,40,.05)]", compact ? "fixed left-[96px] bottom-5 w-[200px] z-50" : "absolute bottom-full left-0 right-0 mb-2 z-10")}>
           <Link href="/member/profile" role="menuitem" onClick={() => { setOpen(false); onClose?.(); }}
             className="flex items-center gap-3 px-2 h-10 rounded-[12px] text-sm font-medium text-[#17151F] hover:bg-[#F5F3FA]">
             <Tile icon={UserCircle} color="orchid" size={26} />My profile
@@ -91,37 +96,46 @@ function MemberAccount({ profile, onClose, onLogout }: { profile: Profile | null
             <span className="w-[26px] h-[26px] rounded-[8px] bg-[#FDECEF] flex items-center justify-center"><LogOut className="w-[15px] h-[15px]" /></span>
             Log out
           </button>
-        </div>
+        </div>,
       )}
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" aria-label="Account menu"
-        className="w-full flex items-center gap-2.5 rounded-xl p-2 text-left hover:bg-[#F5F3FA] transition-colors">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" aria-label="Account menu" title={compact ? "Account" : undefined}
+        className={cn("flex items-center gap-2.5 rounded-xl text-left hover:bg-[#F5F3FA] transition-colors", compact ? "p-1" : "w-full p-2")}>
         <MemberPhoto url={profile?.avatarUrl} name={profile?.firstName} size={34} round />
-        <span className="flex-1 min-w-0">
+        {!compact && <><span className="flex-1 min-w-0">
           <span className="block text-[13px] font-semibold text-[#17151F] truncate leading-tight">{profile ? `${profile.firstName ?? ""} ${profile.lastName ?? ""}`.trim() : " "}</span>
           <span className="block text-xs text-[#6B6680] capitalize truncate leading-tight mt-0.5">{roles || "Team member"}</span>
         </span>
-        <ChevronsUpDown className="w-4 h-4 text-[#8A8599] flex-shrink-0" />
+        <ChevronsUpDown className="w-4 h-4 text-[#8A8599] flex-shrink-0" /></>}
       </button>
     </div>
   );
 }
 
-function MemberSidebar({ profile, chatUnread, pathname, isMobile, onClose, onLogout }: {
+function MemberSidebar({ profile, chatUnread, pathname, isMobile, onClose, onLogout, collapsed, onToggle }: {
   profile: Profile | null; chatUnread: number; pathname: string; isMobile?: boolean; onClose?: () => void; onLogout: () => void;
+  /** Computer only: the narrow form shows the icons without their names (same as the studio's sidebar). */
+  collapsed?: boolean; onToggle?: () => void;
 }) {
+  const wide = !collapsed;
   const [isManager, setIsManager] = useState(false);
   useEffect(() => { try { setIsManager(localStorage.getItem("user_role") === "manager"); } catch { /* ignore */ } }, []);
   return (
     <aside className={cn("flex flex-col w-full h-full bg-white overflow-hidden",
       !isMobile && "sp-glass rounded-2xl border border-[#E4E0EC]/80 shadow-[0_8px_30px_-12px_rgba(91,63,208,0.18)]")}>
-      <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <Link href="/member/dashboard" onClick={onClose} className="flex items-center gap-2.5">
+      <div className={cn("flex items-center pt-4 pb-3", wide ? "justify-between px-4" : "flex-col gap-2 px-2")}>
+        <Link href="/member/dashboard" onClick={onClose} className="flex items-center gap-2.5 min-w-0" title={wide ? undefined : "StuPanel"}>
           <BrandMark size={34} />
-          <div>
+          {wide && <div>
             <p className="font-extrabold text-[17px] tracking-tight text-[#17151F] leading-none">StuPanel</p>
             <p className="text-xs text-[#6B6680] mt-1 leading-none">Team member</p>
-          </div>
+          </div>}
         </Link>
+        {!isMobile && onToggle && (
+          <button type="button" onClick={onToggle} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={wide}
+            className="p-1.5 rounded-lg text-[#8A8599] hover:text-[#5B3FD0] hover:bg-[#F7F4FE] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50">
+            {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
+          </button>
+        )}
         {isMobile && (
           <button className="p-2 -mr-1 rounded-lg hover:bg-[#F1EFF6]" onClick={onClose} aria-label="Close menu">
             <X className="w-5 h-5 text-[#6B6680]" />
@@ -129,31 +143,34 @@ function MemberSidebar({ profile, chatUnread, pathname, isMobile, onClose, onLog
         )}
       </div>
 
-      <div className="px-3 pb-2">
-        <StudioSwitcher name="" sub="Your studio" />
+      <div className={cn(wide ? "px-3 pb-2" : "px-2 pb-3 flex justify-center")}>
+        <StudioSwitcher name="" sub="Your studio" compact={!wide} />
       </div>
       {isManager && (
-        <div className="px-3 pb-3"><PanelSwitch current="member" onNavigate={onClose} /></div>
+        <div className={cn(wide ? "px-3 pb-3" : "px-2 pb-3 flex justify-center")}><PanelSwitch current="member" compact={!wide} onNavigate={onClose} /></div>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-3.5">
-        {navGroups.map(g => ({ ...g, items: g.items.filter(i => !hiddenPages(profile).has(i.href)) })).filter(g => g.items.length > 0).map(group => (
+      <nav className={cn("flex-1 overflow-y-auto pb-3 space-y-3.5", wide ? "px-2.5" : "px-2")}>
+        {navGroups.map(g => ({ ...g, items: g.items.filter(i => !hiddenPages(profile).has(i.href)) })).filter(g => g.items.length > 0).map((group, gi) => (
           <div key={group.id}>
-            {group.title && <p className="text-xs font-bold text-[#6B6680] px-2.5 mb-1">{group.title}</p>}
+            {!wide && gi > 0 && <div className="h-px bg-[#F1EFF6] mx-2 mb-2" />}
+            {group.title && wide && <p className="text-xs font-bold text-[#6B6680] px-2.5 mb-1">{group.title}</p>}
             <ul className="space-y-px">
               {group.items.map(item => {
                 const active = pathname === item.href || pathname.startsWith(item.href + "/");
                 return (
                   <li key={item.href}>
-                    <Link href={item.href} onClick={onClose}
-                      className={cn("group relative flex items-center gap-3 px-2 h-10 rounded-[12px] text-sm transition-colors",
+                    <Link href={item.href} onClick={onClose} title={wide ? undefined : item.label} aria-label={wide ? undefined : item.label} aria-current={active ? "page" : undefined}
+                      className={cn("group relative flex items-center rounded-[12px] text-sm transition-colors", wide ? "gap-3 px-2 h-10" : "justify-center p-1.5",
                         active ? "bg-[#EEE8FD] text-[#5B3FD0] font-bold" : "text-[#17151F] font-medium hover:bg-[#F5F3FA]")}>
-                      <Tile icon={item.icon} color={item.color} size={26} className={cn("transition-transform", !active && "group-hover:scale-105")} />
-                      <span className="flex-1 truncate">{item.label}</span>
+                      <Tile icon={item.icon} color={item.color} size={wide ? 26 : 30} className={cn("transition-transform", !active && "group-hover:scale-105")} />
+                      {wide && <span className="flex-1 truncate">{item.label}</span>}
                       {item.href === "/member/chat" && chatUnread > 0 && !active && (
-                        <span className="h-5 min-w-5 px-1.5 rounded-full bg-[#7D5CEF] text-white text-xs font-bold flex items-center justify-center">
-                          {chatUnread > 9 ? "9+" : chatUnread}
-                        </span>
+                        wide
+                          ? <span className="h-5 min-w-5 px-1.5 rounded-full bg-[#7D5CEF] text-white text-xs font-bold flex items-center justify-center">
+                              {chatUnread > 9 ? "9+" : chatUnread}
+                            </span>
+                          : <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#7D5CEF] ring-2 ring-white" aria-label={`${chatUnread} unread`} />
                       )}
                     </Link>
                   </li>
@@ -164,8 +181,8 @@ function MemberSidebar({ profile, chatUnread, pathname, isMobile, onClose, onLog
         ))}
       </nav>
 
-      <div className="p-2 border-t border-[#F1EFF6]">
-        <MemberAccount profile={profile} onClose={onClose} onLogout={onLogout} />
+      <div className={cn("p-2 border-t border-[#F1EFF6]", !wide && "flex justify-center")}>
+        <MemberAccount profile={profile} onClose={onClose} onLogout={onLogout} compact={!wide} />
       </div>
     </aside>
   );
@@ -179,6 +196,10 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
   // Phone Back closes the menu
   useBackClose(menuOpen, () => setMenuOpen(false));
   const [chatUnread, setChatUnread] = useState(0);
+  // Computer: the sidebar can be made narrow (icons only). Remembered on this device, shared with the studio's sidebar.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { const t = setTimeout(() => { try { setCollapsed(localStorage.getItem("sidebar_collapsed") === "true"); } catch { /* ignore */ } }, 0); return () => clearTimeout(t); }, []);
+  const toggleCollapsed = () => setCollapsed(prev => { try { localStorage.setItem("sidebar_collapsed", String(!prev)); } catch { /* ignore */ } return !prev; });
   // The studio's plan ended and was not renewed: the member area is locked too.
   const [locked, setLocked] = useState(studioLocked());
   useEffect(() => {
@@ -255,8 +276,8 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
       <PushBoot />
       <StudioBackdrop />
       {/* Desktop floating sidebar */}
-      <div className="hidden lg:block fixed top-3 bottom-3 left-3 w-[248px] z-30">
-        <MemberSidebar profile={profile} chatUnread={chatUnread} pathname={pathname} onLogout={logout} />
+      <div className={cn("hidden lg:block fixed top-3 bottom-3 left-3 z-30 transition-[width] duration-300 ease-in-out", collapsed ? "w-[76px]" : "w-[248px]")}>
+        <MemberSidebar profile={profile} chatUnread={chatUnread} pathname={pathname} onLogout={logout} collapsed={collapsed} onToggle={toggleCollapsed} />
       </div>
 
       {/* Mobile drawer */}
@@ -269,7 +290,7 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
         </div>
       </div>
 
-      <div className="lg:ml-[272px] lg:mr-3 min-h-full flex flex-col">
+      <div className={cn("lg:mr-3 min-h-full flex flex-col transition-[margin] duration-300 ease-in-out", collapsed ? "lg:ml-[100px]" : "lg:ml-[272px]")}>
         {/* Mobile top bar */}
         <div className="lg:hidden sticky top-0 z-20 sp-appbar flex items-center justify-between px-4 h-16" data-scrolled={scrolled ? "" : undefined}>
           <Link href="/member/dashboard" className="flex items-center gap-2">
@@ -282,7 +303,7 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
         </div>
 
         <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-0 pt-1 lg:pt-6 pb-28 lg:pb-8">
-          <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300">{locked ? <LockedForTeam /> : children}</div>
+          <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300"><ErrorBoundary>{locked ? <LockedForTeam /> : children}</ErrorBoundary></div>
           <FloatingUploadPanel />
         </main>
 

@@ -5,12 +5,13 @@
  * Opened from Plan & billing: /billing/checkout?plan=<slug>&cycle=monthly|yearly.
  * The payment is checked by StuPanel by hand (TrxID); the plan turns on when it is accepted.
  */
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Tag } from "lucide-react";
 import { apiFetch, API_URL } from "@/lib/api";
 import { loadBillingStatus } from "@/components/billing/billing-banner";
+import { daysText, forgetCouponCode, savedCouponCode } from "@/lib/coupon-link";
 import { cn } from "@/lib/utils";
 import {
   METHOD_COLOR, METHOD_LABEL, fmtDate, money, planLines, priceOf, yearlySavePercent,
@@ -39,7 +40,7 @@ function Checkout() {
   const [sent, setSent] = useState<PayRequest | null>(null);
   const [couponOpen, setCouponOpen] = useState(false);
   const [couponText, setCouponText] = useState("");
-  const [coupon, setCoupon] = useState<{ code: string; label: string; price: number; for: string } | null>(null);
+  const [coupon, setCoupon] = useState<{ code: string; label: string; price: number; bonusDays: number; bonusCredits: number; for: string } | null>(null);
   const [couponErr, setCouponErr] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
 
@@ -60,7 +61,9 @@ function Checkout() {
   const full = plan ? (interval === "yearly" ? plan.priceYearly : plan.priceMonthly) : 0;
   const couponNow = coupon && plan && coupon.for === `${plan.id}:${interval}` ? coupon : null;
   // One discount per payment: the coupon or the offer, whichever is bigger (the server decides the same way).
-  const useCoupon = !!couponNow && couponNow.price < base;
+  // A coupon with only free days or credits is used when there is no offer on this payment.
+  const couponExtras = !!couponNow && (couponNow.bonusDays > 0 || couponNow.bonusCredits > 0);
+  const useCoupon = !!couponNow && (couponNow.price < base || (base >= full && couponExtras));
   const amount = useCoupon ? couponNow!.price : base;
   const account = accounts.find(a => a.method === method) ?? null;
   const senderOk = /^01\d{9}$/.test(sender.replace(/\D/g, ""));
@@ -73,15 +76,35 @@ function Checkout() {
   function copy(text: string) {
     navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   }
-  async function applyCoupon() {
-    if (!plan || !couponText.trim()) return;
+  async function applyCoupon(codeIn = couponText) {
+    if (!plan || !codeIn.trim()) return;
     setCouponBusy(true); setCouponErr("");
-    const r = await apiFetch(`${API_URL}/billing/coupon`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: couponText, planId: plan.id, interval }) }).catch(() => null);
+    const r = await apiFetch(`${API_URL}/billing/coupon`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: codeIn, planId: plan.id, interval }) }).catch(() => null);
     const b = r ? await r.json().catch(() => ({})) : {};
     setCouponBusy(false);
     if (!r?.ok) { setCoupon(null); setCouponErr((Array.isArray(b.message) ? b.message[0] : b.message) || "Could not check the code. Try again."); return; }
-    setCoupon({ code: b.code, label: b.label, price: Number(b.price), for: `${plan.id}:${interval}` });
+    setCoupon({ code: b.code, label: b.label, price: Number(b.price), bonusDays: Number(b.bonusDays) || 0, bonusCredits: Number(b.bonusCredits) || 0, for: `${plan.id}:${interval}` });
   }
+
+  // A code from a shared link (?coupon=… kept by CouponCatcher), or a coupon this studio can use again
+  // ("first 3 months"): filled in by itself, once per plan and period.
+  const autoFor = useRef("");
+  useEffect(() => {
+    if (!plan || sent || status?.pendingRequest) return;
+    const key = `${plan.id}:${interval}`;
+    if (autoFor.current === key || (coupon && coupon.for === key)) return;
+    autoFor.current = key;
+    const link = q.get("coupon") || savedCouponCode();
+    const t = setTimeout(() => {
+      if (link) { setCouponOpen(true); setCouponText(link.toUpperCase()); void applyCoupon(link); return; }
+      apiFetch(`${API_URL}/billing/coupon/saved`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: plan.id, interval }) })
+        .then(r => (r.ok ? r.json() : null)).then(b => {
+          if (b?.code) { setCouponText(b.code); setCoupon({ code: b.code, label: b.label, price: Number(b.price), bonusDays: Number(b.bonusDays) || 0, bonusCredits: Number(b.bonusCredits) || 0, for: key }); }
+        }).catch(() => {});
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, interval, sent, status]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!plan || !method || !senderOk || !trxOk) return;
@@ -94,6 +117,7 @@ function Checkout() {
       const b = await res.json().catch(() => ({}));
       if (!res.ok) setError((Array.isArray(b.message) ? b.message[0] : b.message) || "Could not send. Please try again.");
       else {
+        forgetCouponCode();
         await loadBillingStatus(true);
         const s = await apiFetch(`${API_URL}/billing/status`).then(r => (r.ok ? r.json() : null)).catch(() => null);
         setSent(s?.pendingRequest ?? { id: "", number: "", state: "pending", amount, currency: plan.currency, method, trxId: trx, senderNumber: sender, planName: plan.name, interval, rejectReason: null, submittedAt: new Date().toISOString(), approvedAt: null, periodEnd: null });
@@ -260,8 +284,8 @@ function Checkout() {
             {!sent && (couponNow ? (
               <p className="rounded-xl bg-[#E9F5EF] px-3 py-2 text-[13px] text-[#1F6B47] flex items-center gap-2 flex-wrap">
                 <Tag className="w-4 h-4" /><b>{couponNow.label}</b>
-                {!useCoupon && <span className="text-[#4A4658]">— your offer is bigger, so it is used</span>}
-                <button type="button" onClick={() => { setCoupon(null); setCouponText(""); }} className="ml-auto underline text-xs text-[#4A4658]">Remove</button>
+                {!useCoupon && <span className="text-[#4A4658]">— your first-month offer saves more, so it is used</span>}
+                <button type="button" onClick={() => { setCoupon(null); setCouponText(""); forgetCouponCode(); }} className="ml-auto underline text-xs text-[#4A4658]">Remove</button>
               </p>
             ) : !couponOpen ? (
               <button type="button" onClick={() => setCouponOpen(true)} className="text-[13.5px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5"><Tag className="w-4 h-4" />Have a coupon?</button>
@@ -278,6 +302,8 @@ function Checkout() {
             ))}
             <p className="flex justify-between text-[#4A4658]"><span>Price</span><span className="tabular-nums">{money(full, plan.currency)}</span></p>
             {amount < full && <p className="flex justify-between text-[#1F8A5B]"><span>{useCoupon ? "Coupon" : `${offer?.percent ?? 0}% first-month offer`}</span><span className="tabular-nums">− {money(full - amount, plan.currency)}</span></p>}
+            {useCoupon && couponNow!.bonusDays > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free time on your plan</span><span>+ {daysText(couponNow!.bonusDays)}</span></p>}
+            {useCoupon && couponNow!.bonusCredits > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free Face Search credits</span><span className="tabular-nums">+ {couponNow!.bonusCredits.toLocaleString("en")}</span></p>}
             <p className="flex justify-between text-[16px] font-extrabold text-[#17151F] pt-1"><span>To pay now</span><span className="tabular-nums">{money(amount, plan.currency)}</span></p>
             {status?.access.mode === "full" && status.access.periodEndsAt && (
               <p className="text-xs text-[#6B6680]">Your plan now is paid until {fmtDate(status.access.periodEndsAt)}.</p>

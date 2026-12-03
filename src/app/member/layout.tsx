@@ -16,6 +16,7 @@ import {
   Wallet, CalendarDays, MessageCircle, LayoutGrid, BadgeDollarSign, Music2, Wand2, ChevronsUpDown, ChevronsLeft, ChevronsRight,
 } from "lucide-react";
 import { MemberPhoto, PROFILE_EVENT } from "./_components/kit";
+import { MemberBell, MemberSearch } from "./_components/member-topbar";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API, LOCKED_EVENT, studioLocked } from "@/lib/api";
 import { LockedForTeam } from "@/components/billing/locked-studio";
@@ -292,17 +293,27 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
 
       <div className={cn("lg:mr-3 min-h-full flex flex-col transition-[margin] duration-300 ease-in-out", collapsed ? "lg:ml-[100px]" : "lg:ml-[272px]")}>
         {/* Mobile top bar */}
-        <div className="lg:hidden sticky top-0 z-20 sp-appbar flex items-center justify-between px-4 h-16" data-scrolled={scrolled ? "" : undefined}>
-          <Link href="/member/dashboard" className="flex items-center gap-2">
+        <div className="lg:hidden sticky top-0 z-20 sp-appbar flex items-center justify-between gap-2 px-4 h-16" data-scrolled={scrolled ? "" : undefined}>
+          <Link href="/member/dashboard" className="flex items-center gap-2 min-w-0">
             <BrandMark size={30} />
             <span className="font-extrabold text-[16px] tracking-tight text-[#17151F]">StuPanel</span>
           </Link>
-          <Link href="/member/profile" aria-label="My profile" className="rounded-full">
-            <MemberPhoto url={profile?.avatarUrl} name={profile?.firstName} size={40} round />
-          </Link>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {!locked && <><MemberSearch variant="icon" /><MemberBell /></>}
+            <Link href="/member/profile" aria-label="My profile" className="rounded-full">
+              <MemberPhoto url={profile?.avatarUrl} name={profile?.firstName} size={40} round />
+            </Link>
+          </div>
         </div>
+        {/* Computer top bar: search your programs, and the bell (same places as the studio's) */}
+        {!locked && (
+          <div className="hidden lg:flex relative z-20 h-16 items-center justify-between gap-4">
+            <MemberSearch variant="bar" />
+            <MemberBell />
+          </div>
+        )}
 
-        <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-0 pt-1 lg:pt-6 pb-28 lg:pb-8">
+        <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-0 pt-1 lg:pt-2 pb-28 lg:pb-8">
           <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300"><ErrorBoundary>{locked ? <LockedForTeam /> : children}</ErrorBoundary></div>
           <FloatingUploadPanel />
         </main>

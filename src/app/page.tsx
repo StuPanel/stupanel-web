@@ -15,5 +15,6 @@ export default function Home() {
     router.replace("/dashboard");
   }, [router]);
 
-  return null;
+  // An empty page in the studio look while it sends the person on (no flash of the older colours).
+  return <div className="min-h-screen sp-shell" />;
 }

@@ -35,7 +35,32 @@ const fromLead = (l: Lead): Form => ({
   referredBy: l.referredBy ?? "", notes: l.notes ?? "", followUpAt: l.followUpAt, stage: l.stage,
 });
 
-type DayCheck = { date: string; programs: { id: string; name: string }[]; busyMembers: number; freeMembers: number };
+const sourceLabel = (v: string) => CLIENT_SOURCES.find(c => c.value === v)?.label ?? v;
+const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const sameDay = (a: string | null, b: string | null) => !!a && !!b && localDay(a) === localDay(b);
+const stepBtn = "h-9 px-3.5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60";
+const stepLink = "h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0";
+
+/** One step of the lead's journey: a tick when done, the thing to do when not. */
+function Step({ done, icon: Icon, title, sub, action, last }: {
+  done: boolean; icon: React.ElementType; title: string; sub: React.ReactNode; action?: React.ReactNode; last: boolean;
+}) {
+  return (
+    <li className="relative flex items-center gap-3 py-2.5">
+      {!last && <span aria-hidden className={cn("absolute left-[17px] top-[46px] bottom-[-10px] w-0.5 rounded-full", done ? "bg-[#1F8A5B]/40" : "bg-[#EEEBF4]")} />}
+      <span className={cn("relative w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0", done ? "bg-[#1F8A5B] text-white" : "bg-[#F1EEF8] text-[#6B6680]")}>
+        {done ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
+      </span>
+      <div className="flex-1 min-w-0">
+        <p className="text-[14px] font-bold text-[#17151F] truncate">{title}<span className="sr-only">{done ? " — done" : " — not yet"}</span></p>
+        <p className="text-[12.5px] text-[#4A4658] truncate">{sub}</p>
+      </div>
+      {action}
+    </li>
+  );
+}
+
+type DayCheck = { date: string; programs: { id: string; name: string }[]; leads?: { id: string; name: string }[]; busyMembers: number; freeMembers: number };
 
 const ACT_ICON: Record<string, React.ElementType> = {
   call: PhoneCall, whatsapp: MessageCircle, email: Mail, meeting: Users, note: NotebookPen,
@@ -43,7 +68,7 @@ const ACT_ICON: Record<string, React.ElementType> = {
 };
 
 /** Is the studio free on these dates? Shown while adding the lead, before you promise anything. */
-function DateCheck({ dates }: { dates: string[] }) {
+function DateCheck({ dates, notId }: { dates: string[]; notId?: string }) {
   const key = dates.filter(Boolean).sort().join(",");
   const [data, setData] = useState<{ team: number; dates: DayCheck[] } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -52,12 +77,12 @@ function DateCheck({ dates }: { dates: string[] }) {
     let alive = true;
     setLoading(true);
     const t = setTimeout(() => {
-      apiFetch(`${API}/leads/availability?dates=${encodeURIComponent(key)}`)
+      apiFetch(`${API}/leads/availability?dates=${encodeURIComponent(key)}${notId ? `&not=${notId}` : ""}`)
         .then(r => (r.ok ? r.json() : null)).then(d => { if (alive) setData(d); })
         .catch(() => {}).finally(() => alive && setLoading(false));
     }, 350);
     return () => { alive = false; clearTimeout(t); };
-  }, [key]);
+  }, [key, notId]);
   if (!key) return null;
   return (
     <div className="px-4 py-3 space-y-2">
@@ -73,6 +98,7 @@ function DateCheck({ dates }: { dates: string[] }) {
                 {!free && <>{d.programs.slice(0, 2).map(p => p.name).join(", ")}{d.programs.length > 2 ? ` +${d.programs.length - 2}` : ""} · </>}
                 {data.team ? `${d.freeMembers} of ${data.team} team free` : "No team added yet"}
               </p>
+              {!!d.leads?.length && <p className="text-[#7A4A0B] font-semibold">{d.leads.length === 1 ? `${d.leads[0].name} also asked for this day` : `${d.leads.length} other leads also asked for this day`}</p>}
             </div>
           </div>
         );
@@ -89,13 +115,12 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
   const isNew = !lead;
   const [f, setF] = useState<Form>(blank);
   const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState<"" | "quote" | "program" | "log" | "lost" | "client">("");
+  const [busy, setBusy] = useState<"" | "quote" | "program" | "log" | "lost" | "client" | "follow">("");
   const [error, setError] = useState("");
   /** Same phone/email is already an open lead — open it, or add anyway. */
   const [dup, setDup] = useState<{ id: string; name: string; stage: string } | null>(null);
   const [logKind, setLogKind] = useState<"call" | "whatsapp" | "meeting" | "note">("call");
   const [logText, setLogText] = useState("");
-  const [logFollow, setLogFollow] = useState<string | null | undefined>(undefined);
   const [lostOpen, setLostOpen] = useState(false);
   const [current, setCurrent] = useState<Lead | null>(lead);
 
@@ -103,7 +128,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
     if (!open) return;
     setCurrent(lead);
     setF(lead ? fromLead(lead) : { ...blank, followUpAt: followUpChoices()[1].value });
-    setError(""); setDup(null); setLogText(""); setLogFollow(undefined); setLogKind("call"); setLostOpen(false);
+    setError(""); setDup(null); setLogText(""); setLogKind("call"); setLostOpen(false);
   }, [open, lead]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }));
@@ -117,7 +142,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
       name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), eventType: f.eventType.trim(),
       eventDates: dates, venue: f.venue.trim(), budget: f.budget.trim() ? Number(f.budget) : null,
       source: f.source, referredBy: f.source === "referral" ? f.referredBy.trim() : "", notes: f.notes.trim(),
-      followUpAt: f.followUpAt, ...(isNew ? { stage: f.stage } : {}),
+      ...(isNew ? { followUpAt: f.followUpAt, stage: f.stage } : {}),
     };
   }
 
@@ -152,9 +177,9 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
       body: JSON.stringify({ stage, position: 0, ...(lostReason ? { lostReason } : {}) }),
     }).catch(() => null);
     setBusy("");
-    if (!r?.ok) { notify("Couldn't move it", { error: true }); return; }
-    const d = await r.json();
-    setCurrent(d); setF(p => ({ ...p, stage: d.stage, followUpAt: d.followUpAt })); setLostOpen(false);
+    const d = await r?.json().catch(() => ({}));
+    if (!r?.ok) { notify((typeof d?.message === "string" && d.message) || "Couldn't move it", { error: true }); return; }
+    setCurrent({ ...l, ...d }); setF(p => ({ ...p, stage: d.stage, followUpAt: d.followUpAt })); setLostOpen(false);
     notify(`Moved to ${stageOf(stage).label}`);
     onSaved(d);
   }
@@ -165,15 +190,31 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
     setBusy("log");
     const r = await apiFetch(`${API}/leads/${l.id}/activity`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: logKind, text: logText.trim() || undefined, ...(logFollow !== undefined ? { followUpAt: logFollow } : {}) }),
+      body: JSON.stringify({ kind: logKind, text: logText.trim() || undefined }),
     }).catch(() => null);
     setBusy("");
     if (!r?.ok) { notify("Couldn't save", { error: true }); return; }
     const d = await r.json();
-    setCurrent(d); setF(p => ({ ...p, stage: d.stage, followUpAt: d.followUpAt }));
-    setLogText(""); setLogFollow(undefined);
+    setCurrent({ ...l, ...d }); setF(p => ({ ...p, stage: d.stage, followUpAt: d.followUpAt }));
+    setLogText("");
     notify("Saved to the timeline");
     onSaved(d);
+  }
+
+  /** Change only the follow-up date: nothing is logged and the stage stays. */
+  async function setFollow(at: string | null) {
+    if (!l) return;
+    setBusy("follow");
+    const r = await apiFetch(`${API}/leads/${l.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ followUpAt: at }),
+    }).catch(() => null);
+    setBusy("");
+    if (!r?.ok) { notify("Couldn't save", { error: true }); return; }
+    const d = await r.json();
+    const next = { ...l, followUpAt: d.followUpAt };
+    setCurrent(next); setF(p => ({ ...p, followUpAt: d.followUpAt }));
+    notify(at ? "Follow-up set" : "Follow-up removed");
+    onSaved(next);
   }
 
   /** Make (or find) the client, then open the quote / program form for them. */
@@ -299,25 +340,42 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
             </div>
           </div>
 
-          {/* Client: already one, or save as one */}
-          <div className={cn("rounded-[16px] px-4 py-3 mb-5 flex items-center gap-3", l.client ? "bg-[#E3EEF9]" : "bg-white", !l.client && CARD_SHADOW)}>
-            <span className={cn("w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0", l.client ? "bg-white text-[#1F5C99]" : "bg-[#F1EEF8] text-[#5B3FD0]")}><UserRound className="w-4 h-4" /></span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[14px] font-bold text-[#17151F] truncate">{l.client ? "Already your client" : "Not a client yet"}</p>
-              <p className="text-[12.5px] text-[#4A4658] truncate">{l.client ? l.client.name : "Save them to your clients with one tap."}</p>
-            </div>
-            {l.client
-              ? <a href={`/clients/${l.client.id}`} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#1F5C99] inline-flex items-center gap-1.5 flex-shrink-0">Open<ExternalLink className="w-3.5 h-3.5" /></a>
-              : <button type="button" onClick={saveClient} disabled={!!busy} className="h-9 px-3.5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60">
-                  {busy === "client" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}Save as client</button>}
-          </div>
+          {/* The journey: asked → client → quote → program, each step with what to do next */}
+          <section className="mb-5">
+            <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">From lead to booking</h3>
+            <ol className={cn("bg-white rounded-[20px] px-4 py-1.5", CARD_SHADOW)}>
+              <Step done icon={Target} title="Asked" last={false}
+                sub={<>Came {ago(l.createdAt)}{l.source ? ` · ${sourceLabel(l.source)}` : ""}</>} />
+              <Step done={!!l.client} icon={UserRound} title={l.client ? "Your client" : "Not a client yet"} last={false}
+                sub={l.client ? l.client.name : "Save them to your clients with one tap."}
+                action={l.client
+                  ? <a href={`/clients/${l.client.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
+                  : <button type="button" onClick={saveClient} disabled={!!busy} className={stepBtn}>
+                      {busy === "client" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}Save as client</button>} />
+              <Step done={!!l.quote} icon={FileText} title={l.quote ? `Quote ${l.quote.quoteNumber}` : "No quote yet"} last={false}
+                sub={l.quote ? <><span className="capitalize">{l.quote.status}</span> · {fmtMoney(money(l.quote.grandTotal))}</> : "Send a price they can say yes to."}
+                action={l.quote
+                  ? <a href={`/quotes?view=${l.quote.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
+                  : !l.booking && <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className={stepBtn}>
+                      {busy === "quote" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}Make a quote</button>} />
+              <Step done={!!l.booking} icon={Camera} title={l.booking ? (l.booking.eventName || l.booking.bookingNumber) : l.stage === "booked" ? "Booked — no program made yet" : "Not booked yet"} last
+                sub={l.booking ? <>Program booked · {fmtMoney(money(l.booking.grandTotal))}</> : "Book the program when they say yes."}
+                action={l.booking
+                  ? <a href={`/programs?view=${l.booking.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
+                  : <button type="button" onClick={() => goTo("program")} disabled={!!busy} className={cn(stepBtn, "bg-[#1F8A5B] hover:bg-[#19744C]")}>
+                      {busy === "program" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarPlus className="w-4 h-4" />}Book program</button>} />
+            </ol>
+            {l.quote && !l.booking && (
+              <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className="mt-2 px-1 text-[12.5px] font-semibold text-[#5B3FD0] disabled:opacity-60">+ Make another quote</button>
+            )}
+          </section>
 
           {/* What they chose on the website */}
           {l.request?.offer && <WebsitePick r={l.request} />}
 
-          {/* Next step */}
+          {/* What happened */}
           {!closed && (
-            <FormGroup title="What happened?" note={fu ? <>Next follow-up: <b className={cn(fu.tone === "late" ? "text-[#C2304F]" : fu.tone === "today" ? "text-[#B4690E]" : "text-[#4A4658]")}>{fu.text}</b></> : "No follow-up set."}>
+            <FormGroup title="What happened?">
               <div className="px-4 py-3.5 space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {([["call", "Called", PhoneCall], ["whatsapp", "WhatsApp", MessageCircle], ["meeting", "Met", Users], ["note", "Note", NotebookPen]] as const).map(([k, label, Icon]) => (
@@ -331,22 +389,6 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                 <textarea value={logText} onChange={e => setLogText(e.target.value)} rows={2}
                   placeholder={logKind === "note" ? "Write a note…" : "What did they say? (optional)"}
                   className={cn(inputCls, "h-auto py-2.5 resize-none")} />
-                <div>
-                  <p className="text-[12px] font-semibold text-[#6B6680] mb-1.5">Follow up again</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {choices.map(c => (
-                      <button key={c.label} type="button" onClick={() => setLogFollow(logFollow === c.value ? undefined : c.value)}
-                        className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold",
-                          logFollow === c.value ? "bg-[#7D5CEF] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{c.label}</button>
-                    ))}
-                    <input type="date" aria-label="Pick a follow-up date" min={todayStr()}
-                      value={logFollow && !choices.some(c => c.value === logFollow) ? logFollow.slice(0, 10) : ""}
-                      onChange={e => setLogFollow(e.target.value ? new Date(`${e.target.value}T10:00:00`).toISOString() : undefined)}
-                      className="h-8 px-2.5 rounded-full bg-[#F5F3FA] text-[12.5px] text-[#4A4658] outline-none" />
-                    <button type="button" onClick={() => setLogFollow(logFollow === null ? undefined : null)}
-                      className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", logFollow === null ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>None</button>
-                  </div>
-                </div>
                 <button type="button" onClick={logIt} disabled={busy === "log"}
                   className="h-10 w-full rounded-full bg-[#17151F] hover:bg-black text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
                   {busy === "log" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Save to timeline
@@ -355,35 +397,24 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
             </FormGroup>
           )}
 
-          {/* Turn it into business */}
-          <FormGroup title="Quote & booking">
-            {l.quote && (
-              <a href="/quotes" className="flex items-center gap-3 px-4 py-3 hover:bg-[#FBFAFE]">
-                <FileText className="w-4 h-4 text-[#9E3A8C]" />
-                <span className="flex-1 text-[14px] text-[#17151F]">Quote {l.quote.quoteNumber} <span className="text-[#6B6680]">· {l.quote.status}</span></span>
-                <span className="text-[13px] font-semibold text-[#17151F]">{fmtMoney(money(l.quote.grandTotal))}</span>
-              </a>
-            )}
-            {l.booking && (
-              <a href={`/programs?view=${l.booking.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#FBFAFE]">
-                <Camera className="w-4 h-4 text-[#1F8A5B]" />
-                <span className="flex-1 text-[14px] text-[#17151F]">{l.booking.eventName || l.booking.bookingNumber}</span>
-                <span className="text-[13px] font-semibold text-[#17151F]">{fmtMoney(money(l.booking.grandTotal))}</span>
-              </a>
-            )}
-            {!l.booking && (
-              <div className="grid grid-cols-2 gap-2 px-4 py-3.5">
-                <button type="button" onClick={() => goTo("quote")} disabled={!!busy}
-                  className="h-11 rounded-[14px] bg-[#F7E6F3] text-[#9E3A8C] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-                  {busy === "quote" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}{l.quote ? "New quote" : "Make a quote"}
-                </button>
-                <button type="button" onClick={() => goTo("program")} disabled={!!busy}
-                  className="h-11 rounded-[14px] bg-[#1F8A5B] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-                  {busy === "program" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarPlus className="w-4 h-4" />}Book program
-                </button>
+          {/* Next follow-up: changes at once, without logging a call */}
+          {!closed && (
+            <FormGroup title="Next follow-up" note={fu ? <b className={cn(fu.tone === "late" ? "text-[#C2304F]" : fu.tone === "today" ? "text-[#B4690E]" : "text-[#4A4658]")}>{fu.text}</b> : "Not set — you won't be reminded."}>
+              <div className="px-4 py-3.5 flex flex-wrap gap-1.5">
+                {choices.map(c => (
+                  <button key={c.label} type="button" disabled={busy === "follow"} onClick={() => setFollow(c.value)}
+                    className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold",
+                      sameDay(l.followUpAt, c.value) ? "bg-[#7D5CEF] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{c.label}</button>
+                ))}
+                <input type="date" aria-label="Pick a follow-up date" min={todayStr()} disabled={busy === "follow"}
+                  value={l.followUpAt && !choices.some(c => sameDay(l.followUpAt, c.value)) ? localDay(l.followUpAt) : ""}
+                  onChange={e => { if (e.target.value) setFollow(new Date(`${e.target.value}T10:00:00`).toISOString()); }}
+                  className="h-8 px-2.5 rounded-full bg-[#F5F3FA] text-[12.5px] text-[#4A4658] outline-none" />
+                <button type="button" disabled={busy === "follow"} onClick={() => setFollow(null)}
+                  className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", !l.followUpAt ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>None</button>
               </div>
-            )}
-          </FormGroup>
+            </FormGroup>
+          )}
         </>
       )}
 
@@ -429,7 +460,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
             </div>
           )}
         </Field>
-        <DateCheck dates={f.eventDates} />
+        <DateCheck dates={f.eventDates} notId={l?.id} />
         <div className="grid grid-cols-1 sm:grid-cols-2 sm:divide-x divide-[#EEEBF4]">
           <Field label="Venue">{id => <input id={id} value={f.venue} onChange={e => set("venue", e.target.value)} placeholder="Hall / area" className={inputCls} />}</Field>
           <Field label={`Budget (${currencySymbol().trim()})`} name="budget">{id => <input id={id} value={f.budget} onChange={e => set("budget", e.target.value.replace(/[^\d.]/g, ""))} inputMode="numeric" placeholder="e.g. 60000" className={inputCls} />}</Field>

@@ -164,6 +164,35 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
     return { ...o, photos: [...o.photos.map(tag), ...maybe.filter(p => yes.has(p.id))], maybe: maybe.filter(p => !yes.has(p.id)), more: o.more.map(tag) };
   }, [base, store]);
 
+  /** Photos of the guest that came in after the page opened, and when it last looked. */
+  const [fresh, setFresh] = useState(0);
+  const resNow = useRef<Result | null>(null);
+  useEffect(() => { resNow.current = res; }, [res]);
+  const lastCheck = useRef(0);
+  /** Looks again with the selfie already given (no new selfie). Resolves with how many new photos came; null = could not look. */
+  const checkNew = useCallback(async (): Promise<number | null> => {
+    const cur = resNow.current;
+    if (!cur?.key) return null;
+    lastCheck.current = Date.now();
+    const m = await fetch(`${base}/mine${via.current ? `?a=${via.current}` : ""}`, { headers: { "x-guest-key": cur.key } }).catch(() => null);
+    if (!m?.ok) return null;
+    const out = stamp(await m.json());
+    if (out.waiting || out.needsRegister) return 0;
+    const had = new Set(cur.photos.map(x => x.id));
+    const added = out.photos.filter(x => !had.has(x.id)).length;
+    if (added > 0 || out.more.length !== cur.more.length || (out.maybe?.length ?? 0) !== (cur.maybe?.length ?? 0)) { warm(out); setRes(out); }
+    if (added > 0) setFresh(added);
+    return added;
+  }, [base, stamp]);
+  // The guest comes back to the page (from another app or tab): look again by itself, at most once a minute.
+  useEffect(() => {
+    if (step !== "results") return;
+    lastCheck.current = Date.now();
+    const back = () => { if (document.visibilityState === "visible" && Date.now() - lastCheck.current > 60_000 && resNow.current?.selfie !== false) void checkNew(); };
+    document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+  }, [step, checkNew]);
+
   /** "Yes, it's me": a near miss joins the guest's own photos (kept on this phone). */
   const itsMe = useCallback((id: string) => {
     const yes = readYes(store); yes.add(id);
@@ -385,7 +414,7 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
           onFollowed={() => { followed(); setStep("results"); }} onSkip={() => { skipped(); askedNow.current = true; setStep("results"); }} />
       )}
       {step === "results" && res && (
-        <Results g={g} res={res} selfie={selfie} took={took} onItsMe={itsMe} onOpen={(list, i) => { setView({ list, i }); setTimeout(() => moment("open"), 700); }} onRetake={() => { setNote(""); setStep("selfie"); }} base={base}
+        <Results g={g} res={res} selfie={selfie} took={took} fresh={fresh} onCheck={res.selfie === false ? undefined : checkNew} onItsMe={itsMe} onOpen={(list, i) => { setView({ list, i }); setTimeout(() => moment("open"), 700); }} onRetake={() => { setNote(""); setStep("selfie"); }} base={base}
           gate={then => moment("download", then)} onDownloaded={() => setTimeout(() => moment("downloaded"), 900)} />
       )}
       {view && res && (() => {
@@ -1273,7 +1302,47 @@ function AddCard({ base, guestKey }: { base: string; guestKey: string }) {
   );
 }
 
-function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded }: { g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
+/**
+ * The studio's logo and name at the top of the guest's photos. A tap opens the studio's page: Instagram or
+ * Facebook when the studio asks guests to follow, else WhatsApp when Book us is on; with neither it is only a name.
+ */
+function StudioBar({ g }: { g: Open }) {
+  const page = g.follow?.[0];
+  const href = page ? page.url : g.bookButton && g.bookWhatsApp ? `https://wa.me/${g.bookWhatsApp}` : "";
+  const inside = (
+    <>
+      <Avatar g={g} size={30} />
+      <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800, letterSpacing: "-.01em", color: "var(--tx-17151F, #17151F)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.studio.name}</span>
+      {href && <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{page ? T("Follow") : T("Message")}<Ic size={15} w={2.4} d={<path d="M9 5l7 7-7 7" />} /></span>}
+    </>
+  );
+  const style: React.CSSProperties = { flex: "none", margin: "14px 14px 0", padding: "7px 12px 7px 7px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, minHeight: 44, textDecoration: "none" };
+  return href
+    ? <a className="gf-glass gf-drop" style={style} href={href} target="_blank" rel="noopener noreferrer" aria-label={T("{studio}: open their page", { studio: g.studio.name })} onClick={() => (page ? track("follow", page.site) : track("book"))}>{inside}</a>
+    : <div className="gf-glass gf-drop" style={style}>{inside}</div>;
+}
+
+/** After the photos: look for photos added since, with the selfie already given. */
+function CheckNew({ onCheck }: { onCheck: () => Promise<number | null> }) {
+  const [state, setState] = useState<"idle" | "busy" | "none" | "found" | "fail">("idle");
+  const run = async () => {
+    setState("busy");
+    const n = await onCheck();
+    setState(n == null ? "fail" : n > 0 ? "found" : "none");
+  };
+  return (
+    <div className="gf-rise" style={{ margin: "18px 2px 4px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, textAlign: "center" }}>
+      <button type="button" onClick={run} disabled={state === "busy"} style={{ minHeight: 44, padding: "0 18px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 14, fontWeight: 700, opacity: state === "busy" ? .6 : 1 }}>
+        {state === "busy" ? T("Looking…") : T("Check for new photos")}
+      </button>
+      <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: "var(--tx-5B5670, #5B5670)", maxWidth: 300 }}>
+        {state === "none" ? T("No new photos of you yet.") : state === "found" ? T("New photos were added above.") : state === "fail" ? T("Could not check. Please try again.") : T("More photos may be added. No new selfie is needed.")}
+      </span>
+    </div>
+  );
+}
+
+function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded, fresh = 0, onCheck }: { /** Photos that came in since the page opened (shown as a note) */ fresh?: number; /** Look for new photos without a new selfie; resolves with how many came */ onCheck?: () => Promise<number | null>; g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
   const n = res.photos.length;
   const [saving, setSaving] = useState(0);
@@ -1397,14 +1466,15 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
 
   return (
     <div className="gf-step">
-      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "18px 18px 8px", flex: "none" }}>
+      <StudioBar g={g} />
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 18px 8px", flex: "none" }}>
         {selfie
           // eslint-disable-next-line @next/next/no-img-element
           ? <img className="gf-drop" src={selfie} alt="Your selfie" style={{ width: 48, height: 48, borderRadius: "50%", boxShadow: "0 0 0 3px #fff", objectFit: "cover" }} />
           : noSelfie ? null : <span style={{ width: 48, height: 48, borderRadius: "50%", background: "var(--tx-EEE8FD, #EEE8FD)", flex: "none" }} aria-hidden="true" />}
         <div className="gf-rise" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <h1 style={{ fontSize: 23, fontWeight: 800, letterSpacing: "-.025em" }}>{n ? T("{photos} of you", { photos: P(n) }) : noSelfie ? T("All event photos") : T("No photos of you yet")}</h1>
-          <span style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{noSelfie ? `${P(res.more.length)} · ` : ""}{T("{event}, by {studio}", { event: g.title, studio: g.studio.name })}</span>
+          <span style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{noSelfie ? `${P(res.more.length)} · ` : ""}{g.title}</span>
         </div>
         {picking
           ? <button type="button" onClick={() => { setHeld(null); setPicked(picked.length === everyone.length ? [] : everyone.map(p => p.id)); }} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 13, fontWeight: 700, flex: "none" }}>{picked.length === everyone.length ? T("Clear all") : T("Choose all")}</button>
@@ -1421,6 +1491,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {!picking && !noSelfie && took != null && (res.searched ?? 0) > 0 && (
           <p className="gf-rise gf-searched" role="status"><span className="gf-searched-dot" aria-hidden="true" />{T("Looked through {photos} in {secs} seconds", { photos: P(res.searched ?? 0), secs: took.toFixed(1) })}</p>
         )}
+        {!picking && fresh > 0 && <p className="gf-rise gf-searched" role="status"><span className="gf-searched-dot" aria-hidden="true" />{T("{photos} of you just added", { photos: P(fresh) })}</p>}
         <div className="gf-cols">{res.photos.map((p, i) => tile(p, i, "mine"))}</div>
         {!picking && maybe.length > 0 && (showMaybe ? (
           <section className="gf-maybe gf-rise" aria-label="Photos that might be you">
@@ -1453,6 +1524,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
           </>
         )}
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}
+        {!picking && !noSelfie && onCheck && <CheckNew onCheck={onCheck} />}
         {!picking && res.key && <AddCard base={base} guestKey={res.key} />}
         {!picking && (n > 0 || res.more.length > 0) && ((g.bookWhen ?? "end") === "end" || g.bookKeepCard !== false) && <BookCard g={g} />}
       </div>

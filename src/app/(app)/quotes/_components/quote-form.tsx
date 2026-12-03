@@ -179,6 +179,11 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     setDays(ds => (untouched(ds) && ps.length ? ps.map(n => makeDay(n)) : ds));
   }
   const offered = pkgs.filter(p => p.isActive !== false || p.id === packageId);
+  /** The chosen type's packages first, the rest after — the same as in the program form. */
+  const sameType = (p: (typeof pkgs)[number]) => !!type?.name && (p.category ?? "").trim().toLowerCase() === type.name.trim().toLowerCase();
+  const forType = offered.filter(sameType);
+  const otherPkgs = offered.filter(p => !sameType(p));
+  const pkgOption = (p: (typeof pkgs)[number]) => <option key={p.id} value={p.id}>{p.name}{num(p.basePrice) ? ` — ${formatCurrency(num(p.basePrice), p.currency)}` : ""}</option>;
   /** Pick a package: its line goes on top, its type and days fill in (days only while untouched; else missing ones are added). */
   function choosePackage(id: string) {
     setPackageId(id);
@@ -355,7 +360,12 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                     <Field label="Package" hint={offered.length ? "Its price goes on top of the price list; its days are added below." : "Make packages in Packages — then pick one here."}>{id => (
                       <select id={id} value={packageId} onChange={e => choosePackage(e.target.value)} className={cn(inputCls, "cursor-pointer")}>
                         <option value="">No package</option>
-                        {offered.map(p => <option key={p.id} value={p.id}>{p.name}{num(p.basePrice) ? ` — ${formatCurrency(num(p.basePrice), p.currency)}` : ""}</option>)}
+                        {forType.length > 0 ? (
+                          <>
+                            <optgroup label={`For ${type!.name}`}>{forType.map(pkgOption)}</optgroup>
+                            {otherPkgs.length > 0 && <optgroup label="Other packages">{otherPkgs.map(pkgOption)}</optgroup>}
+                          </>
+                        ) : offered.map(pkgOption)}
                       </select>
                     )}</Field>
                   </div>

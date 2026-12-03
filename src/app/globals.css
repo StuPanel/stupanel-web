@@ -387,15 +387,15 @@ main .bg-white.rounded-xl.border, main .bg-white.rounded-2xl.border { border-rad
 
 
 /* ─── Backdrop + glass (Settings → Appearance) ───────────────────────────────
-   html[data-backdrop] picks the scene. Default = Golden Hour (Faisal, 2026-11-13). "plain" = no glass. */
-:root, html[data-backdrop="golden"] { --sp-base: #FAF4EB; --sp-glow-a: rgba(245, 165, 50, .48); --sp-glow-b: rgba(232, 92, 120, .40); --sp-glow-c: rgba(255, 228, 190, .95); }
+   html[data-backdrop] picks the scene. Default = Teal Glass (Faisal, 2026-12-03; backdrop.ts puts data-backdrop="teal" on <html> when nothing is chosen). "plain" = no glass. */
+html[data-backdrop="golden"] { --sp-base: #FAF4EB; --sp-glow-a: rgba(245, 165, 50, .48); --sp-glow-b: rgba(232, 92, 120, .40); --sp-glow-c: rgba(255, 228, 190, .95); }
 html[data-backdrop="violet"] {
   --sp-base: #F1EEFA; --sp-glow-a: rgba(132, 98, 245, .50); --sp-glow-b: rgba(255, 146, 120, .46); --sp-glow-c: rgba(214, 198, 255, .95);
 }
 html[data-backdrop="mehendi"] { --sp-base: #F1F6EC; --sp-glow-a: rgba(80, 158, 76, .44); --sp-glow-b: rgba(240, 186, 30, .44); --sp-glow-c: rgba(214, 238, 200, .95); }
 html[data-backdrop="lagoon"] { --sp-base: #ECF4F6; --sp-glow-a: rgba(26, 150, 140, .42); --sp-glow-b: rgba(64, 116, 214, .40); --sp-glow-c: rgba(200, 232, 238, .95); }
 /* Teal Glass (APP-THEME-SPEC, 3-DEC-2026): the scene here; the violet → teal swap of every colour code is in postcss-sp-theme.cjs. */
-html[data-backdrop="teal"] { --sp-base: #F4F7F6; --sp-glow-a: rgba(125, 206, 189, .55); --sp-glow-b: rgba(49, 186, 139, .30); --sp-glow-c: rgba(227, 244, 238, .95); }
+:root, html[data-backdrop="teal"] { --sp-base: #F4F7F6; --sp-glow-a: rgba(125, 206, 189, .55); --sp-glow-b: rgba(49, 186, 139, .30); --sp-glow-c: rgba(227, 244, 238, .95); }
 html[data-backdrop="teal"]:has(.sp-shell) {
   --background: 244 247 246; --foreground: 15 46 42; --card-foreground: 15 46 42; --popover-foreground: 15 46 42;
   --primary: 11 127 96; --ring: 11 127 96; --secondary: 232 239 237; --secondary-foreground: 15 46 42;

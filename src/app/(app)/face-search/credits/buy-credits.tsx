@@ -5,7 +5,8 @@
  * StuPanel checks the payment and the credits arrive at once. The newest orders show their state.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCircle2, Clock3, Copy, Loader2, ShoppingBag, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Clock3, Copy, Loader2, ShoppingBag, Tag, XCircle } from "lucide-react";
+import { forgetCouponCode, savedCouponCode } from "@/lib/coupon-link";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -103,6 +104,29 @@ function PayDrawer({ pack, numbers, onClose, onSent }: { pack: Pack; numbers: Sh
   const [err, setErr] = useState<{ sender?: string; trx?: string; form?: string }>({});
   const [saving, setSaving] = useState(false);
   const to = numbers.find(n => n.method === method);
+  // Coupon (Super Admin → Coupons, for credits): a shared link fills it in by itself.
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; offer: string; price: number; bonusCredits: number } | null>(null);
+  const [couponErr, setCouponErr] = useState("");
+  const [checking, setChecking] = useState(false);
+  const price = coupon ? coupon.price : pack.priceBdt;
+
+  const applyCoupon = useCallback(async (c: string, quiet = false) => {
+    if (!c.trim()) return;
+    setChecking(true); setCouponErr("");
+    const r = await apiFetch(`${API}/face-search/credits/coupon`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ packId: pack.id, code: c }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setChecking(false);
+    if (!r?.ok) { setCoupon(null); if (!quiet) setCouponErr(errText(d, "Could not check the code. Try again.")); return; }
+    setCoupon({ code: d.code, offer: d.offer, price: Number(d.price), bonusCredits: Number(d.bonusCredits) || 0 });
+  }, [pack.id]);
+  useEffect(() => {
+    const saved = savedCouponCode();
+    if (!saved) return;
+    const t = setTimeout(() => { setCode(saved); setCouponOpen(true); void applyCoupon(saved, true); }, 0);
+    return () => clearTimeout(t);
+  }, [applyCoupon]);
 
   async function copy(text: string) { try { await navigator.clipboard.writeText(text); notify("Number copied"); } catch { notify("Could not copy. Type the number by hand.", { error: true }); } }
 
@@ -115,10 +139,11 @@ function PayDrawer({ pack, numbers, onClose, onSent }: { pack: Pack; numbers: Sh
     setErr(e);
     if (e.sender || e.trx || saving) return;
     setSaving(true);
-    const r = await apiFetch(`${API}/face-search/credits/orders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ packId: pack.id, method, senderNumber: s, trxId: t }) }).catch(() => null);
+    const r = await apiFetch(`${API}/face-search/credits/orders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ packId: pack.id, method, senderNumber: s, trxId: t, ...(coupon ? { couponCode: coupon.code } : {}) }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     setSaving(false);
     if (!r?.ok) return setErr({ form: errText(d, "Could not send the payment details. Please try again.") });
+    if (coupon) forgetCouponCode();
     notify("Sent. Your credits are added as soon as the payment is checked.");
     onSent();
   }
@@ -128,9 +153,35 @@ function PayDrawer({ pack, numbers, onClose, onSent }: { pack: Pack; numbers: Sh
       footer={<>
         <button type="button" onClick={onClose} className="h-12 px-5 rounded-full bg-[#F5F3FA] text-[15px] font-semibold text-[#17151F]">Cancel</button>
         <button type="button" onClick={send} disabled={saving} className="flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2">
-          {saving && <Loader2 className="w-4 h-4 animate-spin" />}I have paid {taka(pack.priceBdt)}
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />}I have paid {taka(price)}
         </button>
       </>}>
+      <div className="mb-4 px-1">
+        {coupon ? (
+          <div className="rounded-[14px] bg-[#E2F4EA] px-3.5 py-2.5 text-[13px] text-[#176B47] flex items-center gap-2 flex-wrap">
+            <Tag className="w-4 h-4" /><b className="font-mono tracking-wide">{coupon.code}</b><span>{coupon.offer}</span>
+            <button type="button" onClick={() => { setCoupon(null); setCode(""); forgetCouponCode(); }} className="ml-auto underline text-xs text-[#4A4658]">Remove</button>
+          </div>
+        ) : !couponOpen ? (
+          <button type="button" onClick={() => setCouponOpen(true)} className="h-10 text-[13.5px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5"><Tag className="w-4 h-4" />Have a coupon?</button>
+        ) : (
+          <div>
+            <div className="flex gap-2">
+              <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} maxLength={50} placeholder="Coupon code" aria-label="Coupon code" autoFocus
+                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void applyCoupon(code); } }}
+                className={cn(inputCls, "flex-1 min-w-0 uppercase tracking-wide")} />
+              <button type="button" disabled={checking || !code.trim()} onClick={() => void applyCoupon(code)} className="h-12 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{checking && <Loader2 className="w-4 h-4 animate-spin" />}Apply</button>
+            </div>
+            {couponErr && <p role="alert" className="text-xs text-[#A82743] mt-1.5">{couponErr}</p>}
+          </div>
+        )}
+        {coupon && (
+          <p className="mt-2 text-[13px] text-[#4A4658]">
+            You pay <b className="text-[#17151F] tabular-nums">{taka(price)}</b>{price < pack.priceBdt && <> instead of <s className="tabular-nums">{taka(pack.priceBdt)}</s></>}
+            {coupon.bonusCredits > 0 && <> and get <b className="text-[#17151F] tabular-nums">{num(pack.credits + coupon.bonusCredits)}</b> credits</>}.
+          </p>
+        )}
+      </div>
       <ol className="space-y-4">
         <li className={cn("bg-white rounded-[20px] p-4", CARD_SHADOW)}>
           <p className="text-[13px] font-bold text-[#17151F] mb-2.5">1. Choose how you pay</p>
@@ -144,7 +195,7 @@ function PayDrawer({ pack, numbers, onClose, onSent }: { pack: Pack; numbers: Sh
           </div>
         </li>
         <li className={cn("bg-white rounded-[20px] p-4", CARD_SHADOW)}>
-          <p className="text-[13px] font-bold text-[#17151F] mb-1">2. Send {taka(pack.priceBdt)} to this {METHOD[method] ?? method} number</p>
+          <p className="text-[13px] font-bold text-[#17151F] mb-1">2. Send {taka(price)} to this {METHOD[method] ?? method} number</p>
           <p className="text-xs text-[#6B6680] mb-2.5">Use Send Money. Send the exact amount.</p>
           <div className="flex items-center gap-3 rounded-[14px] bg-[#F5F3FA] px-4 py-3">
             <p className="flex-1 text-[20px] font-extrabold tracking-[0.02em] text-[#17151F] tabular-nums">{to?.number}</p>

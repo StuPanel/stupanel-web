@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { FeedbackHost } from "@/components/feedback";
 import { SheetBehavior } from "@/components/sheet-behavior";
+import { CouponCatcher } from "@/components/coupon-catcher";
 import { BACKDROP_BOOT } from "@/lib/backdrop";
 
 // Fonts are kept in the repo (src/app/fonts, OFL licence) so builds never
@@ -91,6 +92,7 @@ export default function RootLayout({
         {children}
         <FeedbackHost />
         <SheetBehavior />
+        <CouponCatcher />
       </body>
     </html>
   );

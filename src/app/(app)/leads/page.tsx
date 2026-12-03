@@ -11,7 +11,7 @@ import { CLIENT_SOURCES } from "@/components/client-form-fields";
 import { waLink } from "@/lib/portal-session";
 import { LeadDrawer } from "./_components/lead-drawer";
 import {
-  LOST_REASONS, STAGES, ago, cameAgo, followUpInfo, lostLabel, money, shortDay, stageOf, todayStr,
+  LOST_REASONS, STAGES, ago, cameAgo, followUpInfo, recentlyLogged, lostLabel, money, shortDay, stageOf, todayStr,
   type Lead, type LeadStage, type LeadStats,
 } from "./_components/lead-kit";
 import { fmtMoney, fmtMoneyShort } from "@/lib/format";
@@ -25,7 +25,8 @@ const FU_TONE = {
   later: "bg-[#F5F3FA] text-[#6B6680]",
 };
 
-function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
+function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }: {
+  /** Call or WhatsApp tapped on the card */ onContact: (kind: "call" | "whatsapp") => void;
   lead: Lead; onOpen: () => void; onDragStart: (e: React.DragEvent) => void; dragging: boolean;
   /** Came since the studio last opened Leads */ fresh?: boolean; /** Ticking clock for "came … ago" */ now: number;
 }) {
@@ -69,11 +70,11 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now }: {
         {!fu && lead.source && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[11px] font-semibold text-[#6B6680] inline-flex items-center">{sourceLabel(lead.source)}</span>}
         <span className="flex-1" />
         {lead.phone && (
-          <a href={`tel:${lead.phone}`} onClick={e => e.stopPropagation()} aria-label={`Call ${lead.name}`}
+          <a href={`tel:${lead.phone}`} onClick={e => { e.stopPropagation(); onContact("call"); }} aria-label={`Call ${lead.name}`}
             className="w-9 h-9 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4" /></a>
         )}
         {wa && (
-          <a href={wa} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} aria-label={`WhatsApp ${lead.name}`}
+          <a href={wa} target="_blank" rel="noreferrer" onClick={e => { e.stopPropagation(); onContact("whatsapp"); }} aria-label={`WhatsApp ${lead.name}`}
             className="w-9 h-9 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4" /></a>
         )}
       </div>
@@ -276,6 +277,16 @@ function LeadsBoard() {
     load();
   }
 
+  /** Call / WhatsApp tapped on a card: logged, and a New lead becomes Contacted — no dragging needed. */
+  async function contact(lead: Lead, kind: "call" | "whatsapp") {
+    if (lead.stage === "booked" || lead.stage === "lost" || recentlyLogged(lead, kind)) return;
+    const r = await apiFetch(`${API}/leads/${lead.id}/activity`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }),
+    }).catch(() => null);
+    if (r?.ok && lead.stage === "new") notify(`${lead.name} → Contacted`);
+    load();
+  }
+
   async function undoMove() {
     const u = undo;
     if (!u) return;
@@ -362,7 +373,7 @@ function LeadsBoard() {
             <div className="space-y-2.5">
               {byStage[mobileStage].length === 0 && <p className="text-center text-[13px] text-[#A29DB3] py-10">Nothing here.</p>}
               {(mobilePiled ? byStage[mobileStage].slice(0, PILE) : byStage[mobileStage]).map(l => (
-                <LeadCard key={l.id} lead={l} fresh={fresh.has(l.id)} now={now} dragging={false} onDragStart={e => e.preventDefault()} onOpen={() => setDrawer({ open: true, lead: l })} />
+                <LeadCard onContact={k => contact(l, k)} key={l.id} lead={l} fresh={fresh.has(l.id)} now={now} dragging={false} onDragStart={e => e.preventDefault()} onOpen={() => setDrawer({ open: true, lead: l })} />
               ))}
               {mobilePiled && <Pile count={byStage[mobileStage].length - PILE} onOpen={() => setOpenCols(c => new Set(c).add(mobileStage))} />}
               {((mobileStage === "booked" && hidden.booked > 0) || (mobileStage === "lost" && hidden.lost > 0) || (older && (mobileStage === "booked" || mobileStage === "lost"))) && (
@@ -403,7 +414,7 @@ function LeadsBoard() {
                     {cards.map((l, i) => (
                       <div key={l.id}>
                         {isOver && over!.index === i && dragId !== l.id && <div className="h-1 rounded-full bg-[#7D5CEF] mb-2" />}
-                        <LeadCard lead={l} fresh={fresh.has(l.id)} now={now} dragging={dragId === l.id}
+                        <LeadCard onContact={k => contact(l, k)} lead={l} fresh={fresh.has(l.id)} now={now} dragging={dragId === l.id}
                           onDragStart={e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", l.id); setDragId(l.id); }}
                           onOpen={() => setDrawer({ open: true, lead: l })} />
                       </div>

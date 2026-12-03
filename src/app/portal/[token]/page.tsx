@@ -15,7 +15,7 @@ import { useSearchParams } from "next/navigation";
 import { MessageCircle, Phone, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
-import { BRAND } from "@/lib/brand";
+import { useBrandColor } from "@/lib/use-studio-look";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { StudioLinks } from "@/components/public/studio-links";
@@ -43,6 +43,7 @@ export default function ClientPortalPage({ params }: { params: Promise<{ token: 
 }
 
 function Portal({ token }: { token: string }) {
+  const brand = useBrandColor();
   const search = useSearchParams();
   const [data, setData] = useState<PortalData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,7 +123,6 @@ function Portal({ token }: { token: string }) {
   if (gate) return <PortalLock token={token} kind={gate.kind} meta={gate.meta} onUnlocked={() => { setLoading(true); setGate(null); loadPortal(); }} />;
   if (error || !data) return <LinkFailed kind="portal" token={token}><PublicMessage icon={XCircle} tone="red" title="This link isn't working" text={error || "Please ask your studio for a new link."} /></LinkFailed>;
 
-  const brand = BRAND;
   const studio = studioOf(data);
   const chat = data.company.portalShowMessages !== false;
   const wa = data.company.phone ? waLink(data.company.phone, `Hi ${data.company.name}, `) : null;

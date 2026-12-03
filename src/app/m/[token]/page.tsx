@@ -8,7 +8,7 @@
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { LayoutGrid, Link2Off } from "lucide-react";
-import { BRAND } from "@/lib/brand";
+import { useBrandColor } from "@/lib/use-studio-look";
 import { fmtDate } from "@/lib/format";
 import { linkMusicApi } from "@/lib/select-api";
 import type { ClientMusic } from "@/lib/music";
@@ -19,6 +19,7 @@ import { PortalMusic } from "@/app/portal/[token]/_components/portal-music";
 
 export default function MusicLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
+  const accent = useBrandColor();
   const api = useMemo(() => linkMusicApi(token), [token]);
   const [data, setData] = useState<{ music: ClientMusic; brand: LinkBrand } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -45,7 +46,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
             {music.eventDate ? <> ({fmtDate(music.eventDate)})</> : null}.
           </p>
         </div>
-        <PortalMusic api={api} music={music} brand={BRAND} autoOpen={first}
+        <PortalMusic api={api} music={music} brand={accent} autoOpen={first}
           onChanged={() => { setFirst(false); load(); }} />
       </div>
       {brand.portalUrl && <PortalLink url={brand.portalUrl} icon={LayoutGrid} />}

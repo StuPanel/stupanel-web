@@ -8,7 +8,7 @@
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useMemo, useState } from "react";
 import { LayoutGrid, Link2Off } from "lucide-react";
-import { BRAND } from "@/lib/brand";
+import { useBrandColor, useStudioLook } from "@/lib/use-studio-look";
 import { linkPhotoApi } from "@/lib/select-api";
 import type { ClientGallery } from "@/lib/photos";
 import { Chooser } from "@/app/portal/[token]/_components/portal-photos";
@@ -20,12 +20,16 @@ export default function PhotoLinkPage({ params }: { params: Promise<{ token: str
   const api = useMemo(() => linkPhotoApi(token), [token]);
   const [brand, setBrand] = useState<LinkBrand | null>(null);
   const loaded = useCallback((g: ClientGallery) => setBrand((g as ClientGallery & { brand?: LinkBrand }).brand ?? null), []);
+  const accent = useBrandColor();
+  // The link page takes the studio's look once its data is here (the hidden mark turns the theme colours on).
+  useStudioLook(brand ? brand.backdrop ?? null : undefined);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   if (failed) return <LinkFailed kind="selection" token={token}><PublicMessage icon={Link2Off} tone="red" title="This link is not working" text="Please ask the studio for a new one." /></LinkFailed>;
-  return (
-    <Chooser api={api} brand={BRAND} onLoaded={loaded} onFailed={fail}
+  return (<>
+    <span className="sp-shell hidden" aria-hidden="true" />
+    <Chooser api={api} brand={accent} onLoaded={loaded} onFailed={fail}
       failText="This link is not working. Please ask the studio for a new one."
       after={brand?.portalUrl ? <PortalLink url={brand.portalUrl} icon={LayoutGrid} /> : null} />
-  );
+  </>);
 }

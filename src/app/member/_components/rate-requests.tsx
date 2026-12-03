@@ -6,14 +6,14 @@
  * prices (work, own-setup, gear rent, monthly salary) and send it. Below their prices they see the request:
  * waiting, accepted (the prices are then on their rate card above) or not accepted, with the studio's answer.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgeDollarSign, Check, Clock, Loader2, Plus, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { currencyPad, currencySymbol, fmtDate, formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
-import { Chip, Empty, Section, card, linkBtn, softBtn } from "@/components/ui/profile-page";
+import { Chip, Section, card, linkBtn, softBtn } from "@/components/ui/profile-page";
 import type { MemberPrefs, RateAsk, RateRequest } from "@/lib/member-prefs";
 import { RENT_UNITS, gearRents } from "@/app/(app)/team/_components/rate-card";
 import { AskRows, askName } from "@/app/(app)/team/_components/rate-asks";
@@ -44,7 +44,7 @@ function myLines(data: MyRates): (RateAsk & { key: string })[] {
   return out;
 }
 
-export function RateRequests({ data, prefs, onChange }: { data: MyRates; prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
+export function RateRequests({ data, prefs, onChange, openSignal = 0 }: { data: MyRates; prefs: MemberPrefs; onChange: (p: MemberPrefs) => void; /** goes up when the page's own "Ask for new prices" button is pressed */ openSignal?: number }) {
   const [open, setOpen] = useState(false);
   const [want, setWant] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
@@ -59,6 +59,14 @@ export function RateRequests({ data, prefs, onChange }: { data: MyRates; prefs: 
   const same = lines.some(l => parseFloat(want[l.key] ?? "") === l.from && l.from > 0);
 
   function start() { setWant({}); setNote(""); setOpen(true); }
+  // The button in the page header opens the same form.
+  const seen = useRef(openSignal);
+  useEffect(() => {
+    if (openSignal === seen.current) return;
+    seen.current = openSignal;
+    const t = setTimeout(start, 0);
+    return () => clearTimeout(t);
+  }, [openSignal]);
   async function send() {
     if (!picked.length && note.trim().length < 3) { notify("Write a new price beside at least one line, or a note for the studio", { error: true }); return; }
     setBusy(true);
@@ -88,9 +96,10 @@ export function RateRequests({ data, prefs, onChange }: { data: MyRates; prefs: 
   return (
     <Section title="Rate change requests" action={!waiting && list.length > 0 ? <button type="button" onClick={start} className={linkBtn}><Plus className="w-3.5 h-3.5" />New request</button> : undefined}>
       {list.length === 0 ? (
-        <Empty icon={BadgeDollarSign} title="Want a different price?" text="You can't change your prices yourself. Pick the ones you want changed, write your price and send it. The studio accepts or says no.">
+        <div className={cn(card, "px-4 py-4 flex items-center gap-3 flex-wrap")}>
+          <p className="flex-1 min-w-[200px] text-[13.5px] leading-snug text-[#4A4658]">You can&apos;t change your prices yourself. Pick the ones you want changed, write your price and send it. The studio accepts or says no.</p>
           <button type="button" onClick={start} className={softBtn}><BadgeDollarSign className="w-4 h-4" />Ask for new prices</button>
-        </Empty>
+        </div>
       ) : (
         <div className="space-y-3">
           {shown.map(r => {

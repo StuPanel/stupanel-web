@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
@@ -33,6 +33,8 @@ const when = (u: Use) => {
 export function MyGearCards({ categories, reloadKey }: { categories: Record<string, string>; reloadKey: number }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState("");
+  /** The one card that is open (its switches, where it goes, what it earned). */
+  const [open, setOpen] = useState("");
   const load = useCallback(() => {
     apiFetch(`${API}/member/gear`).then(r => (r.ok ? r.json() : null)).then(d => d && setItems(d.items)).catch(() => {});
   }, []);
@@ -52,24 +54,35 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
 
   if (!items) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>;
   if (!items.length) return null;
+  const earned = items.reduce((n, x) => n + x.rent.total, 0), unpaid = items.reduce((n, x) => n + x.rent.unpaid, 0);
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
+      {earned > 0 && (
+        <p className="px-1 text-[13px] text-[#4A4658]">Rent earned <b className="text-[#1F8A5B] tabular-nums">{formatCurrency(earned)}</b>{unpaid > 0 && <> · not paid yet <b className="text-[#7A4800] tabular-nums">{formatCurrency(unpaid)}</b></>}</p>
+      )}
       {items.map(it => {
         const cat = SETUP_CATS.find(c => c.v === (categories[it.itemId] ?? "")) ?? SETUP_CATS[SETUP_CATS.length - 1];
         const rents = gearRents({ rent: 0, rentUnit: "per_shift", rents: it.rents });
         const next = it.coming[0];
         return (
           <section key={it.itemId} className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label={it.name}>
-            <div className="flex items-center gap-3 px-4 pt-4 pb-3">
-              <Tile icon={cat.icon} color={cat.tile} size={40} />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-bold text-[#17151F] truncate">{it.name}</p>
-                <p className="text-[12.5px] text-[#6B6680] truncate">
-                  {rents.length ? rents.map(x => `${formatCurrency(x.amount)} / ${x.short}`).join(" · ") : "Rent not set yet — the studio sets it"}
-                </p>
-              </div>
-              {busy === it.itemId && <Loader2 className="w-4 h-4 animate-spin text-[#A29DB3]" />}
-            </div>
+            <button type="button" onClick={() => setOpen(o => (o === it.itemId ? "" : it.itemId))} aria-expanded={open === it.itemId}
+              className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[#FAF9FC] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B3FD0]/50">
+              <Tile icon={cat.icon} color={cat.tile} size={38} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-bold text-[#17151F] truncate">{it.name}</span>
+                <span className="block text-[12.5px] text-[#6B6680] truncate">
+                  {rents.length ? rents.map(x => `${formatCurrency(x.amount)} / ${x.short}`).join(" · ") : "Rent not set yet"}
+                  {next ? ` · next ${new Date(`${next.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}` : ""}
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 flex-shrink-0">
+                {it.state !== "ok" && <span className="text-[11.5px] font-bold px-2 py-1 rounded-full bg-[#FFF3E0] text-[#7A4800] whitespace-nowrap">{it.state === "service" ? "In service" : "Out of use"}</span>}
+                {it.lend && <span className="hidden sm:inline text-[11.5px] font-bold px-2 py-1 rounded-full bg-[#E8F0FA] text-[#1F5C99] whitespace-nowrap">Others can rent</span>}
+                {busy === it.itemId ? <Loader2 className="w-4 h-4 animate-spin text-[#A29DB3]" /> : <ChevronDown className={cn("w-4 h-4 text-[#8A8599] transition-transform", open === it.itemId && "rotate-180")} aria-hidden />}
+              </span>
+            </button>
+            {open === it.itemId && <div className="sp-pane-in">
             <div className="border-t border-[#EEEBF4]">
               <SwitchRow label="Can be rented to others" on={it.lend} onChange={v => set(it, { lend: v })}
                 hint={it.lend ? "Other members can take it for a program; the studio pays you the rent." : "Only goes out when you work with it."} />
@@ -102,6 +115,7 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
               {it.rent.unpaid > 0 && <span>Not paid yet <b className="text-[#7A4800]">{formatCurrency(it.rent.unpaid)}</b></span>}
               {next && !next.byMe && <Link href={`/member/programs/${next.bookingId}`} className="text-[#5B3FD0] font-semibold hover:underline ml-auto">Next rental</Link>}
             </div>
+            </div>}
           </section>
         );
       })}

@@ -9,6 +9,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StudioLogo } from "@/components/studio-logo";
 import { CARD_SHADOW } from "@/components/ui/apple";
+import { useStudioLook } from "@/lib/use-studio-look";
 
 /** The quiet StuPanel line under a client page. Left out when the studio's plan says so. */
 export function SentWith({ off }: { off?: boolean }) {
@@ -18,7 +19,7 @@ export function SentWith({ off }: { off?: boolean }) {
 
 export function PublicShell({ studio, sub, right, children, width = "max-w-[880px]", footer, className }: {
   /** noBrand: the studio's plan takes the "Sent with StuPanel" line off */
-  studio?: { name?: string | null; logoUrl?: string | null; noBrand?: boolean } | null;
+  studio?: { name?: string | null; logoUrl?: string | null; noBrand?: boolean; /** the studio's backdrop, so the page looks like its app */ backdrop?: string | null } | null;
   /** Small line under the studio name, e.g. "Client portal" */
   sub?: string;
   /** Buttons on the right of the top bar */
@@ -28,6 +29,7 @@ export function PublicShell({ studio, sub, right, children, width = "max-w-[880p
   footer?: React.ReactNode;
   className?: string;
 }) {
+  useStudioLook(studio ? studio.backdrop : undefined);
   return (
     <div className="min-h-dvh sp-shell flex flex-col print:bg-white">
       <div className="sp-scene print:hidden" aria-hidden="true" />

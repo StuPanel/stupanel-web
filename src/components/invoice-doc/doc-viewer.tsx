@@ -5,20 +5,24 @@
  * the document (fitted to the screen), and Download PDF, Print, WhatsApp.
  * Print and PDF use the studio's paper size.
  */
+import { useStudioLook } from "@/lib/use-studio-look";
 import { useRef, useState } from "react";
 import { Download, Loader2, MessageCircle, Printer } from "lucide-react";
 import { PAPER, type InvoiceDesign } from "./design";
 import { InvoiceDocument, type DocData } from "./invoice-document";
 import { DesignFonts, ScaledBox } from "./scaled";
 
-export function DocViewer({ data, design, fileName, shareText, extra, doc, top, noBrand }: {
+export function DocViewer({ data, design, fileName, shareText, extra, doc, top, noBrand, backdrop }: {
   data?: DocData; design: InvoiceDesign; fileName: string; shareText?: string; extra?: React.ReactNode;
   /** Draw something other than an invoice (e.g. a statement) on the same page size. */
   doc?: React.ReactNode;
   top?: React.ReactNode;
   /** The studio's plan takes the "Sent with StuPanel" line off */
   noBrand?: boolean;
+  /** The studio's backdrop (comes with the page's data) */
+  backdrop?: string | null;
 }) {
+  useStudioLook(backdrop === undefined ? null : backdrop);
   const page = doc ?? (data ? <InvoiceDocument data={data} design={design} /> : null);
   const printRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);

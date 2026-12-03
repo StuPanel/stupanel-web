@@ -36,7 +36,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   if (!data) return <PublicLoading />;
   const { music, brand } = data;
   return (
-    <PublicShell studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand }} sub="Choose your music" width="max-w-[640px]">
+    <PublicShell studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand, backdrop: brand.backdrop }} sub="Choose your music" width="max-w-[640px]">
       <div className={`bg-white rounded-[22px] pt-5 ${CARD_SHADOW}`}>
         <div className="px-5 pb-4">
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-[#17151F]">Hi {brand.firstName || "there"}!</h1>

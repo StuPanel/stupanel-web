@@ -12,8 +12,9 @@ self.addEventListener("push", (event) => {
     tag: typeof d.tag === "string" && d.tag ? d.tag : undefined,
     renotify: !!d.tag,
     icon: "/brand/stupanel-icon-256.png",
-    // Android shows the badge as a one-colour shape in the status bar: a plain camera, not the full-colour logo.
-    badge: "/brand/stupanel-badge-96.png",
+    // Android draws the badge (left of the notice and in the status bar) in one colour, so it is the StuPanel
+    // logo as a shape: camera, chart and calculator. The full-colour logo is the `icon` on the right.
+    badge: "/brand/stupanel-badge-logo-96.png",
     data: { path },
   }));
 });

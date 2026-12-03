@@ -13,7 +13,7 @@ import type { TileColor } from "@/components/ui/apple";
 
 export interface Notif {
   id: string; type: string; priority: "high" | "medium" | "low";
-  title: string; body: string; bookingId?: string; bookingNumber?: string; leadId?: string; galleryId?: string; contractId?: string; createdAt: string;
+  title: string; body: string; bookingId?: string; bookingNumber?: string; leadId?: string; galleryId?: string; contractId?: string; /** a team member (rate change asked) */ memberId?: string; createdAt: string;
   client?: { firstName: string; lastName?: string | null; phone?: string | null };
 }
 
@@ -30,6 +30,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   lead: { icon: PhoneCall, color: "deep", label: "Follow-up" },
   backup: { icon: ShieldAlert, color: "red", label: "Backup" },
   team: { icon: Users, color: "blue", label: "Team" },
+  rates: { icon: DollarSign, color: "green", label: "Rate change" },
 };
 export const metaOf = (type: string) => TYPE_META[type] ?? { icon: Bell, color: "violet" as TileColor, label: "Notice" };
 
@@ -40,6 +41,7 @@ const PROGRAM_TAB: Record<string, string> = {
 
 /** Where a notification opens — straight to the thing it is about. */
 export function notifHref(n: Notif) {
+  if (n.memberId) return `/team/${n.memberId}?tab=prices`;
   if (n.type === "team") return "/team";
   if (n.contractId) return `/contracts/${n.contractId}`;
   if (n.galleryId) return `/photo-selection/${n.galleryId}`;

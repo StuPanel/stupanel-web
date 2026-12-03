@@ -2,16 +2,15 @@
 
 /**
  * Member panel: what the member tells the studio about themselves —
- * days they can't work, how they want to be paid, and asking for a rate change.
+ * days they can't work and how they want to be paid. (Asking for new prices: rate-requests.tsx.)
  */
 import { useState } from "react";
-import { CalendarOff, Check, Clock, Loader2, MessageSquareText, Plus, Trash2, Wallet, X } from "lucide-react";
+import { CalendarOff, Check, Loader2, Plus, Trash2, Wallet } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { Field, FormDrawer, inputCls } from "@/components/ui/form-kit";
-import { Chip, Empty, List, Row, Section, card, linkBtn, softBtn } from "@/components/ui/profile-page";
+import { Empty, List, Row, Section, card, linkBtn, softBtn } from "@/components/ui/profile-page";
 import {
   PAYOUT_METHODS, dayRange, payoutLabel, todayStr,
   type DayOff, type MemberPrefs, type Payout, type PayoutMethod,
@@ -150,70 +149,6 @@ export function PayoutSection({ prefs, onChange }: { prefs: MemberPrefs; onChang
           </div>
         )}
         <p className="px-1 mt-3 text-xs text-[#6B6680] leading-relaxed">The studio sees this on your profile when it pays you. StuPanel never sends money by itself.</p>
-      </FormDrawer>
-    </Section>
-  );
-}
-
-// ─── Ask for a rate change ──────────────────────────────────────────────────
-const STATUS: Record<RateReqStatus, { label: string; tone: "amber" | "green" | "grey" }> = {
-  pending: { label: "Waiting", tone: "amber" }, done: { label: "Done", tone: "green" }, dismissed: { label: "Not now", tone: "grey" },
-};
-type RateReqStatus = MemberPrefs["rateRequests"][number]["status"];
-
-export function RateRequestSection({ prefs, onChange }: { prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
-  const [open, setOpen] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const list = [...prefs.rateRequests].reverse();
-  const waiting = list.find(r => r.status === "pending");
-
-  async function ask() {
-    if (msg.trim().length < 3) { notify("Write what you would like to change", { error: true }); return; }
-    setBusy(true);
-    const next = await send("/member/rate-requests", "POST", { message: msg.trim() });
-    setBusy(false);
-    if (next) { onChange(next); setOpen(false); setMsg(""); notify("Sent to the studio"); }
-  }
-  async function cancel(id: string) {
-    if (!(await askConfirm({ title: "Cancel this request?", message: "The studio will not see it any more.", confirmLabel: "Cancel request", cancelLabel: "Keep it" }))) return;
-    const next = await send(`/member/rate-requests/${id}`, "DELETE");
-    if (next) onChange(next);
-  }
-
-  return (
-    <Section title="Rate change requests" action={!waiting && list.length > 0 ? <button type="button" onClick={() => setOpen(true)} className={linkBtn}><Plus className="w-3.5 h-3.5" />New request</button> : undefined}>
-      {list.length === 0 ? (
-        <Empty icon={MessageSquareText} title="Want a different rate?" text="Ask the studio here. It sees your request on your profile and answers.">
-          <button type="button" onClick={() => setOpen(true)} className={softBtn}><MessageSquareText className="w-4 h-4" />Ask for a rate change</button>
-        </Empty>
-      ) : (
-        <List>
-          {list.slice(0, 6).map(r => (
-            <Row key={r.id} icon={r.status === "pending" ? Clock : r.status === "done" ? Check : X} color={r.status === "pending" ? "orchid" : r.status === "done" ? "green" : "ink"}
-              title={r.message}
-              sub={[`Sent ${fmtDate(r.createdAt)}`, r.answer ? `Studio: ${r.answer}` : ""].filter(Boolean).join(" · ")}
-              right={<>
-                <Chip tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Chip>
-                {r.status === "pending" && <button type="button" onClick={() => cancel(r.id)} className="text-[12px] font-semibold text-[#C2304F] hover:text-[#9C2340]">Cancel</button>}
-              </>} />
-          ))}
-        </List>
-      )}
-
-      <FormDrawer open={open} onClose={() => { if (!busy) setOpen(false); }} icon={MessageSquareText} color="violet" title="Ask for a rate change" sub="The studio decides and changes the price"
-        footer={<>
-          <button type="button" onClick={() => setOpen(false)} disabled={busy} className="h-12 px-6 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[15px] font-semibold">Cancel</button>
-          <button type="button" onClick={ask} disabled={busy || msg.trim().length < 3} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-50 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}Send to studio
-          </button>
-        </>}>
-        <div className={card}>
-          <Field label="What would you like?" hint="Which work, which price, and why — e.g. per shift with own setup 3,500 instead of 3,250, new lens added.">
-            {id => <textarea id={id} rows={5} maxLength={600} value={msg} onChange={e => setMsg(e.target.value)} className={cn(inputCls, "h-auto py-2.5 resize-none")} />}
-          </Field>
-        </div>
-        <p className="px-1 mt-3 text-xs text-[#6B6680] leading-relaxed">One request can wait at a time. Your prices change only when the studio changes them.</p>
       </FormDrawer>
     </Section>
   );

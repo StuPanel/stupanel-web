@@ -10,7 +10,9 @@ import { Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 
 const CD = 280; // on-screen size
 
-export function ImageCropModal({ src, title, onSave, onClose, size = 400, maxBytes = 600 * 1024, quality = 0.9, saveLabel = "Use this", start = "fill" }: {
+export function ImageCropModal({ src, title, onSave, onClose, size = 400, maxBytes = 600 * 1024, quality = 0.9, saveLabel = "Use this", start = "fill", hint }: {
+  /** One line under the picture, e.g. where the round photo is shown. */
+  hint?: string;
   src: string; title: string; onSave: (b: Blob) => void; onClose: () => void;
   /** Saved width and height in pixels. */
   size?: number;
@@ -165,6 +167,7 @@ export function ImageCropModal({ src, title, onSave, onClose, size = 400, maxByt
                   onChange={e => zoomTo(fromSlider(Number(e.target.value)))} className="flex-1 min-w-0 accent-[#7D5CEF]" />
                 <button type="button" onClick={() => zoomTo(scaleRef.current * STEP)} aria-label="Zoom in" className="w-9 h-9 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] flex items-center justify-center flex-shrink-0"><ZoomIn className="w-4 h-4 text-[#4A4658]" /></button>
               </div>
+              {hint && <p className="mt-3 text-[13px] leading-snug text-[#4A4658] text-center">{hint}</p>}
             </>
           )}
           <div className="flex gap-3 mt-6">

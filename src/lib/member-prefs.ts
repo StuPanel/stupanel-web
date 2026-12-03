@@ -4,7 +4,13 @@ import { fmtDate } from "@/lib/format";
 export type DayOff = { id: string; from: string; to: string; note?: string };
 export type PayoutMethod = "bkash" | "nagad" | "rocket" | "bank" | "cash" | "other";
 export type Payout = { method: PayoutMethod; number?: string; accountName?: string; bankName?: string; branch?: string; note?: string; updatedAt?: string };
-export type RateRequest = { id: string; message: string; status: "pending" | "done" | "dismissed"; createdAt: string; answeredAt?: string; answer?: string };
+/** One price a member asked to change (API: member/rate-asks.ts). `from` is what it was when they asked. */
+export type RateAsk =
+  | { kind: "rate"; roleId: string; rateType: string; workType?: string; label?: string; field: "rate" | "withSetup"; from: number; to: number }
+  | { kind: "gear"; gearId: string; name: string; unit: string; from: number; to: number }
+  | { kind: "monthly"; from: number; to: number };
+/** `items` = the prices asked for; `applied` = the studio accepted and they are on the rate card. Old requests have only a message. */
+export type RateRequest = { id: string; message: string; items?: RateAsk[]; status: "pending" | "done" | "dismissed"; createdAt: string; answeredAt?: string; answer?: string; applied?: boolean };
 export type MemberPrefs = { daysOff: DayOff[]; payout: Payout | null; rateRequests: RateRequest[] };
 
 export const PAYOUT_METHODS: { v: PayoutMethod; l: string; wallet?: boolean }[] = [

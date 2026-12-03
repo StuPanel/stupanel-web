@@ -155,7 +155,7 @@ export default function MemberProfilePage() {
   return (
     <div>
       <PageHeader icon={UserCircle} color="orchid" title="My profile" sub="Your details, days off, how you get paid and password" />
-      {cropSrc && <ImageCropModal title="Position your photo" saveLabel="Save photo" src={cropSrc} size={400} maxBytes={100 * 1024} quality={0.85} onSave={savePhoto} onClose={closeCrop} />}
+      {cropSrc && <ImageCropModal title="Position your photo" saveLabel="Save photo" hint="Drag and zoom so your face is inside the circle. People see only the round part, on the studio's website and in the team list." src={cropSrc} size={400} maxBytes={100 * 1024} quality={0.85} onSave={savePhoto} onClose={closeCrop} />}
 
       <IdentityCard
         avatar={

@@ -76,7 +76,7 @@ function VerifyEmailContent() {
 
 export default function VerifyEmailPage() {
   return (
-    <div className="min-h-screen bg-[#F7F5FB] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#F7F5FB] flex items-center justify-center p-4 sp-shell">
       <Suspense
         fallback={
           <div className="bg-white rounded-2xl shadow-sm border border-[#E4E0EC] p-10 max-w-md w-full text-center">

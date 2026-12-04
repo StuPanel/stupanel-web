@@ -117,13 +117,8 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
     try {
       if (entry) await costApi(`/entries/${entry.id}`, { method: "PATCH", body });
       else {
-        await costApi("/entries", { body: { ...body, kind: monthly ? "bill" : "once" } });
-        // "Repeat every month": a bill from next month, so it shows when it is due.
-        if (monthly) {
-          const d = new Date(`${date}T00:00:00Z`);
-          const nextDue = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, Math.min(d.getUTCDate(), 28))).toISOString().slice(0, 10);
-          await costApi("/bills", { body: { name: body.title, vendor: body.vendor, categoryId: body.categoryId, amount: body.amount, currency, every: "month", nextDue, paidVia } }).catch(() => notify("Cost saved, but the monthly bill was not made. Add it in Bills.", { error: true }));
-        }
+        // "Repeat every month": the server makes the monthly bill too, with this cost as its first payment.
+        await costApi("/entries", { body: { ...body, kind: monthly ? "bill" : "once", ...(monthly ? { repeat: true } : {}) } });
       }
       if (paidVia) keep(PAID_KEY, paidVia);
       notify(entry ? "Cost changed" : `Saved · ${money(body.amount, currency)}`);

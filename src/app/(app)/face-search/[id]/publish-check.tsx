@@ -11,7 +11,7 @@ import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer } from "@/components/ui/form-kit";
 import { num, type FaceDetail } from "@/lib/face";
 
-export type CheckGo = "add" | "retry" | "failed" | "credits" | "start" | "access" | "photos" | "share";
+export type CheckGo = "add" | "retry" | "failed" | "credits" | "start" | "photos" | "share";
 export type Check = { tone: "stop" | "warn" | "info" | "ok"; title: string; text?: string; go?: { label: string; to: CheckGo } };
 
 /** Today in Bangladesh as YYYY-MM-DD (the gallery's last day ends at midnight there). */
@@ -35,7 +35,6 @@ export function publishChecks(g: FaceDetail): Check[] {
   if (c.failed) out.push({ tone: "warn", title: `${pl(c.failed, "photo")} could not be read`, text: "Guests won't find themselves in these. Try again, or remove them.", go: { label: "Try again", to: "retry" } });
   if (g.credits.total <= 0) out.push({ tone: "warn", title: "No credits left", text: "Photos you add from now on will wait until you buy credits.", go: { label: "Buy credits", to: "credits" } });
   else if (g.credits.total < 50) out.push({ tone: "warn", title: `Only ${pl(g.credits.total, "credit")} left`, text: "Each new photo uses 1 credit. Top up before the event if you will add more.", go: { label: "Buy credits", to: "credits" } });
-  if (s.watermark && s.watermarkKind === "logo" && !s.watermarkLogo) out.push({ tone: "warn", title: "Watermark logo not added", text: "Watermark is on with your logo, but no logo is uploaded. Guests see photos without a mark.", go: { label: "Add logo", to: "photos" } });
 
   // Good to know.
   if (c.noFace && c.noFace >= Math.max(5, c.ready * 0.3)) out.push({ tone: "info", title: `${pl(c.noFace, "photo")} with no face`, text: "Decor, venue and detail shots. Guests see them only if you mark them as Highlights." });

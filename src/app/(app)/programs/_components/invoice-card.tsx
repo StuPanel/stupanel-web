@@ -15,6 +15,7 @@ export interface ProgramInvoice {
   grandTotal: number; paidAmount: number; balanceDue: number; currency: string;
   dueDate?: string | null; dueDateManual: boolean; sentAt?: string | null; viewedAt?: string | null;
   changeLog?: { at: string; changes: string[] }[];
+  client?: { firstName?: string | null; lastName?: string | null; email?: string | null } | null;
   payments: { id: string; amount: number; paymentDate: string; paymentStatus?: string; receiptNumber?: string | null; receiptToken?: string | null; wallet?: { name: string } | null }[];
 }
 
@@ -71,7 +72,7 @@ export function InvoiceCard({ bookingId, version }: { bookingId: string; version
     try { await navigator.clipboard.writeText(url); notify("Client link copied"); } catch { window.prompt("Copy this link", url); }
     if (inv.sentAt) return;
     // Marking it sent emails the invoice (Settings → Notifications → "Ask before emailing a client").
-    const q = await askEmail("sendInvoiceEmail", { only: "Don't email", both: "Email the invoice" });
+    const q = await askEmail("sendInvoiceEmail", { to: inv.client ? inv.client.email ?? null : undefined, name: [inv.client?.firstName, inv.client?.lastName].filter(Boolean).join(" ") || null, only: "Don't email", both: "Email the invoice" });
     if (q === null) return;
     apiFetch(`${API}/studio-invoices/${inv.id}/send${q}`, { method: "PATCH" }).then(() => load()).catch(() => {});
   }

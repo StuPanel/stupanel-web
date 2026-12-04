@@ -7,6 +7,7 @@
  * A part with nothing to show is one calm line, so the page stays short on a good day.
  * Numbers come from GET /admin/watch; asked again every two minutes.
  */
+import { plainAction } from "../_components/admin-action";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -201,7 +202,7 @@ export function Watch() {
               {sec.visits.map((v, i) => <Line key={`v${i}`} href={studioHref(v.id)} tone={v.emergency ? "bad" : undefined} title={`${v.name} — ${v.by}`}
                 sub={`${v.emergency ? "EMERGENCY · " : ""}${v.mode === "view" ? "only looked" : "could change things"}${v.reason ? ` · ${v.reason}` : ""}`} right={`${v.open ? "in now" : clock(v.at)} · ${v.changes} change${v.changes === 1 ? "" : "s"}`} />)}
               {sec.latest.length > 0 && <Sub>Latest changes made in the admin panel</Sub>}
-              {sec.latest.map((a, i) => <Line key={`a${i}`} href="/admin/audit-logs" title={a.action.replace(/^admin\./, "")} sub={`${a.by}${a.studio ? ` · ${a.studio}` : ""}`} right={clock(a.at)} />)}
+              {sec.latest.map((a, i) => <Line key={`a${i}`} href="/admin/audit-logs" title={plainAction(a.action)} sub={`${a.by}${a.studio ? ` · ${a.studio}` : ""}`} right={clock(a.at)} />)}
             </div>
           )}
         </Part>

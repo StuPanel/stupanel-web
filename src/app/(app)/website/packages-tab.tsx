@@ -112,17 +112,24 @@ const addBtn = "w-full px-4 py-3 text-left text-[14px] font-semibold text-[#7D5C
 const pill = "h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5";
 const money = (n: number | null) => (n === null ? "Ask for the price" : `৳ ${n.toLocaleString("en-IN")}`);
 
-export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker }: {
+export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker, openId }: {
   c: SiteContent; setMany: (patch: Partial<SiteContent>) => void;
   photo: (id: string | null | undefined) => Photo | undefined;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
   adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
   theme: string; /** The website address of a page */ link: (path: string) => string; published: boolean;
   /** Open "Make from my package" at once (the link from a package's own form). */ openPicker?: boolean;
+  /** Open this website package at once. */ openId?: string | null;
 }) {
   const offers = c.offers ?? [];
   const crops: Record<string, SiteCrop> = c.crop ?? {};
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(openId ?? null);
+  // Coming from a package's own form: bring that package into view.
+  useEffect(() => {
+    if (!openId) return;
+    const t = setTimeout(() => document.getElementById(`offer-${openId}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
+    return () => clearTimeout(t);
+  }, [openId]);
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [importing, setImporting] = useState(!!openPicker);
   const [loadErr, setLoadErr] = useState(false);
@@ -198,7 +205,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
           const isOpen = open === o.id;
           const onHome = homeIds.includes(o.id);
           return (
-            <div key={o.id} className="px-4 py-3.5">
+            <div key={o.id} id={`offer-${o.id}`} className="px-4 py-3.5 scroll-mt-24">
               <div className="flex gap-3 items-center">
                 <button type="button" onClick={() => setOpen(isOpen ? null : o.id)} className="flex gap-3 items-center flex-1 min-w-0 text-left" aria-expanded={isOpen}>
                   <span className="w-[64px] h-[64px] rounded-[12px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">

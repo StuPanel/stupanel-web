@@ -9,7 +9,6 @@
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown, Rows3, Globe } from "lucide-react";
-import Link from "next/link";
 import { CARD_SHADOW, Chips, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { askConfirm, notify } from "@/components/feedback";
@@ -58,15 +57,15 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   const [error, setError] = useState("");
 
   // Is this package on the studio website? (Website → Packages keeps a link to the package it was made from.)
-  const [webOf, setWeb] = useState<{ id: string; on: boolean; hidden: boolean } | null>(null);
+  const [webOf, setWeb] = useState<{ id: string; on: boolean; hidden: boolean; offer: string } | null>(null);
   const editingId = editing?.id;
   useEffect(() => {
     let off = false;
     if (!open || !editingId) return;
-    apiFetch(`${API}/site`).then(r => (r.ok ? r.json() : null)).then((d: { content?: { offers?: { src?: string | null; hidden?: boolean }[] } } | null) => {
+    apiFetch(`${API}/site`).then(r => (r.ok ? r.json() : null)).then((d: { content?: { offers?: { id: string; src?: string | null; hidden?: boolean }[] } } | null) => {
       if (off) return;
       const o = d?.content?.offers?.find(x => x.src === editingId);
-      setWeb(d ? { id: editingId, on: !!o, hidden: !!o?.hidden } : null);
+      setWeb(d ? { id: editingId, on: !!o, hidden: !!o?.hidden, offer: o?.id ?? "" } : null);
     }).catch(() => { if (!off) setWeb(null); });
     return () => { off = true; };
   }, [open, editingId]);
@@ -339,7 +338,8 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
               <span className="block text-[15px] font-semibold text-[#17151F]">{web.on ? (web.hidden ? "On your website, hidden for now" : "On your website") : "Not on your website"}</span>
               <span className="block text-[13px] text-[#6B6680]">{web.on ? "Its photos, offer price and page are in Website → Packages." : "Add it in Website → Packages; its price and details are filled in for you."}</span>
             </span>
-            <Link href={web.on ? "/website?tab=packages" : "/website?tab=packages&add=1"} className="h-11 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#ECE8F5] text-[14px] font-semibold text-[#17151F] inline-flex items-center flex-shrink-0">{web.on ? "Open in Website" : "Add to website"}</Link>
+            {/* A full page load on purpose: the website editor reads the tab and the package to open from the address. */}
+            <a href={web.on ? `/website?tab=packages&open=${encodeURIComponent(web.offer)}` : "/website?tab=packages&add=1"} className="h-11 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#ECE8F5] text-[14px] font-semibold text-[#17151F] inline-flex items-center flex-shrink-0">{web.on ? "Open in Website" : "Add to website"}</a>
           </div>
         )}
       </FormGroup>

@@ -5,6 +5,7 @@
  * Steps on top (add photos → albums → photos ready → send), then the albums (with their folders) and every photo
  * with the client's marks. Filters, a viewer, and ways to take the choice out (file names, CSV).
  */
+import { askClientMail, clientMailAsks } from "@/lib/ask-email";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -127,10 +128,10 @@ export default function GalleryPage() {
     (filter === "all" ? true : filter === "picked" ? isPicked(p.m) : filter === "important" ? p.m === "important" : filter === "rejected" ? p.m === "rejected"
       : filter === "none" ? !p.m : filter === "notes" ? !!p.no : filter === "highlight" ? p.hl : p.st === "failed")), [g?.photos, album, folder, filter, q, nums]);
 
-  const act = async (action: "send" | "take" | "reopen" | "close" | "tell-new" | "remind", clear?: boolean) => {
+  const act = async (action: "send" | "take" | "reopen" | "close" | "tell-new" | "remind", clear?: boolean, q: "" | "?notify=0" = "") => {
     setBusy(true);
     try {
-      const r = await apiFetch(`${API}/photo-selection/${id}/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clear }) });
+      const r = await apiFetch(`${API}/photo-selection/${id}/action${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clear }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't do that", { error: true }); return false; }
       setG(d);
@@ -141,7 +142,10 @@ export default function GalleryPage() {
   async function send() {
     if (!g) return;
     if (g.counts.working && !(await askConfirm({ title: "Some photos are still getting ready", message: `${g.counts.working} photos are not ready yet. The client sees them as soon as they are. Send now?`, confirmLabel: "Send now" }))) return;
-    if (await act("send")) { notify(g.client.email ? `Sent — ${g.client.firstName} got an email. Send it on WhatsApp too:` : "Sent — share it with the client"); openShare("send"); }
+    // "Ask before emailing a client": send it with the email, or only open it and share the link yourself.
+    const q = await askClientMail("the “choose your photos” email", { to: g.client.email ?? null, name: g.client.name, both: "Send and email", only: "Send, no email" });
+    if (q === null) return;
+    if (await act("send", undefined, q)) { notify(g.client.email && !q ? `Sent — ${g.client.firstName} got an email. Send it on WhatsApp too:` : "Sent — share it with the client"); openShare("send"); }
   }
   // The direct link (no code) for this selection lives with the handoff state.
   function openShare(why: "send" | "reopen" | "new" = "send") {
@@ -201,13 +205,19 @@ export default function GalleryPage() {
     if (ok && (await act("take"))) notify("Locked — the album can start");
   }
   async function reopen() {
-    const keep = await askConfirm({ title: "Open it again for the client?", message: "Their choices stay — they can change them and send again.", confirmLabel: "Open again" });
-    if (keep && (await act("reopen"))) { notify(g?.client.email ? `Open again — ${g.client.firstName} got an email` : "Open again for the client"); openShare("reopen"); }
+    // When the email question will be asked, it is the "are you sure?" too (it can be cancelled).
+    const asks = await clientMailAsks(g?.client.email ?? null);
+    if (!asks && !(await askConfirm({ title: "Open it again for the client?", message: "Their choices stay — they can change them and send again.", confirmLabel: "Open again" }))) return;
+    const q = await askClientMail("the “you can change your photos again” email. Their choices stay", { to: g?.client.email ?? null, name: g?.client.name, both: "Open again and email", only: "Open again, no email" });
+    if (q === null) return;
+    if (await act("reopen", undefined, q)) { notify(g?.client.email && !q ? `Open again — ${g.client.firstName} got an email` : "Open again for the client"); openShare("reopen"); }
   }
   async function clearAll() {
     setMenu(null);
     if (!(await askConfirm({ title: "Clear every choice and start over?", message: "All marks and notes of the client are removed. This can't be undone.", confirmLabel: "Clear and open", danger: true }))) return;
-    if (await act("reopen", true)) { notify("Cleared — the client starts again"); openShare("reopen"); }
+    const q = await askClientMail("the “please choose your photos again” email", { to: g?.client.email ?? null, name: g?.client.name, both: "Clear and email", only: "Clear, no email" });
+    if (q === null) return;
+    if (await act("reopen", true, q)) { notify("Cleared — the client starts again"); openShare("reopen"); }
   }
   async function closeIt() {
     setMenu(null);

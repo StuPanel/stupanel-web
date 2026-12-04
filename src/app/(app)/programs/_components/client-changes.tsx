@@ -6,6 +6,7 @@
  * sets how many times per video / photo set, and sees every request with where it stands.
  * A request the studio can't do is answered here ("Can't do this"), and the client sees the reason.
  */
+import { askClientMail } from "@/lib/ask-email";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, Loader2, MessageSquareReply, PenLine, XCircle } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -51,13 +52,16 @@ export function ClientChanges({ bookingId, onChanged, refresh = 0 }: { bookingId
 
   async function decline(id: string) {
     if (reason.trim().length < 3) return;
+    // The client reads the answer on their page either way; the email is the studio's choice.
+    const q = await askClientMail("an email with your answer", { both: "Answer and email", only: "Answer, no email" });
+    if (q === null) return;
     setBusy(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/corrections/${id}/decline`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: reason.trim() }) });
+      const r = await apiFetch(`${API}/bookings/${bookingId}/corrections/${id}/decline${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: reason.trim() }) });
       const v = await r.json().catch(() => ({}));
       if (!r.ok) { notify(v?.message || "Couldn't send", { error: true }); return; }
       setD(v); setDeclineFor(null); setReason("");
-      notify("Answer sent to the client");
+      notify(q ? "Answer saved — the client sees it on their page" : "Answer sent to the client");
       onChanged();
     } finally { setBusy(false); }
   }

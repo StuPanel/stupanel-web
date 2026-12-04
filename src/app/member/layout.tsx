@@ -1,4 +1,5 @@
 "use client";
+import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";
 import { pushForget } from "@/lib/push";
 import { PushBoot } from "@/components/push-boot";
 
@@ -255,6 +256,8 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
   }, [menuOpen]);
 
   async function logout() {
+    // A support visit: only this tab closes. The person's own studio sign-in and this device's notifications stay.
+    if (isSupportTab()) { leaveSupportTab(); return; }
     // End the session on the server too: otherwise the sign-in cookie that stays could
     // quietly sign this person back in (a request still running, another tab).
     // This device stops getting this person's notifications.

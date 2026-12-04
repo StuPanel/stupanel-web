@@ -1,4 +1,5 @@
 "use client";
+import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";
 import { pushForget } from "@/lib/push";
 import { forgetTrialDrop } from "@/components/billing/trial-drop";
 import { dashForget } from "@/lib/dash-cache";
@@ -80,6 +81,8 @@ export function AccountMenu({ variant, side = "right", onNavigate }: {
   function go(href: string) { setOpen(false); onNavigate?.(); router.push(href); }
   async function logout() {
     setOpen(false);
+    // A support visit: only this tab closes. The person's own studio sign-in and this device's notifications stay.
+    if (isSupportTab()) { leaveSupportTab(); return; }
     // This device stops getting this person's notifications.
     await Promise.race([pushForget(), new Promise(r => setTimeout(r, 2500))]);
     // The next sign-in shows the free-trial card again.

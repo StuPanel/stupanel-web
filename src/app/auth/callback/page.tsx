@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { setAccessTokenCookie } from "@/lib/auth-cookie";
 import { takeAfterLogin } from "@/lib/studio-session";
+import { isSupportToken, startSupportTab } from "@/lib/support-tab";
 
 function CallbackHandler() {
   const params = useSearchParams();
@@ -24,6 +25,9 @@ function CallbackHandler() {
       window.location.href = "/login?error=google_failed";
       return;
     }
+
+    // A support visit stays in this tab: the person's own studio sign-in is not touched.
+    if (isSupportToken(token)) { startSupportTab(token); window.location.href = "/dashboard"; return; }
 
     localStorage.setItem("access_token", token);
     localStorage.setItem("user_role", role);

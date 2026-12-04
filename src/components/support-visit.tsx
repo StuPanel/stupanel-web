@@ -7,6 +7,7 @@
  * - Support sees its own bar: what the visit allows, that the owner sees everything, and Finish.
  * - After the visit, the owner keeps a short note of what was changed until they dismiss it.
  */
+import { leaveSupportTab } from "@/lib/support-tab";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, LifeBuoy, ShieldAlert, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -22,12 +23,7 @@ const SEEN_KEY = "sp_support_seen";
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
 const changes = (n: number) => `${n} change${n === 1 ? "" : "s"}`;
 
-function leave() {
-  try { localStorage.removeItem("access_token"); localStorage.removeItem("user_role"); } catch { /* private window */ }
-  document.cookie = "access_token=; path=/; max-age=0; SameSite=Lax";
-  window.close();
-  setTimeout(() => { window.location.href = "https://admin.stupanel.com/admin/studios"; }, 300);
-}
+const leave = leaveSupportTab;
 
 function ChangeList({ list, dark }: { list: Action[]; dark?: boolean }) {
   if (!list.length) return <p className={cn("text-[12.5px] py-1", dark ? "text-white/70" : "text-[#6B6680]")}>Nothing has been changed.</p>;

@@ -5,6 +5,7 @@ import { FeedbackHost } from "@/components/feedback";
 import { SheetBehavior } from "@/components/sheet-behavior";
 import { CouponCatcher } from "@/components/coupon-catcher";
 import { BACKDROP_BOOT } from "@/lib/backdrop";
+import { SUPPORT_BOOT } from "@/lib/support-tab";
 
 // Fonts are kept in the repo (src/app/fonts, OFL licence) so builds never
 // depend on downloading from Google Fonts.
@@ -86,6 +87,7 @@ export default function RootLayout({
     <html lang="en" translate="no" className={`notranslate ${jakarta.variable} ${geistMono.variable} h-full`} suppressHydrationWarning>
       <head>
         <meta name="google" content="notranslate" />
+        <script dangerouslySetInnerHTML={{ __html: SUPPORT_BOOT }} />
         <script dangerouslySetInnerHTML={{ __html: BACKDROP_BOOT }} />
       </head>
       <body className="h-full bg-background text-foreground antialiased" suppressHydrationWarning>

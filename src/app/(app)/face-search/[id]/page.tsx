@@ -19,7 +19,8 @@ import { CARD_SHADOW, EmptyState, Group } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { useTab } from "@/components/ui/profile-page";
 import { ShareTab } from "./share-tab";
-import { GallerySettings } from "./gallery-settings";
+import { GallerySettings, type PageId } from "./gallery-settings";
+import { PublishCheck, PublishStrip, publishChecks, toFix, type CheckGo } from "./publish-check";
 import { GuestsTab } from "./guests-tab";
 import { ClientTab } from "./client-tab";
 import { LiveTab } from "./live-tab";
@@ -48,7 +49,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   /** "Live settings" in the Live tab opens Settings on its StuPanel Live section. */
-  const [settingsAt, setSettingsAt] = useState<"live" | "add" | undefined>(undefined);
+  const [settingsAt, setSettingsAt] = useState<"live" | "add" | PageId | undefined>(undefined);
+  /** The "Ready to publish?" list is open. */
+  const [checking, setChecking] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
 
@@ -75,6 +78,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     setBusy(false);
     if (!r?.ok) return notify(errText(d, "Could not do that. Please try again."), { error: true });
     setG(d);
+    if (action === "publish") setChecking(false);
     notify(action === "publish" ? "Published. Guests can find their photos now." : action === "close" ? "Gallery closed." : "Guests can't open it now.");
   }
 
@@ -86,6 +90,22 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   // Guests who searched with a selfie (older servers: all guests).
   const searched = c.searched ?? c.guests;
   const foundPct = searched ? Math.round((c.found / searched) * 100) : 0;
+  const checks = publishChecks(g);
+  // Nothing to look at: publish at once. Otherwise show the list first.
+  const tryPublish = () => (toFix(checks) ? setChecking(true) : act("publish"));
+  async function goFix(to: CheckGo) {
+    if (to === "retry") {
+      const r = await apiFetch(`${API}/face-search/${id}/retry`, json({})).catch(() => null);
+      if (r?.ok) { notify("Trying again"); load(); setTick(n => n + 1); } else notify("Could not try again. Please try later.", { error: true });
+      return;
+    }
+    setChecking(false);
+    if (to === "add") return setAdding(true);
+    if (to === "credits") return router.push("/face-search/credits");
+    if (to === "share") { setSettingsAt(undefined); return setTab("share"); }
+    if (to === "failed") { setSettingsAt(undefined); return setTab("photos"); }
+    setSettingsAt(to); setTab("settings");
+  }
 
   return (
     <div>
@@ -119,7 +139,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
           <button type="button" onClick={() => setPreviewing(true)} className={cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5", CARD_SHADOW)}><Eye className="w-4 h-4" />Guest preview</button>
           {g.status === "published"
             ? <button type="button" disabled={busy} onClick={() => act("unpublish")} className={cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] disabled:opacity-50", CARD_SHADOW)}>Unpublish</button>
-            : <button type="button" disabled={busy || !c.ready} onClick={() => act("publish")} title={c.ready ? "" : "Add photos first"} className="h-11 px-5 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Publish</button>}
+            : <button type="button" disabled={busy} onClick={tryPublish} title={c.ready ? "" : "Add photos first"} className="h-11 px-5 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Publish</button>}
           <button type="button" onClick={() => setAdding(true)} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />Add photos</button>
           <button type="button" onClick={() => { setSettingsAt(undefined); setTab("settings"); }} aria-label="Gallery settings" title="Gallery settings"
             className={cn("w-11 h-11 rounded-full bg-white text-[#17151F] inline-flex items-center justify-center", CARD_SHADOW, tab === "settings" && "ring-2 ring-[#7D5CEF]")}><SettingsIcon className="w-[18px] h-[18px]" /></button>
@@ -138,6 +158,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
           <p className="flex-1 text-[14px] text-[#6B4100]"><b>Face search is being set up.</b> Photos you add wait here and are read once setup is finished.</p>
         </div>
       )}
+
+      {g.status === "draft" && <PublishStrip list={checks} onOpen={() => setChecking(true)} />}
+      <PublishCheck open={checking} list={checks} busy={busy} published={g.status !== "draft"} onClose={() => setChecking(false)} onGo={goFix} onPublish={() => act("publish")} />
 
       <Sections value={tab} onChange={t => { setSettingsAt(undefined); setTab(t); }} tabs={[
         { id: "photos", label: "Photos", icon: Images, count: c.photos }, { id: "guests", label: "Guests", icon: Users, count: c.guests },

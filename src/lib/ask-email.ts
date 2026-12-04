@@ -1,9 +1,9 @@
 /**
  * Settings → Notifications → "Ask before emailing a client".
  *
- * Off (the default): nothing changes — every client email goes as before.
- * On: before a change that would email the client, the studio picks "Change only" or
- * "Change and email". The answer becomes a query string for the request:
+ * On (the default since 4-DEC-2026, Faisal: a wrong tap must not email a client): before a change that would
+ * email the client, the studio picks "Change only" or "Change and email".
+ * Off: every client email goes without a question. The answer becomes a query string for the request:
  *
  *   const q = await askEmail("sendDeliveryReady", { to: client.email, what: "Mark Ready" });
  *   if (q === null) return;               // cancelled
@@ -15,7 +15,7 @@ import { askMail } from "@/components/feedback";
 export type ClientEmail = "sendBookingConfirmation" | "sendQuoteEmail" | "sendInvoiceEmail" | "sendPaymentReceipt" | "sendDeliveryReady";
 
 const DEFAULTS: Record<ClientEmail | "askFirst", boolean> = {
-  sendBookingConfirmation: true, sendQuoteEmail: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, askFirst: false,
+  sendBookingConfirmation: true, sendQuoteEmail: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, askFirst: true,
 };
 /** What the client gets, in the studio's words. */
 export const EMAIL_NAME: Record<ClientEmail, string> = {

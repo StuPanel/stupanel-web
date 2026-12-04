@@ -18,7 +18,7 @@ import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
 
 type Photo = { id: string; url: string; thumbUrl?: string | null; blur: string };
 const small = (p: Photo) => p.thumbUrl || p.url;
-const MAX = 30;
+const MAX = 200;
 
 /** A studio package (Packages page), as the API sends it. */
 type Program = {
@@ -196,7 +196,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
         help={`Tap a package to edit it. Each one has its own page and link for Facebook, WhatsApp or an ad. Use the arrows to change the order: the top ${HOME_PACKAGES} show on the Home page (when Packages is on in Home parts), all of them on the Packages page.`}>
         {/* The count and the two ways to add stay at the top; a new package goes to the bottom of the list and opens. */}
         <div className="px-4 py-3 flex items-center gap-2 flex-wrap border-b border-[#F1EEF8]">
-          <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[140px]" aria-live="polite">{offers.length} of {MAX} packages{offers.some(o => o.hidden) ? ` · ${offers.filter(o => o.hidden).length} hidden` : ""}</p>
+          <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[140px]" aria-live="polite">{offers.length} package{offers.length === 1 ? "" : "s"}{offers.some(o => o.hidden) ? ` · ${offers.filter(o => o.hidden).length} hidden` : ""}</p>
           <button type="button" disabled={offers.length >= MAX} onClick={() => add(emptyOffer())} className="h-10 px-4 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] disabled:opacity-40 text-sm font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Start empty</button>
           <button type="button" disabled={offers.length >= MAX} onClick={() => setImporting(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-1.5"><Package className="w-4 h-4" />Make from my package</button>
         </div>
@@ -455,7 +455,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
               </div>
             ))}
           </div>
-          <button type="button" onClick={() => choose(`Photos for ${name} (up to 20)`, o.photos, ids => put({ photos: ids, cover: o.cover ?? ids[0] ?? null }), true, 20)} className={cn(pill, "mt-2")}><ImagePlus className="w-4 h-4" />{o.photos.length ? `Change photos (${o.photos.length})` : "Choose photos"}</button>
+          <button type="button" onClick={() => choose(`Photos for ${name} `, o.photos, ids => put({ photos: ids, cover: o.cover ?? ids[0] ?? null }), true, 200)} className={cn(pill, "mt-2")}><ImagePlus className="w-4 h-4" />{o.photos.length ? `Change photos (${o.photos.length})` : "Choose photos"}</button>
           <p className="text-xs text-[#6B6680] mt-1.5">Shown on the package page; visitors tap one to see it big and swipe through.</p>
         </div>
       </div>
@@ -481,22 +481,22 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
 
       </Step>
       <Step n={4} {...fold(4)} title="Short facts" done={o.facts.length > 0} help="Two to three small facts under the name on the card (3 days · 4 people · 3 films). All of them show as tiles on the package page.">
-      <Rows label="fact" list={o.facts} max={6} empty={{ v: "", l: "" }} set={l => put({ facts: l })} add="Add a fact"
+      <Rows label="fact" list={o.facts} max={50} empty={{ v: "", l: "" }} set={l => put({ facts: l })} add="Add a fact"
         row={(f, p) => <div className="grid grid-cols-[90px_1fr] gap-2"><input aria-label="Number" className={inputCls} value={f.v} maxLength={12} placeholder="3" onChange={e => p({ v: e.target.value })} /><input aria-label="What" className={inputCls} value={f.l} maxLength={24} placeholder="days" onChange={e => p({ l: e.target.value })} /></div>} />
 
       </Step>
       <Step n={5} {...fold(5)} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
-      <Rows label="day" list={o.days} max={7} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
+      <Rows label="day" list={o.days} max={50} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
         row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={20} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={80} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
 
       </Step>
       <Step n={6} {...fold(6)} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">
-      <Rows label="item" list={o.gets} max={10} empty={{ t: "", d: "" }} set={l => put({ gets: l })} add="Add a line"
+      <Rows label="item" list={o.gets} max={50} empty={{ t: "", d: "" }} set={l => put({ gets: l })} add="Add a line"
         row={(g, p) => <div className="grid sm:grid-cols-[1fr_1.4fr] gap-2"><input aria-label="What" className={inputCls} value={g.t} maxLength={60} placeholder="40-page album" onChange={e => p({ t: e.target.value })} /><input aria-label="Detail" className={inputCls} value={g.d} maxLength={160} placeholder="Photos chosen online (optional)" onChange={e => p({ d: e.target.value })} /></div>} />
 
       </Step>
       <Step n={7} {...fold(7)} title="Extras (add-ons)" done={o.extras.length > 0} help="Things the client can tick, like Drone or a second album. The total updates as they tick, and you see what they chose on the lead. A per-day extra on a package of several days is counted for each day the client picks.">
-      <Rows label="extra" list={o.extras} max={10} empty={{ name: "", price: 0 }} set={l => put({ extras: l })} add="Add an extra"
+      <Rows label="extra" list={o.extras} max={50} empty={{ name: "", price: 0 }} set={l => put({ extras: l })} add="Add an extra"
         row={(x, p) => <div><div className="grid grid-cols-[1fr_120px] gap-2"><input aria-label="Extra" className={inputCls} value={x.name} maxLength={60} placeholder="Drone" onChange={e => p({ name: e.target.value })} /><input aria-label="Price" className={inputCls} inputMode="numeric" value={x.price || ""} placeholder="৳ 0" onChange={e => p({ price: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></div>
           {o.days.length > 1 && <label className="mt-1 flex items-center gap-2 text-[13px] text-[#4A4658] min-h-[36px]"><input type="checkbox" className="w-4 h-4 accent-[#7D5CEF]" checked={!!x.perDay} onChange={e => p({ perDay: e.target.checked || undefined })} />Price is for one day — the client picks the days</label>}</div>} />
 
@@ -508,10 +508,10 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       <Step n={9} {...fold(9)} title="Good to know and questions" optional done={!!o.note || o.faqs.length > 0} help="Advance, travel, what changes are possible. Questions open with a tap on the package page (optional).">
       <div className="flex justify-end mb-1.5"><AutofillText field="package.note" value={o.note} onFill={v => put({ note: v })} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} /></div>
       <textarea aria-label="Good to know" className={inputCls.replace("h-11", "min-h-[84px] py-2.5 leading-relaxed")} value={o.note} maxLength={1000} placeholder="A 30% advance books your date. Outside the city we add travel." onChange={e => put({ note: e.target.value })} />
-      <Rows label="question" list={o.faqs} max={8} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
+      <Rows label="question" list={o.faqs} max={50} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
         row={(f, p) => <div className="grid gap-2"><input aria-label="Question" className={inputCls} value={f.q} maxLength={160} placeholder="Can we swap a day?" onChange={e => p({ q: e.target.value })} /><input aria-label="Answer" className={inputCls} value={f.a} maxLength={800} placeholder="Answer" onChange={e => p({ a: e.target.value })} /></div>} />
-      <div className="mt-1"><AutofillAdd field="package.faq" max={8} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} have={o.faqs.map(f => f.q)}
-        onAdd={v => put({ faqs: [...o.faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 8) })} /></div>
+      <div className="mt-1"><AutofillAdd field="package.faq" max={50} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} have={o.faqs.map(f => f.q)}
+        onAdd={v => put({ faqs: [...o.faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 50) })} /></div>
 
       </Step>
       <Step n={10} {...fold(10)} title="Link and showing it" done help="Use this link on Facebook, in an ad or on WhatsApp. Turn it off to keep the package here without showing it.">

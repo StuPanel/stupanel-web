@@ -755,7 +755,7 @@ export default function WebsitePage() {
             <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={mono ? "Home screen photos" : "Computer"} shape={mono ? "Wide photos, across the whole screen" : "Wide photos, 3:2 frame"} ratio={mono ? 16 / 9 : RATIO.hero0}
               photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => crops[`slide:${id}`] ?? (!mono && i === 0 ? crops.hero0 : undefined)} first={!mono}
               empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
-              onChoose={() => choose(mono ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 8 : 9)}
+              onChoose={() => choose(mono ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
               onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
               onAdjust={(id, i) => adjust(`slide:${id}`, id, `${mono ? "Home screen" : "Computer"} photo ${i + 1}`, mono ? 16 / 9 : RATIO.hero0)}
               onOrder={ids => {
@@ -770,7 +770,7 @@ export default function WebsitePage() {
               <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape="Tall photos, 4:5 frame" ratio={4 / 5}
                 photos={phoneSlides.map(id => byId.get(id)!)} crop={id => crops[`mslide:${id}`]} first
                 empty="Nothing chosen yet, so phones show the computer photos cut to the tall frame."
-                onChoose={() => choose("Phone photos (tall)", phoneSlides, ids => set("mobileSlides", ids), true, 8)}
+                onChoose={() => choose("Phone photos (tall)", phoneSlides, ids => set("mobileSlides", ids), true, 40)}
                 onClear={() => set("mobileSlides", [])}
                 onAdjust={(id, i) => adjust(`mslide:${id}`, id, `Phone photo ${i + 1}`, 4 / 5)}
                 onOrder={ids => set("mobileSlides", ids)} />
@@ -778,7 +778,7 @@ export default function WebsitePage() {
           </div>
         </div>
         <Field label="Moving words" hint="The events you cover, with a comma between them."
-          action={<AutofillText field="home.events" value={c.events.join(", ")} onFill={v => set("events", v.split(",").map(s => s.trim()).filter(Boolean).slice(0, 10))} />}>
+          action={<AutofillText field="home.events" value={c.events.join(", ")} onFill={v => set("events", v.split(",").map(s => s.trim()).filter(Boolean).slice(0, 50))} />}>
           {id => <input id={id} key={c.events.join(",")} className={inputCls} defaultValue={c.events.join(", ")} onBlur={e => set("events", e.target.value.split(",").map(s => s.trim()).filter(Boolean).slice(0, 10))} />}
         </Field>
       </Sec>
@@ -857,7 +857,7 @@ export default function WebsitePage() {
           {(site.people ?? []).some(p => !p.show) && (
             <button type="button" onClick={() => setTeamPick(true)} className="h-11 px-4 rounded-[12px] border border-[#E4E0EC] bg-white text-[14px] font-semibold text-[#3D3950] inline-flex items-center gap-1.5"><Users className="w-4 h-4" />Choose from your team</button>
           )}
-          {(c.team ?? []).length < 24 && (
+          {(c.team ?? []).length < 200 && (
             <button type="button" onClick={() => set("team", [...(c.team ?? []), { id: newId(), name: "", role: "", photo: null }])} className="h-11 px-4 rounded-[12px] bg-[#EEE8FD] text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Add someone not in your team</button>
           )}
           {c.teamQr && (site.people ?? []).length > 0 && (
@@ -873,7 +873,7 @@ export default function WebsitePage() {
       <div hidden={tab !== "albums"}>
       <TabIntro icon={Images} title="Albums" text="Each album is a wedding you covered. Visitors open it and swipe through the photos." />
       <Sec icon={Images} tone="rose" where="Home and Portfolio" title="Albums" help="Each album opens as its own gallery. Tap the cover to pick another photo for it. Six or more albums fill two moving rows.">
-        <FoldList list={c.albums} max={12} noun="album" addLabel="Add an album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] }}
+        <FoldList list={c.albums} max={200} noun="album" addLabel="Add an album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] }}
           set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} keyOf={a => a.id || "new"}
           title={a => a.title.trim() || "New album"} words={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
           done={a => !!a.title.trim() && a.photos.length > 0} filled={a => !!(a.title.trim() || a.photos.length)}
@@ -890,7 +890,7 @@ export default function WebsitePage() {
             return (
             <div className="flex gap-3.5">
               <div className="flex-shrink-0 w-[84px]">
-                <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
+                <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 500) : a.photos }), false, 1, a.photos)}
                   aria-label={`Change the cover of ${name}`} className="block w-[84px] h-[112px] rounded-[12px] overflow-hidden bg-[#F5F3FA] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] text-[#6B6680]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /> : <ImagePlus className="w-6 h-6 mx-auto" />}
@@ -929,9 +929,9 @@ export default function WebsitePage() {
                   <span className="text-xs text-[#6B6680] px-1 whitespace-nowrap">{a.photos.length} photo{a.photos.length === 1 ? "" : "s"}</span>
                 </div>
                 <div className="flex gap-2 mt-2.5 flex-wrap">
-                  <button type="button" onClick={() => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 30)}
+                  <button type="button" onClick={() => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 500)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />{a.photos.length ? "Change photos" : "Choose photos"}</button>
-                  {a.photos.length > 0 && <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
+                  {a.photos.length > 0 && <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 500) : a.photos }), false, 1, a.photos)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Images className="w-4 h-4" />Change cover</button>}
                   {cover && <button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, RATIO.album)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Crop className="w-4 h-4" />Adjust cover</button>}
@@ -987,7 +987,7 @@ export default function WebsitePage() {
             </div>
           );
         })}
-        {(c.films ?? []).length < 60 && (
+        {(c.films ?? []).length < 200 && (
           <button type="button" onClick={() => set("films", [...(c.films ?? []), { url: "", title: "", id: "" }])} className="w-full px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add a film</button>
         )}
       </Sec>
@@ -1017,7 +1017,7 @@ export default function WebsitePage() {
       <div hidden={tab !== "stories"}>
       <TabIntro icon={BookOpen} title="Stories" text="Short posts about weddings you covered. They help people find you on Google." />
       <Sec icon={BookOpen} tone="teal" where="Stories page and Home" title="Stories (blog)" help="Short posts about weddings you covered. The Stories page appears in the menu when there is at least one with a title and text.">
-        <FoldList list={c.stories ?? []} max={12} noun="story" plural="stories" addLabel="Add a story" empty={{ id: "", title: "", date: "", cover: null, text: "" }}
+        <FoldList list={c.stories ?? []} max={200} noun="story" plural="stories" addLabel="Add a story" empty={{ id: "", title: "", date: "", cover: null, text: "" }}
           set={l => set("stories", l.map(x => (x.id ? x : { ...x, id: newId() })))} keyOf={x => x.id || "new"}
           title={x => x.title.trim() || "New story"} words={x => [x.date, x.text.trim().slice(0, 120)].filter(Boolean).join(" · ")}
           done={x => !!x.title.trim() && !!x.text.trim()} filled={x => !!(x.title.trim() || x.text.trim())}
@@ -1045,11 +1045,11 @@ export default function WebsitePage() {
 
       <div hidden={tab !== "more"}>
       <Sec icon={HelpCircle} tone="amber" where="FAQ page" title="Questions and answers (FAQ)" help="The FAQ page appears in the menu when there is at least one question with an answer.">
-        <FoldList list={c.faqs ?? []} max={12} noun="question" empty={{ q: "", a: "" }} set={l => set("faqs", l)}
+        <FoldList list={c.faqs ?? []} max={200} noun="question" empty={{ q: "", a: "" }} set={l => set("faqs", l)}
           title={f => f.q.trim() || "New question"} words={f => f.a.trim()} done={f => !!f.q.trim() && !!f.a.trim()} filled={f => !!(f.q.trim() || f.a.trim())}
           emptyText="No questions yet. Add the ones people always ask."
-          extraAdd={(c.faqs ?? []).length < 12 ? <AutofillAdd field="faq" max={12} ctx={{ events: c.events }} have={(c.faqs ?? []).map(f => f.q)}
-            onAdd={v => set("faqs", [...(c.faqs ?? []).filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 12))} /> : undefined}
+          extraAdd={(c.faqs ?? []).length < 200 ? <AutofillAdd field="faq" max={200} ctx={{ events: c.events }} have={(c.faqs ?? []).map(f => f.q)}
+            onAdd={v => set("faqs", [...(c.faqs ?? []).filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 200))} /> : undefined}
           edit={(f, put) => (
             <div className="grid gap-2">
               <input aria-label="Question" className={inputCls} placeholder="How do we book a date?" value={f.q} maxLength={160} onChange={e => put({ q: e.target.value })} />

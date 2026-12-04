@@ -198,7 +198,7 @@ export function SupportAccessSetting() {
       <div className="flex-1 min-w-0">
         <p className="text-[14.5px] font-semibold text-[#17151F]">Ask me before support opens my studio</p>
         <p className="text-[13px] text-[#6B6680] leading-snug mt-0.5">
-          {ask ? "On. Support cannot open your studio until you press Allow, each time. Only in an emergency can the owner of StuPanel come in without it — you are told at once and see everything they do."
+          {ask ? "On. Support cannot open your studio until you press Allow, each time."
             : "Off. When you need help, StuPanel support can open your studio to set things up. You always get a notice, see every change as it happens, and can end the visit."}
         </p>
         {!s.isOwner && <p className="text-[12.5px] text-[#6B6680] mt-1">Only the owner can change this.</p>}

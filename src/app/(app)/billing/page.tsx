@@ -66,7 +66,7 @@ export default function BillingPage() {
   const currentSlug = status.plan?.slug ?? plans.find(p => p.id === status.plan?.id)?.slug ?? null;
 
   return (
-    <div className="space-y-6 max-w-[1120px]">
+    <div className="space-y-6 max-w-[1040px] mx-auto">
       <PageHeader icon={Crown} color="violet" title="Plan & billing" sub="Your plan, what it allows, and every payment in one place." />
 
       <CurrentPlan status={status} />
@@ -111,7 +111,7 @@ export default function BillingPage() {
 
       {/* Plans */}
       {!pending && plans.length > 0 && (
-        <section id="plans" className="scroll-mt-24 pt-2">
+        <section id="plans" className="scroll-mt-28 pt-2">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
             <div>
               <h2 className="text-[20px] font-extrabold tracking-[-0.01em] text-[#17151F]">Plans</h2>
@@ -127,7 +127,7 @@ export default function BillingPage() {
               ))}
             </div>
           </div>
-          <div className={cn("grid gap-5", plans.length === 2 ? "md:grid-cols-2 max-w-[920px]" : "md:grid-cols-3")}>
+          <div className={cn("grid gap-5", plans.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3")}>
             {plans.map((p) => <PlanCard key={p.id} plan={p} interval={interval} offer={offer} mine={currentSlug === p.slug} features={features} />)}
           </div>
         </section>

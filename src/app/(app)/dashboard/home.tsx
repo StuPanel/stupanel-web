@@ -105,13 +105,13 @@ export function DashboardHome({ preset }: { preset?: Home }) {
 
         {/* 1 — Today */}
         <section className="sp-hero sp-rise relative overflow-hidden rounded-[28px] text-white p-5 sm:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-start gap-5">
+          <div className="flex flex-col lg:flex-row lg:items-start gap-4 sm:gap-5">
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-white/60">{today.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-              <h1 className="mt-2 text-[28px] sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
+              <h1 className="mt-1.5 sm:mt-2 text-[28px] sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-balance">
                 {greeting()}{hi ? `, ${hi}` : ""}.
               </h1>
-              <p className="mt-2 text-[15px] sm:text-[17px] text-white/70">
+              <p className="mt-1.5 sm:mt-2 text-[15px] sm:text-[17px] text-white/70">
                 {!d ? "…" : <>
                   {d.today.length ? <>You have <b className="font-semibold text-white">{plural(d.today.length, "program")}</b> today</> : <>A free day</>}
                   {d.waitingTotal ? <> and <a href="#waiting" className="font-semibold underline decoration-white/30 underline-offset-4 hover:decoration-white" style={{ color: GOLD }}>{plural(d.waitingTotal, "thing")} waiting on you</a>.</> : <>, and nothing is waiting on you.</>}
@@ -129,14 +129,14 @@ export function DashboardHome({ preset }: { preset?: Home }) {
           </div>
 
           {/* Today's programs */}
-          <div className="mt-7 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="mt-4 sm:mt-7 grid grid-cols-1 md:grid-cols-2 gap-3">
             {!d ? <div className="h-[104px] rounded-[20px] bg-white/[0.06]" /> : d.today.length === 0 ? (
               <div className="md:col-span-2 rounded-[20px] bg-white/[0.06] border border-white/10 px-5 py-4 flex items-center gap-4">
                 <span className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><Camera className="w-5 h-5" /></span>
                 <p className="text-[15px] text-white/80">{d.next ? <>Next up: <Link href={`/programs/${d.next.id}`} className="font-semibold text-white hover:underline">{d.next.name}</Link>, in {plural(d.next.days, "day")}.</> : "No program booked yet."}</p>
               </div>
             ) : d.today.map((p, i) => (
-              <Link key={p.id} href={`/programs/${p.id}`} style={{ animationDelay: `${180 + i * 110}ms` }} className="sp-rise group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 sm:p-5 flex gap-4 transition-colors">
+              <Link key={p.id} href={`/programs/${p.id}`} style={{ animationDelay: `${180 + i * 110}ms` }} className="sp-rise group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 px-4 py-3 sm:p-5 flex gap-4 transition-colors">
                 <span className="flex-shrink-0 w-[72px]">
                   <span className="block text-[22px] font-semibold tracking-[-0.02em] leading-none tabular-nums">{(p.time || "All day").replace(/\s?[AP]M/, "")}</span>
                   <span className="block mt-1 text-[11.5px] font-medium text-white/55">{p.time ? (/PM/.test(p.time) ? "PM" : "AM") : ""}</span>
@@ -144,8 +144,8 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                 <span className="min-w-0 flex-1 border-l border-white/10 pl-4">
                   <span className="flex items-center gap-2 min-w-0"><span className="text-[16px] font-semibold truncate">{p.name}</span>
                     {p.side && <span className="h-5 px-2 rounded-full bg-white/10 text-[11px] font-medium capitalize flex-shrink-0 inline-flex items-center">{p.side}</span>}</span>
-                  <span className="mt-1 block text-[13px] text-white/60 truncate">{[p.client, p.place].filter(Boolean).join(" · ")}</span>
-                  <span className="mt-2.5 block text-[12.5px]">
+                  <span className="mt-0.5 sm:mt-1 block text-[13px] text-white/60 truncate">{[p.client, p.place].filter(Boolean).join(" · ")}</span>
+                  <span className="mt-1.5 sm:mt-2.5 block text-[12.5px]">
                     {p.teamMissing
                       ? <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: GOLD }}><AlertTriangle className="w-3.5 h-3.5" />Team not set yet</span>
                       : <span className="inline-flex items-center gap-1.5 text-white/60"><Users className="w-3.5 h-3.5" />{plural(p.team, "member")} going</span>}
@@ -157,8 +157,8 @@ export function DashboardHome({ preset }: { preset?: Home }) {
           </div>
 
           {/* The next two weeks */}
-          <div className="mt-6 pt-5 border-t border-white/10">
-            <div className="flex items-center justify-between mb-3"><p className="text-[12.5px] font-medium text-white/55">Next 14 days</p><Link href="/calendar" className="text-[12.5px] font-semibold text-white/80 hover:text-white inline-flex items-center gap-1">Calendar<ArrowUpRight className="w-3.5 h-3.5" /></Link></div>
+          <div className="mt-4 pt-4 sm:mt-6 sm:pt-5 border-t border-white/10">
+            <div className="flex items-center justify-between mb-2 sm:mb-3"><p className="text-[12.5px] font-medium text-white/55">Next 14 days</p><Link href="/calendar" className="text-[12.5px] font-semibold text-white/80 hover:text-white inline-flex items-center gap-1">Calendar<ArrowUpRight className="w-3.5 h-3.5" /></Link></div>
             <div className="grid grid-cols-7 lg:grid-cols-[repeat(14,minmax(0,1fr))] gap-1.5">
               {ribbon.map((r, i) => (
                 <Link key={r.key} href={`/calendar?date=${r.key}`} aria-label={`${r.dt.toDateString()}, ${plural(r.n, "program")}`}

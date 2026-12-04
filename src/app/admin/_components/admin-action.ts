@@ -81,6 +81,14 @@ const ROUTES: [RegExp, string][] = [
   [/^delete settings\//, "Removed a setting"],
   [/^post system\/backup-now/, "Started a backup"],
   [/^put watch\/costs/, "Changed StuPanel's monthly costs"],
+  [/^post costs\/entries\/[^/]+\/restore/, "Brought back a StuPanel cost"],
+  [/^post costs\/entries/, "Added a StuPanel cost"],
+  [/^patch costs\/entries/, "Changed a StuPanel cost"],
+  [/^delete costs\/entries/, "Took out a StuPanel cost"],
+  [/^post costs\/bills\/[^/]+\/paid/, "Paid a StuPanel bill"],
+  [/^\w+ costs\/bills/, "Changed StuPanel's bills"],
+  [/^\w+ costs\/categories/, "Changed cost categories"],
+  [/^post costs\/receipt/, "Added a receipt photo"],
 ];
 
 const VERB: Record<string, string> = { post: "Added to", put: "Changed", patch: "Changed", delete: "Removed from" };

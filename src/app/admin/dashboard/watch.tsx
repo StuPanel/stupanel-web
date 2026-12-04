@@ -12,7 +12,7 @@ import { plainAction } from "../_components/admin-action";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bug, CheckCircle2, Gauge, HardDrive, KeyRound, Mail, Minus, Pencil, Plus, ScanFace, ShieldCheck, Sprout, Timer, TrendingDown, Wallet, X, Zap,
+  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bug, CheckCircle2, Gauge, HardDrive, KeyRound, Mail, Minus, Plus, ScanFace, ShieldCheck, Sprout, Timer, TrendingDown, Wallet, Zap,
 } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -45,7 +45,7 @@ type Watch = {
   };
   slow?: { total: number; routes: { method: string; path: string; count: number; avgMs: number; maxMs: number }[]; worstStudio: { id: string; name: string; count: number } | null };
   weekly?: { working: Change; joined: Change; made: Change[] };
-  costs?: { items: Cost[]; total: number; income: { plans: number; credits: number; storage: number; total: number }; left: number; updatedAt: string | null };
+  costs?: { items: Cost[]; total: number; fixed?: number; income: { plans: number; credits: number; storage: number; total: number }; left: number; updatedAt: string | null };
 };
 type Change = { label: string; now: number; before: number; change: number | null };
 type Cost = { name: string; monthly: number };
@@ -113,61 +113,28 @@ function ChangeRow({ c }: { c: Change }) {
   );
 }
 
-/** StuPanel's own monthly bills: a short list the owner types in, set against what came in this month. */
-function Costs({ c, onSaved }: { c: NonNullable<Watch["costs"]>; onSaved: () => void }) {
-  const [edit, setEdit] = useState(false);
-  const [rows, setRows] = useState<{ name: string; monthly: string }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const open = () => { setRows(c.items.length ? c.items.map(x => ({ name: x.name, monthly: String(x.monthly) })) : [{ name: "", monthly: "" }]); setError(""); setEdit(true); };
-  const set = (i: number, k: "name" | "monthly", v: string) => setRows(r => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  async function save() {
-    const items = rows.filter(r => r.name.trim() || r.monthly.trim()).map(r => ({ name: r.name.trim(), monthly: Number(r.monthly) }));
-    setBusy(true); setError("");
-    try {
-      const r = await fetch(`${API}/admin/watch/costs`, { method: "PUT", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
-      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(Array.isArray(b.message) ? b.message[0] : b.message || "Could not save the costs."); }
-      setEdit(false); onSaved();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  }
-  const inp = cn("h-11 rounded-lg bg-slate-900 border border-slate-600 px-3 text-sm text-white placeholder:text-slate-500", focus);
+/** What StuPanel spent this month (from Super Admin → StuPanel costs), set against what came in. */
+function Costs({ c }: { c: NonNullable<Watch["costs"]> }) {
   const left = c.left;
+  const any = c.total > 0 || (c.fixed ?? 0) > 0;
   return (
-    <Part icon={Wallet} tone={!c.items.length ? "plain" : left < 0 ? "warn" : "good"} title="What StuPanel costs"
-      note={c.items.length ? `${taka(c.total)} a month to run · ${taka(c.income.total)} came in this month · ${left < 0 ? `${taka(-left)} short` : `${taka(left)} left`}` : "Add your monthly bills to see what is left after them"}>
-      {!edit ? (
-        <div className="pb-2">
-          {c.items.map((x, i) => <Line key={i} title={x.name} right={`${taka(x.monthly)} a month`} />)}
-          {c.items.length > 0 && <>
-            <Sub>Came in this month</Sub>
-            <Line title="Plans" right={taka(c.income.plans)} />
-            {c.income.credits > 0 && <Line title="Face Search credits" right={taka(c.income.credits)} />}
-            {c.income.storage > 0 && <Line title="StuPanel Storage" right={taka(c.income.storage)} />}
-          </>}
-          <div className="px-5 pt-2 pb-1">
-            <button type="button" onClick={open} className={cn("h-11 px-4 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-semibold text-white inline-flex items-center gap-2", focus)}>
-              {c.items.length ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{c.items.length ? "Change costs" : "Add costs"}
-            </button>
-          </div>
+    <Part icon={Wallet} tone={!any ? "plain" : left < 0 ? "warn" : "good"} title="What StuPanel costs"
+      note={any ? `${taka(c.total)} spent this month · ${taka(c.income.total)} came in · ${left < 0 ? `${taka(-left)} short` : `${taka(left)} left`}` : "Add StuPanel's costs to see what is left each month"}>
+      <div className="pb-2">
+        {c.items.map((x, i) => <Line key={i} title={x.name} right={taka(x.monthly)} />)}
+        {(c.fixed ?? 0) > 0 && <Line title="Fixed bills a month" right={taka(c.fixed ?? 0)} />}
+        {any && <>
+          <Sub>Came in this month</Sub>
+          <Line title="Plans" right={taka(c.income.plans)} />
+          {c.income.credits > 0 && <Line title="Face Search credits" right={taka(c.income.credits)} />}
+          {c.income.storage > 0 && <Line title="StuPanel Storage" right={taka(c.income.storage)} />}
+        </>}
+        <div className="px-5 pt-2 pb-1">
+          <Link href="/admin/costs" className={cn("h-11 px-4 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-semibold text-white inline-flex items-center gap-2", focus)}>
+            {any ? <Wallet className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{any ? "Open StuPanel costs" : "Add costs"}
+          </Link>
         </div>
-      ) : (
-        <div className="px-5 py-4 space-y-2">
-          <p className="text-[13px] text-slate-400">What you pay each month to run StuPanel — server, database, email, domain and so on. In taka.</p>
-          {rows.map((r, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input aria-label={`Cost ${i + 1} name`} value={r.name} onChange={e => set(i, "name", e.target.value)} maxLength={40} placeholder="Railway (server)" className={cn(inp, "flex-1 min-w-0")} />
-              <input aria-label={`Cost ${i + 1} taka a month`} value={r.monthly} onChange={e => set(i, "monthly", e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="৳ a month" className={cn(inp, "w-32 text-right tabular-nums")} />
-              <button type="button" aria-label={`Remove cost ${i + 1}`} onClick={() => setRows(x => x.filter((_, j) => j !== i))} className={cn("w-11 h-11 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white inline-flex items-center justify-center flex-shrink-0", focus)}><X className="w-4 h-4" /></button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setRows(r => [...r, { name: "", monthly: "" }])} className={cn("h-11 px-3 rounded-lg text-sm font-semibold text-indigo-300 hover:bg-slate-700 inline-flex items-center gap-1.5", focus)}><Plus className="w-4 h-4" />Add another</button>
-          {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={save} disabled={busy} className={cn("h-11 px-5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white disabled:opacity-50", focus)}>{busy ? "Saving…" : "Save costs"}</button>
-            <button type="button" onClick={() => setEdit(false)} disabled={busy} className={cn("h-11 px-4 rounded-lg text-sm font-semibold text-slate-300 hover:bg-slate-700", focus)}>Cancel</button>
-          </div>
-        </div>
-      )}
+      </div>
     </Part>
   );
 }
@@ -299,7 +266,7 @@ export function Watch() {
         )}
 
         {/* 7 — What StuPanel costs */}
-        {w.costs && <Costs c={w.costs} onSaved={() => void load()} />}
+        {w.costs && <Costs c={w.costs} />}
 
         {/* 8 — Security and system */}
         <Part icon={ShieldCheck} tone={sec.visits.some(v => v.emergency) ? "warn" : "plain"} title="Admin team and system"

@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
   LayoutDashboard, Building2, Users, CreditCard, Settings, LogOut, Menu, X, ChevronRight,   ClipboardList, MessageCircle, Megaphone,
-  HardDrive, MailCheck, ShieldAlert, Wallet, UserCog, Loader2, TrendingUp, Server, Music2, ScanFace, Globe, Hourglass, LifeBuoy, PackagePlus, Wand2 } from "lucide-react";
+  HardDrive, MailCheck, ShieldAlert, Wallet, UserCog, Loader2, TrendingUp, Server, Music2, ScanFace, Globe, Hourglass, LifeBuoy, PackagePlus, Wand2, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL } from "@/lib/api";
 import { BrandMark } from "@/components/layout/app-sidebar";
@@ -41,6 +41,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { label: "Payments",        href: "/admin/billing", icon: Wallet,     perm: "billing.view", also: ["/admin/revenue"], wait: "payments" },
     { label: "Plans & coupons", href: "/admin/plans",   icon: CreditCard, perm: "billing.view", also: ["/admin/coupons"] },
     { label: "Trials",          href: "/admin/trials",  icon: Hourglass,  perm: "studios.view" },
+    { label: "StuPanel costs",  href: "/admin/costs",   icon: Receipt,    perm: "billing.view" },
     { label: "Growth",          href: "/admin/growth",  icon: TrendingUp, perm: "reports.view" },
   ] },
   // Studios' own websites. StuPanel's marketing site (stupanel.com) gets its own "StuPanel.com" group, never mixed with this one.

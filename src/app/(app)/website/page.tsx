@@ -860,13 +860,24 @@ export default function WebsitePage() {
       <div hidden={tab !== "albums"}>
       <TabIntro icon={Images} title="Albums" text="Each album is a wedding you covered. Visitors open it and swipe through the photos." />
       <Sec icon={Images} tone="rose" where="Home and Portfolio" title="Albums" help="Each album opens as its own gallery. Tap the cover to pick another photo for it. Six or more albums fill two moving rows.">
-        {c.albums.map((a, i) => {
-          const cover = ph(a.cover) ?? ph(a.photos[0]);
-          const name = a.title || "this album";
-          return (
-            <div key={a.id} className="px-4 py-4 flex gap-3.5">
+        <FoldList list={c.albums} max={12} noun="album" addLabel="Add an album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] }}
+          set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} keyOf={a => a.id || "new"}
+          title={a => a.title.trim() || "New album"} words={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+          done={a => !!a.title.trim() && a.photos.length > 0} filled={a => !!(a.title.trim() || a.photos.length)}
+          emptyText="No albums yet. Add a wedding you covered."
+          thumb={a => { const p = ph(a.cover) ?? ph(a.photos[0]); return (
+            <span className="w-11 h-14 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {p ? <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /> : <ImagePlus className="w-4 h-4" />}
+            </span>
+          ); }}
+          edit={(a, put, i) => {
+            const cover = ph(a.cover) ?? ph(a.photos[0]);
+            const name = a.title || "this album";
+            return (
+            <div className="flex gap-3.5">
               <div className="flex-shrink-0 w-[84px]">
-                <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => setAlbum(i, { cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
+                <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
                   aria-label={`Change the cover of ${name}`} className="block w-[84px] h-[112px] rounded-[12px] overflow-hidden bg-[#F5F3FA] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] text-[#6B6680]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /> : <ImagePlus className="w-6 h-6 mx-auto" />}
@@ -876,11 +887,11 @@ export default function WebsitePage() {
               <div className="flex-1 min-w-0">
                 <div className="flex gap-2 items-start">
                   <div className="flex-1 grid sm:grid-cols-[1fr_150px] gap-2">
-                    <input aria-label="Album name" className={inputCls} placeholder="Bride and groom’s names" value={a.title} maxLength={60} onChange={e => setAlbum(i, { title: e.target.value })} />
+                    <input aria-label="Album name" className={inputCls} placeholder="Bride and groom’s names" value={a.title} maxLength={60} onChange={e => put({ title: e.target.value })} />
                     <div className="relative">
                       <input aria-label="Event" className={inputCls} placeholder="Wedding" value={a.tag} maxLength={30} list="album-tags"
-                        onFocus={() => setTagAt(i)} onBlur={() => { setTagAt(t => (t === i ? null : t)); const same = sameTag(a.tag, i); if (same && same !== a.tag.trim()) setAlbum(i, { tag: same }); }}
-                        onChange={e => setAlbum(i, { tag: e.target.value })} />
+                        onFocus={() => setTagAt(i)} onBlur={() => { setTagAt(t => (t === i ? null : t)); const same = sameTag(a.tag, i); if (same && same !== a.tag.trim()) put({ tag: same }); }}
+                        onChange={e => put({ tag: e.target.value })} />
                       {i === 0 && <datalist id="album-tags">{albumTags.map(t => <option key={t} value={t} />)}</datalist>}
                     </div>
                     {/* Categories the other albums already use: one tap, so "Wedding" and "wedding " don't become two tabs. */}
@@ -888,7 +899,7 @@ export default function WebsitePage() {
                       <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Use a category you already have">
                         <span className="text-[12px] text-[#6B6680]">Already used:</span>
                         {tagsBut(i).map(t => (
-                          <button key={t} type="button" onMouseDown={e => e.preventDefault()} onClick={() => setAlbum(i, { tag: t })}
+                          <button key={t} type="button" onMouseDown={e => e.preventDefault()} onClick={() => put({ tag: t })}
                             className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold border transition-colors", t.toLowerCase() === a.tag.trim().toLowerCase() ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#E3DFEC] text-[#4A4658] hover:border-[#7D5CEF] hover:text-[#5B3FD0]")}>
                             {t}
                           </button>
@@ -896,7 +907,6 @@ export default function WebsitePage() {
                       </div>
                     )}
                   </div>
-                  <button type="button" aria-label={`Remove the album ${a.title || i + 1}`} onClick={() => set("albums", c.albums.filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
                 </div>
                 <div className="flex gap-1.5 mt-2.5 items-center">
                   {a.photos.slice(0, 6).map(id => byId.get(id) && (
@@ -906,21 +916,17 @@ export default function WebsitePage() {
                   <span className="text-xs text-[#6B6680] px-1 whitespace-nowrap">{a.photos.length} photo{a.photos.length === 1 ? "" : "s"}</span>
                 </div>
                 <div className="flex gap-2 mt-2.5 flex-wrap">
-                  <button type="button" onClick={() => choose(`Photos for ${name}`, a.photos, ids => setAlbum(i, { photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 30)}
+                  <button type="button" onClick={() => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 30)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />{a.photos.length ? "Change photos" : "Choose photos"}</button>
-                  {a.photos.length > 0 && <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => setAlbum(i, { cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
+                  {a.photos.length > 0 && <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 30) : a.photos }), false, 1, a.photos)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Images className="w-4 h-4" />Change cover</button>}
                   {cover && <button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, RATIO.album)}
                     className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Crop className="w-4 h-4" />Adjust cover</button>}
                 </div>
               </div>
             </div>
-          );
-        })}
-        {c.albums.length < 12 && (
-          <button type="button" onClick={() => set("albums", [...c.albums, { id: newId(), title: "", tag: "", cover: null, photos: [] }])}
-            className="w-full px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add an album</button>
-        )}
+            );
+          }} />
       </Sec>
       </div>
 
@@ -998,25 +1004,29 @@ export default function WebsitePage() {
       <div hidden={tab !== "stories"}>
       <TabIntro icon={BookOpen} title="Stories" text="Short posts about weddings you covered. They help people find you on Google." />
       <Sec icon={BookOpen} tone="teal" where="Stories page and Home" title="Stories (blog)" help="Short posts about weddings you covered. The Stories page appears in the menu when there is at least one with a title and text.">
-        {(c.stories ?? []).map((x, i) => {
-          const put = (patch: Partial<SiteStory>) => set("stories", (c.stories ?? []).map((y, k) => (k === i ? { ...y, ...patch } : y)));
-          return (
-            <div key={x.id} className="px-4 py-3.5">
+        <FoldList list={c.stories ?? []} max={12} noun="story" plural="stories" addLabel="Add a story" empty={{ id: "", title: "", date: "", cover: null, text: "" }}
+          set={l => set("stories", l.map(x => (x.id ? x : { ...x, id: newId() })))} keyOf={x => x.id || "new"}
+          title={x => x.title.trim() || "New story"} words={x => [x.date, x.text.trim().slice(0, 120)].filter(Boolean).join(" · ")}
+          done={x => !!x.title.trim() && !!x.text.trim()} filled={x => !!(x.title.trim() || x.text.trim())}
+          emptyText="No stories yet. Write about a wedding you covered."
+          thumb={x => { const p = ph(x.cover); return (
+            <span className="w-14 h-10 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {p ? <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`story:${x.id}`])} /> : <BookOpen className="w-4 h-4" />}
+            </span>
+          ); }}
+          edit={(x, put) => (
+            <div>
               <div className="flex gap-2 items-start">
                 <div className="flex-1 grid sm:grid-cols-[1fr_170px] gap-2">
                   <input aria-label="Story title" className={inputCls} placeholder="A winter wedding story" value={x.title} maxLength={100} onChange={e => put({ title: e.target.value })} />
                   <input aria-label="Date" type="date" className={inputCls} value={x.date} onChange={e => put({ date: e.target.value })} />
                 </div>
-                <button type="button" aria-label={`Remove the story ${x.title || i + 1}`} onClick={() => set("stories", (c.stories ?? []).filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
               </div>
               <textarea aria-label="Story text" className={cn(areaCls.replace("96px", "150px"), "mt-2")} placeholder="Write the story. An empty line starts a new paragraph." value={x.text} maxLength={4000} onChange={e => put({ text: e.target.value })} />
               <div className="mt-2.5"><Slot p={ph(x.cover)} crop={crops[`story:${x.id}`]} onAdjust={() => adjust(`story:${x.id}`, x.cover, "Story cover", RATIO.story)} label="Cover photo" onPick={() => choose("Story cover (wide)", x.cover ? [x.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} /></div>
             </div>
-          );
-        })}
-        {(c.stories ?? []).length < 12 && (
-          <button type="button" onClick={() => set("stories", [...(c.stories ?? []), { id: newId(), title: "", date: "", cover: null, text: "" }])} className="w-full px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add a story</button>
-        )}
+          )} />
       </Sec>
       </div>
 

@@ -143,6 +143,8 @@ export default function WebsitePage() {
   const [addrOk, setAddrOk] = useState(false);
   const [pick, setPick] = useState<{ title: string; multi: boolean; max: number; value: string[]; done: (ids: string[]) => void; first?: string[] } | null>(null);
   // A link from another page can open a tab directly: /website?tab=packages (&add=1 opens "Make from my package").
+  /** The album whose category box is being typed in (its "Already used" chips show). */
+  const [tagAt, setTagAt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "packages" ? "packages" : "home"));
   const [addPackage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("add") === "1");
   const [openPackage] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null));
@@ -478,6 +480,12 @@ export default function WebsitePage() {
   }
 
   const c = site.content;
+  /** Album categories in use, each once (the first spelling wins). */
+  const albumTags = (() => { const out: string[] = []; for (const a of c?.albums ?? []) { const t = (a.tag ?? "").trim(); if (t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t); } return out; })();
+  /** The categories the other albums use (for album i). */
+  const tagsBut = (i: number) => { const out: string[] = []; (c?.albums ?? []).forEach((a, k) => { const t = (a.tag ?? "").trim(); if (k !== i && t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t); }); return out.slice(0, 12); };
+  /** The spelling another album already uses for the same category ("wedding " → "Wedding"), if any. */
+  const sameTag = (v: string, i: number) => tagsBut(i).find(t => t.toLowerCase() === v.trim().toLowerCase()) ?? null;
   const byId = new Map(site.photos.map(p => [p.id, p]));
   const origin = typeof window !== "undefined" ? window.location.origin : "https://app.stupanel.com";
   const url = site.customDomain && site.customDomainState === "live" ? `https://${site.customDomain}` : siteUrl(site.slug, "", origin);
@@ -869,7 +877,24 @@ export default function WebsitePage() {
                 <div className="flex gap-2 items-start">
                   <div className="flex-1 grid sm:grid-cols-[1fr_150px] gap-2">
                     <input aria-label="Album name" className={inputCls} placeholder="Bride and groom’s names" value={a.title} maxLength={60} onChange={e => setAlbum(i, { title: e.target.value })} />
-                    <input aria-label="Event" className={inputCls} placeholder="Wedding" value={a.tag} maxLength={30} onChange={e => setAlbum(i, { tag: e.target.value })} />
+                    <div className="relative">
+                      <input aria-label="Event" className={inputCls} placeholder="Wedding" value={a.tag} maxLength={30} list="album-tags"
+                        onFocus={() => setTagAt(i)} onBlur={() => { setTagAt(t => (t === i ? null : t)); const same = sameTag(a.tag, i); if (same && same !== a.tag.trim()) setAlbum(i, { tag: same }); }}
+                        onChange={e => setAlbum(i, { tag: e.target.value })} />
+                      {i === 0 && <datalist id="album-tags">{albumTags.map(t => <option key={t} value={t} />)}</datalist>}
+                    </div>
+                    {/* Categories the other albums already use: one tap, so "Wedding" and "wedding " don't become two tabs. */}
+                    {tagAt === i && tagsBut(i).length > 0 && (
+                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Use a category you already have">
+                        <span className="text-[12px] text-[#6B6680]">Already used:</span>
+                        {tagsBut(i).map(t => (
+                          <button key={t} type="button" onMouseDown={e => e.preventDefault()} onClick={() => setAlbum(i, { tag: t })}
+                            className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold border transition-colors", t.toLowerCase() === a.tag.trim().toLowerCase() ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#E3DFEC] text-[#4A4658] hover:border-[#7D5CEF] hover:text-[#5B3FD0]")}>
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <button type="button" aria-label={`Remove the album ${a.title || i + 1}`} onClick={() => set("albums", c.albums.filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
                 </div>

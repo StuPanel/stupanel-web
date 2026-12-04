@@ -7,6 +7,7 @@
  *  - Credit history: every change across all studios
  *  - Settings: on/off for everyone, welcome credits for new studios, the sentence studios read while it is off
  */
+import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Coins, Download, ExternalLink, Images, Loader2, Minus, Plus, Power, RefreshCw, ScanFace, Search, Users, X } from "lucide-react";
@@ -54,6 +55,8 @@ const KIND: Record<string, string> = { grant: "Given", use: "Used", purchase: "B
 export default function AdminFaceSearchPage() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("overview");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "overview", () => setTab("overview"));
   // A link like /admin/face-search?tab=orders (the new-order email) opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");

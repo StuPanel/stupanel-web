@@ -32,14 +32,17 @@ function Costs() {
   const go = useCallback((patch: Record<string, string | null>) => {
     const q = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(patch)) { if (v === null || v === "") q.delete(k); else q.set(k, v); }
-    router.replace(`/admin/costs?${q.toString()}`, { scroll: false });
+    // A new tab is a step Back can return from; a new month or filter just replaces the address.
+    if ("tab" in patch) router.push(`/admin/costs?${q.toString()}`, { scroll: false });
+    else router.replace(`/admin/costs?${q.toString()}`, { scroll: false });
   }, [router, sp]);
 
   const [sum, setSum] = useState<Summary | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [editing, setEditing] = useState<Entry | null | "new">(null);
+  // "Add a cost" from the app icon's shortcut opens the form at once.
+  const [editing, setEditing] = useState<Entry | null | "new">(() => (sp.get("add") === "1" ? "new" : null));
   const [paying, setPaying] = useState<Bill | null>(null);
   const reload = useCallback(() => setTick(t => t + 1), []);
 
@@ -82,7 +85,7 @@ function Costs() {
 
       {/* Phones: one big + in reach of the thumb. */}
       <button type="button" onClick={() => setEditing("new")} aria-label="Add a cost"
-        className="sm:hidden fixed right-5 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-40 w-16 h-16 rounded-full bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/30 flex items-center justify-center"><Plus className="w-7 h-7" /></button>
+        className="sm:hidden fixed right-5 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 w-16 h-16 rounded-full bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/30 flex items-center justify-center"><Plus className="w-7 h-7" /></button>
 
       {editing !== null && <CostSheet key={editing === "new" ? "new" : editing.id} entry={editing === "new" ? null : editing} cats={cats} usdRate={sum?.usdRate ?? 122} onClose={() => setEditing(null)} onSaved={reload} />}
       {paying && <PayBill key={paying.id} bill={paying} usdRate={sum?.usdRate ?? 122} onClose={() => setPaying(null)} onPaid={reload} />}

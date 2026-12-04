@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackClose } from "@/lib/back-stack";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, CheckCircle2, Clock, Download, Loader2, X, XCircle } from "lucide-react";
@@ -41,6 +42,8 @@ export default function AdminBillingPage() {
   const [exporting, setExporting] = useState(false);
   const router = useRouter();
   const [tab, setTab] = useState<"pending" | "all">("pending");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "pending", () => setTab("pending"));
   const [rows, setRows] = useState<Req[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);

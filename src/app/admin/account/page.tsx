@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { pfetch, savePlatformSession, type PlatformUser } from "@/lib/platform-api";
 import { Btn, Msg, Page, Panel, inp } from "../_components/staff-kit";
+import { AdminAppCard } from "../_components/admin-app";
 
 export default function MyAccountPage() {
   const [me, setMe] = useState<PlatformUser | null>(null);
@@ -46,6 +47,12 @@ export default function MyAccountPage() {
             <Btn loading={savingProfile}>Save</Btn>
           </form>
         </Panel>
+
+        <div id="app" className="lg:col-span-2 scroll-mt-6">
+          <Panel title="Phone app & notifications" sub="The admin panel on your phone like an app, and notices for what needs you">
+            <AdminAppCard />
+          </Panel>
+        </div>
 
         <Panel title="Sign-in & security" sub="Password, app code, how long you stay signed in, and your devices">
           <p className="text-sm text-slate-300 mb-3">These are now together in Settings.</p>

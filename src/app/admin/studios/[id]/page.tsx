@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackClose } from "@/lib/back-stack";
 import { plainAction } from "../../_components/admin-action";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -68,6 +69,8 @@ export default function Studio360Page() {
   const [d, setD] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("overview");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "overview", () => setTab("overview"));
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   /** Which action the message is about: website photo messages show inside their own panel (the top one is out of view there). */
   const [msgAt, setMsgAt] = useState("");

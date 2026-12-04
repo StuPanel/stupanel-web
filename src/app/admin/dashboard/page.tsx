@@ -7,6 +7,7 @@
  * Under it: the daily watch (./watch.tsx) — studio problems, heavy use, quiet payers, new studios, usage, admin team.
  */
 
+import { AdminAppHint } from "../_components/admin-app";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -475,6 +476,7 @@ export default function AdminDashboard() {
 
   return (
     <div className="p-4 sm:p-6 md:p-8 space-y-5 w-full min-w-0">
+      <AdminAppHint />
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-white">Today</h1>

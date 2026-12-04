@@ -4,6 +4,7 @@
  * StuPanel, the messages they got, WhatsApp texts to send by hand, and the messages themselves (on/off, own words).
  * Plan: StuPanel-Docs/03-Decisions/2026-11-23-trial-plan.md.
  */
+import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageCircle, PhoneCall, Search, Send, Sparkles, Undo2 } from "lucide-react";
@@ -67,6 +68,8 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
 
 export default function TrialsPage() {
   const [tab, setTab] = useState<"studios" | "whatsapp" | "messages">("studios");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "studios", () => setTab("studios"));
   const [stats, setStats] = useState<Stats | null>(null);
   const loadStats = useCallback(() => { get("/stats").then(setStats).catch(() => {}); }, []);
   useEffect(() => { loadStats(); }, [loadStats]);

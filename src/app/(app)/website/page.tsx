@@ -207,6 +207,9 @@ export default function WebsitePage() {
   const past = useRef<{ content: SiteContent; theme: string }[]>([]);
   const lastChange = useRef<{ key: string; t: ReturnType<typeof setTimeout> | null }>({ key: "", t: null });
   const [undoable, setUndoable] = useState(0);
+  /** Nothing left to publish and nothing changed for a few seconds: the bottom bar steps aside (Faisal 4-DEC-2026).
+   *  The Undo history stays; the next change brings the bar back with it. */
+  const [calm, setCalm] = useState(false);
   // The newest site state. Changes made from a picker that stayed open while photos were uploading must
   // build on this, not on the copy the picker saw when it opened (that copy did not have the new photos).
   const live = useRef<Mine | null>(null);
@@ -248,6 +251,7 @@ export default function WebsitePage() {
   const remember = (key: string, typing = false) => {
     const site = live.current;
     if (!site) return;
+    setCalm(false);
     const last = lastChange.current;
     const same = typing && last.key === key && last.t !== null;
     if (last.t) clearTimeout(last.t);
@@ -261,6 +265,7 @@ export default function WebsitePage() {
     const prev = past.current.pop();
     const site = live.current;
     if (!site || !prev) return;
+    setCalm(false);
     lastChange.current.key = "";
     setUndoable(past.current.length);
     put({ ...site, content: prev.content, theme: prev.theme, hasChanges: true });
@@ -472,6 +477,14 @@ export default function WebsitePage() {
     const res = await apiFetch(`${API}/site/photos/${p.id}`, { method: "DELETE" });
     if (res.ok) setSite(await res.json()); else notify("Could not remove the photo", { error: true });
   };
+
+  // Nothing waiting to be published: after a few quiet seconds the bar with only "Draft saved." and Undo hides.
+  const nothingToPublish = !(site?.isPublished && site?.hasChanges);
+  useEffect(() => {
+    if (!nothingToPublish || undoable === 0 || saving === "saving") return;
+    const t = setTimeout(() => setCalm(true), 5000);
+    return () => clearTimeout(t);
+  }, [nothingToPublish, undoable, saving]);
 
   if (state === "load") return <div><PageHeader icon={Globe} color="violet" title="Website" /><RowsSkeleton n={5} /></div>;
   if (state !== "ok" || !site) {
@@ -1103,7 +1116,7 @@ export default function WebsitePage() {
       })}
       </div>
 
-      {((site.isPublished && site.hasChanges) || undoable > 0) && (
+      {((site.isPublished && site.hasChanges) || (undoable > 0 && !calm)) && (
         // Phones: sits above the bottom menu, so it is never hidden behind it.
         <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-[#17151F] text-white px-4 py-3 shadow-[0_12px_30px_rgba(22,18,40,.3)]" role="status">
           <p className="flex-1 basis-[220px] text-[13px] leading-snug">{site.isPublished ? (site.hasChanges ? "Your changes are saved, but visitors do not see them yet." : "Draft saved.") : "Draft saved. Not published yet."}</p>

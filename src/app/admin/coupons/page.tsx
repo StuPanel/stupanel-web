@@ -260,7 +260,7 @@ export default function AdminCouponsPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 space-y-5 w-full max-w-[1400px] min-w-0">
+    <div className="p-4 sm:p-6 md:p-8 space-y-5 w-full min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">Coupons</h1>

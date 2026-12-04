@@ -112,18 +112,19 @@ const addBtn = "w-full px-4 py-3 text-left text-[14px] font-semibold text-[#7D5C
 const pill = "h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5";
 const money = (n: number | null) => (n === null ? "Ask for the price" : `৳ ${n.toLocaleString("en-IN")}`);
 
-export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published }: {
+export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker }: {
   c: SiteContent; setMany: (patch: Partial<SiteContent>) => void;
   photo: (id: string | null | undefined) => Photo | undefined;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
   adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
   theme: string; /** The website address of a page */ link: (path: string) => string; published: boolean;
+  /** Open "Make from my package" at once (the link from a package's own form). */ openPicker?: boolean;
 }) {
   const offers = c.offers ?? [];
   const crops: Record<string, SiteCrop> = c.crop ?? {};
   const [open, setOpen] = useState<string | null>(null);
   const [programs, setPrograms] = useState<Program[] | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(!!openPicker);
   const [loadErr, setLoadErr] = useState(false);
 
   // The studio's own packages: for "Make from my package" and "changed since".

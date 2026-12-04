@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   const base = `${API}/public/face/${encodeURIComponent(token)}`;
   let g: Open | null = null;
   try {
-    const r = await fetch(base, { next: { revalidate: 300 } });
+    const r = await fetch(base, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300 } });
     if (r.ok) g = (await r.json()) as Open;
   } catch { /* fall back to a plain card */ }
   if (!g?.title) return { title: "Your photos", robots: { index: false, follow: false } };

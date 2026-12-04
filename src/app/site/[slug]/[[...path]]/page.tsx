@@ -41,7 +41,7 @@ const isSite = (d: Loaded | null): d is SiteData => !!d && "studio" in d;
 async function load(slug: string): Promise<Loaded | null> {
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) return null;
   try {
-    const res = await fetch(`${API_URL}/public/site/${slug}`, { next: { revalidate: 300, tags: [`site:${slug}`] } });
+    const res = await fetch(`${API_URL}/public/site/${slug}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
     return res.ok ? ((await res.json()) as Loaded) : null;
   } catch {
     return null;
@@ -78,7 +78,7 @@ type Props = { params: Promise<{ slug: string; path?: string[] }>; searchParams:
 async function loadMember(slug: string, memberId: string): Promise<(SiteData & { member: SiteMember }) | { offline: true } | null> {
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) return null;
   try {
-    const res = await fetch(`${API_URL}/public/site/${slug}/team/${encodeURIComponent(memberId)}`, { next: { revalidate: 300, tags: [`site:${slug}`] } });
+    const res = await fetch(`${API_URL}/public/site/${slug}/team/${encodeURIComponent(memberId)}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
     return res.ok ? await res.json() : null;
   } catch {
     return null;

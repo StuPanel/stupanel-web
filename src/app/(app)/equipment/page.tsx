@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, Lightbulb, Loader2, Mic, Move3d, Package, Plane,
+  AlertTriangle, Camera, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Lightbulb, Loader2, Mic, Move3d, Package, Plane,
   Plus, Trash2, UserRound, Users, Wrench,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -108,21 +108,16 @@ function Count({ n, label, tone }: { n: number; label: string; tone: "free" | "o
   const cls = tone === "free" ? "text-[#1F8A5B]" : tone === "out" ? "text-[#1F5C99]" : tone === "off" ? "text-[#7A4800]" : "text-[#6B6680]";
   return <span className="inline-flex items-baseline gap-1"><b className={cn("text-[15px] tabular-nums", cls)}>{n}</b><span className="text-[12.5px] text-[#6B6680]">{label}</span></span>;
 }
-const Line = ({ title, sub, tone }: { title: React.ReactNode; sub?: React.ReactNode; tone: "free" | "out" | "off" | "plain" }) => (
-  <li className="flex items-start gap-2.5 py-1.5">
-    <span className={cn("mt-[7px] w-2 h-2 rounded-full flex-shrink-0", tone === "free" ? "bg-[#1F8A5B]" : tone === "out" ? "bg-[#1F5C99]" : tone === "off" ? "bg-[#E08A00]" : "bg-[#A29DB3]")} />
-    <span className="min-w-0"><span className="block text-[14px] font-semibold text-[#17151F]">{title}</span>{sub && <span className="block text-[12.5px] text-[#6B6680] leading-snug">{sub}</span>}</span>
-  </li>
-);
-const Part = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div><p className="text-[11.5px] font-bold uppercase tracking-wide text-[#A29DB3] mt-3 mb-0.5">{label}</p><ul>{children}</ul></div>
-);
-
 function DateBoard() {
   const [date, setDate] = useState("");
   const [shift, setShift] = useState("");
   const [b, setB] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Find by name; show everyone, only the free or only the busy; gear by kind or by owner; which rows are open. */
+  const [find, setFind] = useState("");
+  const [show, setShow] = useState<"all" | "free" | "busy">("all");
+  const [by, setBy] = useState<"kind" | "owner">("kind");
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let live = true;
@@ -141,30 +136,66 @@ function DateBoard() {
   const chip = (on: boolean) => cn("h-10 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0 transition-colors", on ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] hover:bg-[#F5F3FA]");
   const anyGear = b.gear.length > 0;
 
+  const q = find.trim().toLowerCase();
+  const hit = (...words: (string | undefined)[]) => !q || words.some(w => (w ?? "").toLowerCase().includes(q));
+  const want = (state: "free" | "busy") => show === "all" || show === state;
+  const isOpen = (id: string, size: number) => (q ? true : opened[id] ?? size <= 8);
+  const flip = (id: string, size: number) => setOpened(o => ({ ...o, [id]: !isOpen(id, size) }));
+  const whereText = (w: Place[]) => w.map(x => `${placeText(x)} — ${shiftText(x)}`).join("; ");
+  const ownerText = (x: Item) => (x.ownerId === "studio" || x.owner === "Studio" ? "Studio" : `${x.owner}'s`);
+
+  // Someone with two roles is in two rows, but is one person: count each once.
+  const peopleTotal = new Set(b.people.flatMap(x => [...x.free, ...x.working, ...x.off].map(y => y.id))).size;
+  const peopleFree = new Set(b.people.flatMap(x => x.free.map(y => y.id))).size;
+  const gearTotal = b.gear.reduce((n, x) => n + x.total, 0);
+  const gearFree = b.gear.reduce((n, x) => n + x.free.length, 0);
+
+  /** Every piece of gear with its state on this date — for the "by owner" view. */
+  type Piece = Item & { kind: Kind; state: "free" | "out" | "service" | "withOwner" | "broken"; note?: string };
+  const pieces: Piece[] = b.gear.flatMap(g => [
+    ...g.free.map(x => ({ ...x, kind: g.kind, state: "free" as const })),
+    ...g.out.map(x => ({ ...x, kind: g.kind, state: "out" as const, note: `Used by ${x.usedBy} · ${whereText(x.where)}` })),
+    ...g.service.map(x => ({ ...x, kind: g.kind, state: "service" as const })),
+    ...g.withOwner.map(x => ({ ...x, kind: g.kind, state: "withOwner" as const, note: x.ownerOut ? "Stays home — its owner works with other gear" : "Comes only when its owner works" })),
+    ...g.broken.map(x => ({ ...x, kind: g.kind, state: "broken" as const, note: "Out of use" })),
+  ]);
+  const owners = [...new Map(pieces.map(x => [x.ownerId, ownerText(x) === "Studio" ? "Studio" : x.owner])).entries()]
+    .map(([id, name]) => ({ id, name, items: pieces.filter(x => x.ownerId === id) }))
+    .sort((x, y) => (x.id === "studio" ? -1 : y.id === "studio" ? 1 : x.name.localeCompare(y.name)));
+
   return (
     <div className={cn("transition-opacity", loading && "opacity-60")}>
-      {/* The date and the shift */}
+      {/* The date and the shift: one card */}
       <div className={cn("bg-white rounded-[20px] p-3 sm:p-4 mb-3", CARD_SHADOW)}>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setDate(addDays(day, -1))} aria-label="The day before" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronLeft className="w-5 h-5" /></button>
-          <div className="flex-1 min-w-0 text-center">
-            <p className="text-[16px] sm:text-[18px] font-bold text-[#17151F] truncate">{longDate(day)}</p>
-            <p className="text-[12.5px] text-[#6B6680]">{day === b.today ? "Today" : day === addDays(b.today, 1) ? "Tomorrow" : day < b.today ? "In the past" : `In ${Math.round((asDate(day).getTime() - asDate(b.today).getTime()) / 86400000)} days`}</p>
-          </div>
+          <label className="relative flex-1 min-w-0 text-center cursor-pointer rounded-[14px] py-1 hover:bg-[#F7F5FB]">
+            <span className="block text-[16px] sm:text-[18px] font-bold text-[#17151F] truncate">{longDate(day)}</span>
+            <span className="text-[12.5px] text-[#6B6680] inline-flex items-center gap-1.5 justify-center"><CalendarDays className="w-3.5 h-3.5" />
+              {day === b.today ? "Today" : day === addDays(b.today, 1) ? "Tomorrow" : day < b.today ? "In the past" : `In ${Math.round((asDate(day).getTime() - asDate(b.today).getTime()) / 86400000)} days`} · tap to change</span>
+            <input type="date" value={day} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Choose a date"
+              onClick={e => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* opens the usual way */ } }}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </label>
+          {day !== b.today && <button type="button" onClick={() => setDate(b.today)} className="h-11 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold flex-shrink-0">Today</button>}
           <button type="button" onClick={() => setDate(addDays(day, 1))} aria-label="The day after" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronRight className="w-5 h-5" /></button>
         </div>
-        <div className="flex items-center gap-2 mt-3">
-          <input type="date" value={day} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Choose a date" className={cn(inputCls, "flex-1 min-w-0")} />
-          {day !== b.today && <button type="button" onClick={() => setDate(b.today)} className="h-11 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold flex-shrink-0">Today</button>}
+        <div className="flex gap-1.5 overflow-x-auto mt-3 pt-3 border-t border-[#EEEBF4] [scrollbar-width:none]" role="tablist" aria-label="Shift">
+          <button type="button" role="tab" aria-selected={!shift} onClick={() => setShift("")} className={chip(!shift)}>Any time that day</button>
+          {b.shifts.map(s => (
+            <button key={s.id} type="button" role="tab" aria-selected={shift === s.id} onClick={() => setShift(shift === s.id ? "" : s.id)} className={chip(shift === s.id)}>
+              {s.name}{s.start && s.end && <span className={cn("text-[12px] font-medium", shift === s.id ? "text-white/70" : "text-[#A29DB3]")}>{timeRange(s.start, s.end)}</span>}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-4 [scrollbar-width:none]" role="tablist" aria-label="Shift">
-        <button type="button" role="tab" aria-selected={!shift} onClick={() => setShift("")} className={chip(!shift)}>Any time that day</button>
-        {b.shifts.map(s => (
-          <button key={s.id} type="button" role="tab" aria-selected={shift === s.id} onClick={() => setShift(shift === s.id ? "" : s.id)} className={chip(shift === s.id)}>
-            {s.name}{s.start && s.end && <span className={cn("text-[12px] font-medium", shift === s.id ? "text-white/70" : "text-[#A29DB3]")}>{timeRange(s.start, s.end)}</span>}
-          </button>
-        ))}
+
+      {/* The day at a glance */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <Glance icon={CalendarDays} color="ink" big={String(b.programs.length)} label={b.programs.length === 1 ? "Program" : "Programs"} sub={b.programs.length ? "on this date" : "Everyone is free"} />
+        <Glance icon={Users} color="violet" big={`${peopleFree}`} of={peopleTotal} label="People free" bar={peopleTotal ? peopleFree / peopleTotal : 0} />
+        <Glance icon={Wrench} color="teal" big={`${gearFree}`} of={gearTotal} label="Gear free" bar={gearTotal ? gearFree / gearTotal : 0} />
+        <Glance icon={AlertTriangle} color={b.clashes.length ? "red" : "deep"} big={String(b.clashes.length)} label={b.clashes.length === 1 ? "Clash" : "Clashes"} sub={b.clashes.length ? "On two programs at once" : "Nothing overlaps"} alert={b.clashes.length > 0} />
       </div>
 
       {/* The same person or gear on two programs at the same time */}
@@ -180,68 +211,199 @@ function DateBoard() {
       )}
 
       {/* Programs on this date */}
-      <p className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Programs on this date</p>
-      <div className={cn("bg-white rounded-[20px] mb-6 divide-y divide-[#EEEBF4] overflow-hidden", CARD_SHADOW)}>
-        {b.programs.length === 0 ? <p className="px-4 py-4 text-[14px] text-[#6B6680]">No program has a shift on this date — everyone and everything is free.</p> : b.programs.map((p, i) => (
-          <Link key={i} href={`/programs/${p.bookingId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5FB]">
-            <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold text-[#17151F] truncate">{p.name || p.number}{p.day ? ` · ${p.day}` : ""}</span><span className="block text-[12.5px] text-[#6B6680] truncate">{p.number} · {shiftText(p)}</span></span>
-            <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
-          </Link>
-        ))}
-      </div>
-
-      {/* People */}
-      <p className="px-1 mb-2 text-[13px] font-bold text-[#4A4658] inline-flex items-center gap-1.5"><Users className="w-4 h-4" />People</p>
-      {b.people.length === 0 ? <div className="mb-6"><EmptyState icon={Users} title="No team members yet" text="Add your photographers and cinematographers in Team — they show here with who is free." /></div> : (
-        <div className="grid gap-3 md:grid-cols-2 mb-6">
-          {b.people.map(p => (
-            <section key={p.role} className={cn("bg-white rounded-[20px] p-4", CARD_SHADOW)} aria-label={roleName(p.role)}>
-              <div className="flex items-center gap-3">
-                <Tile icon={UserRound} color="violet" size={40} />
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-[15px] font-bold text-[#17151F] truncate">{roleName(p.role)}</h3>
-                  <p className="text-[13px] text-[#6B6680]"><b className="text-[#1F8A5B] text-[15px] tabular-nums">{p.free.length}</b> free of {p.total}</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 pt-3 border-t border-[#EEEBF4]">
-                <Count n={p.free.length} label="free" tone="free" /><Count n={p.working.length} label="working" tone="out" /><Count n={p.off.length} label="day off" tone="off" />
-              </div>
-              {p.free.length > 0 && <Part label="Free">{p.free.map(x => <Line key={x.id} tone="free" title={x.name} />)}</Part>}
-              {p.working.length > 0 && <Part label="Working">{p.working.map(x => <Line key={x.id} tone="out" title={x.name} sub={x.where.map(w => `${placeText(w)} — ${shiftText(w)}`).join("; ")} />)}</Part>}
-              {p.off.length > 0 && <Part label="Day off">{p.off.map(x => <Line key={x.id} tone="off" title={x.name} sub={x.note || undefined} />)}</Part>}
-            </section>
+      {b.programs.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1 mb-4 [scrollbar-width:none]">
+          {b.programs.map((p, i) => (
+            <Link key={i} href={`/programs/${p.bookingId}`} className={cn("bg-white rounded-[16px] px-3.5 py-2.5 flex items-center gap-3 flex-shrink-0 max-w-[320px] hover:bg-[#F7F5FB]", CARD_SHADOW)}>
+              <Tile icon={Camera} color="ink" size={34} />
+              <span className="min-w-0"><span className="block text-[13.5px] font-bold text-[#17151F] truncate">{p.name || p.number}{p.day ? ` · ${p.day}` : ""}</span><span className="block text-[12px] text-[#6B6680] truncate">{p.number} · {shiftText(p)}</span></span>
+              <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
+            </Link>
           ))}
         </div>
       )}
 
-      {/* Gear */}
-      <p className="px-1 mb-2 text-[13px] font-bold text-[#4A4658] inline-flex items-center gap-1.5"><Wrench className="w-4 h-4" />Gear</p>
-      {!anyGear ? <EmptyState icon={Wrench} title="No gear in the list yet" text="Add the studio's gear here, and each member's own gear in their profile. Then this shows how many are free." /> : (
-        <div className="grid gap-3 md:grid-cols-2 mb-3">
-          {b.gear.map(g => { const k = KIND[g.kind]; return (
-            <section key={g.kind} className={cn("bg-white rounded-[20px] p-4", CARD_SHADOW)} aria-label={k.name}>
-              <div className="flex items-center gap-3">
-                <Tile icon={k.icon} color={k.color} size={40} />
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-[15px] font-bold text-[#17151F] truncate">{k.name}</h3>
-                  <p className="text-[13px] text-[#6B6680]"><b className="text-[#1F8A5B] text-[15px] tabular-nums">{g.free.length}</b> free of {g.total}</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 pt-3 border-t border-[#EEEBF4]">
-                <Count n={g.free.length} label="free" tone="free" /><Count n={g.out.length} label="out" tone="out" />
-                {g.service.length > 0 && <Count n={g.service.length} label="in service" tone="off" />}
-                {g.withOwner.length > 0 && <Count n={g.withOwner.length} label="only with its owner" tone="plain" />}
-              </div>
-              {g.free.length > 0 && <Part label="Free">{g.free.map(x => <Line key={x.key} tone="free" title={x.name} sub={x.owner === "Studio" ? "Studio" : `${x.owner}'s — can be rented`} />)}</Part>}
-              {g.out.length > 0 && <Part label="Out">{g.out.map(x => <Line key={x.key} tone="out" title={x.name} sub={<>{x.owner === "Studio" ? "Studio" : `${x.owner}'s`} · used by {x.usedBy}<br />{x.where.map(w => `${placeText(w)} — ${shiftText(w)}`).join("; ")}</>} />)}</Part>}
-              {g.service.length > 0 && <Part label="In service">{g.service.map(x => <Line key={x.key} tone="off" title={x.name} sub={x.owner === "Studio" ? "Studio" : `${x.owner}'s`} />)}</Part>}
-              {g.withOwner.length > 0 && <Part label="Only with its owner">{g.withOwner.map(x => <Line key={x.key} tone="plain" title={x.name} sub={`${x.owner}'s — comes when ${x.owner} works${x.ownerOut ? " — on this date they work with other gear, so this stays home" : ""}`} />)}</Part>}
-            </section>
-          ); })}
+      {/* Find, and show only the free or only the busy */}
+      <div className="flex flex-col sm:flex-row gap-2 mb-4">
+        <SearchField className="flex-1" value={find} onChange={setFind} placeholder="Find a person or a piece of gear" />
+        <div className="flex gap-1.5 flex-shrink-0" role="tablist" aria-label="Show">
+          {([["all", "Everyone"], ["free", "Only free"], ["busy", "Only busy"]] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={show === id} onClick={() => setShow(id)} className={chip(show === id)}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* People: one row per role; open a row for the names */}
+      <SectionTitle icon={Users} title="People" note={`${peopleFree} free of ${peopleTotal}`} />
+      {b.people.length === 0 ? <div className="mb-6"><EmptyState icon={Users} title="No team members yet" text="Add your photographers and cinematographers in Team — they show here with who is free." /></div> : (
+        <div className={cn("bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden mb-6", CARD_SHADOW)}>
+          {b.people.map(p => {
+            const id = `p:${p.role}`; const open = isOpen(id, p.total);
+            const free = want("free") ? p.free.filter(x => hit(x.name)) : [];
+            const working = want("busy") ? p.working.filter(x => hit(x.name, whereText(x.where))) : [];
+            const off = want("busy") ? p.off.filter(x => hit(x.name)) : [];
+            if (q && !free.length && !working.length && !off.length) return null;
+            return (
+              <section key={p.role} aria-label={roleName(p.role)}>
+                <RowHead open={open} onClick={() => flip(id, p.total)} icon={UserRound} color="violet" title={roleName(p.role)} free={p.free.length} total={p.total}
+                  parts={[{ n: p.free.length, tone: "free" }, { n: p.working.length, tone: "out" }, { n: p.off.length, tone: "off" }]}
+                  counts={<><Count n={p.free.length} label="free" tone="free" /><Count n={p.working.length} label="working" tone="out" />{p.off.length > 0 && <Count n={p.off.length} label="day off" tone="off" />}</>} />
+                {open && (
+                  <div className="px-4 pb-4 sm:pl-[68px] grid gap-x-6 gap-y-3 md:grid-cols-2">
+                    {want("free") && (free.length > 0 || !q) && <Bucket label="Free" tone="free" empty="Nobody is free">{free.map(x => <Pill key={x.id} tone="free" title={x.name} />)}</Bucket>}
+                    {want("busy") && (working.length > 0 || off.length > 0 || (show === "busy" && !q)) && (
+                      <Bucket label="Busy" tone="out" empty="Nobody is busy">
+                        {working.map(x => <Pill key={x.id} tone="out" title={x.name} sub={whereText(x.where)} />)}
+                        {off.map(x => <Pill key={x.id} tone="off" title={x.name} sub={x.note ? `Day off — ${x.note}` : "Day off"} />)}
+                      </Bucket>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Gear: by kind, or by whose setup it is */}
+      <SectionTitle icon={Wrench} title="Gear" note={`${gearFree} free of ${gearTotal}`}>
+        {anyGear && (
+          <div className="flex gap-1 p-1 rounded-full bg-white" role="tablist" aria-label="Group gear">
+            {([["kind", "By kind"], ["owner", "By owner"]] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={by === id} onClick={() => setBy(id)}
+                className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", by === id ? "bg-[#17151F] text-white" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>{label}</button>
+            ))}
+          </div>
+        )}
+      </SectionTitle>
+      {!anyGear ? <EmptyState icon={Wrench} title="No gear in the list yet" text="Add the studio's gear here, and each member's own gear in their profile. Then this shows how many are free." /> : by === "kind" ? (
+        <div className={cn("bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden mb-3", CARD_SHADOW)}>
+          {b.gear.map(g => {
+            const k = KIND[g.kind]; const id = `g:${g.kind}`; const open = isOpen(id, g.total);
+            const free = want("free") ? g.free.filter(x => hit(x.name, x.owner)) : [];
+            const out = want("busy") ? g.out.filter(x => hit(x.name, x.owner, x.usedBy)) : [];
+            const service = want("busy") ? g.service.filter(x => hit(x.name, x.owner)) : [];
+            const withOwner = show === "all" ? g.withOwner.filter(x => hit(x.name, x.owner)) : [];
+            const broken = show === "all" ? g.broken.filter(x => hit(x.name, x.owner)) : [];
+            if (q && !free.length && !out.length && !service.length && !withOwner.length && !broken.length) return null;
+            return (
+              <section key={g.kind} aria-label={k.name}>
+                <RowHead open={open} onClick={() => flip(id, g.total)} icon={k.icon} color={k.color} title={k.name} free={g.free.length} total={g.total}
+                  parts={[{ n: g.free.length, tone: "free" }, { n: g.out.length, tone: "out" }, { n: g.service.length, tone: "off" }, { n: g.withOwner.length, tone: "plain" }]}
+                  counts={<><Count n={g.free.length} label="free" tone="free" /><Count n={g.out.length} label="out" tone="out" />{g.service.length > 0 && <Count n={g.service.length} label="in service" tone="off" />}{g.withOwner.length > 0 && <Count n={g.withOwner.length} label="with owner only" tone="plain" />}{g.broken.length > 0 && <Count n={g.broken.length} label="out of use" tone="plain" />}</>} />
+                {open && (
+                  <div className="px-4 pb-4 sm:pl-[68px] grid gap-x-6 gap-y-3 md:grid-cols-2">
+                    {want("free") && (free.length > 0 || !q) && <Bucket label="Free" tone="free" empty="None free">{free.map(x => <Pill key={x.key} tone="free" title={x.name} sub={ownerText(x) === "Studio" ? "Studio" : `${x.owner}'s — can be rented`} />)}</Bucket>}
+                    {(out.length > 0 || service.length > 0 || withOwner.length > 0 || broken.length > 0 || (show === "busy" && !q)) && (
+                      <Bucket label="Not free" tone="out" empty="Nothing is out">
+                        {out.map(x => <Pill key={x.key} tone="out" title={x.name} sub={`${ownerText(x)} · used by ${x.usedBy} · ${whereText(x.where)}`} />)}
+                        {service.map(x => <Pill key={x.key} tone="off" title={x.name} sub={`${ownerText(x)} · in service`} />)}
+                        {withOwner.map(x => <Pill key={x.key} tone="plain" title={x.name} sub={`${x.owner}'s — ${x.ownerOut ? "stays home, its owner works with other gear" : "comes only when its owner works"}`} />)}
+                        {broken.map(x => <Pill key={x.key} tone="plain" title={x.name} sub={`${ownerText(x)} · out of use`} />)}
+                      </Bucket>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className={cn("bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden mb-3", CARD_SHADOW)}>
+          {owners.map(o => {
+            const id = `o:${o.id}`; const open = isOpen(id, o.items.length);
+            const items = o.items.filter(x => hit(x.name, x.owner, KIND[x.kind].name) && (show === "all" || (show === "free" ? x.state === "free" : x.state === "out" || x.state === "service")));
+            if ((q || show !== "all") && !items.length) return null;
+            const n = (st: Piece["state"]) => o.items.filter(x => x.state === st).length;
+            return (
+              <section key={o.id} aria-label={o.name}>
+                <RowHead open={open} onClick={() => flip(id, o.items.length)} icon={o.id === "studio" ? Package : UserRound} color={o.id === "studio" ? "ink" : "violet"}
+                  title={o.id === "studio" ? "Studio's gear" : `${o.name}'s setup`} free={n("free")} total={o.items.length - n("broken")}
+                  parts={[{ n: n("free"), tone: "free" }, { n: n("out"), tone: "out" }, { n: n("service"), tone: "off" }, { n: n("withOwner"), tone: "plain" }]}
+                  counts={<><Count n={n("free")} label="free" tone="free" /><Count n={n("out")} label="out" tone="out" />{n("service") > 0 && <Count n={n("service")} label="in service" tone="off" />}{n("withOwner") > 0 && <Count n={n("withOwner")} label="with owner only" tone="plain" />}{n("broken") > 0 && <Count n={n("broken")} label="out of use" tone="plain" />}</>} />
+                {open && (
+                  <div className="px-4 pb-4 sm:pl-[68px] flex flex-wrap gap-2">
+                    {items.map(x => <Pill key={x.key} tone={x.state === "free" ? "free" : x.state === "out" ? "out" : x.state === "service" ? "off" : "plain"} icon={KIND[x.kind].icon}
+                      title={x.name} sub={x.state === "free" ? `${KIND[x.kind].name} · free` : x.state === "service" ? `${KIND[x.kind].name} · in service` : x.note} />)}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
       {anyGear && <p className="px-1 text-xs text-[#6B6680] leading-relaxed mb-6">Counted from the shifts of your programs. A person who works with their own setup takes all of their own gear. Gear rented from a shop is not counted. A member&apos;s gear is free for others only when its owner allows renting it — and renting it is never free: the rent goes to the owner on the team bill.</p>}
     </div>
+  );
+}
+
+/* Small parts of the date board */
+
+const TONE = { free: { dot: "bg-[#1F8A5B]", bg: "bg-[#E9F5EF]", text: "text-[#1F8A5B]" }, out: { dot: "bg-[#1F5C99]", bg: "bg-[#E3EEF9]", text: "text-[#1F5C99]" }, off: { dot: "bg-[#E08A00]", bg: "bg-[#FFF3E0]", text: "text-[#7A4800]" }, plain: { dot: "bg-[#A29DB3]", bg: "bg-[#F1EEF8]", text: "text-[#4A4658]" } } as const;
+type Tone = keyof typeof TONE;
+
+/** One number of the day, with what it counts. */
+function Glance({ icon, color, big, of, label, sub, bar, alert }: { icon: React.ElementType; color: TileColor; big: string; of?: number; label: string; sub?: string; bar?: number; alert?: boolean }) {
+  return (
+    <div className={cn("bg-white rounded-[20px] p-3.5", CARD_SHADOW, alert && "ring-2 ring-[#C2304F]/40")}>
+      <span className="flex items-center gap-2.5">
+        <Tile icon={icon} color={color} size={34} />
+        <span className={cn("text-[24px] font-bold tabular-nums leading-none", alert ? "text-[#C2304F]" : "text-[#17151F]")}>{big}{of != null && <span className="text-[14px] font-semibold text-[#6B6680]"> / {of}</span>}</span>
+      </span>
+      <span className="block text-[13.5px] font-bold text-[#17151F] mt-2">{label}</span>
+      {bar != null ? <span className="block h-1.5 rounded-full bg-[#EEEBF4] mt-1.5 overflow-hidden" aria-hidden><span className="block h-full rounded-full bg-[#1F8A5B]" style={{ width: `${Math.round(bar * 100)}%` }} /></span>
+        : <span className="block text-[12px] text-[#6B6680]">{sub}</span>}
+    </div>
+  );
+}
+
+function SectionTitle({ icon: Icon, title, note, children }: { icon: React.ElementType; title: string; note: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 px-1 mb-2 min-h-10">
+      <Icon className="w-4 h-4 text-[#4A4658]" /><h2 className="text-[15px] font-bold text-[#17151F]">{title}</h2>
+      <span className="text-[12.5px] text-[#6B6680]">{note}</span><span className="flex-1" />{children}
+    </div>
+  );
+}
+
+/** A row that opens: its name, how many are free, and a bar of free / busy. */
+function RowHead({ open, onClick, icon, color, title, free, total, parts, counts }: {
+  open: boolean; onClick: () => void; icon: React.ElementType; color: TileColor; title: string; free: number; total: number;
+  parts: { n: number; tone: Tone }[]; counts: React.ReactNode;
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={open} className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[68px] hover:bg-[#F7F5FB]">
+      <Tile icon={icon} color={color} size={40} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2"><span className="text-[15px] font-bold text-[#17151F] truncate">{title}</span><span className="text-[12.5px] text-[#6B6680] flex-shrink-0"><b className="text-[#1F8A5B] tabular-nums">{free}</b> free of {total}</span></span>
+        <span className="flex h-1.5 rounded-full bg-[#EEEBF4] overflow-hidden mt-1.5 max-w-[420px]" aria-hidden>
+          {parts.filter(x => x.n > 0).map((x, i) => <span key={i} className={cn("h-full", TONE[x.tone].dot)} style={{ width: `${(x.n / Math.max(1, total)) * 100}%` }} />)}
+        </span>
+        <span className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1.5">{counts}</span>
+      </span>
+      <ChevronDown className={cn("w-5 h-5 text-[#A29DB3] flex-shrink-0 transition-transform", open && "rotate-180")} />
+    </button>
+  );
+}
+
+/** A group of names inside an opened row. */
+function Bucket({ label, tone, empty, children }: { label: string; tone: Tone; empty: string; children: React.ReactNode }) {
+  const list = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean);
+  return (
+    <div>
+      <p className={cn("text-[11.5px] font-bold uppercase tracking-wide mb-1.5", TONE[tone].text)}>{label} · {list.length}</p>
+      {list.length ? <div className="flex flex-wrap gap-2">{list}</div> : <p className="text-[13px] text-[#6B6680]">{empty}</p>}
+    </div>
+  );
+}
+
+/** One person or one piece of gear: a short pill; busy ones carry where they are. */
+function Pill({ title, sub, tone, icon: Icon }: { title: string; sub?: string; tone: Tone; icon?: React.ElementType }) {
+  return (
+    <span className={cn("inline-flex items-center gap-2 rounded-[14px] px-3 py-1.5 max-w-full", TONE[tone].bg)}>
+      {Icon ? <Icon className={cn("w-3.5 h-3.5 flex-shrink-0", TONE[tone].text)} /> : <span className={cn("w-2 h-2 rounded-full flex-shrink-0", TONE[tone].dot)} />}
+      <span className="min-w-0"><span className="block text-[13.5px] font-semibold text-[#17151F] truncate">{title}</span>{sub && <span className="block text-[12px] text-[#4A4658] leading-snug">{sub}</span>}</span>
+    </span>
   );
 }
 
@@ -251,6 +413,8 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
   const [q, setQ] = useState("");
   const [owner, setOwner] = useState<"all" | "studio" | "team">("all");
   const [kind, setKind] = useState<Kind | "">("");
+  const [by, setBy] = useState<"owner" | "kind">("owner");
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const list = useMemo(() => {
     const w = q.trim().toLowerCase();
     return (reg?.units ?? []).filter(u => (owner === "all" || (owner === "studio") === (u.ownerId === "studio")) && (!kind || u.kind === kind)
@@ -263,6 +427,12 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
   );
   const chip = (on: boolean) => cn("h-10 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0 transition-colors", on ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] hover:bg-[#F5F3FA]");
   const kinds = reg.kinds.filter(k => k.total > 0);
+  /** The list in groups that open: whose setup it is, or what kind it is. Studio first. */
+  const groups = by === "owner"
+    ? [...new Map(list.map(u => [u.ownerId, u.ownerName])).entries()]
+        .map(([id, name]) => ({ id: `o:${id}`, title: id === "studio" ? "Studio's gear" : `${name}'s setup`, sub: "", icon: (id === "studio" ? Package : UserRound) as React.ElementType, color: (id === "studio" ? "ink" : "violet") as TileColor, units: list.filter(u => u.ownerId === id), studio: id === "studio" }))
+        .sort((x, y) => (x.studio ? -1 : y.studio ? 1 : x.title.localeCompare(y.title)))
+    : (Object.keys(KIND) as Kind[]).map(k => ({ id: `k:${k}`, title: KIND[k].name, sub: "", icon: KIND[k].icon, color: KIND[k].color, units: list.filter(u => u.kind === k), studio: false })).filter(g => g.units.length > 0);
   return (
     <div>
       {/* How many of each kind */}
@@ -280,10 +450,28 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
         {([["all", "All"], ["studio", "Studio's"], ["team", "Team's"]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={owner === id} onClick={() => setOwner(id)} className={chip(owner === id)}>{label}</button>
         ))}
+        <span className="flex-1" />
+        <div className="flex gap-1 p-1 rounded-full bg-white flex-shrink-0" role="tablist" aria-label="Group gear">
+          {([["owner", "By owner"], ["kind", "By kind"]] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={by === id} onClick={() => setBy(id)}
+              className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", by === id ? "bg-[#17151F] text-white" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>{label}</button>
+          ))}
+        </div>
       </div>
       {list.length === 0 ? <EmptyState icon={Wrench} title="Nothing matches" text="Try another word, or show all gear." /> : (
-        <div className={cn("bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden mb-6", CARD_SHADOW)}>
-          {list.map(u => { const c = KIND[u.kind]; return (
+        <div className="space-y-3 mb-6">
+          {groups.map(g => { const open = q.trim() ? true : opened[g.id] ?? groups.length <= 3; const out = g.units.filter(u => u.outToday).length; const bad = g.units.filter(u => u.state !== "ok").length; return (
+            <section key={g.id} className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label={g.title}>
+              <button type="button" aria-expanded={open} onClick={() => setOpened(o => ({ ...o, [g.id]: !open }))} className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[64px] hover:bg-[#F7F5FB]">
+                <Tile icon={g.icon} color={g.color} size={40} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold text-[#17151F] truncate">{g.title}</span>
+                  <span className="block text-[12.5px] text-[#6B6680] truncate">{g.units.length} {g.units.length === 1 ? "piece" : "pieces"}{out ? ` · ${out} out today` : ""}{bad ? ` · ${bad} not in use` : ""}{g.sub ? ` · ${g.sub}` : ""}</span>
+                </span>
+                <ChevronDown className={cn("w-5 h-5 text-[#A29DB3] flex-shrink-0 transition-transform", open && "rotate-180")} />
+              </button>
+              {open && <div className="divide-y divide-[#EEEBF4] border-t border-[#EEEBF4]">
+                {g.units.map(u => { const c = KIND[u.kind]; return (
             <button key={u.key} type="button" onClick={() => onOpen(u)} className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[68px] hover:bg-[#F7F5FB]">
               <Tile icon={c.icon} color={c.color} size={40} />
               <span className="min-w-0 flex-1">
@@ -296,6 +484,9 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
               {u.state !== "ok" && <span className={cn("text-[11.5px] font-bold px-2.5 py-1 rounded-full flex-shrink-0", STATE[u.state].cls)}>{STATE[u.state].label}</span>}
               <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
             </button>
+          ); })}
+              </div>}
+            </section>
           ); })}
         </div>
       )}

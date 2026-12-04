@@ -80,6 +80,7 @@ const ROUTES: [RegExp, string][] = [
   [/^post settings$/, "Changed a setting"],
   [/^delete settings\//, "Removed a setting"],
   [/^post system\/backup-now/, "Started a backup"],
+  [/^put watch\/costs/, "Changed StuPanel's monthly costs"],
 ];
 
 const VERB: Record<string, string> = { post: "Added to", put: "Changed", patch: "Changed", delete: "Removed from" };

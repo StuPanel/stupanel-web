@@ -60,6 +60,9 @@ async function apiFetchOnce(input: string, init?: RequestInit): Promise<Response
   if (res.status === 403) notifyIfReadOnly(res);
   if (res.status !== 401) return res;
 
+  // A support visit has no refresh: when it ends, only this tab closes (never use the person's own sign-in here).
+  if (isSupportTab()) { leaveSupportTab(); return res; }
+
   // Many requests can hit 401 at the same moment; refresh only once and share it.
   const accessToken = await refreshOnce(token);
   if (accessToken === OFFLINE) return res; // network blip — stay logged in, the next call retries
@@ -126,3 +129,4 @@ function refreshOnce(staleToken: string): Promise<string | null> {
   }
   return refreshing;
 }
+import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";

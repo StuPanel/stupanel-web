@@ -4,6 +4,7 @@
  * short notices there (a new enquiry, a message, new work), even when StuPanel is closed.
  */
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { isSupportTab } from "@/lib/support-tab";
 
 export type PushState =
   | "unsupported"   // this browser can't do it
@@ -42,6 +43,7 @@ const b64 = (s: string) => {
 
 /** Switch on: ask the browser, then tell the server this device's address. Call it from a tap. */
 export async function pushOn(): Promise<{ ok: boolean; state: PushState; error?: string }> {
+  if (isSupportTab()) return { ok: false, state: "off", error: "Notifications can't be switched on during a support visit." };
   if (!pushSupported()) return { ok: false, state: await pushState() };
   const perm = await Notification.requestPermission();
   if (perm !== "granted") return { ok: false, state: perm === "denied" ? "blocked" : "off" };
@@ -85,6 +87,8 @@ export async function pushTest(): Promise<number> {
  * now (a shared phone) and is still known to the server. Quiet; never asks for permission.
  */
 export async function pushRefresh() {
+  // A support visit must never tie this device's notifications to the studio being visited.
+  if (isSupportTab()) return;
   try {
     if (!pushSupported() || Notification.permission !== "granted") return;
     const reg = await registration();

@@ -5,6 +5,7 @@
  * 0 (the default) = never. Otherwise: when nobody has used StuPanel on this device for that many
  * minutes, the next look at the app signs them out. The last-used time is shared by all tabs.
  */
+import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";
 import { useEffect } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { dashForget } from "@/lib/dash-cache";
@@ -14,6 +15,8 @@ const read = () => { try { return Number(localStorage.getItem(KEY) || 0); } catc
 const write = (t: number) => { try { localStorage.setItem(KEY, String(t)); } catch { /* private mode */ } };
 
 async function signOut() {
+  // A support visit: only this tab closes. The person's own studio sign-in and this device's notifications stay.
+  if (isSupportTab()) { leaveSupportTab(); return; }
   try { await fetch(`${API}/auth/logout`, { method: "POST", credentials: "include" }); } catch { /* still sign out here */ }
   try {
     localStorage.removeItem("access_token");

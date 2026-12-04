@@ -63,6 +63,27 @@ export async function askEmail(key: ClientEmail | ClientEmail[], o: { to?: strin
   return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
 }
 
+/**
+ * The same question for a client email that has no switch of its own (photo selection sent or opened again,
+ * the answer to a change the client asked for). `mail` = what the client gets, in the studio's words.
+ * "" = go ahead, "?notify=0" = do it without the email, null = cancelled.
+ */
+export async function askClientMail(mail: string, o: { to?: string | null; name?: string | null; both: string; only: string }): Promise<"" | "?notify=0" | null> {
+  if (o.to === null || o.to === "") return "";
+  if (!on(await prefs(), "askFirst")) return "";
+  const pick = await askMail({
+    title: "Email the client too?",
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${mail}.`,
+    both: o.both, only: o.only,
+  });
+  return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
+}
+/** Will askClientMail show its question? (So another "are you sure?" can be skipped.) */
+export async function clientMailAsks(to?: string | null) {
+  if (to === null || to === "") return false;
+  return on(await prefs(), "askFirst");
+}
+
 /** Will askEmail show its question for this email? (So another "are you sure?" can be skipped.) */
 export async function emailAsks(key: ClientEmail, to?: string | null) {
   if (to === null || to === "") return false;

@@ -1,5 +1,6 @@
 "use client";
 
+import { askClientMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette } from "lucide-react";
@@ -309,6 +310,16 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
     } finally { setBusy(null); }
   }
 
+  /**
+   * Approving the new version of something the client asked to change tells the client "your change is done".
+   * With "Ask before emailing a client" on, the studio chooses. "" = email, "?notify=0" = no email, null = cancelled.
+   */
+  async function askChangeDone(types: string[]): Promise<"" | "?notify=0" | null> {
+    const d = await apiFetch(`${API}/bookings/${bookingId}/corrections`).then(r => (r.ok ? r.json() : null)).catch(() => null) as { requests?: { type: string; status: string }[] } | null;
+    if (!d?.requests?.some(x => x.status === "open" && types.includes(x.type))) return "";
+    return askClientMail("the “your change is done” email", { both: "Approve and email", only: "Approve, no email" });
+  }
+
   async function review(s: Submission, status: "approved" | "revision_requested") {
     if (status === "approved") {
       const own = !!s.driveLink && /drive\.google\.com\/drive(\/u\/\d+)?\/folders\//.test(s.driveLink);
@@ -319,9 +330,11 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
       });
       if (!ok) return;
     }
+    const q = status === "approved" ? await askChangeDone([keyOf(s)]) : "";
+    if (q === null) return;
     setBusy(s.id);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/review`, {
+      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/review${q}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, feedback: status === "revision_requested" ? feedback.trim() || undefined : undefined }),
       });
@@ -357,9 +370,11 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
       confirmLabel: `Approve ${waiting.length}`,
     });
     if (!ok) return;
+    const q = await askChangeDone(waiting.map(g => g.type));
+    if (q === null) return;
     setBusy("all");
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/review-many`, {
+      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/review-many${q}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items: waiting.map(g => ({ id: g.latest.id, status: "approved" })) }),
       });

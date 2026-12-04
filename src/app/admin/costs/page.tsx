@@ -56,7 +56,7 @@ function Costs() {
   }, [pq, tick]);
 
   return (
-    <div className="w-full p-4 sm:p-6 md:p-8 pb-28 sm:pb-10">
+    <div className="w-full p-4 sm:p-6 md:p-8 pb-32 sm:pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold text-white">StuPanel costs</h1>
@@ -109,7 +109,7 @@ function PeriodPicker({ period, years, onChange }: { period: Period; years: stri
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 sm:right-auto sm:left-0 top-12 z-40 w-[290px] bg-slate-800 border border-slate-700 rounded-2xl p-3 shadow-2xl">
+          <div className="absolute left-0 top-12 z-40 w-[min(290px,calc(100vw-2rem))] bg-slate-800 border border-slate-700 rounded-2xl p-3 shadow-2xl">
             <div className="flex items-center gap-2 mb-2">
               <select value={y} onChange={e => setY(e.target.value)} aria-label="Year" className="h-9 flex-1 rounded-lg bg-slate-900 border border-slate-700 px-2 text-white">{all.map(v => <option key={v}>{v}</option>)}</select>
               <button type="button" onClick={() => { onChange({ kind: "year", year: y }); setOpen(false); }} className="h-9 px-3 rounded-lg bg-slate-700 text-white text-xs font-semibold">Whole year</button>
@@ -232,6 +232,14 @@ function Overview({ s, period, onOpen, onPay, onAll, onBills }: { s: Summary; pe
 }
 
 
+/** The category under a cost, left out when the cost's own name already says it ("Amazon Rekognition · Amazon Rekognition"). */
+function catLine(e: Entry) {
+  const c = e.sub?.name ?? e.category?.name ?? "";
+  const t = e.title.toLowerCase();
+  if (!c || t.startsWith(c.toLowerCase())) return e.sub && e.category && !t.startsWith(e.category.name.toLowerCase()) ? e.category.name : null;
+  return c;
+}
+
 function EntryRow({ e, onOpen }: { e: Entry; onOpen: (e: Entry) => void }) {
   return (
     <li>
@@ -239,7 +247,7 @@ function EntryRow({ e, onOpen }: { e: Entry; onOpen: (e: Entry) => void }) {
         <CatIcon c={e.category} />
         <div className="flex-1 min-w-0">
           <p className="text-sm text-white truncate">{e.title}</p>
-          <p className="text-xs text-slate-400 truncate">{[dayName(e.date), e.sub?.name ?? e.category?.name, e.currency === "USD" ? `$${e.amount} @ ${e.rate}` : null, e.paidVia].filter(Boolean).join(" · ")}</p>
+          <p className="text-xs text-slate-400 truncate">{[dayName(e.date), catLine(e), e.currency === "USD" ? `$${e.amount} @ ${e.rate}` : null, e.paidVia].filter(Boolean).join(" · ")}</p>
         </div>
         <span className="text-sm font-semibold text-white tabular-nums whitespace-nowrap">{taka(e.amountBdt)}</span>
       </button>

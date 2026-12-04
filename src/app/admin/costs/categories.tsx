@@ -63,16 +63,16 @@ export function CategoriesTab({ cats, onChanged }: { cats: Cat[]; onChanged: (c:
                 className="w-11 h-11 rounded-xl text-center text-xl bg-slate-900 border border-slate-700 outline-none focus:border-emerald-500" style={{ background: `${c.color ?? "#64748B"}26` }} />
               <input defaultValue={c.name} maxLength={80} aria-label="Category name" onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.name) patch(c, { name: v }, "Renamed"); else e.target.value = c.name; }}
                 className="flex-1 min-w-0 h-11 rounded-xl bg-transparent border border-transparent hover:border-slate-700 focus:border-emerald-500 focus:bg-slate-900 px-3 text-[15px] font-semibold text-white outline-none" />
-              <span className="hidden sm:inline text-xs text-slate-500 whitespace-nowrap">{c.costs + c.subs.reduce((t, s) => t + s.costs, 0)} costs</span>
+              <span className="hidden md:inline text-xs text-slate-500 whitespace-nowrap">{c.costs + c.subs.reduce((t, s) => t + s.costs, 0)} costs</span>
               {busy === c.id && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
-              <button type="button" onClick={() => move(mains, i, -1)} disabled={i === 0} aria-label="Move up" className="w-9 h-9 rounded-full hover:bg-slate-700 text-slate-400 flex items-center justify-center disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
-              <button type="button" onClick={() => move(mains, i, 1)} disabled={i === mains.length - 1} aria-label="Move down" className="w-9 h-9 rounded-full hover:bg-slate-700 text-slate-400 flex items-center justify-center disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
+              <button type="button" onClick={() => move(mains, i, -1)} disabled={i === 0} aria-label="Move up" className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-slate-700 text-slate-400 flex items-center justify-center disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
+              <button type="button" onClick={() => move(mains, i, 1)} disabled={i === mains.length - 1} aria-label="Move down" className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-slate-700 text-slate-400 flex items-center justify-center disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
               <button type="button" onClick={() => patch(c, { archived: !c.archived }, c.archived ? "Shown again" : "Hidden")} aria-label={c.archived ? "Show" : "Hide"} title={c.archived ? "Show again" : "Hide"} className="w-9 h-9 rounded-full hover:bg-slate-700 text-slate-400 flex items-center justify-center">{c.archived ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}</button>
             </div>
-            <div className="flex flex-wrap gap-1.5 mt-2 pl-[52px]">
+            <div className="flex gap-2 mt-2 pl-[52px] overflow-x-auto [scrollbar-width:none] py-0.5">
               {COLORS.map(col => (
                 <button key={col} type="button" onClick={() => patch(c, { color: col })} aria-label={`Colour ${col}`} aria-pressed={c.color === col}
-                  className={cn("w-5 h-5 rounded-full border-2", c.color === col ? "border-white" : "border-transparent")} style={{ background: col }} />
+                  className={cn("w-6 h-6 rounded-full border-2 flex-shrink-0", c.color === col ? "border-white" : "border-transparent")} style={{ background: col }} />
               ))}
             </div>
             <ul className="mt-3 pl-[52px] space-y-1.5">

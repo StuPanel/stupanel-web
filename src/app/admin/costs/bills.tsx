@@ -70,7 +70,7 @@ export function BillsTab({ cats, tick, usdRate, onChanged, onPay }: { cats: Cat[
 function BillRow({ b, onPay, onEdit, onToggle, onRemove }: { b: Bill; onPay?: () => void; onEdit: () => void; onToggle: () => void; onRemove: () => void }) {
   const late = (b.daysLeft ?? 1) < 0, soon = (b.daysLeft ?? 99) <= 3;
   return (
-    <li className="p-3 sm:p-4 flex flex-wrap sm:flex-nowrap items-center gap-3">
+    <li className="p-3 sm:p-4 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2.5">
       <CatIcon c={b.category} size={40} />
       <div className="flex-1 min-w-0">
         <p className="text-[15px] text-white font-medium truncate">{b.name}{b.vendor && <span className="text-slate-500 font-normal"> · {b.vendor}</span>}</p>
@@ -80,9 +80,10 @@ function BillRow({ b, onPay, onEdit, onToggle, onRemove }: { b: Bill; onPay?: ()
         </p>
         {!b.ended && <p className={cn("text-xs mt-0.5", late ? "text-rose-300" : soon ? "text-amber-300" : "text-slate-500")}>{dueWord(b.daysLeft)} · {dayName(b.nextDue)}</p>}
       </div>
-      <div className="flex items-center gap-1.5 ml-auto">
+      {/* On a phone the buttons go on their own line, so the name has the whole width. */}
+      <div className="flex items-center gap-1.5 w-full sm:w-auto pl-[52px] sm:pl-0 sm:ml-auto">
         {onPay && <button type="button" onClick={onPay} className="h-9 px-4 rounded-full bg-emerald-500 text-slate-950 text-xs font-semibold">Paid</button>}
-        <button type="button" onClick={onEdit} aria-label={`Change ${b.name}`} className="w-9 h-9 rounded-full bg-slate-700/70 hover:bg-slate-600 text-slate-200 flex items-center justify-center"><Pencil className="w-4 h-4" /></button>
+        <button type="button" onClick={onEdit} aria-label={`Change ${b.name}`} className="ml-auto sm:ml-0 w-9 h-9 rounded-full bg-slate-700/70 hover:bg-slate-600 text-slate-200 flex items-center justify-center"><Pencil className="w-4 h-4" /></button>
         <button type="button" onClick={onToggle} aria-label={b.ended ? `Start ${b.name} again` : `Stop ${b.name}`} title={b.ended ? "Start again" : "Stop (cancelled the service)"} className="w-9 h-9 rounded-full bg-slate-700/70 hover:bg-slate-600 text-slate-200 flex items-center justify-center">{b.ended ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}</button>
         <button type="button" onClick={onRemove} aria-label={`Remove ${b.name}`} className="w-9 h-9 rounded-full bg-slate-700/70 hover:bg-rose-500/30 text-slate-300 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
       </div>

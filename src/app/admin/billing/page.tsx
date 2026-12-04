@@ -18,6 +18,8 @@ interface Req {
   method: Method; trxId: string; senderNumber: string | null; planName: string | null; interval: "monthly" | "yearly" | null;
   rejectReason: string | null; submittedAt: string; approvedAt: string | null; periodEnd: string | null;
   duplicateTrx?: boolean; reviewedBy?: string | null;
+  fullPrice?: number | null; offerPercent?: number | null;
+  coupon?: { code: string; off: number; bonusDays: number; bonusCredits: number } | null;
   company: { id: string; name: string; email: string | null; phone: string | null; subscriptionStatus: string; subscriptionEndsAt: string | null; trialEndsAt: string | null };
 }
 
@@ -181,6 +183,15 @@ export default function AdminBillingPage() {
                     {r.planName} · {r.interval === "yearly" ? "Yearly" : "Monthly"} · submitted {fmt(r.submittedAt)}
                     {r.company.phone ? ` · ${r.company.phone}` : ""}{r.company.email ? ` · ${r.company.email}` : ""}
                   </p>
+                  {r.coupon && (
+                    <p className="text-xs text-amber-300 mt-0.5">
+                      Coupon <span className="font-mono font-semibold">{r.coupon.code}</span>
+                      {r.coupon.off > 0 ? ` · ৳${r.coupon.off.toLocaleString("en-IN")} off${r.fullPrice ? ` the ৳${r.fullPrice.toLocaleString("en-IN")} price` : ""}` : ""}
+                      {r.coupon.bonusDays > 0 ? ` · ${r.coupon.bonusDays} free day${r.coupon.bonusDays === 1 ? "" : "s"}` : ""}
+                      {r.coupon.bonusCredits > 0 ? ` · ${r.coupon.bonusCredits} free Face Search credit${r.coupon.bonusCredits === 1 ? "" : "s"}` : ""}
+                    </p>
+                  )}
+                  {!r.coupon && r.offerPercent ? <p className="text-xs text-amber-300 mt-0.5">Trial offer · {r.offerPercent}% off the first month{r.fullPrice ? ` (full price ৳${r.fullPrice.toLocaleString("en-IN")})` : ""}</p> : null}
                   {r.state === "rejected" && r.rejectReason && <p className="text-xs text-red-400 mt-0.5">Reason: {r.rejectReason}</p>}
                   {r.state === "approved" && <p className="text-xs text-emerald-400 mt-0.5">Active until {fmt(r.periodEnd)}</p>}
                   {r.reviewedBy && r.state !== "pending" && <p className="text-[11px] text-slate-500 mt-0.5">Checked by {r.reviewedBy}</p>}

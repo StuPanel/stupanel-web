@@ -3,7 +3,7 @@
 /**
  * A list that stays tidy however long it gets (Website → Reviews, Questions): the count and "Add" sit at the top
  * and never move; each entry is one short row (its title and first words) that opens to edit; a new entry goes
- * to the bottom of the list, opens, and is brought into view. Arrows change the order the website shows.
+ * on top (Faisal 4-DEC-2026: the newest first, the older ones move down) and opens. Arrows change the order the website shows.
  */
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
@@ -24,17 +24,17 @@ export function FoldList<T>({ list, max, empty, set, noun, title, words, done, f
   emptyText: string;
 }) {
   const [open, setOpen] = useState<number | null>(null);
-  const [fresh, setFresh] = useState<number | null>(null);
+  const [fresh, setFresh] = useState(0);
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   // A new entry is at the bottom: bring it into view and put the cursor in its first box.
   useEffect(() => {
-    if (fresh === null) return;
-    const el = rows.current[fresh];
+    if (!fresh) return;
+    const el = rows.current[0];
     el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     el?.querySelector<HTMLElement>("input, textarea")?.focus({ preventScroll: true });
   }, [fresh]);
 
-  const add = () => { set([...list, empty]); setOpen(list.length); setFresh(list.length); };
+  const add = () => { set([empty, ...list]); setOpen(0); setFresh(n => n + 1); };
   const move = (i: number, by: number) => {
     const l = [...list]; const [x] = l.splice(i, 1); l.splice(i + by, 0, x); set(l);
     setOpen(o => (o === i ? i + by : o === i + by ? i : o));

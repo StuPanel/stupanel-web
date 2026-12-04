@@ -74,6 +74,11 @@ export default function Studio360Page() {
   const [loginAs, setLoginAs] = useState(false);
   /** A support visit either may change things (helping set up) or only looks. */
   const [visitMode, setVisitMode] = useState<"edit" | "view">("edit");
+  /** This studio's choice (ask first or not) and where my request stands. */
+  const [ask, setAsk] = useState<{ asksFirst: boolean; state: "none" | "asked" | "allowed" | "declined"; canEmergency?: boolean } | null>(null);
+  /** Emergency: a StuPanel Owner opens a studio that asks first, without its Allow — their admin password again. */
+  const [urgent, setUrgent] = useState(false);
+  const [urgentPass, setUrgentPass] = useState("");
   const [reason, setReason] = useState("");
   const [trialDays, setTrialDays] = useState("7");
   const [freeDays, setFreeDays] = useState("30");
@@ -104,18 +109,33 @@ export default function Studio360Page() {
     } catch (e) { setMsg({ error: (e as Error).message }); } finally { setBusy(""); }
   }
 
-  async function doLoginAs() {
+  /** Opens the studio, or — when the studio asks to be asked first — sends the request and waits for the owner. */
+  async function doLoginAs(emergency = false) {
     const tabWin = window.open("", "_blank");
     setBusy("login"); setMsg({}); setMsgAt("login");
     try {
-      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), "Content-Type": "application/json", "x-reason": reason.trim() }, body: JSON.stringify({ mode: visitMode }) });
+      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), "Content-Type": "application/json", "x-reason": reason.trim() }, body: JSON.stringify({ mode: visitMode, ...(emergency ? { emergency: true, password: urgentPass } : {}) }) });
       const b = await r.json();
+      if (r.ok && b.needsApproval) { tabWin?.close(); setAsk(a => ({ ...(a ?? {}), asksFirst: true, state: b.state })); return; }
       if (!r.ok || !b.token) throw new Error(b.message || "Could not open the studio.");
       const appBase = isAdminHost() ? "https://app.stupanel.com" : window.location.origin;
       if (tabWin) tabWin.location.href = `${appBase}/auth/callback#token=${encodeURIComponent(b.token)}&role=owner&onboarding=false`;
-      setLoginAs(false); setReason("");
+      setLoginAs(false); setReason(""); setAsk(null); setUrgent(false); setUrgentPass("");
     } catch (e) { tabWin?.close(); setMsg({ error: (e as Error).message }); } finally { setBusy(""); }
   }
+
+  // While the dialog is open: does this studio ask first, and has the owner answered yet.
+  useEffect(() => {
+    if (!loginAs) return;
+    let stop = false;
+    const look = async () => {
+      const r = await fetch(`${API}/admin/studios/${id}/support-request`, { headers: H() }).catch(() => null);
+      if (!stop && r?.ok) setAsk(await r.json());
+    };
+    void look();
+    const t = setInterval(look, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, [loginAs, id]);
 
   if (error) return <div className="p-8"><Msg error={error} /></div>;
   if (!d) return <div className="p-8 text-slate-500 text-sm">Loading…</div>;
@@ -191,7 +211,30 @@ export default function Studio360Page() {
                 </button>
               ))}
             </div>
-            <Btn className="w-full h-10" loading={busy === "login"} disabled={reason.trim().length < 5} onClick={doLoginAs}><ExternalLink className="w-3.5 h-3.5" />Open studio</Btn>
+            {ask?.asksFirst && (
+              <p className={`text-xs rounded-lg p-2.5 border ${ask.state === "allowed" ? "border-emerald-700 bg-emerald-900/30 text-emerald-300" : ask.state === "declined" ? "border-rose-800 bg-rose-900/30 text-rose-300" : "border-amber-700 bg-amber-900/20 text-amber-300"}`}>
+                {ask.state === "allowed" ? "The owner allowed it. You can open the studio now (within 30 minutes)."
+                  : ask.state === "asked" ? "Waiting for the owner to press Allow in their panel… this page checks every few seconds."
+                  : ask.state === "declined" ? "The owner said not now. You can ask again in 10 minutes."
+                  : "This studio asks to be asked first. The owner gets your request and must press Allow before you can enter."}
+              </p>
+            )}
+            <Btn className="w-full h-10" loading={busy === "login"} disabled={(ask?.state !== "allowed" && reason.trim().length < 5) || ask?.state === "asked" || ask?.state === "declined"} onClick={() => doLoginAs()}>
+              <ExternalLink className="w-3.5 h-3.5" />{ask?.asksFirst && ask.state !== "allowed" ? (ask.state === "asked" ? "Waiting for the owner…" : "Ask the owner") : "Open studio"}</Btn>
+            {ask?.asksFirst && ask.canEmergency && ask.state !== "allowed" && (urgent ? (
+              <div className="rounded-lg border border-rose-800 bg-rose-900/20 p-3 space-y-2">
+                <p className="text-xs text-rose-200"><b>Emergency access.</b> Opens the studio without the owner&apos;s Allow. Only for something that cannot wait. The owner is told at once, and it is marked in the log. Write the reason above (10 letters or more) and type your admin password.</p>
+                <input type="password" autoComplete="current-password" value={urgentPass} onChange={e => setUrgentPass(e.target.value)} placeholder="Your admin password" aria-label="Your admin password"
+                  className="w-full h-10 rounded-lg bg-slate-800 border border-slate-700 px-3 text-sm text-white placeholder:text-slate-600 outline-none focus:border-rose-500" />
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { setUrgent(false); setUrgentPass(""); }} className="h-9 px-3 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">Cancel</button>
+                  <button type="button" disabled={busy === "login" || reason.trim().length < 10 || !urgentPass} onClick={() => doLoginAs(true)}
+                    className="flex-1 h-9 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50">Open without asking</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setUrgent(true)} className="w-full text-center text-[11.5px] font-semibold text-rose-300 hover:text-rose-200">Emergency: open without asking</button>
+            ))}
           </div>
         </div>
       )}

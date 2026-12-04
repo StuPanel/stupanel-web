@@ -15,7 +15,8 @@ import { askConfirm, notify } from "@/components/feedback";
 
 type Action = { at: string; verb: string; what: string };
 type Visit = { id: string; by: string; reason: string | null; mode: "edit" | "view"; startedAt: string; lastSeenAt: string; endedAt: string | null; endedBy: string | null; until: string; busy: boolean; actions: Action[] };
-type State = { active: Visit | null; last: Visit | null; mine: boolean; canEnd?: boolean };
+type Ask = { id: string; by: string; reason: string | null; mode: "edit" | "view"; askedAt: string; until: string };
+type State = { active: Visit | null; last: Visit | null; request?: Ask | null; asksFirst?: boolean; mine: boolean; canEnd?: boolean; isOwner?: boolean };
 
 const SEEN_KEY = "sp_support_seen";
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
@@ -51,14 +52,14 @@ export function SupportVisit({ impersonating }: { impersonating: boolean }) {
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/support-session`).catch(() => null);
-    if (r?.ok) { const d: State = await r.json(); live.current = !!d.active; setS(d); }
+    if (r?.ok) { const d: State = await r.json(); live.current = !!d.active || !!d.request; setS(d); }
   }, []);
 
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
     let stop = false;
     // While support is in: every 6 seconds, so changes show as they happen. Otherwise a slow look once a minute.
-    const tick = async () => { if (stop) return; if (document.visibilityState === "visible") await load(); t = setTimeout(tick, live.current ? 6000 : 60000); };
+    const tick = async () => { if (stop) return; if (document.visibilityState === "visible") await load(); t = setTimeout(tick, live.current ? 6000 : 30000); };
     void tick();
     const onShow = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", onShow);
@@ -95,6 +96,38 @@ export function SupportVisit({ impersonating }: { impersonating: boolean }) {
   }
 
   if (!s) return null;
+
+  // Support asks to come in (the studio chose to be asked first)
+  if (s.request && !s.active) {
+    const q = s.request;
+    const answer = async (allow: boolean) => {
+      setBusy(true);
+      const r = await apiFetch(`${API}/support-session/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ allow }) }).catch(() => null);
+      setBusy(false);
+      if (!r?.ok) { notify("Couldn't save your answer — try again", { error: true }); return; }
+      notify(allow ? "Allowed — support can open your studio now" : "Not allowed");
+      void load();
+    };
+    return (
+      <div className="lg:mt-3 rounded-none lg:rounded-[18px] bg-[#17151F] text-white px-4 py-3 shadow-[0_14px_30px_-18px_rgba(23,21,31,.8)]" role="alert">
+        <div className="flex items-center gap-3 flex-wrap">
+          <span className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><LifeBuoy className="w-[18px] h-[18px]" /></span>
+          <div className="flex-1 min-w-[220px]">
+            <p className="text-[14px] font-bold leading-tight">StuPanel support asks to open your studio</p>
+            <p className="text-[12.5px] text-white/70 leading-snug">
+              {q.by}{q.reason ? ` — ${q.reason}` : ""} · {q.mode === "view" ? "will only look" : "will be able to change things"} · you see everything they do, and can end it any time
+            </p>
+          </div>
+          {s.isOwner ? (
+            <>
+              <button type="button" disabled={busy} onClick={() => answer(false)} className="h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/[0.16] text-[13px] font-semibold disabled:opacity-60">Not now</button>
+              <button type="button" disabled={busy} onClick={() => answer(true)} className="h-9 px-4 rounded-full bg-white text-[#17151F] text-[13px] font-bold disabled:opacity-60">Allow</button>
+            </>
+          ) : <span className="text-[12.5px] text-white/70">Only the owner can answer</span>}
+        </div>
+      </div>
+    );
+  }
 
   // The owner or a manager, while support is in
   if (s.active) {
@@ -140,6 +173,40 @@ export function SupportVisit({ impersonating }: { impersonating: boolean }) {
         <button type="button" onClick={dismiss} aria-label="Dismiss" className="w-9 h-9 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#4A4658] inline-flex items-center justify-center"><X className="w-4 h-4" /></button>
       </div>
       {open && <div className="mt-2 pt-2 border-t border-[#EEEBF4] sm:pl-12"><ChangeList list={v.actions} /></div>}
+    </div>
+  );
+}
+
+
+/** Settings → Team sign-in & safety: may StuPanel support open the studio straight away, or must it ask first. */
+export function SupportAccessSetting() {
+  const [s, setS] = useState<State | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { apiFetch(`${API}/support-session`).then(r => (r.ok ? r.json() : null)).then(d => d && setS(d)).catch(() => {}); }, []);
+  if (!s) return <p className="px-5 py-4 text-[13px] text-[#6B6680]">Loading…</p>;
+  const ask = !!s.asksFirst;
+  async function set(v: boolean) {
+    setBusy(true);
+    const r = await apiFetch(`${API}/support-session/access`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ asksFirst: v }) }).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) { const d = await r?.json().catch(() => null); notify((typeof d?.message === "string" && d.message) || "Couldn't save", { error: true }); return; }
+    setS(p => (p ? { ...p, asksFirst: v } : p));
+    notify(v ? "Support will ask you first" : "Support can open your studio when you need help");
+  }
+  return (
+    <div className="px-5 py-4 flex items-start gap-4">
+      <div className="flex-1 min-w-0">
+        <p className="text-[14.5px] font-semibold text-[#17151F]">Ask me before support opens my studio</p>
+        <p className="text-[13px] text-[#6B6680] leading-snug mt-0.5">
+          {ask ? "On. Support cannot open your studio until you press Allow, each time. Only in an emergency can the owner of StuPanel come in without it — you are told at once and see everything they do."
+            : "Off. When you need help, StuPanel support can open your studio to set things up. You always get a notice, see every change as it happens, and can end the visit."}
+        </p>
+        {!s.isOwner && <p className="text-[12.5px] text-[#6B6680] mt-1">Only the owner can change this.</p>}
+      </div>
+      <button type="button" role="switch" aria-checked={ask} aria-label="Ask me before support opens my studio" disabled={busy || !s.isOwner} onClick={() => set(!ask)}
+        className={cn("relative w-[52px] h-8 rounded-full flex-shrink-0 transition-colors disabled:opacity-50", ask ? "bg-[#1F8A5B]" : "bg-[#D9D5E3]")}>
+        <span className={cn("absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform", ask && "translate-x-5")} />
+      </button>
     </div>
   );
 }

@@ -101,6 +101,7 @@ export const paneById = (id: string) => PANES.find(p => p.id === (PANE_ALIASES[i
 
 export const ENTRIES: Entry[] = [
   // General
+  { id: "supportAccess", pane: "security", section: "StuPanel support", label: "Ask me before support opens my studio", keywords: "support admin login access privacy allow permission" },
   { id: "name", pane: "general", section: "Studio", label: "Studio name", keywords: "company business" },
   { id: "phone", pane: "general", section: "Studio", label: "Phone", keywords: "mobile contact number" },
   

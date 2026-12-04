@@ -247,7 +247,7 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
             </button>
           )}>
           <span className="relative inline-flex items-center">
-            <span className="text-white">{dayName(date)} <span className="text-slate-400">· {new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</span></span>
+            <span className="text-white">{new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}{["Today", "Yesterday"].includes(dayName(date)) && <span className="text-slate-400"> · {dayName(date)}</span>}</span>
             <input ref={dateRef} type="date" value={date} max={todayBD()} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Date"
               className="absolute inset-0 opacity-0 cursor-pointer [color-scheme:dark]" />
           </span>

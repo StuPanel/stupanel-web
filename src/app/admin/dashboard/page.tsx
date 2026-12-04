@@ -472,7 +472,7 @@ export default function AdminDashboard() {
   const today = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Dhaka" }).format(new Date());
 
   return (
-    <div className="p-4 sm:p-6 md:p-8 space-y-5 w-full max-w-[1400px]">
+    <div className="p-4 sm:p-6 md:p-8 space-y-5 w-full min-w-0">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-white">Today</h1>

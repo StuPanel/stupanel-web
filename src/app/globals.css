@@ -209,8 +209,8 @@
   --color-orange-950: #36112F;
 
   /* Brand motion: one easing everywhere */
-  --ease-brand: cubic-bezier(.2, .8, .2, 1);
-  --default-transition-timing-function: cubic-bezier(.2, .8, .2, 1);
+  --ease-brand: var(--sp-ease);
+  --default-transition-timing-function: var(--sp-ease);
   --default-transition-duration: 180ms;
 }
 
@@ -254,7 +254,7 @@ body {
 .sp-attn-info { animation: sp-attn-info 1.2s ease-in-out 2; position: relative; z-index: 1; border-radius: 16px; }
 @media (prefers-reduced-motion: reduce) { .sp-attn-info { animation: none; box-shadow: 0 0 0 2px rgba(125, 92, 239, .55); } }
 @media (prefers-reduced-motion: reduce) { .sp-attn { animation: none; box-shadow: 0 0 0 2px rgba(194, 48, 79, .9); } }
-@keyframes sp-drawer-in { from { opacity: 0; transform: translateX(28px) } to { opacity: 1; transform: none } }
+@keyframes sp-drawer-in { from { opacity: 0; transform: translateX(40px) } to { opacity: 1; transform: none } }
 @keyframes sp-toast-in { from { opacity: 0; transform: translate(-50%, -14px) } to { opacity: 1; transform: translate(-50%, 0) } }
 
 /* Dimmed page behind a drawer or modal */
@@ -262,7 +262,7 @@ body {
   position: fixed; inset: 0;
   background: rgba(23, 21, 31, .38);
   backdrop-filter: blur(2px);
-  animation: sp-fade .3s cubic-bezier(.2, .8, .2, 1) both;
+  animation: sp-fade .36s var(--sp-ease) both;
 }
 
 /* Side panel that opens from the right. Full screen on phones, floating card on larger screens. */
@@ -272,7 +272,7 @@ body {
   background: #fff;
   box-shadow: -16px 0 48px rgba(22, 18, 40, .22);
   overflow: hidden;
-  animation: sp-drawer-in .42s cubic-bezier(.2, .8, .2, 1) both;
+  animation: sp-drawer-in .5s var(--sp-ease) both;
 }
 @media (min-width: 640px) {
   .sp-drawer { top: 12px; bottom: 12px; right: 12px; width: calc(100% - 24px); border-radius: 24px; }
@@ -290,7 +290,7 @@ body {
     left: 0; right: 0; width: 100%; max-width: none !important;
     border-radius: 24px 24px 0 0;
     box-shadow: 0 -12px 40px rgba(22, 18, 40, .22);
-    animation: sp-sheet-up .44s cubic-bezier(.22, 1, .36, 1) both;
+    animation: sp-sheet-up .52s var(--sp-ease) both;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .sp-drawer::before {
@@ -321,7 +321,7 @@ html.sp-locked { overflow: hidden; }
   border: 1px solid #E3DFEC;
   box-shadow: 0 12px 32px -10px rgba(22, 18, 40, .28);
   font-size: 14px; font-weight: 600;
-  animation: sp-toast-in .35s cubic-bezier(.2, .8, .2, 1) both;
+  animation: sp-toast-in .44s var(--sp-ease) both;
 }
 .sp-toast > svg:first-child {
   flex-shrink: 0; width: 26px; height: 26px; padding: 5px;
@@ -335,14 +335,14 @@ html.sp-locked { overflow: hidden; }
 
 /* ── Centre pop-ups, empty states, cards ─────────────────────────────────── */
 @keyframes sp-pop { from { opacity: 0; transform: translateY(10px) scale(.97) } to { opacity: 1; transform: none } }
-.sp-fade-in { animation: sp-fade .2s ease both; }
-.sp-pop-in { animation: sp-pop .38s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-fade-in { animation: sp-fade .28s var(--sp-ease) both; }
+.sp-pop-in { animation: sp-pop .38s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-pop-in, .sp-fade-in { animation: none; } }
 .sp-modal {
   background: #fff;
   border-radius: 22px;
   box-shadow: 0 28px 70px -24px rgba(22, 18, 40, .4), 0 2px 6px rgba(22, 18, 40, .06);
-  animation: sp-pop .28s cubic-bezier(.2, .8, .2, 1) both;
+  animation: sp-pop .36s var(--sp-ease) both;
 }
 
 /* Empty state: icon in a soft lavender circle, bold title, muted helper line */
@@ -377,9 +377,9 @@ main .bg-white.rounded-xl.border, main .bg-white.rounded-2xl.border { border-rad
 
 /* ─── Settings (macOS-style) ─────────────────────────────────────────────── */
 @keyframes sp-set-flash { 0%, 35% { background: #EEE8FD } 100% { background: transparent } }
-.sp-set-flash { animation: sp-set-flash 1.8s cubic-bezier(.2, .8, .2, 1); }
+.sp-set-flash { animation: sp-set-flash 1.8s var(--sp-ease); }
 @keyframes sp-pane-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
-.sp-pane-in { animation: sp-pane-in .3s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-pane-in { animation: sp-pane-in .38s var(--sp-ease) both; }
 @media (max-width: 767px) {
   @keyframes sp-pane-in { from { opacity: 0; transform: translateX(24px) } to { opacity: 1; transform: none } }
 }
@@ -480,7 +480,7 @@ html:not([data-backdrop="plain"]) .sp-card {
 :is(button, a)[class~="bg-[#C2304F]"], :is(button, a)[class~="bg-red-600"] {
   background-image: linear-gradient(180deg, rgba(255, 255, 255, .20) 0%, rgba(255, 255, 255, 0) 52%, rgba(0, 0, 0, .10) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .30), 0 10px 22px -12px var(--sp-btn-glow, rgba(23, 21, 31, .55));
-  transition: transform .18s cubic-bezier(.2, .8, .2, 1), filter .18s, background-color .18s, box-shadow .18s;
+  transition: transform .18s var(--sp-ease), filter .18s, background-color .18s, box-shadow .18s;
 }
 :is(button, a)[class~="bg-[#7D5CEF]"], :is(button, a)[class~="bg-[#6C4BE0]"], :is(button, a)[class~="bg-indigo-600"],
 :is(button, a)[class~="bg-violet-600"], :is(button, a)[class~="bg-primary"] { --sp-btn-glow: rgba(109, 74, 230, .95); }
@@ -556,9 +556,9 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 .sp-hint { animation: sp-hint 3.2s ease-out forwards; pointer-events: none; }
 /* Client photo chooser: the count pops when it changes; the welcome screen's text rises in. */
 @keyframes sp-count { 0% { transform: scale(1.4) } 100% { transform: scale(1) } }
-.sp-count { display: inline-block; animation: sp-count .38s cubic-bezier(.2, .8, .2, 1); }
-@keyframes sp-rise { from { opacity: 0; transform: translateY(22px) } to { opacity: 1; transform: none } }
-.sp-rise { animation: sp-rise .7s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-count { display: inline-block; animation: sp-count .38s var(--sp-ease); }
+@keyframes sp-rise { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+.sp-rise { animation: sp-rise .7s var(--sp-ease) both; }
 @keyframes sp-cover { from { transform: scale(1.08) } to { transform: scale(1) } }
 .sp-cover { animation: sp-cover 1.6s cubic-bezier(.2, .7, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .sp-count, .sp-rise, .sp-cover { animation: none; } }
@@ -576,12 +576,12 @@ html[data-backdrop="mehendi"] .sp-hero { --g1: rgba(110, 190, 120, .4); --g2: rg
 html[data-backdrop="teal"] .sp-hero { --g1: rgba(31, 174, 126, .5); --g2: rgba(125, 206, 189, .2); }
 html[data-backdrop="lagoon"] .sp-hero { --g1: rgba(84, 190, 196, .42); --g2: rgba(157, 185, 232, .2); }
 @keyframes sp-grow { from { transform: scaleY(0) } to { transform: none } }
-.sp-grow { transform-origin: bottom; animation: sp-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-grow { transform-origin: bottom; animation: sp-grow .7s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-grow { animation: none; } }
 
 /* Sign-up steps: a choice that pops in, a tick that draws itself (Faisal 2-DEC-2026). */
 @keyframes sp-pop { 0% { opacity: 0; transform: scale(.6) } 70% { opacity: 1; transform: scale(1.06) } 100% { opacity: 1; transform: scale(1) } }
-.sp-pop { animation: sp-pop .5s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-pop { animation: sp-pop .5s var(--sp-ease) both; }
 @keyframes sp-draw { from { stroke-dashoffset: 40 } to { stroke-dashoffset: 0 } }
 .sp-draw { stroke-dasharray: 40; animation: sp-draw .6s .25s ease-out both; }
 @keyframes sp-drift { 0%, 100% { transform: translate(0, 0) scale(1) } 50% { transform: translate(-30px, 20px) scale(1.08) } }
@@ -609,10 +609,51 @@ html[data-backdrop="teal"] {
    without touching each page. Switches, dots and chips don't match: they have no white text or no button height. */
 .sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 20px -8px rgba(125, 92, 239, .55);
-  transition: background-color .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s cubic-bezier(.2, .8, .2, 1), transform .12s cubic-bezier(.2, .8, .2, 1);
+  transition: background-color .18s var(--sp-ease), box-shadow .18s var(--sp-ease), transform .12s var(--sp-ease);
 }
 .sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]):hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 12px 24px -8px rgba(125, 92, 239, .6); }
 .sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]):where([class~="h-10"], [class~="h-11"], [class~="h-12"], [class~="py-2.5"], [class~="py-3"]):not(:disabled, [aria-disabled="true"]):active { transform: scale(.97); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 4px 10px -6px rgba(125, 92, 239, .5); }
 @media (prefers-reduced-motion: reduce) {
   .sp-shell :where(button, a)[class~="text-white"]:where([class~="bg-[#7D5CEF]"], [class~="bg-[#5B3FD0]"]) { transition: none; }
+}
+
+
+/* ── Smooth motion, everywhere (Faisal 4-DEC-2026) ───────────────────────────
+   One easing and one rhythm for the whole product: studio, member and admin panels, the client portal
+   and every shared link. Nothing should snap in or out.
+   All selectors are inside :where(), so any class on an element still wins. */
+:root {
+  /* Picks up gently and lands softly: nothing bangs into place. */
+  --sp-ease: cubic-bezier(.36, .2, .16, 1);
+}
+@theme {
+  /* Every Tailwind `transition-*` class: a little longer and with the same easing. */
+  --default-transition-duration: 240ms;
+  --default-transition-timing-function: cubic-bezier(.36, .2, .16, 1);
+}
+
+@keyframes sp-in { from { opacity: 0; scale: .96 } to { opacity: 1; scale: 1 } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. A new page, and each block of it that arrives later (after loading), fades in instead of popping. */
+  :where(main > *, main > * > *, main > * > * > *) {
+    transition: opacity .42s var(--sp-ease);
+    @starting-style { opacity: 0; }
+  }
+
+  /* 2. Anything you can press or type in changes colour, border and shadow smoothly. */
+  :where(a, button, summary, input, select, textarea, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="option"]) {
+    transition: color .24s var(--sp-ease), background-color .24s var(--sp-ease), border-color .24s var(--sp-ease),
+      box-shadow .28s var(--sp-ease), opacity .24s var(--sp-ease), scale .2s var(--sp-ease), filter .24s var(--sp-ease);
+  }
+  /* A button gives a little under the finger. */
+  :where(button:not(:disabled)):active { scale: .975; }
+
+  /* 3. Pop-ups, menus and floating panels grow in softly; the dark layer behind them fades. */
+  :where([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], .absolute[class*="z-"][class*="shadow"]) {
+    animation: sp-in .32s var(--sp-ease) backwards;
+  }
+  :where(.fixed.inset-0[class*="bg-black/"], .fixed.inset-0[class*="backdrop-blur"]) {
+    animation: sp-fade .32s var(--sp-ease) backwards;
+  }
 }

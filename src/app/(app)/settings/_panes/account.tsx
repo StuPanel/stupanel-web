@@ -9,6 +9,7 @@ import { Group, Row, Select, TextField, useSettings } from "../_ui";
 import { SignedInDevices, StudioSessions } from "@/components/account/signed-in-devices";
 import { SignInSecurity } from "@/components/account/sign-in-security";
 import { OwnershipPanel } from "@/components/account/ownership-panel";
+import { SupportAccessSetting } from "@/components/support-visit";
 
 // ─── Security ─────────────────────────────────────────────────────────────────
 const SESSION = [
@@ -44,6 +45,9 @@ export function SecurityPane() {
       </Group>
       <Group title="Who is signed in" note="Everyone in your studio and their signed-in devices. Sign out a lost phone or someone who left.">
         <div id="set-loginActivity"><StudioSessions /></div>
+      </Group>
+      <Group title="StuPanel support" note="Support only comes in to help you. Every visit shows at the top of your panel while it happens, with what was changed.">
+        <div id="set-supportAccess"><SupportAccessSetting /></div>
       </Group>
       <Group title="Studio owner" note="Give the studio to someone else. Only the owner sees this.">
         <div id="set-ownership"><OwnershipPanel /></div>

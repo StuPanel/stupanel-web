@@ -323,7 +323,13 @@ function CostList({ period, cats, tick, cat, onCat, onOpen }: { period: Period; 
           <div className="mt-3 space-y-3">
             {days.map(([d, list]) => (
               <section key={d} className="bg-slate-800/50 border border-slate-700/50 rounded-2xl px-4 py-1">
-                <div className="flex items-center pt-2.5 pb-1 text-xs text-slate-400"><span className="flex-1 font-medium">{dayName(d)}</span><span className="tabular-nums">{taka(list.reduce((t, e) => t + e.amountBdt, 0))}</span></div>
+                {/* The day, as in Money Manager: big date, weekday, month.year, and the day's total. */}
+                <div className="flex items-center gap-2.5 pt-3 pb-2 border-b border-slate-700/60">
+                  <span className="text-[26px] leading-none font-bold text-white tabular-nums">{d.slice(8, 10)}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-slate-600/70 text-[11px] font-semibold text-slate-100">{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</span>
+                  <span className="text-xs text-slate-400 tabular-nums">{d.slice(5, 7)}.{d.slice(0, 4)}{dayName(d) === "Today" || dayName(d) === "Yesterday" ? ` · ${dayName(d)}` : ""}</span>
+                  <span className="ml-auto text-[15px] font-semibold text-rose-300 tabular-nums">{taka(list.reduce((t, e) => t + e.amountBdt, 0))}</span>
+                </div>
                 <ul className="divide-y divide-slate-700/60">{list.map(e => <EntryRow key={e.id} e={e} onOpen={onOpen} />)}</ul>
               </section>
             ))}

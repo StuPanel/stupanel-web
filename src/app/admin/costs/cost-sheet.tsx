@@ -1,18 +1,22 @@
 "use client";
 
 /**
- * Add or change one cost. Built for a phone first: the amount and a big number pad, then a tap on a category.
- * The date is today and the title can stay empty (the category's name is used).
+ * Add or change one cost, in the way of the Money Manager app Faisal uses every day (4-DEC-2026):
+ * a few clean rows (Date, Amount, Category, Paid with, Note), and one panel at the bottom that changes with the row.
+ * Amount → number pad; Done → categories; a category → its sub-categories; then Paid with; then the note.
+ * Each tap moves on by itself. "Continue" saves and starts the next cost at once.
  */
-import { useMemo, useRef, useState } from "react";
-import { Camera, Delete, Loader2, Repeat, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Camera, ChevronLeft, Delete, Loader2, Repeat, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
-import { PAID_VIA, Sheet, costApi, field, label, money, todayBD, type Cat, type Entry } from "./kit";
+import { PAID_VIA, Sheet, costApi, dayName, money, todayBD, type Cat, type Entry } from "./kit";
 
 const PAID_KEY = "sp_cost_paidvia";
 const read = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
+
+type Panel = "amount" | "category" | "paid" | null;
 
 export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
   entry: Entry | null; cats: Cat[]; usdRate: number; onClose: () => void; onSaved: () => void;
@@ -26,25 +30,33 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
   const [mainId, setMainId] = useState<string | null>(e0?.category?.id ?? null);
   const [subId, setSubId] = useState<string | null>(e0?.sub?.id ?? null);
   const [title, setTitle] = useState(e0?.title ?? "");
+  // "Paid to" is not asked any more (Faisal 4-DEC-2026); a cost that already has one keeps it.
   const [vendor, setVendor] = useState(e0?.vendor ?? "");
   const [paidVia, setPaidVia] = useState(() => e0?.paidVia ?? read(PAID_KEY));
   const [note, setNote] = useState(e0?.note ?? "");
   const [receipt, setReceipt] = useState<string | null>(e0?.receiptUrl ?? null);
   const [monthly, setMonthly] = useState(false);
-  const [more, setMore] = useState(!!(e0?.vendor || e0?.note || e0?.receiptUrl));
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState(0);
+  /** Which bottom panel is open; a new cost starts on the number pad. */
+  const [panel, setPanel] = useState<Panel>(e0 ? null : "amount");
+  /** Inside the category panel: the main category whose sub-categories are shown. */
+  const [opened, setOpened] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
 
   const live = useMemo(() => cats.filter(c => !c.archived), [cats]);
   const main = cats.find(c => c.id === mainId) ?? null;
-  const subs = main?.subs.filter(s => !s.archived || s.id === subId) ?? [];
+  const sub = main?.subs.find(s => s.id === subId) ?? null;
   const n = Number(amount);
   const bdt = currency === "USD" ? n * (Number(rate) || 0) : n;
-  const fallbackTitle = (subs.find(s => s.id === subId)?.name ?? main?.name ?? "").trim();
+  const fallbackTitle = (sub?.name ?? main?.name ?? "").trim();
   const ready = n > 0 && (currency === "BDT" || Number(rate) > 0) && !!date && !!(title.trim() || fallbackTitle);
 
-  function press(k: string) {
+  const toNote = () => { setPanel(null); setTimeout(() => noteRef.current?.focus(), 60); };
+  const press = useCallback((k: string) => {
     setAmount(a => {
       if (k === "⌫") return a.slice(0, -1);
       if (k === ".") return a.includes(".") ? a : (a || "0") + ".";
@@ -52,7 +64,28 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
       if (a === "0") return k;
       return (a + k).slice(0, 12);
     });
-  }
+  }, []);
+  const doneAmount = () => { if (mainId) { setPanel(paidVia ? null : "paid"); if (paidVia) toNote(); } else { setOpened(null); setPanel("category"); } };
+  const pickMain = (c: Cat) => {
+    setMainId(c.id); setSubId(null);
+    if (c.subs.some(s => !s.archived)) setOpened(c.id);
+    else { setOpened(null); setPanel("paid"); }
+  };
+  const pickSub = (id: string | null) => { setSubId(id); setOpened(null); setPanel("paid"); };
+  const pickPaid = (p: string) => { setPaidVia(p); toNote(); };
+
+  // A computer keyboard types into the number pad too.
+  useEffect(() => {
+    if (panel !== "amount") return;
+    const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (/^[0-9.]$/.test(e.key)) { press(e.key); e.preventDefault(); }
+      else if (e.key === "Backspace") { press("⌫"); e.preventDefault(); }
+      else if (e.key === "Enter") { doneAmount(); e.preventDefault(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
 
   async function upload(f: File | undefined) {
     if (!f) return;
@@ -66,8 +99,15 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
     finally { setSending(false); if (fileRef.current) fileRef.current.value = ""; }
   }
 
-  async function save() {
-    if (!ready || busy) return;
+  /** Save. "Continue" keeps the sheet open with a fresh form (same date and payment), for the next cost. */
+  async function save(next = false) {
+    if (busy) return;
+    if (!ready) {
+      if (!(n > 0)) setPanel("amount");
+      else if (!fallbackTitle && !title.trim()) { setOpened(null); setPanel("category"); }
+      notify(!(n > 0) ? "Type the amount." : "Pick a category or write the note.", { error: true });
+      return;
+    }
     setBusy(true);
     const body = {
       date, title: title.trim() || fallbackTitle, vendor: vendor.trim(), categoryId: subId ?? mainId ?? null,
@@ -78,16 +118,20 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
       if (entry) await costApi(`/entries/${entry.id}`, { method: "PATCH", body });
       else {
         await costApi("/entries", { body: { ...body, kind: monthly ? "bill" : "once" } });
-        // "Comes back every month": a bill from next month, so it shows when it is due.
+        // "Repeat every month": a bill from next month, so it shows when it is due.
         if (monthly) {
           const d = new Date(`${date}T00:00:00Z`);
-          const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, Math.min(d.getUTCDate(), 28))).toISOString().slice(0, 10);
-          await costApi("/bills", { body: { name: body.title, vendor: body.vendor, categoryId: body.categoryId, amount: body.amount, currency, every: "month", nextDue: next, paidVia } }).catch(() => notify("Cost saved, but the monthly bill was not made. Add it in Bills.", { error: true }));
+          const nextDue = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, Math.min(d.getUTCDate(), 28))).toISOString().slice(0, 10);
+          await costApi("/bills", { body: { name: body.title, vendor: body.vendor, categoryId: body.categoryId, amount: body.amount, currency, every: "month", nextDue, paidVia } }).catch(() => notify("Cost saved, but the monthly bill was not made. Add it in Bills.", { error: true }));
         }
       }
       if (paidVia) keep(PAID_KEY, paidVia);
       notify(entry ? "Cost changed" : `Saved · ${money(body.amount, currency)}`);
-      onSaved(); onClose();
+      onSaved();
+      if (next && !entry) {
+        setAmount(""); setMainId(null); setSubId(null); setTitle(""); setVendor(""); setNote(""); setReceipt(null); setMonthly(false);
+        setSaved(s => s + 1); setPanel("amount");
+      } else onClose();
     } catch (e) { notify((e as Error).message, { error: true }); }
     finally { setBusy(false); }
   }
@@ -104,127 +148,158 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
     finally { setBusy(false); }
   }
 
+  const shownAmount = amount ? `${currency === "USD" ? "$" : "৳"} ${Number(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}${amount.endsWith(".") ? "." : ""}` : "";
+  const catText = main ? `${main.icon ?? ""} ${main.name}${sub ? ` › ${sub.name}` : ""}`.trim() : "";
+  const openedCat = live.find(c => c.id === opened) ?? null;
+
   return (
-    <Sheet open title={entry ? "Change cost" : "Add a cost"} onClose={onClose}
+    <Sheet open tall title={entry ? "Change cost" : saved ? `Add a cost · ${saved} saved` : "Add a cost"} onClose={onClose}
       footer={
         <>
-        {/* The pad: phones only, always in reach above Save. */}
-      <div className="sm:hidden grid grid-cols-3 gap-1.5 mb-3">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"].map(k => (
-          <button key={k} type="button" onClick={() => press(k)} aria-label={k === "⌫" ? "Delete last digit" : k}
-            className="h-11 rounded-xl bg-slate-800 active:bg-slate-700 text-xl font-semibold text-white flex items-center justify-center">
-            {k === "⌫" ? <Delete className="w-5 h-5" /> : k}
-          </button>
-        ))}
-      </div>
-        <div className="flex gap-2">
-          {entry && <button type="button" onClick={remove} disabled={busy} aria-label="Take this cost out" className="h-14 w-14 rounded-full bg-slate-800 text-rose-300 flex items-center justify-center"><Trash2 className="w-5 h-5" /></button>}
-          <button type="button" onClick={save} disabled={!ready || busy} className="flex-1 h-14 rounded-full bg-emerald-500 text-slate-950 font-bold text-[16px] disabled:opacity-40 inline-flex items-center justify-center gap-2">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}{entry ? "Save changes" : "Save"}
-          </button>
-        </div>
+          {/* ── The bottom panel: changes with the row ───────────────────── */}
+          {panel && (
+            <div className="-mx-5 -mt-4 mb-3 bg-slate-950/60 border-b border-slate-800">
+              <div className="flex items-center h-11 px-4 bg-slate-800/80">
+                {panel === "category" && openedCat ? (
+                  <button type="button" onClick={() => setOpened(null)} className="inline-flex items-center gap-1 text-sm text-slate-200"><ChevronLeft className="w-4 h-4" />{openedCat.icon} {openedCat.name}</button>
+                ) : <span className="text-sm font-medium text-slate-300">{panel === "amount" ? "Amount" : panel === "category" ? "Category" : "Paid with"}</span>}
+                <button type="button" onClick={() => { setPanel(null); setOpened(null); }} aria-label="Close the panel" className="ml-auto w-9 h-9 rounded-full text-slate-400 hover:text-white flex items-center justify-center"><X className="w-4 h-4" /></button>
+              </div>
+
+              {panel === "amount" && (
+                <>
+                  <div className="flex items-stretch bg-slate-900">
+                    {(["BDT", "USD"] as const).map(c => (
+                      <button key={c} type="button" aria-pressed={currency === c} onClick={() => setCurrency(c)}
+                        className={cn("w-16 h-11 text-lg font-semibold", currency === c ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white")}>{c === "BDT" ? "৳" : "$"}</button>
+                    ))}
+                    {currency === "USD" && (
+                      <label className="ml-auto flex items-center gap-2 pr-4 text-xs text-slate-400">
+                        1 $ =
+                        <input value={rate} inputMode="decimal" onChange={e => setRate(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} aria-label="Taka for 1 dollar"
+                          className="w-16 h-8 rounded-lg bg-slate-800 border border-slate-700 text-center text-sm text-white tabular-nums outline-none focus:border-emerald-500" />
+                        ৳
+                      </label>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-4 bg-slate-800 gap-px">
+                    {["1", "2", "3", "⌫", "4", "5", "6", "", "7", "8", "9", "", "", "0", ".", "done"].map((k, i) =>
+                      k === "" ? <span key={i} className="bg-slate-900" /> :
+                      k === "done" ? (
+                        <button key={i} type="button" onClick={doneAmount} className="h-14 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-lg font-bold">Done</button>
+                      ) : (
+                        <button key={i} type="button" onClick={() => press(k)} aria-label={k === "⌫" ? "Delete last digit" : k}
+                          className="h-14 bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-2xl font-medium text-white flex items-center justify-center">
+                          {k === "⌫" ? <Delete className="w-6 h-6" /> : k}
+                        </button>
+                      ))}
+                  </div>
+                </>
+              )}
+
+              {panel === "category" && (
+                <div className="grid grid-cols-3 bg-slate-800 gap-px max-h-[46dvh] overflow-y-auto">
+                  {!openedCat ? live.map(c => (
+                    <button key={c.id} type="button" onClick={() => pickMain(c)}
+                      className={cn("min-h-[64px] px-2 py-2 bg-slate-900 hover:bg-slate-800 text-[14px] text-white leading-tight flex flex-col items-center justify-center gap-1 text-center", c.id === mainId && "bg-slate-800 ring-1 ring-inset ring-emerald-500/60")}>
+                      <span className="text-xl">{c.icon}</span><span>{c.name}</span>
+                    </button>
+                  )) : (
+                    <>
+                      <button type="button" onClick={() => pickSub(null)} className="min-h-[64px] px-2 bg-slate-900 hover:bg-slate-800 text-[13px] text-slate-300 leading-tight">Just {openedCat.name}</button>
+                      {openedCat.subs.filter(s => !s.archived).map(s => (
+                        <button key={s.id} type="button" onClick={() => pickSub(s.id)}
+                          className={cn("min-h-[64px] px-2 bg-slate-900 hover:bg-slate-800 text-[14px] text-white leading-tight", s.id === subId && "bg-slate-800 ring-1 ring-inset ring-emerald-500/60")}>{s.name}</button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {panel === "paid" && (
+                <div className="grid grid-cols-3 bg-slate-800 gap-px">
+                  {PAID_VIA.map(p => (
+                    <button key={p} type="button" onClick={() => pickPaid(p)}
+                      className={cn("h-16 bg-slate-900 hover:bg-slate-800 text-[15px] text-white", p === paidVia && "bg-slate-800 ring-1 ring-inset ring-emerald-500/60")}>{p}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            {entry && <button type="button" onClick={remove} disabled={busy} aria-label="Take this cost out" className="h-12 w-12 rounded-xl bg-slate-800 text-rose-300 flex items-center justify-center flex-shrink-0"><Trash2 className="w-5 h-5" /></button>}
+            <button type="button" onClick={() => save(false)} disabled={busy} className="flex-1 h-12 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[16px] disabled:opacity-50 inline-flex items-center justify-center gap-2">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}{entry ? "Save changes" : "Save"}
+            </button>
+            {!entry && <button type="button" onClick={() => save(true)} disabled={busy} className="h-12 px-5 rounded-xl border border-slate-600 text-white font-semibold hover:bg-slate-800 disabled:opacity-50">Continue</button>}
+          </div>
         </>
       }>
-      {/* Amount: stays on top while the rest scrolls. */}
-      <div className="text-center sticky top-0 z-10 bg-slate-900 pb-3 -mx-5 px-5">
-        <div role="group" aria-label="Currency" className="inline-flex bg-slate-800 rounded-full p-1 text-xs">
-          {(["BDT", "USD"] as const).map(c => (
-            <button key={c} type="button" aria-pressed={currency === c} onClick={() => setCurrency(c)}
-              className={cn("px-3.5 py-1.5 rounded-full font-semibold", currency === c ? "bg-slate-600 text-white" : "text-slate-400")}>{c === "BDT" ? "৳ Taka" : "$ Dollar"}</button>
-          ))}
-        </div>
-        <label className="block mt-3">
-          <span className="sr-only">Amount</span>
-          <div className="flex items-center justify-center text-[44px] leading-none font-bold text-white tabular-nums">
-            <span className="text-slate-500 mr-1">{currency === "USD" ? "$" : "৳"}</span>
-            {/* Phones use the pad below; computers type here. */}
-            <input value={amount} inputMode="decimal" onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, "").slice(0, 12))} placeholder="0"
-              className="hidden sm:block bg-transparent outline-none text-center w-[220px] placeholder:text-slate-600" autoFocus={!entry} />
-            <span className={cn("sm:hidden", !amount && "text-slate-600")}>{amount ? Number(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + (amount.endsWith(".") ? "." : "") : "0"}</span>
-          </div>
-        </label>
-        {currency === "USD" && (
-          <div className="mt-2 flex items-center justify-center gap-2 text-sm text-slate-400">
-            <span>1 $ =</span>
-            <input value={rate} inputMode="decimal" onChange={e => setRate(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} aria-label="Taka for 1 dollar"
-              className="w-20 h-9 rounded-lg bg-slate-800 border border-slate-700 text-center text-white tabular-nums outline-none focus:border-emerald-500" />
-            <span>৳ · = <b className="text-white tabular-nums">৳{Math.round(bdt || 0).toLocaleString("en-IN")}</b></span>
-          </div>
-        )}
-        <div className="mt-3 flex items-center justify-center gap-2 text-sm">
-          <input type="date" value={date} max={todayBD()} onChange={e => setDate(e.target.value)} aria-label="Date"
-            className="h-9 rounded-full bg-slate-800 border border-slate-700 px-3 text-slate-200 [color-scheme:dark]" />
-          <select value={paidVia} onChange={e => setPaidVia(e.target.value)} aria-label="Paid with"
-            className="h-9 rounded-full bg-slate-800 border border-slate-700 px-3 text-slate-200">
-            <option value="">Paid with…</option>
-            {PAID_VIA.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </div>
-      </div>
 
-      {/* Category */}
-      <p className={cn(label, "mt-5")}>What for?</p>
-      <div className="flex flex-wrap gap-2">
-        {live.map(c => {
-          const on = c.id === mainId;
-          return (
-            <button key={c.id} type="button" aria-pressed={on} onClick={() => { setMainId(on ? null : c.id); setSubId(null); }}
-              className={cn("h-10 px-3.5 rounded-full text-sm font-medium inline-flex items-center gap-1.5 border transition-colors", on ? "text-white border-transparent" : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700")}
-              style={on ? { background: c.color ?? "#10B981" } : undefined}>
-              <span>{c.icon}</span>{c.name}
+      {/* ── The rows ─────────────────────────────────────────────────── */}
+      <div className="divide-y divide-transparent">
+        <Row label="Date" active={false} onClick={() => { setPanel(null); dateRef.current?.showPicker?.(); dateRef.current?.focus(); }}
+          right={!entry && (
+            <button type="button" onClick={e => { e.stopPropagation(); setMonthly(m => !m); }} aria-pressed={monthly} title="Comes back every month: a bill reminds you"
+              className={cn("flex flex-col items-center text-[11px] leading-tight px-1", monthly ? "text-emerald-300" : "text-slate-500 hover:text-slate-300")}>
+              <Repeat className="w-5 h-5 mb-0.5" />{monthly ? "Monthly" : "Repeat"}
             </button>
-          );
-        })}
+          )}>
+          <span className="relative inline-flex items-center">
+            <span className="text-white">{dayName(date)} <span className="text-slate-400">· {new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</span></span>
+            <input ref={dateRef} type="date" value={date} max={todayBD()} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Date"
+              className="absolute inset-0 opacity-0 cursor-pointer [color-scheme:dark]" />
+          </span>
+        </Row>
+        <Row label="Amount" active={panel === "amount"} onClick={() => setPanel("amount")}>
+          {shownAmount ? (
+            <span className="text-xl font-semibold text-white tabular-nums">{shownAmount}{currency === "USD" && n > 0 && <span className="text-sm font-normal text-slate-400"> · ৳{Math.round(bdt).toLocaleString("en-IN")}</span>}</span>
+          ) : <span className="text-slate-600">0</span>}
+        </Row>
+        <Row label="Category" active={panel === "category"} onClick={() => { setOpened(null); setPanel("category"); }}>
+          {catText ? <span className="text-white">{catText}</span> : <span className="text-slate-600">Pick one</span>}
+        </Row>
+        <Row label="Paid with" active={panel === "paid"} onClick={() => setPanel("paid")}>
+          {paidVia ? <span className="text-white">{paidVia}</span> : <span className="text-slate-600">bKash, card, bank…</span>}
+        </Row>
+        <Row label="Note" active={false} onClick={() => { setPanel(null); noteRef.current?.focus(); }}>
+          <input ref={noteRef} value={title} onChange={e => setTitle(e.target.value)} onFocus={() => setPanel(null)} maxLength={160}
+            placeholder={fallbackTitle || "What was it for?"} className="w-full bg-transparent outline-none text-white placeholder:text-slate-600" />
+        </Row>
       </div>
-      {subs.length > 0 && (
-        <div className="mt-2.5 pl-3 border-l-2 border-slate-700 flex flex-wrap gap-1.5">
-          {subs.map(s => {
-            const on = s.id === subId;
-            return (
-              <button key={s.id} type="button" aria-pressed={on} onClick={() => setSubId(on ? null : s.id)}
-                className={cn("h-9 px-3 rounded-full text-[13px] border", on ? "bg-white text-slate-900 border-white font-semibold" : "bg-slate-800/60 border-slate-700 text-slate-300")}>{s.name}</button>
-            );
-          })}
-        </div>
-      )}
 
-      <label className="block mt-4">
-        <span className={label}>What was it? <span className="text-slate-500">{fallbackTitle && !title ? `(empty = “${fallbackTitle}”)` : ""}</span></span>
-        <input value={title} onChange={e => setTitle(e.target.value)} maxLength={160} placeholder="e.g. Facebook boost — Face Search ad" className={field} />
-      </label>
-
-      {!entry && (
-        <button type="button" onClick={() => setMonthly(m => !m)} aria-pressed={monthly}
-          className={cn("mt-3 w-full h-11 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2", monthly ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-200" : "bg-slate-800 border-slate-700 text-slate-300")}>
-          <Repeat className="w-4 h-4" />{monthly ? "Comes back every month — a bill will remind you" : "Comes back every month?"}
-        </button>
-      )}
-
-      {more ? (
-        <div className="mt-4 space-y-3">
-          <label className="block"><span className={label}>Paid to (company or person)</span><input value={vendor} onChange={e => setVendor(e.target.value)} maxLength={120} placeholder="e.g. Meta, Railway" className={field} /></label>
-          <label className="block"><span className={label}>Note</span><textarea value={note} onChange={e => setNote(e.target.value)} maxLength={2000} rows={2} className={cn(field, "h-auto py-2.5")} /></label>
-          <div>
-            <span className={label}>Receipt</span>
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => upload(e.target.files?.[0])} />
-            {receipt ? (
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <a href={receipt} target="_blank" rel="noreferrer"><img src={receipt} alt="Receipt" className="w-16 h-16 rounded-xl object-cover border border-slate-700" /></a>
-                <button type="button" onClick={() => setReceipt(null)} className="text-sm text-rose-300">Remove</button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => fileRef.current?.click()} disabled={sending} className="h-11 px-4 rounded-xl bg-slate-800 border border-slate-700 text-sm text-slate-200 inline-flex items-center gap-2">
-                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}Add a photo
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setMore(true)} className="mt-3 text-sm text-emerald-300 font-medium">+ Paid to, note, receipt</button>
-      )}
-
+      <div className="mt-5 flex items-start gap-3">
+        <textarea value={note} onChange={e => setNote(e.target.value)} onFocus={() => setPanel(null)} rows={2} maxLength={2000} placeholder="Description"
+          className="flex-1 bg-transparent border-b border-slate-700 focus:border-emerald-500 outline-none py-2 text-[15px] text-white placeholder:text-slate-500 resize-none" />
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => upload(e.target.files?.[0])} />
+        {receipt ? (
+          <span className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <a href={receipt} target="_blank" rel="noreferrer"><img src={receipt} alt="Receipt" className="w-12 h-12 rounded-lg object-cover border border-slate-700" /></a>
+            <button type="button" onClick={() => setReceipt(null)} aria-label="Remove the receipt" className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white flex items-center justify-center"><X className="w-3 h-3" /></button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={sending} aria-label="Add a receipt photo" className="w-12 h-12 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center">
+            {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-6 h-6" />}
+          </button>
+        )}
+      </div>
     </Sheet>
+  );
+}
+
+/** One row: the label on the left, the value on the right with a line under it (green while its panel is open). */
+function Row({ label, active, onClick, children, right }: { label: string; active: boolean; onClick: () => void; children: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 min-h-[56px]">
+      <span className="w-[84px] flex-shrink-0 text-[15px] text-slate-400">{label}</span>
+      <div role="button" tabIndex={0} onClick={onClick} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }}
+        className={cn("flex-1 min-w-0 self-stretch flex items-center gap-2 border-b-2 text-[16px] cursor-pointer outline-none transition-colors", active ? "border-emerald-500" : "border-slate-800 hover:border-slate-600 focus-visible:border-slate-500")}>
+        <div className="flex-1 min-w-0 truncate">{children}</div>
+        {right}
+      </div>
+    </div>
   );
 }
 

@@ -22,6 +22,7 @@ import { MemberSitePanel } from "@/components/team/member-site-panel";
 import { AutofillAdd, AutofillText } from "@/lib/site-autofill";
 import { PageHeader, RowsSkeleton, EmptyState } from "@/components/ui/apple";
 import { Field, SwitchRow, inputCls } from "@/components/ui/form-kit";
+import { FoldList } from "./fold-list";
 import { Sec, TabIntro } from "./ed-kit";
 import { askConfirm, notify } from "@/components/feedback";
 import { API_URL as API, apiFetch } from "@/lib/api";
@@ -957,18 +958,15 @@ export default function WebsitePage() {
       <div hidden={tab !== "more"}>
       <TabIntro icon={MessageSquareQuote} title="Reviews & FAQ" text="Words from your clients and answers to the questions people always ask." />
       <Sec icon={MessageSquareQuote} tone="green" where="Home and Reviews" title="Reviews" help="Use real words from your clients, with their permission.">
-        {c.reviews.map((r, i) => (
-          <div key={i} className="px-4 py-3.5 flex gap-2 items-start">
-            <div className="flex-1 grid gap-2">
-              <textarea aria-label="Review" className={areaCls.replace("96px", "76px")} placeholder="What the client said" value={r.text} maxLength={400} onChange={e => set("reviews", c.reviews.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
-              <input aria-label="Client name" className={inputCls} placeholder="Client name" value={r.name} maxLength={60} onChange={e => set("reviews", c.reviews.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
+        <FoldList list={c.reviews} max={8} noun="review" empty={{ text: "", name: "" }} set={l => set("reviews", l)}
+          title={r => r.name.trim() || "New review"} words={r => r.text.trim()} done={r => !!r.text.trim() && !!r.name.trim()} filled={r => !!(r.text.trim() || r.name.trim())}
+          emptyText="No reviews yet. Add what a happy client said."
+          edit={(r, put) => (
+            <div className="grid gap-2">
+              <input aria-label="Client name" className={inputCls} placeholder="Client name" value={r.name} maxLength={60} onChange={e => put({ name: e.target.value })} />
+              <textarea aria-label="Review" className={areaCls.replace("96px", "76px")} placeholder="What the client said" value={r.text} maxLength={400} onChange={e => put({ text: e.target.value })} />
             </div>
-            <button type="button" aria-label="Remove this review" onClick={() => set("reviews", c.reviews.filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-          </div>
-        ))}
-        {c.reviews.length < 8 && (
-          <button type="button" onClick={() => set("reviews", [...c.reviews, { text: "", name: "" }])} className="w-full px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add a review</button>
-        )}
+          )} />
       </Sec>
       </div>
 
@@ -999,22 +997,17 @@ export default function WebsitePage() {
 
       <div hidden={tab !== "more"}>
       <Sec icon={HelpCircle} tone="amber" where="FAQ page" title="Questions and answers (FAQ)" help="The FAQ page appears in the menu when there is at least one question with an answer.">
-        {(c.faqs ?? []).map((f, i) => (
-          <div key={i} className="px-4 py-3.5 flex gap-2 items-start">
-            <div className="flex-1 grid gap-2">
-              <input aria-label="Question" className={inputCls} placeholder="How do we book a date?" value={f.q} maxLength={160} onChange={e => set("faqs", (c.faqs ?? []).map((x, k) => (k === i ? { ...x, q: e.target.value } : x)))} />
-              <textarea aria-label="Answer" className={areaCls.replace("96px", "76px")} placeholder="Answer" value={f.a} maxLength={800} onChange={e => set("faqs", (c.faqs ?? []).map((x, k) => (k === i ? { ...x, a: e.target.value } : x)))} />
+        <FoldList list={c.faqs ?? []} max={12} noun="question" empty={{ q: "", a: "" }} set={l => set("faqs", l)}
+          title={f => f.q.trim() || "New question"} words={f => f.a.trim()} done={f => !!f.q.trim() && !!f.a.trim()} filled={f => !!(f.q.trim() || f.a.trim())}
+          emptyText="No questions yet. Add the ones people always ask."
+          extraAdd={(c.faqs ?? []).length < 12 ? <AutofillAdd field="faq" max={12} ctx={{ events: c.events }} have={(c.faqs ?? []).map(f => f.q)}
+            onAdd={v => set("faqs", [...(c.faqs ?? []).filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 12))} /> : undefined}
+          edit={(f, put) => (
+            <div className="grid gap-2">
+              <input aria-label="Question" className={inputCls} placeholder="How do we book a date?" value={f.q} maxLength={160} onChange={e => put({ q: e.target.value })} />
+              <textarea aria-label="Answer" className={areaCls.replace("96px", "76px")} placeholder="Answer" value={f.a} maxLength={800} onChange={e => put({ a: e.target.value })} />
             </div>
-            <button type="button" aria-label="Remove this question" onClick={() => set("faqs", (c.faqs ?? []).filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-          </div>
-        ))}
-        {(c.faqs ?? []).length < 12 && (
-          <div className="flex flex-wrap items-center gap-2 pr-4">
-            <button type="button" onClick={() => set("faqs", [...(c.faqs ?? []), { q: "", a: "" }])} className="flex-1 px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add a question</button>
-            <AutofillAdd field="faq" max={12} ctx={{ events: c.events }} have={(c.faqs ?? []).map(f => f.q)}
-              onAdd={v => set("faqs", [...(c.faqs ?? []).filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 12))} />
-          </div>
-        )}
+          )} />
       </Sec>
       </div>
 

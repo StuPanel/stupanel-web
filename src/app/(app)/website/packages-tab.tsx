@@ -159,7 +159,11 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
     save(offers.map(x => (x === o ? { ...x, id } : x)), crop);
     if (open === o.id) setOpen(id);
   };
-  const add = (o: SiteOffer) => { save([...offers, o]); setOpen(o.id); };
+  const add = (o: SiteOffer) => {
+    save([...offers, o]); setOpen(o.id);
+    // It is at the bottom of the list: bring it into view.
+    setTimeout(() => document.getElementById(`offer-${o.id}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+  };
   const remove = async (o: SiteOffer) => {
     if (!(await askConfirm({ title: `Remove ${o.name || "this package"} from the website?`, message: published ? "Its page and link stop working after you publish. Your studio package is not touched." : "Your studio package is not touched.", confirmLabel: "Remove", danger: true }))) return;
     const crop = { ...crops }; delete crop[`offer:${o.id}`];
@@ -190,6 +194,12 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
     <>
       <Sec icon={Package} tone="violet" title="Your packages" where="Packages page and Home"
         help={`Tap a package to edit it. Each one has its own page and link for Facebook, WhatsApp or an ad. Use the arrows to change the order: the top ${HOME_PACKAGES} show on the Home page (when Packages is on in Home parts), all of them on the Packages page.`}>
+        {/* The count and the two ways to add stay at the top; a new package goes to the bottom of the list and opens. */}
+        <div className="px-4 py-3 flex items-center gap-2 flex-wrap border-b border-[#F1EEF8]">
+          <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[140px]" aria-live="polite">{offers.length} of {MAX} packages{offers.some(o => o.hidden) ? ` · ${offers.filter(o => o.hidden).length} hidden` : ""}</p>
+          <button type="button" disabled={offers.length >= MAX} onClick={() => add(emptyOffer())} className="h-10 px-4 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] disabled:opacity-40 text-sm font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Start empty</button>
+          <button type="button" disabled={offers.length >= MAX} onClick={() => setImporting(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-1.5"><Package className="w-4 h-4" />Make from my package</button>
+        </div>
         {offers.length === 0 && (
           <div className="px-4 py-6 text-center">
             <Package className="w-8 h-8 mx-auto text-[#A29DB3]" aria-hidden="true" />
@@ -241,12 +251,6 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
             </div>
           );
         })}
-        {offers.length < MAX && (
-          <div className="flex flex-wrap gap-2 px-4 py-3">
-            <button type="button" onClick={() => setImporting(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold inline-flex items-center gap-1.5"><Package className="w-4 h-4" />Make from my package</button>
-            <button type="button" onClick={() => add(emptyOffer())} className="h-10 px-4 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-sm font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Start empty</button>
-          </div>
-        )}
       </Sec>
 
       {importing && (
@@ -283,13 +287,36 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
 }
 
 /** One numbered part of a package: what it is, what it changes on the website, and whether it is filled. */
-function Step({ n, title, help, done, optional, children }: { n: number; title: string; help: string; done: boolean; optional?: boolean; children: React.ReactNode }) {
+function Step({ n, title, help, done, optional, children, open = true, onToggle, summary }: {
+  n: number; title: string; help: string; done: boolean; optional?: boolean; children: React.ReactNode;
+  /** Folded parts show one line of what is in them; tap to open. */ open?: boolean; onToggle?: () => void; summary?: string;
+}) {
+  const dot = (
+    <span className={cn("w-7 h-7 rounded-full text-[12px] font-bold flex items-center justify-center flex-shrink-0", done ? "bg-[#E2F4EA] text-[#1F8A5B]" : optional ? "bg-[#F1EEF8] text-[#6B6680]" : "bg-[#FFF4D6] text-[#8A5A00]")}>
+      {done ? <Check className="w-3.5 h-3.5" /> : n}
+    </span>
+  );
+  if (onToggle && !open) {
+    return (
+      <section className="rounded-[16px] bg-white border border-[#ECE8F4]">
+        <button type="button" onClick={onToggle} aria-expanded={false} className="w-full flex items-center gap-3 px-3.5 sm:px-4 py-2.5 min-h-14 text-left rounded-[16px] hover:bg-[#FBFAFE]">
+          {dot}
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14.5px] font-bold text-[#17151F] leading-tight">{title}{optional && !done && <span className="ml-2 text-[11px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</span>
+            <span className={cn("block text-[13px] truncate mt-0.5", done || optional ? "text-[#6B6680]" : "text-[#8A5A00]")}>{summary || (optional ? "Nothing added" : "Fill this")}</span>
+          </span>
+          <ChevronDown className="w-5 h-5 text-[#6B6680] flex-shrink-0" aria-hidden="true" />
+        </button>
+      </section>
+    );
+  }
   return (
-    <section className="rounded-[16px] bg-white border border-[#ECE8F4] p-3.5 sm:p-4">
+    <section className={cn("rounded-[16px] bg-white border p-3.5 sm:p-4", onToggle ? "border-[#CFC2F8] shadow-[0_10px_24px_-18px_rgba(91,63,208,.5)]" : "border-[#ECE8F4]")}>
+      {onToggle && (
+        <button type="button" onClick={onToggle} aria-expanded aria-label={`Close ${title}`} className="float-right -mt-1 -mr-1 w-9 h-9 rounded-full hover:bg-[#F5F3FA] flex items-center justify-center text-[#6B6680]"><ChevronUp className="w-5 h-5" /></button>
+      )}
       <header className="flex items-start gap-3 mb-3">
-        <span className={cn("w-7 h-7 rounded-full text-[12px] font-bold flex items-center justify-center flex-shrink-0", done ? "bg-[#E2F4EA] text-[#1F8A5B]" : optional ? "bg-[#F1EEF8] text-[#6B6680]" : "bg-[#FFF4D6] text-[#8A5A00]")}>
-          {done ? <Check className="w-3.5 h-3.5" /> : n}
-        </span>
+        {dot}
         <div className="min-w-0 flex-1">
           <h4 className="text-[14.5px] font-bold text-[#17151F] leading-tight">{title}{!done && !optional && <Need on />}{optional && !done && <span className="ml-2 text-[11px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</h4>
           <p className="text-[12.5px] text-[#6B6680] mt-1 leading-relaxed">{help}</p>
@@ -357,10 +384,26 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
   const listId = `grp-${i}`;
   const gallery = o.photos.map(id => photo(id)).filter((p): p is Photo => !!p);
   const movePhoto = (k: number, by: number) => { const l = [...o.photos]; const [x] = l.splice(k, 1); l.splice(k + by, 0, x); put({ photos: l }); };
+  // One part open at a time; the others are one line each, so the whole package fits on a screen.
+  const [at, setAt] = useState<number>(o.name ? 0 : 1);
+  const few = (l: string[], n = 3) => { const t = l.map(x => x.trim()).filter(Boolean); return t.slice(0, n).join(", ") + (t.length > n ? ` +${t.length - n}` : ""); };
+  const sum: Record<number, string> = {
+    1: [o.name, o.group, o.tagline].map(x => x.trim()).filter(Boolean).join(" · "),
+    2: o.cover || o.photos.length ? `${o.cover ? "Cover chosen" : "No cover yet"} · ${o.photos.length} photo${o.photos.length === 1 ? "" : "s"}` : "",
+    3: o.price === null ? "" : `${o.from ? "from " : ""}${money(o.price)}${o.was !== null && o.was > o.price ? ` · offer, was ${money(o.was)}${o.ends ? ` until ${o.ends}` : ""}` : ""}${o.badge ? ` · “${o.badge}”` : ""}`,
+    4: few(o.facts.map(f => [f.v, f.l].filter(Boolean).join(" "))),
+    5: few(o.days.map(d => d.name)),
+    6: few(o.gets.map(g => g.t)),
+    7: few(o.extras.map(x => x.name)),
+    8: o.film ? "Film added" : "",
+    9: [o.note.trim() ? "Good to know written" : "", o.faqs.length ? `${o.faqs.length} question${o.faqs.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · "),
+    10: `${o.hidden ? "Hidden" : "Shown on the website"} · /packages/${o.id}`,
+  };
+  const fold = (n: number) => ({ open: at === n, onToggle: () => setAt(at === n ? 0 : n), summary: sum[n] });
   return (
     <div className="mt-3 rounded-[18px] bg-[#F7F5FB] p-2.5 sm:p-3.5 space-y-2.5">
       <CardPreview o={o} cover={cover} crop={crops[`offer:${o.id}`]} />
-      <Step n={1} title="Name and one line" done={!!o.name && !!o.tagline} help="Shown big on the card and at the top of the package page. The category puts it under a tab (Wedding, Holud…).">
+      <Step n={1} {...fold(1)} title="Name and one line" done={!!o.name && !!o.tagline} help="Shown big on the card and at the top of the package page. The category puts it under a tab (Wedding, Holud…).">
       <div className="grid sm:grid-cols-2 gap-2.5">
         <label className="block"><span className="block text-[13px] font-semibold text-[#4A4658] mb-1">Name *</span>
           <input className={inputCls} value={o.name} maxLength={80} placeholder="Royal Wedding" onChange={e => put({ name: e.target.value })} onBlur={settle} /></label>
@@ -387,7 +430,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
         <input className={inputCls} value={o.tagline} maxLength={160} placeholder="Holud, wedding and reception — the whole story" onChange={e => put({ tagline: e.target.value })} /></label>
 
       </Step>
-      <Step n={2} title="Photos" done={!!o.cover && o.photos.length >= 3} help="The cover is the photo on the card, and the picture Facebook and WhatsApp show when the link is shared. The other photos are on the package page. Without a photo the website shows a designed picture in your look's colours.">
+      <Step n={2} {...fold(2)} title="Photos" done={!!o.cover && o.photos.length >= 3} help="The cover is the photo on the card, and the picture Facebook and WhatsApp show when the link is shared. The other photos are on the package page. Without a photo the website shows a designed picture in your look's colours.">
       <div className="flex gap-3 items-start flex-wrap">
         <div className="w-[104px]">
           <button type="button" onClick={() => choose(`Cover of ${name}`, o.cover ? [o.cover] : [], ids => put({ cover: ids[0] ?? null }), false, 1, o.photos)}
@@ -418,7 +461,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       </div>
 
       </Step>
-      <Step n={3} title="Price and offer" done={o.price !== null} help="Leave the price empty to show “Ask for the price”. For an offer, write the old price too: it shows struck through, with the end date.">
+      <Step n={3} {...fold(3)} title="Price and offer" done={o.price !== null} help="Leave the price empty to show “Ask for the price”. For an offer, write the old price too: it shows struck through, with the end date.">
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <label className="block"><span className="block text-[12px] text-[#6B6680] mb-1">Price (৳)</span>
           <input className={inputCls} inputMode="numeric" value={o.price ?? ""} placeholder="Ask for the price" onChange={e => { const v = e.target.value.replace(/\D/g, ""); put({ price: v ? Number(v) : null }); }} /></label>
@@ -437,32 +480,32 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       </div>
 
       </Step>
-      <Step n={4} title="Short facts" done={o.facts.length > 0} help="Two to three small facts under the name on the card (3 days · 4 people · 3 films). All of them show as tiles on the package page.">
+      <Step n={4} {...fold(4)} title="Short facts" done={o.facts.length > 0} help="Two to three small facts under the name on the card (3 days · 4 people · 3 films). All of them show as tiles on the package page.">
       <Rows label="fact" list={o.facts} max={6} empty={{ v: "", l: "" }} set={l => put({ facts: l })} add="Add a fact"
         row={(f, p) => <div className="grid grid-cols-[90px_1fr] gap-2"><input aria-label="Number" className={inputCls} value={f.v} maxLength={12} placeholder="3" onChange={e => p({ v: e.target.value })} /><input aria-label="What" className={inputCls} value={f.l} maxLength={24} placeholder="days" onChange={e => p({ l: e.target.value })} /></div>} />
 
       </Step>
-      <Step n={5} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
+      <Step n={5} {...fold(5)} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
       <Rows label="day" list={o.days} max={7} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
         row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={20} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={80} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
 
       </Step>
-      <Step n={6} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">
+      <Step n={6} {...fold(6)} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">
       <Rows label="item" list={o.gets} max={10} empty={{ t: "", d: "" }} set={l => put({ gets: l })} add="Add a line"
         row={(g, p) => <div className="grid sm:grid-cols-[1fr_1.4fr] gap-2"><input aria-label="What" className={inputCls} value={g.t} maxLength={60} placeholder="40-page album" onChange={e => p({ t: e.target.value })} /><input aria-label="Detail" className={inputCls} value={g.d} maxLength={160} placeholder="Photos chosen online (optional)" onChange={e => p({ d: e.target.value })} /></div>} />
 
       </Step>
-      <Step n={7} title="Extras (add-ons)" done={o.extras.length > 0} help="Things the client can tick, like Drone or a second album. The total updates as they tick, and you see what they chose on the lead. A per-day extra on a package of several days is counted for each day the client picks.">
+      <Step n={7} {...fold(7)} title="Extras (add-ons)" done={o.extras.length > 0} help="Things the client can tick, like Drone or a second album. The total updates as they tick, and you see what they chose on the lead. A per-day extra on a package of several days is counted for each day the client picks.">
       <Rows label="extra" list={o.extras} max={10} empty={{ name: "", price: 0 }} set={l => put({ extras: l })} add="Add an extra"
         row={(x, p) => <div><div className="grid grid-cols-[1fr_120px] gap-2"><input aria-label="Extra" className={inputCls} value={x.name} maxLength={60} placeholder="Drone" onChange={e => p({ name: e.target.value })} /><input aria-label="Price" className={inputCls} inputMode="numeric" value={x.price || ""} placeholder="৳ 0" onChange={e => p({ price: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></div>
           {o.days.length > 1 && <label className="mt-1 flex items-center gap-2 text-[13px] text-[#4A4658] min-h-[36px]"><input type="checkbox" className="w-4 h-4 accent-[#7D5CEF]" checked={!!x.perDay} onChange={e => p({ perDay: e.target.checked || undefined })} />Price is for one day — the client picks the days</label>}</div>} />
 
       </Step>
-      <Step n={8} title="Film" optional done={!!o.film} help="A YouTube link of a trailer for this package. It plays on the package page (optional).">
+      <Step n={8} {...fold(8)} title="Film" optional done={!!o.film} help="A YouTube link of a trailer for this package. It plays on the package page (optional).">
       <input aria-label="YouTube link" className={inputCls} inputMode="url" value={o.film ?? ""} maxLength={200} placeholder="https://youtu.be/… (a trailer of this package)" onChange={e => put({ film: e.target.value })} />
 
       </Step>
-      <Step n={9} title="Good to know and questions" optional done={!!o.note || o.faqs.length > 0} help="Advance, travel, what changes are possible. Questions open with a tap on the package page (optional).">
+      <Step n={9} {...fold(9)} title="Good to know and questions" optional done={!!o.note || o.faqs.length > 0} help="Advance, travel, what changes are possible. Questions open with a tap on the package page (optional).">
       <div className="flex justify-end mb-1.5"><AutofillText field="package.note" value={o.note} onFill={v => put({ note: v })} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} /></div>
       <textarea aria-label="Good to know" className={inputCls.replace("h-11", "min-h-[84px] py-2.5 leading-relaxed")} value={o.note} maxLength={1000} placeholder="A 30% advance books your date. Outside the city we add travel." onChange={e => put({ note: e.target.value })} />
       <Rows label="question" list={o.faqs} max={8} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
@@ -471,7 +514,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
         onAdd={v => put({ faqs: [...o.faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 8) })} /></div>
 
       </Step>
-      <Step n={10} title="Link and showing it" done help="Use this link on Facebook, in an ad or on WhatsApp. Turn it off to keep the package here without showing it.">
+      <Step n={10} {...fold(10)} title="Link and showing it" done help="Use this link on Facebook, in an ad or on WhatsApp. Turn it off to keep the package here without showing it.">
       {addr === null ? (
         <div className="flex items-center gap-2 flex-wrap">
           <code className="text-[13px] bg-white border border-[#EEEBF4] rounded-[10px] px-3 py-2 break-all flex-1 min-w-[200px]">{link(path)}</code>

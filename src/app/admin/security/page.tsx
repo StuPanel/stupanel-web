@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackClose } from "@/lib/back-stack";
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -25,6 +26,8 @@ type Tab = "overview" | "logins" | "sessions";
 export default function AdminSecurityPage() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("overview");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "overview", () => setTab("overview"));
   const [overview, setOverview] = useState<any>(null);
   const [logins, setLogins] = useState<any>(null);
   const [sessions, setSessions] = useState<any>(null);

@@ -6,6 +6,7 @@
  *  • Community — every song studios share, one row per song: make it a pick, take it out, or say
  *    "this is the same song as that one" (two uploads of one song are then counted together).
  */
+import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, Building2, Check, CheckCircle2, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
@@ -40,6 +41,8 @@ export default function AdminMusicPage() {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [tab, setTab] = useState<"picks" | "community" | "removed" | "tags">("picks");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "picks", () => setTab("picks"));
   // A link like /admin/music?tab=tags (Settings → Music tags) opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");

@@ -8,6 +8,7 @@
  *  • Rules — how long addresses stay held, and how long a site stays online after a plan ends unpaid.
  * Lists are paged (50 at a time) so this stays quick with any number of studios.
  */
+import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BarChart3, Ban, ChevronLeft, ChevronRight, ExternalLink, Globe, Loader2, Lock, Power, Search, Settings2, ShieldBan, Unlock } from "lucide-react";
@@ -59,6 +60,8 @@ export default function AdminWebsitesPage() {
   const mayChange = !me || can(me, "studios.suspend");
   const mayRules = !me || can(me, "settings.manage");
   const [tab, setTab] = useState<"sites" | "stats" | "names" | "rules">("sites");
+  // Back from another tab comes back to the first one, instead of leaving the page.
+  useBackClose(tab !== "sites", () => setTab("sites"));
   /** A studio's own domain open in the side panel (also /admin/websites?company=<id>, e.g. from a support ticket). */
   const [domainOf, setDomainOf] = useState<string | null>(null);
   useEffect(() => {

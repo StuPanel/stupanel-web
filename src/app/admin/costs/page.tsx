@@ -267,6 +267,8 @@ function CostList({ period, cats, tick, cat, onCat, onOpen }: { period: Period; 
   const [rowsFor, setRowsFor] = useState("");
   const [total, setTotal] = useState(0);
   const [sumBdt, setSumBdt] = useState(0);
+  /** Each day's whole total from the server (a day can go on past the costs loaded so far). */
+  const [dayTotals, setDayTotals] = useState<Record<string, number>>({});
   const [more, setMore] = useState(false);
   useEffect(() => { const t = setTimeout(() => setQNow(q), 300); return () => clearTimeout(t); }, [q]);
   const query = useMemo(() => {
@@ -277,15 +279,15 @@ function CostList({ period, cats, tick, cat, onCat, onOpen }: { period: Period; 
   useEffect(() => {
     let off = false;
     const key = `${query}#${tick}`;
-    costApi<{ total: number; sumBdt: number; entries: Entry[] }>(`/entries?${query}&take=100`)
-      .then(d => { if (!off) { setRows(d.entries); setTotal(d.total); setSumBdt(d.sumBdt); setRowsFor(key); } })
+    costApi<{ total: number; sumBdt: number; days?: Record<string, number>; entries: Entry[] }>(`/entries?${query}&take=100`)
+      .then(d => { if (!off) { setRows(d.entries); setTotal(d.total); setSumBdt(d.sumBdt); setDayTotals(d.days ?? {}); setRowsFor(key); } })
       .catch(e => { if (!off) { setRows([]); setRowsFor(key); notify((e as Error).message, { error: true }); } });
     return () => { off = true; };
   }, [query, tick]);
   async function loadMore() {
     if (!rows) return;
     setMore(true);
-    try { const d = await costApi<{ entries: Entry[] }>(`/entries?${query}&take=100&skip=${rows.length}`); setRows([...rows, ...d.entries]); }
+    try { const d = await costApi<{ days?: Record<string, number>; entries: Entry[] }>(`/entries?${query}&take=100&skip=${rows.length}`); setRows([...rows, ...d.entries]); setDayTotals(t => ({ ...t, ...d.days })); }
     catch (e) { notify((e as Error).message, { error: true }); }
     finally { setMore(false); }
   }
@@ -339,7 +341,7 @@ function CostList({ period, cats, tick, cat, onCat, onOpen }: { period: Period; 
                   <span className="text-[26px] leading-none font-bold text-white tabular-nums">{d.slice(8, 10)}</span>
                   <span className="px-1.5 py-0.5 rounded-md bg-slate-600/70 text-[11px] font-semibold text-slate-100">{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</span>
                   <span className="text-xs text-slate-400 tabular-nums">{d.slice(5, 7)}.{d.slice(0, 4)}{dayName(d) === "Today" || dayName(d) === "Yesterday" ? ` · ${dayName(d)}` : ""}</span>
-                  <span className="ml-auto text-[15px] font-semibold text-rose-300 tabular-nums">{taka(list.reduce((t, e) => t + e.amountBdt, 0))}</span>
+                  <span className="ml-auto text-[15px] font-semibold text-rose-300 tabular-nums">{taka(dayTotals[d] ?? list.reduce((t, e) => t + e.amountBdt, 0))}</span>
                 </div>
                 <ul className="divide-y divide-slate-700/60">{list.map(e => <EntryRow key={e.id} e={e} onOpen={onOpen} />)}</ul>
               </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { plainAction } from "../../_components/admin-action";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -429,7 +430,7 @@ export default function Studio360Page() {
               <ul className="space-y-2.5">
                 {d.teamLog.map(l => (
                   <li key={l.id} className="text-xs">
-                    <p className="text-slate-200">{l.action}</p>
+                    <p className="text-slate-200">{plainAction(l.action)}</p>
                     <p className="text-slate-500">{l.actorEmail ?? "System"} · {fmtWhen(l.createdAt)}{l.reason ? ` · “${l.reason}”` : ""}</p>
                   </li>
                 ))}

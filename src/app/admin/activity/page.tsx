@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, History, Search } from "lucide-react";
 import { pfetch } from "@/lib/platform-api";
+import { plainAction } from "../_components/admin-action";
 import { Btn, Page, Panel, fmtWhen, inp } from "../_components/staff-kit";
 
 interface Row {
@@ -10,16 +11,6 @@ interface Row {
   before?: unknown; after?: unknown; reason?: string | null; ipAddress?: string | null; createdAt: string;
 }
 
-const LABEL: Record<string, string> = {
-  "auth.login": "Signed in", "auth.logout": "Signed out", "auth.password_failed": "Wrong password",
-  "auth.2fa_failed": "Wrong 2FA code", "auth.google_rejected": "Google sign-in refused", "auth.backup_code_used": "Used a backup code",
-  "auth.reset_requested": "Password reset link sent", "account.password_reset": "Reset password", "account.password_changed": "Changed password",
-  "account.2fa_enabled": "Turned on 2FA", "account.backup_codes_renewed": "New backup codes", "account.sessions_ended": "Signed out devices",
-  "account.profile_updated": "Updated profile", "account.google_linked": "Linked Google",
-  "team.invited": "Invited someone", "team.invite_accepted": "Joined the team", "team.invite_revoked": "Cancelled an invite",
-  "team.member_updated": "Changed a team member", "team.member_removed": "Removed a team member", "team.2fa_reset": "Reset someone's 2FA",
-  "platform.bootstrap": "Started team sign-in",
-};
 const tone = (a: string) => a.includes("failed") || a.includes("rejected") || a.includes("removed") ? "text-red-300 bg-red-950/50"
   : a.startsWith("admin.") ? "text-indigo-300 bg-indigo-950/50" : a.startsWith("team.") ? "text-amber-300 bg-amber-950/40" : "text-slate-300 bg-slate-700/60";
 
@@ -58,7 +49,7 @@ export default function ActivityPage() {
                 <button onClick={() => setOpen(open === r.id ? null : r.id)} className="w-full text-left flex items-center gap-3 px-5 py-3 hover:bg-slate-700/30">
                   <span className="text-xs text-slate-500 w-36 flex-shrink-0">{fmtWhen(r.createdAt)}</span>
                   <span className="text-xs text-slate-300 w-48 truncate flex-shrink-0">{r.actorEmail ?? "System"}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded font-medium truncate ${tone(r.action)}`}>{LABEL[r.action] ?? r.action}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded font-medium truncate ${tone(r.action)}`}>{plainAction(r.action)}</span>
                   <span className="ml-auto text-[11px] text-slate-600 font-mono hidden md:block">{r.ipAddress ?? ""}</span>
                 </button>
                 {open === r.id && (

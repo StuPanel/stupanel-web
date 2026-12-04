@@ -68,7 +68,7 @@ export const DEFAULT_PHONE = ["programs", "calendar", "payments"];
 export type MenuChoice = { groups: { id: string; items: string[] }[]; hidden: string[]; phone: string[] };
 export type Features = { photoSelection?: boolean; musicSelection?: boolean; /** Plan switches the studio's plan leaves out */ planOff?: string[] };
 /** Menu pages and the plan switch each needs (Super Admin → Plans → What's included). */
-const PLAN_KEY: Record<string, string[]> = { "/photo-selection": ["photo_selection"], "/album-studio": ["photo_selection", "album_studio"], "/face-search": ["face_search"], "/music": ["music_library"], "/website": ["website"] };
+export const PLAN_KEY: Record<string, string[]> = { "/photo-selection": ["photo_selection"], "/album-studio": ["photo_selection", "album_studio"], "/face-search": ["face_search"], "/music": ["music_library"], "/website": ["website"] };
 export const EMPTY_CHOICE: MenuChoice = { groups: [], hidden: [], phone: [] };
 
 /**
@@ -103,6 +103,11 @@ export function ownOff(href: string, f: Features | null | undefined) {
 /** Pages the studio's plan leaves out. The side menu keeps them, with a lock that leads to the plans. */
 export function planLocked(href: string, f: Features | null | undefined) {
   return (PLAN_KEY[href] ?? []).some((k) => !!f?.planOff?.includes(k));
+}
+/** The plan-locked menu page this address belongs to ("/album-studio/new" → "/album-studio"), or null. */
+export function planLockedPage(pathname: string, f: Features | null | undefined): string | null {
+  const href = Object.keys(PLAN_KEY).find((h) => pathname === h || pathname.startsWith(h + "/"));
+  return href && planLocked(href, f) ? href : null;
 }
 /** Off for either reason (the phone bar and Settings → Menu leave these out). */
 export function switchedOff(href: string, f: Features | null | undefined) {

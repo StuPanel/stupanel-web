@@ -12,12 +12,15 @@ export const READ_ONLY_EVENT = "stupanel:read-only";
  * not renew: only the totals page, Plan & billing and Support work). The app then shows the locked page.
  */
 export const LOCKED_EVENT = "stupanel:locked";
+/** Fired when the API refuses to add something because the plan's limit is reached (detail = the API's sentence). */
+export const PLAN_LIMIT_EVENT = "stupanel:plan-limit";
 let locked = false;
 export const studioLocked = () => locked;
 
 function notifyIfReadOnly(res: Response) {
   res.clone().json()
     .then((b) => {
+      if (typeof b?.message === "string" && /limit reached/i.test(b.message)) window.dispatchEvent(new CustomEvent(PLAN_LIMIT_EVENT, { detail: b.message }));
       if (b?.message === "SUBSCRIPTION_READ_ONLY") window.dispatchEvent(new Event(READ_ONLY_EVENT));
       if (b?.message === "SUBSCRIPTION_LOCKED" && !locked) { locked = true; window.dispatchEvent(new Event(LOCKED_EVENT)); }
       // The studio is being deleted: its owner can only use the page for that.

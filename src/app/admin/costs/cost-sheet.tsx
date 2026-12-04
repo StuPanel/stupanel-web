@@ -30,6 +30,7 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
   const [mainId, setMainId] = useState<string | null>(e0?.category?.id ?? null);
   const [subId, setSubId] = useState<string | null>(e0?.sub?.id ?? null);
   const [title, setTitle] = useState(e0?.title ?? "");
+  // "Paid to" is not asked any more (Faisal 4-DEC-2026); a cost that already has one keeps it.
   const [vendor, setVendor] = useState(e0?.vendor ?? "");
   const [paidVia, setPaidVia] = useState(() => e0?.paidVia ?? read(PAID_KEY));
   const [note, setNote] = useState(e0?.note ?? "");
@@ -265,10 +266,6 @@ export function CostSheet({ entry, cats, usdRate, onClose, onSaved }: {
         <Row label="Note" active={false} onClick={() => { setPanel(null); noteRef.current?.focus(); }}>
           <input ref={noteRef} value={title} onChange={e => setTitle(e.target.value)} onFocus={() => setPanel(null)} maxLength={160}
             placeholder={fallbackTitle || "What was it for?"} className="w-full bg-transparent outline-none text-white placeholder:text-slate-600" />
-        </Row>
-        <Row label="Paid to" active={false} onClick={() => setPanel(null)}>
-          <input value={vendor} onChange={e => setVendor(e.target.value)} onFocus={() => setPanel(null)} maxLength={120} placeholder="Meta, Railway, a person…"
-            className="w-full bg-transparent outline-none text-white placeholder:text-slate-600" />
         </Row>
       </div>
 

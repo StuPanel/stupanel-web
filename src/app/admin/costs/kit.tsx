@@ -92,7 +92,7 @@ export function flatCats(cats: Cat[], withArchived = false) {
 }
 
 /** A sheet that slides up on a phone and sits on the right on a computer. */
-export function Sheet({ open, title, onClose, children, footer }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
+export function Sheet({ open, title, onClose, children, footer, tall }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; /** Same height on a phone whatever is inside (so it does not jump as panels change) */ tall?: boolean }) {
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -107,8 +107,8 @@ export function Sheet({ open, title, onClose, children, footer }: { open: boolea
       <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[2px]" onClick={onClose} />
       <div role="dialog" aria-modal="true" aria-label={title}
         className={cn("absolute bg-slate-900 border-slate-700 flex flex-col shadow-2xl",
-          "inset-x-0 bottom-0 max-h-[94dvh] rounded-t-[26px] border-t",
-          "sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[460px] sm:max-h-none sm:rounded-none sm:border-t-0 sm:border-l")}>
+          "inset-x-0 bottom-0 max-h-[94dvh] rounded-t-[26px] border-t", tall && "h-[94dvh]",
+          "sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[460px] sm:h-auto sm:max-h-none sm:rounded-none sm:border-t-0 sm:border-l")}>
         <div className="sm:hidden w-10 h-1 bg-slate-600 rounded-full mx-auto mt-2.5" />
         <div className="flex items-center gap-3 px-5 pt-3 sm:pt-5 pb-3">
           <h2 className="flex-1 text-lg font-semibold text-white">{title}</h2>

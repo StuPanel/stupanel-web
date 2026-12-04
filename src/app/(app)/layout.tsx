@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { LayoutDashboard, LayoutGrid, MailWarning, X } from "lucide-react";
-import { phoneItems, switchedOff, useStudioMenu } from "@/lib/studio-menu";
+import { phoneItems, planLockedPage, switchedOff, useStudioMenu } from "@/lib/studio-menu";
+import { NotInPlan, PlanLimitPrompt } from "@/components/billing/not-in-plan";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -164,6 +165,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
       <div className="sp-scene" aria-hidden="true" />
       <PushBoot />
       <SetupNudge locked={lock.locked} />
+      <PlanLimitPrompt canPay={canOpen(user, "/billing")} />
       <StudioBackdrop adopt={user?.role === "owner"} />
       {/* Desktop floating sidebar */}
       <div className={cn(
@@ -208,7 +210,10 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
           <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
             <ErrorBoundary>{lock.locked && !pathname.startsWith("/billing") && !pathname.startsWith("/support")
               ? (user?.role !== "owner" ? <LockedForTeam /> : lock.status ? <LockedStudio status={lock.status} /> : null)
-              : canOpen(user, pathname) ? children : null}</ErrorBoundary>
+              : !canOpen(user, pathname) ? null
+              // A page the plan leaves out, opened by its address or an old link: say so and offer the plans.
+              : planLockedPage(pathname, features) ? <NotInPlan href={planLockedPage(pathname, features)!} canPay={canOpen(user, "/billing")} />
+              : children}</ErrorBoundary>
           </div>
         </main>
 

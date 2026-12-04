@@ -22,7 +22,7 @@ import { PhonePreview, type Screen } from "./phone-preview";
 import { ClientTab, type ClientPanel } from "./client-tab";
 
 type Save = (patch: Partial<FaceSettings>, extra?: { title?: string }) => Promise<void>;
-type PageId = "start" | "access" | "photos" | "incoming" | "tell" | "grow";
+export type PageId = "start" | "access" | "photos" | "incoming" | "tell" | "grow";
 type Page = { id: PageId; title: string; sub: string; now: string; icon: React.ElementType; color: string };
 
 const CARD = "bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]";
@@ -35,9 +35,9 @@ const asksContact = (s: FaceSettings) => (s.register ?? "off") !== "off" && (s.a
 const followOn = (s: FaceSettings) => (s.followWhen ?? "downloaded") !== "off" && !!(s.followFacebook || s.followInstagram);
 const bookOn = (s: FaceSettings) => s.bookButton !== false && !!s.bookWhatsApp;
 
-export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onRemoved: () => void; onAct: (a: "close" | "reopen") => void; start?: "live" | "add" }) {
+export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: FaceDetail; onSaved: (g: FaceDetail) => void; onRemoved: () => void; onAct: (a: "close" | "reopen") => void; start?: "live" | "add" | PageId }) {
   const [s, setS] = useState<FaceSettings>(g.settings);
-  const [page, setPage] = useState<PageId>(start ? "incoming" : "start");
+  const [page, setPage] = useState<PageId>(!start ? "start" : start === "live" || start === "add" ? "incoming" : start);
   // Photos from client and guests: what the list says about it (read from the gallery, then kept fresh by its own screen).
   const [addP, setAddP] = useState<ClientPanel | null>(null);
   /** The screen shown in the phone preview: follows the section, and the studio can pick another. */

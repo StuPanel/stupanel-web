@@ -144,18 +144,20 @@ function DateBoard() {
   const whereText = (w: Place[]) => w.map(x => `${placeText(x)} — ${shiftText(x)}`).join("; ");
   const ownerText = (x: Item) => (x.ownerId === "studio" || x.owner === "Studio" ? "Studio" : `${x.owner}'s`);
 
-  const peopleTotal = b.people.reduce((n, x) => n + x.total, 0);
-  const peopleFree = b.people.reduce((n, x) => n + x.free.length, 0);
+  // Someone with two roles is in two rows, but is one person: count each once.
+  const peopleTotal = new Set(b.people.flatMap(x => [...x.free, ...x.working, ...x.off].map(y => y.id))).size;
+  const peopleFree = new Set(b.people.flatMap(x => x.free.map(y => y.id))).size;
   const gearTotal = b.gear.reduce((n, x) => n + x.total, 0);
   const gearFree = b.gear.reduce((n, x) => n + x.free.length, 0);
 
   /** Every piece of gear with its state on this date — for the "by owner" view. */
-  type Piece = Item & { kind: Kind; state: "free" | "out" | "service" | "withOwner"; note?: string };
+  type Piece = Item & { kind: Kind; state: "free" | "out" | "service" | "withOwner" | "broken"; note?: string };
   const pieces: Piece[] = b.gear.flatMap(g => [
     ...g.free.map(x => ({ ...x, kind: g.kind, state: "free" as const })),
     ...g.out.map(x => ({ ...x, kind: g.kind, state: "out" as const, note: `Used by ${x.usedBy} · ${whereText(x.where)}` })),
     ...g.service.map(x => ({ ...x, kind: g.kind, state: "service" as const })),
     ...g.withOwner.map(x => ({ ...x, kind: g.kind, state: "withOwner" as const, note: x.ownerOut ? "Stays home — its owner works with other gear" : "Comes only when its owner works" })),
+    ...g.broken.map(x => ({ ...x, kind: g.kind, state: "broken" as const, note: "Out of use" })),
   ]);
   const owners = [...new Map(pieces.map(x => [x.ownerId, ownerText(x) === "Studio" ? "Studio" : x.owner])).entries()]
     .map(([id, name]) => ({ id, name, items: pieces.filter(x => x.ownerId === id) }))
@@ -248,8 +250,8 @@ function DateBoard() {
                   counts={<><Count n={p.free.length} label="free" tone="free" /><Count n={p.working.length} label="working" tone="out" />{p.off.length > 0 && <Count n={p.off.length} label="day off" tone="off" />}</>} />
                 {open && (
                   <div className="px-4 pb-4 sm:pl-[68px] grid gap-x-6 gap-y-3 md:grid-cols-2">
-                    {want("free") && <Bucket label="Free" tone="free" empty="Nobody is free">{free.map(x => <Pill key={x.id} tone="free" title={x.name} />)}</Bucket>}
-                    {want("busy") && (working.length > 0 || off.length > 0 || show === "busy") && (
+                    {want("free") && (free.length > 0 || !q) && <Bucket label="Free" tone="free" empty="Nobody is free">{free.map(x => <Pill key={x.id} tone="free" title={x.name} />)}</Bucket>}
+                    {want("busy") && (working.length > 0 || off.length > 0 || (show === "busy" && !q)) && (
                       <Bucket label="Busy" tone="out" empty="Nobody is busy">
                         {working.map(x => <Pill key={x.id} tone="out" title={x.name} sub={whereText(x.where)} />)}
                         {off.map(x => <Pill key={x.id} tone="off" title={x.name} sub={x.note ? `Day off — ${x.note}` : "Day off"} />)}
@@ -282,20 +284,22 @@ function DateBoard() {
             const out = want("busy") ? g.out.filter(x => hit(x.name, x.owner, x.usedBy)) : [];
             const service = want("busy") ? g.service.filter(x => hit(x.name, x.owner)) : [];
             const withOwner = show === "all" ? g.withOwner.filter(x => hit(x.name, x.owner)) : [];
-            if (q && !free.length && !out.length && !service.length && !withOwner.length) return null;
+            const broken = show === "all" ? g.broken.filter(x => hit(x.name, x.owner)) : [];
+            if (q && !free.length && !out.length && !service.length && !withOwner.length && !broken.length) return null;
             return (
               <section key={g.kind} aria-label={k.name}>
                 <RowHead open={open} onClick={() => flip(id, g.total)} icon={k.icon} color={k.color} title={k.name} free={g.free.length} total={g.total}
                   parts={[{ n: g.free.length, tone: "free" }, { n: g.out.length, tone: "out" }, { n: g.service.length, tone: "off" }, { n: g.withOwner.length, tone: "plain" }]}
-                  counts={<><Count n={g.free.length} label="free" tone="free" /><Count n={g.out.length} label="out" tone="out" />{g.service.length > 0 && <Count n={g.service.length} label="in service" tone="off" />}{g.withOwner.length > 0 && <Count n={g.withOwner.length} label="with owner only" tone="plain" />}</>} />
+                  counts={<><Count n={g.free.length} label="free" tone="free" /><Count n={g.out.length} label="out" tone="out" />{g.service.length > 0 && <Count n={g.service.length} label="in service" tone="off" />}{g.withOwner.length > 0 && <Count n={g.withOwner.length} label="with owner only" tone="plain" />}{g.broken.length > 0 && <Count n={g.broken.length} label="out of use" tone="plain" />}</>} />
                 {open && (
                   <div className="px-4 pb-4 sm:pl-[68px] grid gap-x-6 gap-y-3 md:grid-cols-2">
-                    {want("free") && <Bucket label="Free" tone="free" empty="None free">{free.map(x => <Pill key={x.key} tone="free" title={x.name} sub={ownerText(x) === "Studio" ? "Studio" : `${x.owner}'s — can be rented`} />)}</Bucket>}
-                    {(out.length > 0 || service.length > 0 || withOwner.length > 0 || show === "busy") && (
+                    {want("free") && (free.length > 0 || !q) && <Bucket label="Free" tone="free" empty="None free">{free.map(x => <Pill key={x.key} tone="free" title={x.name} sub={ownerText(x) === "Studio" ? "Studio" : `${x.owner}'s — can be rented`} />)}</Bucket>}
+                    {(out.length > 0 || service.length > 0 || withOwner.length > 0 || broken.length > 0 || (show === "busy" && !q)) && (
                       <Bucket label="Not free" tone="out" empty="Nothing is out">
                         {out.map(x => <Pill key={x.key} tone="out" title={x.name} sub={`${ownerText(x)} · used by ${x.usedBy} · ${whereText(x.where)}`} />)}
                         {service.map(x => <Pill key={x.key} tone="off" title={x.name} sub={`${ownerText(x)} · in service`} />)}
                         {withOwner.map(x => <Pill key={x.key} tone="plain" title={x.name} sub={`${x.owner}'s — ${x.ownerOut ? "stays home, its owner works with other gear" : "comes only when its owner works"}`} />)}
+                        {broken.map(x => <Pill key={x.key} tone="plain" title={x.name} sub={`${ownerText(x)} · out of use`} />)}
                       </Bucket>
                     )}
                   </div>
@@ -314,9 +318,9 @@ function DateBoard() {
             return (
               <section key={o.id} aria-label={o.name}>
                 <RowHead open={open} onClick={() => flip(id, o.items.length)} icon={o.id === "studio" ? Package : UserRound} color={o.id === "studio" ? "ink" : "violet"}
-                  title={o.id === "studio" ? "Studio's gear" : `${o.name}'s setup`} free={n("free")} total={o.items.length}
+                  title={o.id === "studio" ? "Studio's gear" : `${o.name}'s setup`} free={n("free")} total={o.items.length - n("broken")}
                   parts={[{ n: n("free"), tone: "free" }, { n: n("out"), tone: "out" }, { n: n("service"), tone: "off" }, { n: n("withOwner"), tone: "plain" }]}
-                  counts={<><Count n={n("free")} label="free" tone="free" /><Count n={n("out")} label="out" tone="out" />{n("service") > 0 && <Count n={n("service")} label="in service" tone="off" />}{n("withOwner") > 0 && <Count n={n("withOwner")} label="with owner only" tone="plain" />}</>} />
+                  counts={<><Count n={n("free")} label="free" tone="free" /><Count n={n("out")} label="out" tone="out" />{n("service") > 0 && <Count n={n("service")} label="in service" tone="off" />}{n("withOwner") > 0 && <Count n={n("withOwner")} label="with owner only" tone="plain" />}{n("broken") > 0 && <Count n={n("broken")} label="out of use" tone="plain" />}</>} />
                 {open && (
                   <div className="px-4 pb-4 sm:pl-[68px] flex flex-wrap gap-2">
                     {items.map(x => <Pill key={x.key} tone={x.state === "free" ? "free" : x.state === "out" ? "out" : x.state === "service" ? "off" : "plain"} icon={KIND[x.kind].icon}

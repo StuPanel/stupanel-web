@@ -238,6 +238,9 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
     apiFetch(`${API}/auth/me`).then(r => (r.ok ? r.json() : null)).then(me => {
       const now = me?.role ?? me?.user?.role;
       if ((now === "staff" || now === "manager") && now !== role) { localStorage.setItem("user_role", now); window.location.reload(); }
+      // The name, even when the studio is locked and the member's own profile cannot be read.
+      const u = me?.user ?? me;
+      if (u?.firstName) setProfile(p => p ?? { firstName: u.firstName, lastName: u.lastName ?? "", avatarUrl: u.avatarUrl ?? null });
     }).catch(() => {});
 
     const load = () => apiFetch(`${API}/member/profile`)

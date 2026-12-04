@@ -8,6 +8,10 @@ on:
   workflow_dispatch:
 
 # A newer push to the same pull request stops the older run.
+# Read-only token: these jobs only check the code.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true

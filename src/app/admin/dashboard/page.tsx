@@ -4,6 +4,7 @@
  * Super Admin home (Faisal 2-DEC-2026): one look answers "is anything wrong, and what waits for me?".
  * Order on the page: system status → what needs the team → money → studios → latest events.
  * All numbers come from GET /admin/home; the page asks again every minute.
+ * Under it: the daily watch (./watch.tsx) — studio problems, heavy use, quiet payers, new studios, usage, admin team.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Watch } from "./watch";
 
 type Check = { ok: boolean };
 type Todo = { key: string; level: "urgent" | "soon"; count: number | null; label: string; detail: string; href: string };
@@ -502,6 +504,7 @@ export default function AdminDashboard() {
             <div className="xl:col-span-5 min-w-0 flex [&>section]:flex-1"><Money kpi={data.kpi} income={data.income} /></div>
           </div>
           <StudioMix kpi={data.kpi} />
+          <Watch />
           <div className="grid gap-5 xl:grid-cols-12 xl:items-start">
             <div className="xl:col-span-8 min-w-0"><Studios studios={data.studios} /></div>
             <div className="xl:col-span-4 min-w-0"><Latest events={data.activity} /></div>

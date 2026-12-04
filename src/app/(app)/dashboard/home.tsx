@@ -129,14 +129,18 @@ export function DashboardHome({ preset }: { preset?: Home }) {
           </div>
 
           {/* Today's programs */}
-          <div className="mt-4 sm:mt-7 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Phones: several programs today sit side by side and swipe, so the card stays one program tall
+              and what is below (Is the date free?) keeps its place on the first screen. */}
+          <div className={cn("mt-4 sm:mt-7 gap-3", (d?.today.length ?? 0) > 1
+            ? "flex md:grid md:grid-cols-2 overflow-x-auto md:overflow-visible snap-x snap-mandatory scroll-px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-5 px-5 md:mx-0 md:px-0"
+            : "grid grid-cols-1 md:grid-cols-2")}>
             {!d ? <div className="h-[104px] rounded-[20px] bg-white/[0.06]" /> : d.today.length === 0 ? (
               <div className="md:col-span-2 rounded-[20px] bg-white/[0.06] border border-white/10 px-5 py-4 flex items-center gap-4">
                 <span className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><Camera className="w-5 h-5" /></span>
                 <p className="text-[15px] text-white/80">{d.next ? <>Next up: <Link href={`/programs/${d.next.id}`} className="font-semibold text-white hover:underline">{d.next.name}</Link>, in {plural(d.next.days, "day")}.</> : "No program booked yet."}</p>
               </div>
             ) : d.today.map((p, i) => (
-              <Link key={p.id} href={`/programs/${p.id}`} style={{ animationDelay: `${180 + i * 110}ms` }} className="sp-rise group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 px-4 py-3 sm:p-5 flex gap-4 transition-colors">
+              <Link key={p.id} href={`/programs/${p.id}`} style={{ animationDelay: `${180 + i * 110}ms` }} className={cn("sp-rise group rounded-[20px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 px-4 py-3 sm:p-5 flex gap-4 transition-colors", d.today.length > 1 && "min-w-[90%] md:min-w-0 snap-start")}>
                 <span className="flex-shrink-0 w-[72px]">
                   <span className="block text-[22px] font-semibold tracking-[-0.02em] leading-none tabular-nums">{(p.time || "All day").replace(/\s?[AP]M/, "")}</span>
                   <span className="block mt-1 text-[11.5px] font-medium text-white/55">{p.time ? (/PM/.test(p.time) ? "PM" : "AM") : ""}</span>
@@ -148,10 +152,10 @@ export function DashboardHome({ preset }: { preset?: Home }) {
                   <span className="mt-1.5 sm:mt-2.5 block text-[12.5px]">
                     {p.teamMissing
                       ? <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: GOLD }}><AlertTriangle className="w-3.5 h-3.5" />Team not set yet</span>
-                      : <span className="inline-flex items-center gap-1.5 text-white/60"><Users className="w-3.5 h-3.5" />{plural(p.team, "member")} going</span>}
+                      : <span className="inline-flex items-center gap-1.5 text-white/60 whitespace-nowrap"><Users className="w-3.5 h-3.5 flex-shrink-0" />{plural(p.team, "member")} going</span>}
                   </span>
                 </span>
-                <ArrowUpRight className="w-4 h-4 text-white/30 group-hover:text-white/80 transition-colors flex-shrink-0" />
+                <ArrowUpRight className={cn("w-4 h-4 text-white/30 group-hover:text-white/80 transition-colors flex-shrink-0", d.today.length > 1 && "hidden md:block")} />
               </Link>
             ))}
           </div>

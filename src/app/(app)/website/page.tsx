@@ -144,6 +144,7 @@ export default function WebsitePage() {
   // A link from another page can open a tab directly: /website?tab=packages (&add=1 opens "Make from my package").
   const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "packages" ? "packages" : "home"));
   const [addPackage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("add") === "1");
+  const [openPackage] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null));
   /** Phone preview on the right (computers); the choice is remembered on this browser. */
   const [showPhone, setShowPhone] = useState(true);
   useEffect(() => {
@@ -950,7 +951,7 @@ export default function WebsitePage() {
       <div hidden={tab !== "packages"}>
       <TabIntro icon={Package} title="Packages" text="What you sell, each with its own page. Visitors add extras, see the total and send it to you." />
       <PackagesTab c={c} setMany={setMany} photo={ph} choose={choose} adjust={adjust} theme={site.theme} published={site.isPublished}
-        link={path => `${url}${path}`} openPicker={addPackage} />
+        link={path => `${url}${path}`} openPicker={addPackage} openId={openPackage} />
       </div>
 
       <div hidden={tab !== "more"}>

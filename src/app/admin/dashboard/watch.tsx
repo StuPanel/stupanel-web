@@ -2,8 +2,9 @@
 
 /**
  * Super Admin home, second half (Faisal 4-DEC-2026): what to look at every day beyond money and health.
- * Six parts, in the order they matter: studios with a problem → heavy use → paying studios gone quiet →
- * new studios that got stuck → how much StuPanel is used → what the admin team did.
+ * Eight parts, in the order they matter: studios with a problem → heavy use → paying studios gone quiet →
+ * new studios that got stuck → how much StuPanel is used (and this week against last) → slow answers →
+ * what StuPanel costs → what the admin team did.
  * A part with nothing to show is one calm line, so the page stays short on a good day.
  * Numbers come from GET /admin/watch; asked again every two minutes.
  */
@@ -11,7 +12,7 @@ import { plainAction } from "../_components/admin-action";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Activity, AlertTriangle, Bug, CheckCircle2, Gauge, HardDrive, KeyRound, Mail, ScanFace, ShieldCheck, Sprout, TrendingDown, Zap,
+  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bug, CheckCircle2, Gauge, HardDrive, KeyRound, Mail, Minus, Pencil, Plus, ScanFace, ShieldCheck, Sprout, Timer, TrendingDown, Wallet, X, Zap,
 } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,12 @@ type Watch = {
     visits: (S & { by: string; mode: string; reason: string | null; at: string; open: boolean; changes: number; emergency: boolean })[];
     dbMb: number | null; storageMb: number;
   };
+  slow?: { total: number; routes: { method: string; path: string; count: number; avgMs: number; maxMs: number }[]; worstStudio: { id: string; name: string; count: number } | null };
+  weekly?: { working: Change; joined: Change; made: Change[] };
+  costs?: { items: Cost[]; total: number; income: { plans: number; credits: number; storage: number; total: number }; left: number; updatedAt: string | null };
 };
+type Change = { label: string; now: number; before: number; change: number | null };
+type Cost = { name: string; monthly: number };
 
 const token = () => (typeof window !== "undefined" ? sessionStorage.getItem("admin_token") ?? "" : "");
 const card = "bg-slate-800 border border-slate-700 rounded-xl";
@@ -50,6 +56,11 @@ const focus = "outline-none focus-visible:ring-2 focus-visible:ring-indigo-400";
 const clock = (d: string) => new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Dhaka" }).format(new Date(d));
 const size = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 const n = (v: number) => v.toLocaleString("en-IN");
+const taka = (v: number) => `${v < 0 ? "−" : ""}৳${Math.abs(v).toLocaleString("en-IN")}`;
+/** "/bookings/:id/payments" → "Programs": the part of StuPanel a slow answer belongs to, in the words the app uses. */
+const AREA: Record<string, string> = { bookings: "Programs", "studio-invoices": "Invoices", deliverables: "Deliveries", "face-search": "Face Search", auth: "Signing in", companies: "Studio settings", public: "Client links", member: "Member panel", admin: "Admin panel", site: "Studio website" };
+const areaOf = (path: string) => { const k = path.split("/").filter(Boolean)[0] ?? ""; return AREA[k] ?? (k ? k[0].toUpperCase() + k.slice(1).replace(/-/g, " ") : "StuPanel"); };
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 function Part({ icon: Icon, title, note, tone = "plain", children }: {
   icon: React.ComponentType<{ className?: string }>; title: string; note: string; tone?: "plain" | "bad" | "warn" | "good"; children?: React.ReactNode;
@@ -85,6 +96,81 @@ function Line({ href, title, sub, right, tone }: { href?: string | null; title: 
 }
 const Sub = ({ children }: { children: React.ReactNode }) => <p className="px-5 pt-3 pb-1 text-xs font-semibold text-slate-400">{children}</p>;
 const studioHref = (id: string | null) => (id ? `/admin/studios/${id}` : null);
+
+/** This week against the week before, with an arrow that says which way it went. */
+function ChangeRow({ c }: { c: Change }) {
+  const up = c.change !== null && c.change > 0, down = c.change !== null && c.change < 0;
+  const Icon = up ? ArrowUpRight : down ? ArrowDownRight : Minus;
+  return (
+    <li className="flex items-center gap-3 text-sm">
+      <span className="flex-1 min-w-0 text-slate-200 truncate">{c.label}</span>
+      <span className="tabular-nums text-white font-semibold">{n(c.now)}</span>
+      <span className="w-24 text-right tabular-nums text-slate-400 flex-shrink-0">was {n(c.before)}</span>
+      <span className={cn("w-20 inline-flex items-center justify-end gap-1 tabular-nums font-semibold flex-shrink-0", up ? "text-emerald-300" : down ? "text-rose-300" : "text-slate-400")}>
+        <Icon className="w-4 h-4" aria-hidden />{c.change === null ? (c.now > c.before ? "new" : "same") : `${up ? "+" : ""}${c.change}%`}
+      </span>
+    </li>
+  );
+}
+
+/** StuPanel's own monthly bills: a short list the owner types in, set against what came in this month. */
+function Costs({ c, onSaved }: { c: NonNullable<Watch["costs"]>; onSaved: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [rows, setRows] = useState<{ name: string; monthly: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const open = () => { setRows(c.items.length ? c.items.map(x => ({ name: x.name, monthly: String(x.monthly) })) : [{ name: "", monthly: "" }]); setError(""); setEdit(true); };
+  const set = (i: number, k: "name" | "monthly", v: string) => setRows(r => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  async function save() {
+    const items = rows.filter(r => r.name.trim() || r.monthly.trim()).map(r => ({ name: r.name.trim(), monthly: Number(r.monthly) }));
+    setBusy(true); setError("");
+    try {
+      const r = await fetch(`${API}/admin/watch/costs`, { method: "PUT", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(Array.isArray(b.message) ? b.message[0] : b.message || "Could not save the costs."); }
+      setEdit(false); onSaved();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  const inp = cn("h-11 rounded-lg bg-slate-900 border border-slate-600 px-3 text-sm text-white placeholder:text-slate-500", focus);
+  const left = c.left;
+  return (
+    <Part icon={Wallet} tone={!c.items.length ? "plain" : left < 0 ? "warn" : "good"} title="What StuPanel costs"
+      note={c.items.length ? `${taka(c.total)} a month to run · ${taka(c.income.total)} came in this month · ${left < 0 ? `${taka(-left)} short` : `${taka(left)} left`}` : "Add your monthly bills to see what is left after them"}>
+      {!edit ? (
+        <div className="pb-2">
+          {c.items.map((x, i) => <Line key={i} title={x.name} right={`${taka(x.monthly)} a month`} />)}
+          {c.items.length > 0 && <>
+            <Sub>Came in this month</Sub>
+            <Line title="Plans" right={taka(c.income.plans)} />
+            {c.income.credits > 0 && <Line title="Face Search credits" right={taka(c.income.credits)} />}
+            {c.income.storage > 0 && <Line title="StuPanel Storage" right={taka(c.income.storage)} />}
+          </>}
+          <div className="px-5 pt-2 pb-1">
+            <button type="button" onClick={open} className={cn("h-11 px-4 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm font-semibold text-white inline-flex items-center gap-2", focus)}>
+              {c.items.length ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}{c.items.length ? "Change costs" : "Add costs"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="px-5 py-4 space-y-2">
+          <p className="text-[13px] text-slate-400">What you pay each month to run StuPanel — server, database, email, domain and so on. In taka.</p>
+          {rows.map((r, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input aria-label={`Cost ${i + 1} name`} value={r.name} onChange={e => set(i, "name", e.target.value)} maxLength={40} placeholder="Railway (server)" className={cn(inp, "flex-1 min-w-0")} />
+              <input aria-label={`Cost ${i + 1} taka a month`} value={r.monthly} onChange={e => set(i, "monthly", e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="৳ a month" className={cn(inp, "w-32 text-right tabular-nums")} />
+              <button type="button" aria-label={`Remove cost ${i + 1}`} onClick={() => setRows(x => x.filter((_, j) => j !== i))} className={cn("w-11 h-11 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white inline-flex items-center justify-center flex-shrink-0", focus)}><X className="w-4 h-4" /></button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setRows(r => [...r, { name: "", monthly: "" }])} className={cn("h-11 px-3 rounded-lg text-sm font-semibold text-indigo-300 hover:bg-slate-700 inline-flex items-center gap-1.5", focus)}><Plus className="w-4 h-4" />Add another</button>
+          {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={save} disabled={busy} className={cn("h-11 px-5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-sm font-semibold text-white disabled:opacity-50", focus)}>{busy ? "Saving…" : "Save costs"}</button>
+            <button type="button" onClick={() => setEdit(false)} disabled={busy} className={cn("h-11 px-4 rounded-lg text-sm font-semibold text-slate-300 hover:bg-slate-700", focus)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </Part>
+  );
+}
 
 export function Watch() {
   const [w, setW] = useState<Watch | null>(null);
@@ -190,10 +276,32 @@ export function Watch() {
                 <div key={k as string}><dd className="text-xl font-bold text-white tabular-nums">{n(v as number)}</dd><dt className="text-xs text-slate-400 leading-snug">{k}</dt></div>
               ))}
             </dl>
+            {w.weekly && (
+              <div className="mt-4 pt-4 border-t border-slate-700/70">
+                <p className="text-xs font-semibold text-slate-400 mb-2">Last 7 days against the 7 days before</p>
+                <ul className="space-y-2">{[w.weekly.working, w.weekly.joined, ...w.weekly.made].map(c => <ChangeRow key={c.label} c={c} />)}</ul>
+              </div>
+            )}
           </div>
         </Part>
 
-        {/* 6 — Security and system */}
+        {/* 6 — Slow answers */}
+        {w.slow && (
+          <Part icon={Timer} tone={w.slow.total >= 20 ? "warn" : w.slow.total ? "plain" : "good"} title="Slow answers"
+            note={w.slow.total ? `${n(w.slow.total)} time${w.slow.total === 1 ? "" : "s"} a page waited 2 seconds or more${w.slow.worstStudio ? ` · most for ${w.slow.worstStudio.name}` : ""}` : "Nothing took 2 seconds or more"}>
+            {w.slow.routes.length > 0 && (
+              <div className="pb-2">
+                <Sub>Slowest parts of StuPanel — the ones to make faster first</Sub>
+                {w.slow.routes.map((r, i) => <Line key={i} tone={r.maxMs >= 8000 ? "warn" : undefined} title={areaOf(r.path)} sub={`${r.method} ${r.path} · usually ${secs(r.avgMs)} · worst ${secs(r.maxMs)}`} right={`${n(r.count)}×`} />)}
+              </div>
+            )}
+          </Part>
+        )}
+
+        {/* 7 — What StuPanel costs */}
+        {w.costs && <Costs c={w.costs} onSaved={() => void load()} />}
+
+        {/* 8 — Security and system */}
         <Part icon={ShieldCheck} tone={sec.visits.some(v => v.emergency) ? "warn" : "plain"} title="Admin team and system"
           note={`${sec.adminActions24h} admin change${sec.adminActions24h === 1 ? "" : "s"} · ${sec.visits.length} studio visit${sec.visits.length === 1 ? "" : "s"} · database ${sec.dbMb == null ? "size unknown" : size(sec.dbMb)} · files ${size(sec.storageMb)}`}>
           {(sec.visits.length > 0 || sec.latest.length > 0) && (

@@ -7,9 +7,10 @@ import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/layout/app-sidebar";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { useAuth } from "@/context/auth-context";
-import { Search, ShieldAlert, Camera, Users, FileText, X, Loader2 } from "lucide-react";
+import { Search, Camera, Users, FileText, X, Loader2 } from "lucide-react";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { AccountMenu } from "@/components/layout/account-menu";
+import { SupportVisit } from "@/components/support-visit";
 
 interface UserProfile {
   firstName: string;
@@ -165,19 +166,8 @@ export function AppHeader({ onMenuClick }: AppHeaderProps) {
 
   return (
     <>
-      {user?.impersonatedBy && (
-        <div className="lg:mt-3 lg:rounded-xl bg-[#C2304F] text-white text-xs font-semibold text-center py-1.5 px-4 flex items-center justify-center gap-2">
-          <ShieldAlert className="w-4 h-4 flex-shrink-0" />
-          <span>You are viewing this studio as a Super Admin. All actions are logged.</span>
-          {/* Leave: forget this view's sign-in here (the owner's own devices are not touched) and close the tab. */}
-          <button type="button" onClick={() => {
-            localStorage.removeItem("access_token"); localStorage.removeItem("user_role");
-            document.cookie = "access_token=; path=/; max-age=0; SameSite=Lax";
-            window.close();
-            setTimeout(() => { window.location.href = "https://admin.stupanel.com/admin/studios"; }, 300);
-          }} className="ml-2 h-6 px-2.5 rounded-full bg-white text-[#C2304F] text-[11.5px] font-bold">Exit</button>
-        </div>
-      )}
+      {/* A support visit: support's own bar, or the owner's live view of it */}
+      {user && <SupportVisit impersonating={!!user.impersonatedBy} />}
 
       <header className="sticky top-0 z-20 sp-appbar" data-scrolled={scrolled ? "" : undefined}>
         <div className="relative h-16 flex items-center justify-between gap-3 px-3 sm:px-4 lg:px-0">

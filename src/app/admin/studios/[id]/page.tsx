@@ -72,6 +72,8 @@ export default function Studio360Page() {
   const [msgAt, setMsgAt] = useState("");
   const [busy, setBusy] = useState("");
   const [loginAs, setLoginAs] = useState(false);
+  /** A support visit either may change things (helping set up) or only looks. */
+  const [visitMode, setVisitMode] = useState<"edit" | "view">("edit");
   const [reason, setReason] = useState("");
   const [trialDays, setTrialDays] = useState("7");
   const [freeDays, setFreeDays] = useState("30");
@@ -106,7 +108,7 @@ export default function Studio360Page() {
     const tabWin = window.open("", "_blank");
     setBusy("login"); setMsg({}); setMsgAt("login");
     try {
-      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), "x-reason": reason.trim() } });
+      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), "Content-Type": "application/json", "x-reason": reason.trim() }, body: JSON.stringify({ mode: visitMode }) });
       const b = await r.json();
       if (!r.ok || !b.token) throw new Error(b.message || "Could not open the studio.");
       const appBase = isAdminHost() ? "https://app.stupanel.com" : window.location.origin;
@@ -175,12 +177,20 @@ export default function Studio360Page() {
               <span className="w-9 h-9 rounded-xl bg-indigo-600/20 text-indigo-300 flex items-center justify-center"><LogIn className="w-4 h-4" /></span>
               <div className="flex-1">
                 <p className="text-sm font-semibold text-white">Log in as {s.name}</p>
-                <p className="text-xs text-slate-400">Opens the studio app as its owner for 2 hours. Your name and reason are saved in the activity log.</p>
+                <p className="text-xs text-slate-400">Opens the studio app as its owner for up to 2 hours. The owner sees your name, this reason and every change you make, live, and can end the visit.</p>
               </div>
               <button aria-label="Close" onClick={() => setLoginAs(false)} className="text-slate-500 hover:text-slate-300"><X className="w-4 h-4" /></button>
             </div>
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} placeholder="Why? e.g. Ticket #T-1024 — invoice not printing"
               className="w-full rounded-lg bg-slate-800 border border-slate-700 p-3 text-sm text-white placeholder:text-slate-600 outline-none focus:border-indigo-500" />
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="What this visit may do">
+              {([["edit", "Can change things", "To set things up for them"], ["view", "Only look", "Nothing can be changed"]] as const).map(([id, label, sub]) => (
+                <button key={id} type="button" role="radio" aria-checked={visitMode === id} onClick={() => setVisitMode(id)}
+                  className={`text-left rounded-lg border p-2.5 ${visitMode === id ? "border-indigo-500 bg-indigo-600/15" : "border-slate-700 bg-slate-800 hover:border-slate-600"}`}>
+                  <span className="block text-[13px] font-semibold text-white">{label}</span><span className="block text-[11.5px] text-slate-400">{sub}</span>
+                </button>
+              ))}
+            </div>
             <Btn className="w-full h-10" loading={busy === "login"} disabled={reason.trim().length < 5} onClick={doLoginAs}><ExternalLink className="w-3.5 h-3.5" />Open studio</Btn>
           </div>
         </div>

@@ -52,7 +52,7 @@ export function FoldList<T>({ list, max, empty, set, noun, title, words, done, f
   return (
     <div>
       <div className="px-4 py-3 flex items-center gap-2 flex-wrap border-b border-[#F1EEF8]">
-        <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[120px]" aria-live="polite">{list.length} of {max} {plural ?? `${noun}s`}</p>
+        <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[120px]" aria-live="polite">{max >= 100 ? `${list.length} ${list.length === 1 ? noun : plural ?? `${noun}s`}` : `${list.length} of ${max} ${plural ?? `${noun}s`}`}</p>
         {extraAdd}
         <button type="button" onClick={add} disabled={list.length >= max}
           className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />{addLabel ?? `Add a ${noun}`}</button>

@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import type { GalleryDetail } from "@/lib/photos";
-import { MarkEditor, type MarkFields } from "@/app/(app)/face-search/[id]/gallery-settings";
+import { WatermarkEditor, type Mark as MarkFields } from "./watermark-editor";
+import { drivePhoto } from "@/lib/photos";
+import { useAuth } from "@/context/auth-context";
 
 type Row = { id?: string; name: string; min: string; max: string; allowExtra: boolean; total?: number; gone?: boolean };
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
@@ -23,6 +25,8 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
   const [allowDownload, setAllowDownload] = useState(!!g.allowDownload);
   /** The mark's look is saved as it is changed (like in AI Face Search). */
   const [mark, setMark] = useState<MarkFields>((g.markStyle ?? {}) as MarkFields);
+  const { companyName } = useAuth();
+  const sample = g.photos.find(p => p.id === g.coverPhotoId && p.d) ?? g.photos.find(p => p.t && p.d);
   async function saveMark(patch: Partial<MarkFields>) {
     setMark(m => ({ ...m, ...patch }));
     const r = await apiFetch(`${API}/photo-selection/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markStyle: patch }) }).catch(() => null);
@@ -164,8 +168,8 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
         <SwitchRow label="Watermark on photos" hint="Your logo or name on every photo the client sees. Photos open a little slower." on={watermark} onChange={setWatermark} />
       </FormGroup>
       {watermark && (
-        <div className="mt-1">
-          <MarkEditor s={mark} save={saveMark} />
+        <div className="sp-fade-in">
+          <WatermarkEditor mark={mark} studio={companyName} photo={sample?.d ? drivePhoto(sample.d, 1200) : ""} save={p => void saveMark(p)} />
         </div>
       )}
     </FormDrawer>

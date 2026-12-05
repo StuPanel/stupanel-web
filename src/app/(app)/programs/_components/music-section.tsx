@@ -408,7 +408,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
       <div className="flex flex-wrap gap-1.5 mt-3">
         {sent
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className={cn(chip, wantsChange ? "bg-[#7D5CEF] text-white" : "bg-white text-[#17151F]")}><LockOpen className="w-3.5 h-3.5" />Open again for the client</button>
-          : <button type="button" onClick={() => setStatus("submitted")} disabled={!!busy || !s.counts.total} className={cn(chip, "bg-white text-[#17151F] disabled:opacity-50")}><Lock className="w-3.5 h-3.5" />Lock now</button>}
+          : <button type="button" onClick={() => setStatus("submitted")} disabled={!!busy || !s.counts.total} title={s.counts.total ? "Stop changes and keep these songs" : "You can lock once the client has chosen a song"} className={cn(chip, "bg-white text-[#17151F] disabled:opacity-50")}><Lock className="w-3.5 h-3.5" />Lock now</button>}
         {s.counts.total > 0 && <button type="button" onClick={copyList} className={cn(chip, "bg-white text-[#17151F]")}><Copy className="w-3.5 h-3.5" />Copy list</button>}
         {client && !sent && <button type="button" onClick={() => setSharing(true)} className={cn(chip, "bg-[#E2F4EA] text-[#1F8A5B]")}><Link2 className="w-3.5 h-3.5" />Share with client</button>}
         <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className={cn(chip, "text-[#6B6680]")}>Turn off</button>

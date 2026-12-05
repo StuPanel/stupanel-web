@@ -24,7 +24,7 @@ const T = {
     yours: "Your choices", upTo: (n: number) => (n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Note for the editor (optional) — e.g. start from 1:20", own: "Add your own song", ownHint: "Open the song on YouTube → Share → Copy link → paste here",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
-    full: (n: number) => `You already chose ${n} songs for this part. Remove one to add another.`, dup: "This song is already in this part.",
+    full: (n: number) => `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next part", back: "Back", review: "Review & send",
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
@@ -114,6 +114,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   /** Which way the part slid in (swipe / next / back), for the slide animation. */
   const [dir, setDir] = useState<"l" | "r" | "">("");
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const dirty = useRef(false);
   const latest = useRef({ picks, note });
@@ -125,6 +126,10 @@ function MusicSheet({ api, music, brand, onClose }: {
   const part = parts[Math.min(step, parts.length - 1)];
   const list = picks[part.key] ?? [];
   const review = step >= parts.length;
+  /** This video already has as many songs as the studio allows. */
+  const full = !!music.perPart && (picks[part.key]?.length ?? 0) >= music.perPart;
+  // A message goes away by itself after a while.
+  useEffect(() => { if (!msg) return; const id = setTimeout(() => setMsg(""), 6000); return () => clearTimeout(id); }, [msg]);
   const goTo = (i: number) => {
     if (i === step || i < 0 || i > parts.length) return;
     setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setOpened([]); setFind("");
@@ -264,7 +269,8 @@ function MusicSheet({ api, music, brand, onClose }: {
         </button>
         {at >= 0
           ? <span className="w-10 h-10 rounded-full bg-[#E6F4EC] text-[#1F8A5B] flex items-center justify-center flex-shrink-0" aria-label={t.picked}><Check className="w-5 h-5" /></span>
-          : <button type="button" onClick={() => addSong(s, "studio")} aria-label={`${t.add}: ${s.title}`} className="w-10 h-10 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}><Plus className="w-5 h-5" /></button>}
+          : <button type="button" onClick={() => addSong(s, "studio")} aria-label={`${t.add}: ${s.title}`}
+              className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", full ? "bg-[#EEEBF4] text-[#8A8599]" : "text-white")} style={full ? undefined : { backgroundColor: brand }}><Plus className="w-5 h-5" /></button>}
       </li>
     );
   };
@@ -379,7 +385,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div ref={scroller} className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
           {!review && !locked && parts.length > 1 && step === 0 && !swiped && (
             <p className="mb-2 -mt-0.5 text-[12px] text-[#8A8599] flex items-center justify-center gap-1.5"><ArrowLeft className="w-3 h-3" aria-hidden />{t.swipe}<ArrowRight className="w-3 h-3" aria-hidden /></p>
           )}
@@ -427,7 +433,6 @@ function MusicSheet({ api, music, brand, onClose }: {
               {list.length === 0 ? <p className="rounded-2xl border border-dashed border-[#E4E0EC] bg-white/60 p-4 text-center text-[13px] text-[#6B6680]">{t.none}</p>
                 : <ol className="space-y-2">{list.map((s, i) => songRow(s, i))}</ol>}
 
-              {msg && <p role="alert" className="mt-2.5 rounded-xl bg-[#FEF5F7] border border-[#FDECEF] px-3 py-2 text-[13px] text-[#C2304F]">{msg}</p>}
 
               {!locked && (
                 <>
@@ -518,6 +523,19 @@ function MusicSheet({ api, music, brand, onClose }: {
           )}
         </div>
 
+        {/* Messages (like "you already chose 3") float just above the player and footer, so they are always seen. */}
+        {msg && (
+          <div role="alert" className="mx-3 sm:mx-4 mb-2 rounded-2xl bg-[#17151F] text-white px-3.5 py-3 flex items-start gap-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,.55)] sp-pop">
+            <span className="w-8 h-8 rounded-full bg-[#F2B84B] text-[#17151F] flex items-center justify-center flex-shrink-0 text-[15px] font-extrabold" aria-hidden>!</span>
+            <p className="flex-1 min-w-0 text-[13.5px] leading-snug pt-1">{msg}</p>
+            {full && (
+              <button type="button" onClick={() => { setMsg(""); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }}
+                className="h-8 px-3 rounded-full bg-white text-[#17151F] text-[12.5px] font-bold flex-shrink-0">{t.seePicks}</button>
+            )}
+            <button type="button" onClick={() => setMsg("")} aria-label={t.close} className="w-8 h-8 -mr-1 rounded-full hover:bg-white/10 flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
+          </div>
+        )}
+
         {/* The player: stays while the client moves between parts. */}
         <PlayerDock p={player} brand={brand}
           action={!locked && !review ? (
@@ -554,8 +572,9 @@ function MusicSheet({ api, music, brand, onClose }: {
                 list.some(x => x.youtubeId === player.song!.youtubeId)
                   ? <span className="h-11 px-5 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
                   : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
-                      className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[70%]" style={{ backgroundColor: brand }}>
-                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.pickFor(part.label)}</span>
+                      className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[75%]", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
+                      style={full ? undefined : { backgroundColor: brand }}>
+                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(music.perPart) : t.pickFor(part.label)}</span>
                     </button>
               ) : (
                 <button type="button" onClick={goNext}

@@ -16,6 +16,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { inputCls } from "@/components/ui/form-kit";
+import { PartGroups, PartTags } from "./music-parts";
 import { musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
 
@@ -30,6 +31,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
   /** The program's days (with the shared event each name means) and the kinds of video — for the parts builder. */
   const [days, setDays] = useState<{ name: string; event?: string }[]>([]);
   const [videoKinds, setVideoKinds] = useState<MusicTag[]>([]);
+  const [eventTags, setEventTags] = useState<MusicTag[]>([]);
+  const [newOnly, setNewOnly] = useState("");
   const [loading, setLoading] = useState(true);
   const [setup, setSetup] = useState(false);
   const [parts, setParts] = useState<MusicPart[]>([]);
@@ -52,7 +55,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
   /** Ideas for the parts builder from the server (older servers: none, then the plain video list is shown). */
   const [ideas, setIdeas] = useState<PartIdeas | null>(null);
   useEffect(() => {
-    apiFetch(`${API}/music/tags`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) { setVideoKinds(d.videos ?? []); setOwnTags(Array.isArray(d.own) ? d.own : []); } }).catch(() => {});
+    apiFetch(`${API}/music/tags`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) { setVideoKinds(d.videos ?? []); setEventTags(d.events ?? []); setOwnTags(Array.isArray(d.own) ? d.own : []); } }).catch(() => {});
   }, []);
 
   const client = (booking as unknown as { client?: Client }).client;
@@ -147,13 +150,6 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     await put({ suggestions: [...sel.suggestions, { youtubeId: s.youtubeId, title: s.title, ...(s.channel ? { channel: s.channel } : {}), parts: forPart ? [forPart] : [] }] }, "Suggestion added");
   }
 
-  /** From a part's "Suggest a song": choose that part, open the library and bring the box into view. */
-  function suggestFor(key: string) {
-    setForPart(key);
-    if (!showLib) void openLibrary();
-    requestAnimationFrame(() => { suggestBox.current?.scrollIntoView({ behavior: "smooth", block: "center" }); linkInput.current?.focus({ preventScroll: true }); });
-  }
-
   async function copyLink(url: string) {
     try { await navigator.clipboard.writeText(url); notify("YouTube link copied"); } catch { notify("Could not copy. Open the song and copy its link.", { error: true }); }
   }
@@ -180,6 +176,42 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     navigator.clipboard.writeText(musicAsText(program, sel.parts, sel.picks, sel.clientNote)).then(() => notify("Song list copied"), () => notify("Couldn't copy", { error: true }));
   }
 
+  const tagSource = { events: eventTags, videos: videoKinds, own: ownTags };
+  async function loadLib() {
+    if (library) return;
+    const r = await apiFetch(`${API}/music/songs`).catch(() => null);
+    setLibrary(r?.ok ? await r.json() : []);
+  }
+  /** Change one part and save at once. */
+  async function savePart(key: string, patch: Partial<MusicPart>, okText?: string) {
+    if (!sel) return;
+    await put({ parts: sel.parts.map(p => (p.key === key ? { ...p, ...patch, ...(patch.off === false ? { off: undefined } : {}) } : p)) }, okText);
+  }
+  /** A video part is hidden (the video list would bring it back); a music-only part is removed. */
+  async function hidePart(p: MusicPart) {
+    if (!sel) return;
+    const chosen = (sel.picks[p.key] ?? []).length;
+    if (!(await askConfirm({
+      title: p.vkey ? `Hide ${p.label} from the client?` : `Remove ${p.label}?`,
+      message: chosen ? `The client chose ${chosen} song${chosen === 1 ? "" : "s"} for it.${p.vkey ? " They are kept if you bring it back." : " They go too."}` : p.vkey ? "You can bring it back below." : "The client won't see it any more.",
+      confirmLabel: p.vkey ? "Hide" : "Remove", danger: true,
+    }))) return;
+    setBusy("part");
+    if (p.vkey) await savePart(p.key, { off: true }, `${p.label} hidden`);
+    else await put({ parts: sel.parts.filter(x => x.key !== p.key) }, `${p.label} removed`);
+    setBusy("");
+  }
+  async function addOnly() {
+    const label = newOnly.trim();
+    if (!sel || !label) return;
+    if (sel.parts.some(p => p.label.toLowerCase() === label.toLowerCase())) { notify(`${label} is already a part`, { error: true }); return; }
+    // Its first song folder is its own name ("Cake cutting" finds the songs tagged so).
+    const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+    setBusy("part");
+    const ok = await put({ parts: [...sel.parts, { key: `custom-${Date.now()}`, label, kind: "custom", tags: id ? [{ event: id }] : [] }] }, `${label} added`);
+    setBusy(""); if (ok) setNewOnly("");
+  }
+
   if (loading) return <div className="rounded-[16px] bg-[#F5F3FA] p-4"><div className="sp-skel h-4 w-40 rounded-full" /></div>;
 
   // ── Off ──
@@ -191,7 +223,11 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
           <p className="text-[14px] font-bold text-[#17151F]">Music</p>
           <p className="text-[12.5px] text-[#6B6680]">Let the client choose songs for {defaults.map(p => p.label).slice(0, 3).join(", ")}{defaults.length > 3 ? "…" : ""} in their portal.</p>
         </div>
-        <button type="button" onClick={openSetup} className="h-9 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold flex-shrink-0">Turn on</button>
+        <button type="button" disabled={busy === "setup"} onClick={async () => {
+          // The program has its own video list: each video is a part already — turn on straight away.
+          if (!defaults.some(p => p.vkey)) { openSetup(); return; }
+          setBusy("setup"); await put({ parts: defaults, perPart: 3 }, "Music is on — one part for each video"); setBusy("");
+        }} className="h-9 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold flex-shrink-0 disabled:opacity-60">Turn on</button>
       </div>
     );
   }
@@ -262,9 +298,14 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
         </div>
         )}
         {/* Parts made by hand (and older ones) */}
-        {(parts.some(p => !p.key.startsWith("p-")) || ownTags.length > 0) && (
+        {parts.some(p => p.vkey && !p.off) && (
+          <p className="text-[12.5px] text-[#4A4658] rounded-[12px] bg-white px-3 py-2">
+            <b className="text-[#17151F]">From the Editing tab:</b> {parts.filter(p => p.vkey && !p.off).map(p => p.label).join(", ")}. These come in by themselves — hide one from the music card.
+          </p>
+        )}
+        {(parts.some(p => !p.key.startsWith("p-") && !p.vkey) || ownTags.length > 0) && (
           <div className="flex flex-wrap gap-1.5">
-            {parts.filter(p => !p.key.startsWith("p-")).map(p => (
+            {parts.filter(p => !p.key.startsWith("p-") && !p.vkey).map(p => (
               <span key={p.key} className={cn(chip, "bg-white text-[#17151F] pr-1.5")}>
                 {p.label}
                 <button type="button" aria-label={`Remove ${p.label}`} onClick={() => setParts(parts.filter(x => x.key !== p.key))} className="w-5 h-5 rounded-full hover:bg-[#EEEBF4] flex items-center justify-center text-[#6B6680]"><X className="w-3 h-3" /></button>
@@ -338,19 +379,23 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
         <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className={cn(chip, "text-[#6B6680]")}>Turn off</button>
       </div>
 
-      {/* The client's songs */}
+      {/* One card per part: the client's songs, the song folders the client sees, and songs picked by hand. */}
       <div className="mt-3 space-y-2">
-        {s.parts.map(p => {
+        {s.parts.filter(p => !p.off).map(p => {
           const list = s.picks[p.key] ?? [];
           return (
-            <div key={p.key} className="rounded-[14px] bg-white p-3">
-              <p className="text-[13px] font-bold text-[#17151F] flex items-center justify-between gap-2"><span className="min-w-0 truncate">{p.label}</span>
-                <span className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{s.perPart ? `${list.length}/${s.perPart}` : list.length}</span>
-                  <button type="button" onClick={() => suggestFor(p.key)} className="h-8 px-3 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[12.5px] font-semibold inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Suggest a song</button>
+            <div key={p.key} className="rounded-[14px] bg-white p-3 space-y-2.5">
+              <p className="text-[13.5px] font-bold text-[#17151F] flex items-center justify-between gap-2"><span className="min-w-0 truncate">{p.label}
+                {p.by && <span className="ml-1.5 text-[11.5px] font-semibold text-[#6B6680]">added by {p.by}</span>}</span>
+                <span className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums" title="Songs the client chose">{s.perPart ? `${list.length}/${s.perPart}` : list.length} chosen</span>
+                  <button type="button" disabled={!!busy} onClick={() => hidePart(p)} aria-label={`${p.vkey ? "Hide" : "Remove"} ${p.label}`} title={p.vkey ? "Hide from the client" : "Remove this part"}
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
                 </span></p>
-              {list.length === 0 ? <p className="text-[12.5px] text-[#A29DB3] mt-1">{sent ? "No song chosen — your choice" : "Nothing yet"}</p> : (
-                <ol className="mt-2 space-y-2">
+              <PartTags tags={p.tags ?? []} source={tagSource} editable={!sent} onChange={tags => savePart(p.key, { tags })} />
+              <PartGroups groups={p.groups ?? []} library={library} loadLibrary={loadLib} onChange={groups => savePart(p.key, { groups })} />
+              {list.length > 0 && (
+                <ol className="pt-2 border-t border-[#F1EFF6] space-y-2">
                   {list.map((x, i) => (
                     <li key={x.youtubeId} className="flex items-center gap-2.5">
                       <span className="w-5 text-[12px] font-bold text-[#5B3FD0] tabular-nums">{i + 1}.</span>
@@ -358,7 +403,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                       <img src={x.thumb} alt="" className="w-14 h-9 rounded-[8px] object-cover flex-shrink-0 bg-[#EEEBF4]" loading="lazy" />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px] font-semibold text-[#17151F] truncate">{x.title}</span>
-                        <span className="block text-[12px] text-[#6B6680] truncate">{x.note ? `“${x.note}”` : x.from === "studio" ? "From your suggestions" : "Client's own link"}</span>
+                        <span className="block text-[12px] text-[#6B6680] truncate">{x.note ? `“${x.note}”` : x.from === "studio" ? "From your picks" : "Client's own link"}</span>
                       </span>
                       <button type="button" onClick={() => copyLink(x.url)} aria-label={`Copy the YouTube link of ${x.title}`} title="Copy YouTube link"
                         className="h-8 px-2.5 rounded-full bg-[#F5F3FA] text-[#17151F] text-[12.5px] font-semibold inline-flex items-center gap-1 hover:bg-[#EEEBF4] flex-shrink-0"><Copy className="w-3.5 h-3.5" /><span className="hidden sm:inline">Copy link</span></button>
@@ -367,16 +412,38 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                   ))}
                 </ol>
               )}
+              {list.length === 0 && sent && <p className="text-[12.5px] text-[#A29DB3]">No song chosen — your choice</p>}
             </div>
           );
         })}
+        {!sent && (
+          <div className="rounded-[14px] border border-dashed border-[#CFC8DD] p-3">
+            <p className="text-[13px] font-bold text-[#17151F]">Add a music-only part</p>
+            <p className="text-[12px] text-[#6B6680] mb-2">For a moment that needs its own song but isn&apos;t a video, e.g. Holud Entry, Cake cutting.</p>
+            <div className="flex gap-2">
+              <input value={newOnly} onChange={e => setNewOnly(e.target.value)} maxLength={60} placeholder="e.g. Holud Entry" aria-label="Music-only part name"
+                onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); addOnly(); } }}
+                className={cn(inputCls, "h-10 bg-white")} />
+              <button type="button" disabled={!newOnly.trim() || !!busy} onClick={addOnly} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold disabled:opacity-50 flex-shrink-0">Add</button>
+            </div>
+          </div>
+        )}
+        {s.parts.some(p => p.off) && (
+          <p className="text-[12.5px] text-[#6B6680] flex flex-wrap items-center gap-1.5">Hidden from the client:
+            {s.parts.filter(p => p.off).map(p => (
+              <button key={p.key} type="button" disabled={!!busy} onClick={() => savePart(p.key, { off: false }, `${p.label} is back`)}
+                className={cn(chip, "bg-white text-[#17151F]")}><Plus className="w-3 h-3" />{p.label}</button>
+            ))}
+          </p>
+        )}
         {s.clientNote && <p className="rounded-[14px] bg-white p-3 text-[13px] text-[#4A4658]"><b className="text-[#17151F]">Client&apos;s note:</b> {s.clientNote}</p>}
       </div>
 
-      {/* Suggestions: always open, so the studio sees it can suggest songs. */}
+      {/* Older suggestions (before hand-picked groups): shown while any are left. The client sees them as "Studio's picks". */}
+      {s.suggestions.length > 0 && (
       <div ref={suggestBox} className="mt-3 rounded-[16px] bg-white/70 p-3 scroll-mt-24">
         <p className="flex items-center justify-between text-[14px] font-bold text-[#17151F]">
-          <span className="inline-flex items-center gap-1.5"><Library className="w-4 h-4 text-[#9E3A8C]" />Suggest songs to the client</span>
+          <span className="inline-flex items-center gap-1.5"><Library className="w-4 h-4 text-[#9E3A8C]" />Your earlier suggestions</span>
           <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{s.suggestions.length} suggested</span>
         </p>
         <p className="text-[12px] text-[#6B6680] mt-0.5 mb-2">The client sees your suggestions first when they choose. Pick the part, then paste a YouTube link or take a song from your library. Library songs that fit a part are also shown by themselves.</p>
@@ -428,6 +495,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
           </ul>
         )}
       </div>
+      )}
 
       {sharing && client && (
         <SelectLinkModal title="Share music choosing" what="this program's music" client={client} link={shareLink}

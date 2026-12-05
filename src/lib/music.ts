@@ -1,6 +1,23 @@
 /** Music selection — shapes shared by the studio, the client portal and the editor. */
 /** A part of a program that needs music: a day and/or a kind of video ("Holud · Trailer"). */
-export type MusicPart = { key: string; label: string; kind: "day" | "video" | "custom"; event?: string; video?: string; /** Kind of wedding (sanatani, muslim): songs only for another kind are not suggested */ scope?: string };
+export type MusicPart = { key: string; label: string; kind: "day" | "video" | "custom"; event?: string; video?: string; /** Kind of wedding (sanatani, muslim): songs only for another kind are not suggested */ scope?: string;
+  /** Made from the program's video with this key (Editing tab). */ vkey?: string;
+  /** Song folders: an event and/or a kind of video, or the studio's own tag id ("cake_cutting"). */ tags?: PartTag[];
+  /** Songs picked by hand, shown to the client first. */ groups?: PartGroup[];
+  /** An editor's name when an editor added this music-only part. */ by?: string;
+  /** A video part the studio hid from the client. */ off?: boolean };
+export type PartTag = { event?: string; video?: string };
+export type PartSong = { youtubeId: string; title: string; channel?: string };
+export type PartGroup = { id: string; name: string; songs: PartSong[]; by?: string };
+/** What the client gets per part: hand-picked groups first, then a group per tag. */
+export type ClientGroup = { id: string; name: string; kind: "picked" | "tag"; by?: string; songs: (MusicSong & { src?: "picks" | "community" | "clients" })[] };
+export const ytThumb = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+/** A tag's id from a name the studio typed ("Cake cutting" → "cake_cutting"); empty when no Latin letters. */
+export const tagIdOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+/** A part tag's name: the event and the kind of video, or the studio's own tag in plain words. */
+export function partTagName(t: PartTag, cat: { events: MusicTag[]; videos: MusicTag[] }) {
+  return [t.event ? tagName(cat.events, t.event) : "", t.video ? tagName(cat.videos, t.video) : ""].filter(Boolean).join(" · ");
+}
 export type MusicSong = { youtubeId: string; title: string; channel?: string; thumb: string; url: string; /** Music only, no singing */ instrumental?: boolean };
 export type MusicPick = MusicSong & { note?: string; from: "studio" | "client" };
 export type MusicSuggestion = MusicSong & { parts: string[] };
@@ -167,6 +184,8 @@ export type ClientMusic = Omit<MusicSelection, "suggestions"> & {
   bookingId: string; program: string; eventDate: string | null;
   /** `src`: where a suggestion comes from when it is not the studio's own — StuPanel picks, other studios, other clients. */
   ideas: Record<string, (MusicSong & { pick: boolean; src?: "picks" | "community" | "clients" })[]>;
+  /** Per part: hand-picked groups, then one per tag (servers from 5-DEC-2026). */
+  groups?: Record<string, ClientGroup[]>;
 };
 
 export const embedUrl = (id: string) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;

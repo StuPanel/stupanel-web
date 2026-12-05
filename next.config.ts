@@ -4,7 +4,7 @@ const CSP = [
   "default-src 'self'",
   // Next.js requires unsafe-inline + unsafe-eval for client-side hydration
   // connect.facebook.net / googletagmanager.com: a studio website's own Facebook Pixel and Google Analytics.
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com https://connect.facebook.net https://www.googletagmanager.com https://www.google-analytics.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://accounts.google.com https://apis.google.com https://connect.facebook.net https://www.googletagmanager.com https://www.google-analytics.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https://api.stupanel.com https://media.stupanel.com https://*.supabase.co https://*.r2.cloudflarestorage.com https://lh3.googleusercontent.com https://drive.google.com https://ssl.gstatic.com https://i.ytimg.com https://www.facebook.com https://*.google-analytics.com https://www.googletagmanager.com",

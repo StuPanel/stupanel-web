@@ -25,3 +25,30 @@ export function titleOf(key: string, title?: string | null) {
 }
 /** "Holud Trailer.mp4" → "Holud Trailer" */
 export const nameFromFile = (n: string) => cleanSlot(n.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_]+/g, " "));
+
+/**
+ * The program's video list (Faisal 5-DEC-2026), same rules as stupanel-api bookings/program-videos.ts:
+ * a day and a name ("Holud" + "Trailer" → "Holud Trailer"); the kind comes from the name when editors know it.
+ */
+/** `own`: the studio wrote it on the list; otherwise an older plan item (programs planned before the list). */
+export type ProgramVideo = { key: string; day: string; name: string; label: string; own?: boolean };
+const KIND_WORDS: [RegExp, string][] = [
+  [/\b(full[\s-]*(film|video|movie)|documentary|traditional)\b|ফুল/i, "full_video"],
+  [/\bhighlights?\b|হাইলাইট/i, "highlight_video"],
+  [/\bteaser\b|টিজার/i, "teaser"],
+  [/\breels?\b|রিল/i, "reel"],
+  [/\bphotos?\b|ছবি/i, "photo_delivery"],
+  [/\balbum\b|অ্যালবাম/i, "album"],
+];
+export function videoLabel(day: string, name: string) {
+  const d = cleanSlot(day), n = cleanSlot(name);
+  if (!d) return n;
+  if (!n) return d;
+  return n.toLowerCase().startsWith(d.toLowerCase()) ? n : cleanSlot(`${d} ${n}`);
+}
+export function videoKey(day: string, name: string) {
+  const kind = KIND_WORDS.find(([re]) => re.test(name))?.[1] ?? "other";
+  return makeKey(kind, videoLabel(day, name));
+}
+/** Names the studio picks from most often. */
+export const QUICK_VIDEOS = ["Full film", "Trailer", "Teaser", "Highlight", "Reel", "Outdoor", "Photos", "Album"];

@@ -12,7 +12,8 @@ import { fmtDate } from "./constants";
 import type { Booking, ShiftAssignment } from "./types";
 import { Group, Tile } from "@/components/ui/apple";
 import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
-import { cleanSlot, keyOf, makeKey, slotOf, titleOf, typeOf } from "@/lib/work-items";
+import { cleanSlot, keyOf, makeKey, slotOf, titleOf, typeOf, type ProgramVideo } from "@/lib/work-items";
+import { ProgramVideos, VideoTicks } from "./program-videos";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
   const [r2FileCount, setR2FileCount] = useState<number | null>(null);
@@ -488,6 +489,11 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
   const [draft, setDraft] = useState<{ userId: string; role: "photo_editor" | "video_editor"; editingDeadline?: string; deliveryDeadline?: string; studioNote?: string; deliverables?: string[] }[]>([]);
   const [completing, setCompleting] = useState<string | null>(null);
   const [work, setWork] = useState<{ kind: "add" | "link"; a: EditorAssignment } | null>(null);
+  // The program's own list of videos (Faisal 5-DEC): written once, ticked per editor, used by Music.
+  const [videos, setVideos] = useState<ProgramVideo[]>([]);
+  useEffect(() => {
+    apiFetch(`${API}/bookings/${booking.id}/videos`).then(r => r.ok ? r.json() : []).then(d => setVideos(Array.isArray(d) ? d : [])).catch(() => {});
+  }, [booking.id]);
 
   function reload(silent = false) {
     if (!silent) setLoading(true);
@@ -520,15 +526,27 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
       const exists = prev.find(e => e.userId === userId && e.role === role);
       return exists ? prev.filter(e => !(e.userId === userId && e.role === role))
         : [...prev, { userId, role, editingDeadline: "", deliveryDeadline: "", studioNote: "",
-          // One per day when the program has several days (Faisal 25-NOV), else one for all.
-          deliverables: (role === "video_editor" ? ["teaser", "highlight_video"] : ["photo_delivery"])
-            .flatMap(t => (programDays.length > 1 && PER_DAY.includes(t) ? programDays.map(d => makeKey(t, d)) : [t])) }];
+          // Video editors tick their videos from the program's list; photo editors start with the photos.
+          deliverables: role === "video_editor" ? []
+            : ["photo_delivery"].flatMap(t => (programDays.length > 1 && PER_DAY.includes(t) ? programDays.map(d => makeKey(t, d)) : [t])) }];
     });
   }
 
   function updateDraftField(userId: string, role: string, field: string, value: string) {
     setDraft(prev => prev.map(e => (e.userId === userId && e.role === role) ? { ...e, [field]: value } : e));
   }
+
+  const nameOf = (userId: string) => {
+    const m = teamMembers.find(x => x.id === userId);
+    return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : "";
+  };
+  const lower = (k: string) => k.toLowerCase();
+  /** Who has a video now: the saved editors, or the draft while assigning. */
+  const whoHas = (key: string, except?: string) => [...new Set(
+    (editing ? draft.map(e => ({ id: e.userId, keys: e.deliverables ?? [] }))
+      : assignments.map(a => ({ id: a.userId, keys: a.progress?.plan ?? [] })))
+      .filter(x => x.id !== except && x.keys.some(k => lower(k) === lower(key)))
+      .map(x => nameOf(x.id) || "An editor"))];
 
   async function save() {
     setSaving(true);
@@ -552,6 +570,11 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
           <p className="text-[12.5px] text-[#6B6680] truncate">{loading ? "…" : assignments.length ? `${assignments.length} assigned` : "Nobody assigned yet"}</p>
         </div>
         <button type="button" onClick={() => setEditing(!editing)} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">{editing ? "Cancel" : "Assign"}</button>
+      </div>
+
+      <div className="px-3 pb-3">
+        <ProgramVideos bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
+          onSaved={list => { setVideos(list); reload(true); }} />
       </div>
 
       {editing ? (
@@ -594,9 +617,14 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                         </div>
                       </div>
                       <div>
-                        <p className="text-xs text-[#8A8599] mb-1">What to deliver <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
-                        <PlanPicker kinds={PLAN_TYPES[e.role]} days={programDays} value={e.deliverables ?? []}
-                          onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
+                        <p className="text-xs text-[#8A8599] mb-1">{e.role === "video_editor" ? "Videos this editor makes" : "What to deliver"} <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
+                        {e.role === "video_editor" || videos.length > 0 ? (
+                          <VideoTicks videos={videos} value={e.deliverables ?? []} whoElse={k => whoHas(k, m.id)}
+                            onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
+                        ) : (
+                          <PlanPicker kinds={PLAN_TYPES[e.role]} days={programDays} value={e.deliverables ?? []}
+                            onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
+                        )}
                       </div>
                       <div>
                         <p className="text-xs text-[#8A8599] mb-0.5">Studio Note</p>

@@ -7,7 +7,7 @@
  * when one player starts, every other one on the page pauses.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, ExternalLink, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { ExternalLink, Loader2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MusicSong } from "@/lib/music";
 
@@ -187,10 +187,12 @@ export function Bars({ color, still }: { color: string; still?: boolean }) {
   );
 }
 
-/** The player at the bottom of the sheet. `picked`: the song is already among the client's choices for this part. */
-export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels }: {
-  p: PlayerApi; brand: string; partName: string; picked: boolean; canPick: boolean; onPick: () => void;
-  labels: { pick: (part: string) => string; picked: string; close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string; cantPlay: string; youtube: string };
+/** The player at the bottom of the sheet: picture, bar to drag, back / play / forward. */
+export function PlayerDock({ p, brand, action, labels }: {
+  p: PlayerApi; brand: string;
+  /** A button at the end of the controls (the client's page puts "Next part" here). */
+  action?: React.ReactNode;
+  labels: { close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string; cantPlay: string; youtube: string };
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const { host, ...q } = p;
@@ -241,21 +243,14 @@ export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels
 
       <div className="flex items-center gap-1">
         <button type="button" aria-label={labels.prev} disabled={!q.hasPrev} onClick={q.prev} className={iconBtn}><SkipBack className="w-5 h-5" fill="currentColor" /></button>
-        <button type="button" aria-label={labels.back10} onClick={() => q.seek(q.time - 10)} className={cn(iconBtn, "hidden min-[360px]:flex")}><RotateCcw className="w-[18px] h-[18px]" /></button>
+        <button type="button" aria-label={labels.back10} onClick={() => q.seek(q.time - 10)} className={cn(iconBtn, action ? "hidden min-[430px]:flex" : "hidden min-[360px]:flex")}><RotateCcw className="w-[18px] h-[18px]" /></button>
         <button type="button" aria-label={q.state === "playing" ? labels.pause : labels.play} onClick={q.toggle}
           className="w-12 h-12 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}>
           {q.state === "playing" ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
         </button>
-        <button type="button" aria-label={labels.fwd10} onClick={() => q.seek(q.time + 10)} className={cn(iconBtn, "hidden min-[360px]:flex")}><RotateCw className="w-[18px] h-[18px]" /></button>
+        <button type="button" aria-label={labels.fwd10} onClick={() => q.seek(q.time + 10)} className={cn(iconBtn, action ? "hidden min-[430px]:flex" : "hidden min-[360px]:flex")}><RotateCw className="w-[18px] h-[18px]" /></button>
         <button type="button" aria-label={labels.next} disabled={!q.hasNext} onClick={q.next} className={iconBtn}><SkipForward className="w-5 h-5" fill="currentColor" /></button>
-        {canPick && (
-          <button type="button" onClick={onPick} disabled={picked}
-            className={cn("ml-auto h-11 px-4 rounded-full text-[13.5px] font-bold inline-flex items-center gap-1.5 min-w-0", picked ? "bg-[#E6F4EC] text-[#1F8A5B]" : "text-white")}
-            style={picked ? undefined : { backgroundColor: brand }}>
-            {picked ? <Check className="w-4 h-4 flex-shrink-0" /> : <Plus className="w-4 h-4 flex-shrink-0" />}
-            <span className="truncate">{picked ? labels.picked : labels.pick(partName)}</span>
-          </button>
-        )}
+        {action && <div className="ml-auto min-w-0">{action}</div>}
       </div>
     </div>
   );

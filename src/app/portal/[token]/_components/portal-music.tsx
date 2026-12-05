@@ -8,9 +8,12 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, Loader2, Lock, Mic2, Music2, Pause, Piano, Play, Plus, Send, Star, X,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronDown, Loader2, Lock, Mic2, Music2, Pause, Piano, Play, Plus, Send, Star, X,
 } from "lucide-react";
 import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-player";
+
+/** Songs a folder shows before "See all". */
+const FIRST = 3;
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
 import { EMPTY_CATALOG, searchSongs, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong } from "@/lib/music";
@@ -26,7 +29,7 @@ const T = {
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
     locked: "Your songs are with the studio", lockedSub: "Need a change? Ask the studio to open it again.", ask: "Ask to change", why: "What do you want to change? (optional)", askSend: "Send request", asked: "Request sent — the studio will open it for you.",
-    pickFor: (p: string) => `Pick for ${p}`, picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
+    pickFor: (p: string) => `Pick for ${p}`, seeAll: (n: number) => `See all ${n}`, less: "Show less", picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
     play: "Play", pause: "Pause", prev: "Previous song", nextSong: "Next song", back10: "Back 10 seconds", fwd10: "Forward 10 seconds", seek: "Song position",
     failed: "It may not be allowed to play outside YouTube. Open it there to listen.", cantPlay: "Can't play here", tapHint: "Tap a song to listen", playingNow: "Playing now", forYou: "Picked for you",
     first: "1st choice", order: (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} choice`, up: "Move up", down: "Move down", remove: "Remove", close: "Close", youtube: "Open on YouTube", songs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
@@ -91,7 +94,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [step, setStep] = useState(0); // parts.length = review
   const player = usePlayer();
   /** The song group open in this part (hand-picked first). */
-  const [gid, setGid] = useState("");
+  const [opened, setOpened] = useState<string[]>([]);
   const [link, setLink] = useState("");
   /** Search inside the suggestions of the part that is open. */
   const [find, setFind] = useState("");
@@ -113,6 +116,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   const part = parts[Math.min(step, parts.length - 1)];
   const list = picks[part.key] ?? [];
   const review = step >= parts.length;
+  const goNext = () => { setStep(s => s + 1); setMsg(""); setOpened([]); setFind(""); };
   // The review list needs the room: the player closes there.
   useEffect(() => { if (review) player.stop(); }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = useMemo(() => parts.reduce((n, p) => n + (picks[p.key]?.length ?? 0), 0), [parts, picks]);
@@ -192,19 +196,50 @@ function MusicSheet({ api, music, brand, onClose }: {
   // Song groups for this part: hand-picked ones first, then one per song folder. Older servers send one list.
   const groups: ClientGroup[] = music.groups?.[part.key]
     ?? ((music.ideas[part.key] ?? []).length ? [{ id: "ideas", name: t.ideas, kind: "tag" as const, songs: music.ideas[part.key] }] : []);
-  const group = groups.find(g => g.id === gid) ?? groups[0];
   const everySong: ClientGroup["songs"] = [];
   for (const g of groups) for (const x of g.songs) if (!everySong.some(y => y.youtubeId === x.youtubeId)) everySong.push(x);
-  const ideas = find.trim() ? searchSongs(everySong, find, EMPTY_CATALOG).map(h => h.song) : group?.songs ?? [];
   // The sound filter only shows when these songs have both kinds.
-  const instCount = ideas.filter(s => s.instrumental).length;
-  const hasSound = instCount > 0 && instCount < ideas.length;
-  const shownIdeas = hasSound && sound ? ideas.filter(s => (sound === "inst") === !!s.instrumental) : ideas;
+  const instCount = everySong.filter(s => s.instrumental).length;
+  const hasSound = instCount > 0 && instCount < everySong.length;
+  const keep = (l: ClientGroup["songs"]) => (hasSound && sound ? l.filter(s => (sound === "inst") === !!s.instrumental) : l);
+  const sections = groups;
+  const searched = find.trim() ? keep(searchSongs(everySong, find, EMPTY_CATALOG).map(h => h.song)) : [];
   const isPlaying = (id: string) => player.isOn(id) && (player.state === "playing" || player.state === "loading");
   const pickedAt = (id: string) => list.findIndex(x => x.youtubeId === id);
+  const groupOf = (id: string) => groups.find(g => g.songs.some(x => x.youtubeId === id));
   // Where each song comes from, so the client can tell the studio's own songs from the rest.
   const fromOf = (s: ClientGroup["songs"][number]) => (s.src === "picks" ? t.srcPicks : s.src === "community" ? t.srcCommunity : s.src === "clients" ? t.srcClients
-    : group?.kind === "picked" && !find.trim() ? s.channel ?? "" : [t.fromStudio, s.channel].filter(Boolean).join(" · "));
+    : groupOf(s.youtubeId)?.kind === "picked" ? s.channel ?? "" : [t.fromStudio, s.channel].filter(Boolean).join(" · "));
+  // One suggested song: tap it to play (tap again to pause); + adds it.
+  const ideaRow = (s: ClientGroup["songs"][number], queue: ClientGroup["songs"], place: string) => {
+    const on = player.isOn(s.youtubeId) && player.place === place, at = pickedAt(s.youtubeId);
+    return (
+      <li key={s.youtubeId} className={cn("rounded-2xl border p-2 flex items-center gap-2.5 transition-colors bg-white", !on && "border-[#F1EFF6]")}
+        style={on ? { borderColor: brand, boxShadow: `0 0 0 1px ${brand}` } : undefined}>
+        <button type="button" onClick={() => player.play(s, queue, place)} aria-label={`${isPlaying(s.youtubeId) ? t.pause : t.play}: ${s.title}`} aria-current={on ? "true" : undefined}
+          className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+          <span className="relative w-[72px] h-[46px] rounded-[10px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={s.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
+            <span className={cn("absolute inset-0 flex items-center justify-center", on ? "bg-black/55" : "bg-black/20")}>
+              {on ? <Bars color="#fff" still={!isPlaying(s.youtubeId) || player.state === "loading"} /> : <span className="w-6 h-6 rounded-full bg-white/95 flex items-center justify-center"><Play className="w-3 h-3 text-[#17151F] ml-0.5" fill="currentColor" /></span>}
+            </span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="text-[13.5px] font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]" style={{ color: on ? brand : "#17151F" }}>{s.title}</span>
+            <span className="block text-xs text-[#6B6680] truncate">
+              {at >= 0 ? <span className="font-semibold text-[#1F8A5B]">✓ {t.yourPick(at + 1)} · </span> : null}
+              {on ? <span className="font-semibold" style={{ color: brand }}>{player.broken ? t.cantPlay : player.state === "loading" ? "…" : `${t.playingNow} · ${clock(player.time)}`}</span>
+                : <>{s.instrumental && <span className="inline-flex items-center gap-0.5 mr-1 font-semibold text-[#0F5A4C]"><Piano className="w-3 h-3" aria-hidden />{t.inst} ·</span>}{fromOf(s)}</>}
+            </span>
+          </span>
+        </button>
+        {at >= 0
+          ? <span className="w-10 h-10 rounded-full bg-[#E6F4EC] text-[#1F8A5B] flex items-center justify-center flex-shrink-0" aria-label={t.picked}><Check className="w-5 h-5" /></span>
+          : <button type="button" onClick={() => addSong(s, "studio")} aria-label={`${t.add}: ${s.title}`} className="w-10 h-10 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}><Plus className="w-5 h-5" /></button>}
+      </li>
+    );
+  };
 
   // a plain function (not a component) so typing a note never loses focus
   const songRow = (s: MusicPick, i: number) => (
@@ -252,7 +287,7 @@ function MusicSheet({ api, music, brand, onClose }: {
             {parts.map((p, i) => {
               const n = picks[p.key]?.length ?? 0, on = i === step;
               return (
-                <button key={p.key} role="tab" aria-selected={on} type="button" onClick={() => { setStep(i); setMsg(""); setGid(""); setFind(""); }}
+                <button key={p.key} role="tab" aria-selected={on} type="button" onClick={() => { setStep(i); setMsg(""); setOpened([]); setFind(""); }}
                   className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0", on ? "text-white" : "bg-white text-[#4A4658]")}
                   style={on ? { backgroundColor: brand } : undefined}>
                   {n > 0 && <Check className="w-3.5 h-3.5" />}{p.label}<span className="opacity-70 tabular-nums">{music.perPart ? `${n}/${music.perPart}` : n}</span>
@@ -319,6 +354,76 @@ function MusicSheet({ api, music, brand, onClose }: {
 
               {!locked && (
                 <>
+                  {groups.length > 0 && (
+                    <section className="mt-5" aria-label={t.ideas}>
+                      <div className="flex items-baseline justify-between gap-2 mb-2.5">
+                        <h3 className="text-[15px] font-bold text-[#17151F]">{t.ideas}</h3>
+                        <span className="text-[12px] text-[#6B6680]">{t.tapHint}</span>
+                      </div>
+                      {everySong.length > 6 && (
+                        <input value={find} onChange={e => setFind(e.target.value)} type="search" placeholder={t.findIdea} aria-label={t.findIdea}
+                          className="w-full h-11 px-4 mb-2.5 rounded-full bg-white border border-[#F1EFF6] text-[14px] outline-none focus:border-[#B5B0C4] [&::-webkit-search-cancel-button]:hidden" />
+                      )}
+                      {hasSound && (
+                        <div role="group" aria-label={t.soundLabel} className="flex gap-1.5 mb-2.5 overflow-x-auto [scrollbar-width:none]">
+                          {([["", t.all, everySong.length], ["sung", t.sung, everySong.length - instCount], ["inst", t.inst, instCount]] as const).map(([id, label, n]) => {
+                            const on = sound === id;
+                            return (
+                              <button key={id || "all"} type="button" aria-pressed={on} onClick={() => setSound(id)}
+                                className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 border transition-colors",
+                                  on ? "text-white border-transparent" : "bg-white border-[#F1EFF6] text-[#4A4658]")}
+                                style={on ? { backgroundColor: brand } : undefined}>
+                                {id === "inst" ? <Piano className="w-3.5 h-3.5" aria-hidden /> : id === "sung" ? <Mic2 className="w-3.5 h-3.5" aria-hidden /> : null}
+                                {label}<span className={cn("tabular-nums", on ? "opacity-80" : "text-[#8A8599]")}>{n}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {find.trim() ? (
+                        searched.length ? <ul className="space-y-1.5">{searched.map(s => ideaRow(s, searched, "search"))}</ul>
+                          : <p className="text-[13px] text-[#6B6680] px-1 py-2">{t.noIdea}</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {/* One section per folder: hand-picked first, each showing a few songs until "See all". */}
+                          {sections.map(g => {
+                            const all = keep(g.songs);
+                            if (!all.length) return null;
+                            const open = opened.includes(g.id);
+                            const shown = open ? all : all.slice(0, FIRST);
+                            const picked = g.kind === "picked";
+                            return (
+                              <div key={g.id} className={cn("rounded-[20px] border p-2.5", picked ? "bg-[#FFFBF1] border-[#F3E3BC]" : "bg-white/70 border-[#ECEAF1]")}>
+                                <div className="flex items-center gap-2.5 px-1 pt-0.5 pb-2">
+                                  <span className={cn("w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0", picked ? "bg-[#FFF1D0] text-[#9A6400]" : "text-white")} style={picked ? undefined : { backgroundColor: brand }}>
+                                    {picked ? <Star className="w-4 h-4" fill="currentColor" aria-hidden /> : <Music2 className="w-4 h-4" aria-hidden />}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-[14.5px] font-bold text-[#17151F] truncate">{g.name}</p>
+                                    <p className="text-[12px] text-[#6B6680]">{picked ? `${t.forYou}${g.by ? ` · ${g.by}` : ""}` : t.songs(all.length)}</p>
+                                  </div>
+                                  {all.length > FIRST && (
+                                    <button type="button" aria-expanded={open} onClick={() => setOpened(o => (open ? o.filter(x => x !== g.id) : [...o, g.id]))}
+                                      className="h-9 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1 flex-shrink-0 bg-white border border-[#ECEAF1]" style={{ color: brand }}>
+                                      {open ? t.less : t.seeAll(all.length)}<ChevronDown className={cn("w-3.5 h-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+                                    </button>
+                                  )}
+                                </div>
+                                <ul className="space-y-1.5">{shown.map(s => ideaRow(s, shown, g.id))}</ul>
+                                {open && all.length > FIRST && (
+                                  <button type="button" onClick={() => setOpened(o => o.filter(x => x !== g.id))} className="mt-2 w-full h-10 rounded-full text-[13px] font-semibold" style={{ color: brand }}>
+                                    {t.less}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+
                   <div className="mt-4 rounded-2xl bg-white border border-[#F1EFF6] p-3.5">
                     <p className="text-sm font-bold text-[#17151F]">{t.own}</p>
                     <p className="text-xs text-[#6B6680] mb-2">{t.ownHint}</p>
@@ -330,89 +435,6 @@ function MusicSheet({ api, music, brand, onClose }: {
                       </button>
                     </div>
                   </div>
-
-                  {groups.length > 0 && (
-                    <div className="mt-4">
-                      <div className="flex items-baseline justify-between gap-2 mb-2">
-                        <h3 className="text-sm font-bold text-[#17151F]">{t.ideas}</h3>
-                        <span className="text-[12px] text-[#6B6680]">{t.tapHint}</span>
-                      </div>
-                      {everySong.length > 6 && (
-                        <input value={find} onChange={e => setFind(e.target.value)} type="search" placeholder={t.findIdea} aria-label={t.findIdea}
-                          className="w-full h-11 px-4 mb-2 rounded-full bg-white border border-[#F1EFF6] text-[14px] outline-none focus:border-[#B5B0C4] [&::-webkit-search-cancel-button]:hidden" />
-                      )}
-                      {/* One chip per group: hand-picked first (★), then each song folder. */}
-                      {!find.trim() && groups.length > 1 && (
-                        <div role="tablist" aria-label={t.ideas} className="flex gap-1.5 mb-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1">
-                          {groups.map(g => {
-                            const on = g.id === group?.id;
-                            return (
-                              <button key={g.id} type="button" role="tab" aria-selected={on} onClick={() => { setGid(g.id); setSound(""); }}
-                                className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 border whitespace-nowrap",
-                                  on ? "text-white border-transparent" : g.kind === "picked" ? "bg-[#FFF6E0] border-[#F3E3BC] text-[#7A4A00]" : "bg-white border-[#F1EFF6] text-[#4A4658]")}
-                                style={on ? { backgroundColor: brand } : undefined}>
-                                {g.kind === "picked" && <Star className="w-3.5 h-3.5" fill="currentColor" aria-hidden />}{g.name}
-                                <span className={cn("tabular-nums", on ? "opacity-80" : "opacity-60")}>{g.songs.length}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {!find.trim() && group?.kind === "picked" && (
-                        <p className="text-[12.5px] text-[#7A4A00] mb-2 inline-flex items-center gap-1"><Star className="w-3 h-3" fill="currentColor" aria-hidden />{t.forYou}{group.by ? ` · ${group.by}` : ""}</p>
-                      )}
-                      {hasSound && (
-                        <div role="group" aria-label={t.soundLabel} className="flex gap-1.5 mb-2 overflow-x-auto [scrollbar-width:none]">
-                          {([["", t.all, ideas.length], ["sung", t.sung, ideas.length - instCount], ["inst", t.inst, instCount]] as const).map(([id, label, n]) => {
-                            const on = sound === id;
-                            return (
-                              <button key={id || "all"} type="button" aria-pressed={on} onClick={() => setSound(id)}
-                                className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 border transition-colors",
-                                  on ? "text-white border-transparent" : "bg-white border-[#F1EFF6] text-[#4A4658] hover:border-[#DCD3F7]")}
-                                style={on ? { backgroundColor: brand } : undefined}>
-                                {id === "inst" ? <Piano className="w-3.5 h-3.5" aria-hidden /> : id === "sung" ? <Mic2 className="w-3.5 h-3.5" aria-hidden /> : null}
-                                {label}<span className={cn("tabular-nums", on ? "opacity-80" : "text-[#8A8599]")}>{n}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {find && shownIdeas.length === 0 && <p className="text-[13px] text-[#6B6680] px-1 py-2">{t.noIdea}</p>}
-                      {!find && sound && shownIdeas.length === 0 && <p className="text-[13px] text-[#6B6680] px-1 py-2">{t.noSound}</p>}
-                      <ul className="space-y-1.5">
-                        {shownIdeas.map(s => {
-                          const on = player.isOn(s.youtubeId), at = pickedAt(s.youtubeId);
-                          return (
-                            <li key={s.youtubeId} className={cn("rounded-2xl border p-2 flex items-center gap-2.5 transition-colors", on ? "bg-white" : "bg-white border-[#F1EFF6]")}
-                              style={on ? { borderColor: brand, boxShadow: `0 0 0 1px ${brand}` } : undefined}>
-                              {/* The whole song is one big tap target: it plays at once (tap again to pause). */}
-                              <button type="button" onClick={() => player.play(s, shownIdeas)} aria-label={`${isPlaying(s.youtubeId) ? t.pause : t.play}: ${s.title}`} aria-current={on ? "true" : undefined}
-                                className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-                                <span className="relative w-[72px] h-[46px] rounded-[10px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={s.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
-                                  <span className={cn("absolute inset-0 flex items-center justify-center", on ? "bg-black/55" : "bg-black/20")}>
-                                    {on ? <Bars color="#fff" still={!isPlaying(s.youtubeId) || player.state === "loading"} /> : <span className="w-6 h-6 rounded-full bg-white/95 flex items-center justify-center"><Play className="w-3 h-3 text-[#17151F] ml-0.5" fill="currentColor" /></span>}
-                                  </span>
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                  <span className="text-[13.5px] font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]" style={{ color: on ? brand : "#17151F" }}>{s.title}</span>
-                                  <span className="block text-xs text-[#6B6680] truncate">
-                                    {at >= 0 ? <span className="font-semibold text-[#1F8A5B]">✓ {t.yourPick(at + 1)} · </span> : null}
-                                    {on ? <span className="font-semibold" style={{ color: brand }}>{player.state === "loading" ? "…" : `${t.playingNow} · ${clock(player.time)}`}</span>
-                                      : <>{s.instrumental && <span className="inline-flex items-center gap-0.5 mr-1 font-semibold text-[#0F5A4C]"><Piano className="w-3 h-3" aria-hidden />{t.inst} ·</span>}{fromOf(s)}</>}
-                                  </span>
-                                </span>
-                              </button>
-                              {at >= 0
-                                ? <span className="w-10 h-10 rounded-full bg-[#E6F4EC] text-[#1F8A5B] flex items-center justify-center flex-shrink-0" aria-label={t.picked}><Check className="w-5 h-5" /></span>
-                                : <button type="button" onClick={() => addSong(s, "studio")} aria-label={`${t.add}: ${s.title}`} className="w-10 h-10 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}><Plus className="w-5 h-5" /></button>}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
                 </>
               )}
             </>
@@ -420,10 +442,14 @@ function MusicSheet({ api, music, brand, onClose }: {
         </div>
 
         {/* The player: stays while the client moves between parts. */}
-        <PlayerDock p={player} brand={brand} partName={part.label} canPick={!locked && !review}
-          picked={!!player.song && list.some(x => x.youtubeId === player.song!.youtubeId)}
-          onPick={() => { if (player.song) addSong(player.song, "studio"); }}
-          labels={{ pick: t.pickFor, picked: t.picked, close: t.close, play: t.play, pause: t.pause, prev: t.prev, next: t.nextSong, back10: t.back10, fwd10: t.fwd10, seek: t.seek, failed: t.failed, cantPlay: t.cantPlay, youtube: t.youtube }} />
+        <PlayerDock p={player} brand={brand}
+          action={!locked && !review ? (
+            <button type="button" onClick={goNext}
+              className="h-11 px-4 rounded-full bg-white border text-[13.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap" style={{ borderColor: brand, color: brand }}>
+              {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-4 h-4" />
+            </button>
+          ) : undefined}
+          labels={{ close: t.close, play: t.play, pause: t.pause, prev: t.prev, next: t.nextSong, back10: t.back10, fwd10: t.fwd10, seek: t.seek, failed: t.failed, cantPlay: t.cantPlay, youtube: t.youtube }} />
 
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 bg-white/85 backdrop-blur border-t border-[#F1EFF6] flex items-center gap-2">
@@ -446,10 +472,20 @@ function MusicSheet({ api, music, brand, onClose }: {
                 {save === "saved" && <><Check className="w-3.5 h-3.5 text-[#1F8A5B]" />{t.saved}</>}
                 {save === "error" && t.notSaved}
               </span>
-              <button type="button" onClick={() => { setStep(s => s + 1); setMsg(""); setGid(""); setFind(""); }}
-                className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: brand }}>
-                {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-4 h-4" />
-              </button>
+              {/* With a song on, the big button picks it (Next part moves up beside the player). */}
+              {player.song ? (
+                list.some(x => x.youtubeId === player.song!.youtubeId)
+                  ? <span className="h-11 px-5 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
+                  : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
+                      className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[70%]" style={{ backgroundColor: brand }}>
+                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.pickFor(part.label)}</span>
+                    </button>
+              ) : (
+                <button type="button" onClick={goNext}
+                  className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: brand }}>
+                  {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-4 h-4" />
+                </button>
+              )}
             </>
           )}
         </div>

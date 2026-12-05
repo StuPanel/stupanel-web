@@ -44,12 +44,32 @@ export function WatermarkEditor({ mark, studio, photo, save }: {
     setAt(p);
     if (now) save({ watermarkX: p.x, watermarkY: p.y }); else later({ watermarkX: p.x, watermarkY: p.y });
   };
-  /** The pointer is where the middle of the mark goes (the same 0–100 the server uses). */
+  /** Where on the mark it was picked up, so it moves with the pointer without jumping (Faisal 5-DEC-2026). */
+  const grab = useRef({ dx: 0, dy: 0 });
+  /** Only the mark itself (and a little around it) can be picked up; a press elsewhere on the photo does nothing. */
+  function start(e: React.PointerEvent) {
+    const m = markEl.current?.getBoundingClientRect();
+    if (!m) return;
+    const pad = 14;
+    if (e.clientX < m.left - pad || e.clientX > m.right + pad || e.clientY < m.top - pad || e.clientY > m.bottom + pad) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    grab.current = { dx: e.clientX - (m.left + m.width / 2), dy: e.clientY - (m.top + m.height / 2) };
+    setDrag(true);
+  }
+  /** The mark's middle follows the pointer (minus where it was picked up); the same 0–100 the server uses. */
   function follow(e: React.PointerEvent) {
     const b = box.current?.getBoundingClientRect(), m = markEl.current?.getBoundingClientRect();
     if (!b || !m) return;
     const free = { w: Math.max(1, b.width - m.width), h: Math.max(1, b.height - m.height) };
-    moveTo(((e.clientX - b.left - m.width / 2) / free.w) * 100, ((e.clientY - b.top - m.height / 2) / free.h) * 100);
+    const cx = e.clientX - grab.current.dx, cy = e.clientY - grab.current.dy;
+    moveTo(((cx - b.left - m.width / 2) / free.w) * 100, ((cy - b.top - m.height / 2) / free.h) * 100);
+  }
+  const [hover, setHover] = useState(false);
+  function over(e: React.PointerEvent) {
+    if (drag) return follow(e);
+    const m = markEl.current?.getBoundingClientRect();
+    setHover(!!m && e.clientX >= m.left - 14 && e.clientX <= m.right + 14 && e.clientY >= m.top - 14 && e.clientY <= m.bottom + 14);
   }
   const text = (mark.watermarkText ?? "").trim() || studio || "Your studio";
 
@@ -77,23 +97,23 @@ export function WatermarkEditor({ mark, studio, photo, save }: {
       <div className="bg-white rounded-[20px] overflow-hidden shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
         {/* Preview on one of your photos */}
         <div ref={box} tabIndex={0} role="application" aria-label={`Preview. The watermark is ${at.x}% across and ${at.y}% down. Drag it, or use the arrow keys.`}
-          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); follow(e); }}
-          onPointerMove={e => { if (drag) follow(e); }}
+          onPointerDown={start} onPointerMove={over} onPointerLeave={() => setHover(false)}
           onPointerUp={() => setDrag(false)} onPointerCancel={() => setDrag(false)}
+          onDragStart={e => e.preventDefault()}
           onKeyDown={e => { const k = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key]; if (k) { e.preventDefault(); const n = e.shiftKey ? 10 : 2; moveTo(at.x + k[0] * n, at.y + k[1] * n); } }}
-          className={cn("relative w-full aspect-[3/2] bg-[#1E1C26] overflow-hidden select-none touch-none focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#7D5CEF]/50", drag ? "cursor-grabbing" : "cursor-grab")}
+          className={cn("relative w-full aspect-[3/2] bg-[#1E1C26] overflow-hidden select-none touch-none focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[#7D5CEF]/50", drag ? "cursor-grabbing" : hover ? "cursor-grab" : "cursor-default")}
           style={{ containerType: "inline-size" }}>
           {photo
             // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={photo} alt="" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover" />
+            ? <img src={photo} alt="" referrerPolicy="no-referrer" draggable={false} className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none" />
             : <div className="absolute inset-0 bg-gradient-to-br from-[#2B3A36] via-[#55706A] to-[#C9D6D1]" />}
           {kind === "logo" && mark.watermarkLogo
             // eslint-disable-next-line @next/next/no-img-element
-            ? <img ref={markEl as React.RefObject<HTMLImageElement>} src={mark.watermarkLogo} alt="" draggable={false} className={cn("pointer-events-none object-contain", !drag && "transition-[left,top,transform,width,opacity] duration-200")} style={{ ...place, width: `${size}cqw`, maxHeight: "40cqw", outline: drag ? "1.5px dashed rgba(255,255,255,.85)" : undefined, outlineOffset: 4 }} />
-            : <span ref={markEl as React.RefObject<HTMLSpanElement>} className={cn("pointer-events-none font-bold text-white whitespace-nowrap leading-none", !drag && "transition-[left,top,transform,font-size,opacity] duration-200")} style={{ ...place, fontSize: `${(size * 0.1267).toFixed(2)}cqw`, textShadow: "0 0 .3cqw rgba(0,0,0,.6)", outline: drag ? "1.5px dashed rgba(255,255,255,.85)" : undefined, outlineOffset: 4 }}>{text}</span>}
+            ? <img ref={markEl as React.RefObject<HTMLImageElement>} src={mark.watermarkLogo} alt="" draggable={false} className={cn("pointer-events-none object-contain", !drag && "transition-[left,top,transform,width,opacity] duration-200")} style={{ ...place, width: `${size}cqw`, maxHeight: "40cqw", outline: drag || hover ? "1.5px dashed rgba(255,255,255,.85)" : undefined, outlineOffset: 4 }} />
+            : <span ref={markEl as React.RefObject<HTMLSpanElement>} className={cn("pointer-events-none font-bold text-white whitespace-nowrap leading-none", !drag && "transition-[left,top,transform,font-size,opacity] duration-200")} style={{ ...place, fontSize: `${(size * 0.1267).toFixed(2)}cqw`, textShadow: "0 0 .3cqw rgba(0,0,0,.6)", outline: drag || hover ? "1.5px dashed rgba(255,255,255,.85)" : undefined, outlineOffset: 4 }}>{text}</span>}
           {/* A light grid while dragging, to line it up */}
           {drag && <span aria-hidden className="absolute inset-0 pointer-events-none" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.28) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.28) 1px, transparent 1px)", backgroundSize: "33.333% 33.333%" }} />}
-          <span className="absolute left-3 bottom-3 h-6 px-2.5 rounded-full bg-black/45 backdrop-blur text-white text-[11px] font-semibold inline-flex items-center pointer-events-none">{drag ? "Moving…" : "Drag to move"}</span>
+          <span className="absolute left-3 bottom-3 h-6 px-2.5 rounded-full bg-black/45 backdrop-blur text-white text-[11px] font-semibold inline-flex items-center pointer-events-none">{drag ? "Moving…" : "Drag the mark to move it"}</span>
         </div>
 
         <div className="divide-y divide-[#EEEBF4]">

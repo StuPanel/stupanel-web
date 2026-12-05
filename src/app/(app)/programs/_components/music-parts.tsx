@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 /**
  * One music part's song folders and hand-picked groups (Faisal 5-DEC-2026).
@@ -471,11 +472,7 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
   };
   return (
     <div className="space-y-2">
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#9893A8]" />
-        <input value={q} onChange={e => setQ(e.target.value)} type="search" placeholder="Search your library" aria-label="Search your library"
-          className="w-full h-9 pl-8 pr-3 rounded-[10px] bg-white text-[13px] border border-[#F3E3BC] outline-none focus:border-[#0B7F60] [&::-webkit-search-cancel-button]:hidden" />
-      </div>
+      <SearchInline value={q} onChange={e => setQ(e.target.value)} type="search" placeholder="Search your library" aria-label="Search your library" />
       {query ? (found.length ? <div className="rounded-[10px] bg-white border border-[#ECE6D4] px-1.5 pb-1.5">{list(found.slice(0, 60), "search")}</div>
         : <p className="text-[12.5px] text-[#6B6680] px-1">No song with that name. Paste its YouTube link above.</p>) : (
         <div className="max-h-[420px] overflow-y-auto space-y-2.5 pr-0.5">

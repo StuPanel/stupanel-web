@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 /**
  * Music for one program (studio side).
@@ -496,7 +497,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
         <button type="button" onClick={openLibrary} className="mt-2 text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5"><Library className="w-3.5 h-3.5" />{showLib ? "Hide my library" : "Pick from my library"}</button>
         {showLib && (
           <>
-          {(library?.length ?? 0) > 6 && <input value={libQ} onChange={e => setLibQ(e.target.value)} placeholder="Search your library" aria-label="Search your library" className={cn(inputCls, "h-10 bg-white mt-2")} />}
+          {(library?.length ?? 0) > 6 && <SearchInline boxClassName="h-10 mt-2" value={libQ} onChange={e => setLibQ(e.target.value)} placeholder="Search your library" aria-label="Search your library" />}
           <ul className="mt-2 max-h-72 overflow-y-auto rounded-[14px] bg-white divide-y divide-[#EEEBF4]">
             {library === null && <li className="p-3 text-[13px] text-[#6B6680]">Loading…</li>}
             {library?.length === 0 && <li className="p-3 text-[13px] text-[#6B6680]">Your library is empty. Add songs in <a href="/music" className="font-semibold text-[#5B3FD0]">Music Library</a>.</li>}

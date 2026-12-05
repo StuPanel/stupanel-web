@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 /**
  * A new studio's first minutes (Faisal 2-DEC-2026): country (a must, suggested from where StuPanel
@@ -226,11 +227,9 @@ export default function OnboardingPage() {
                   <MapPin className="w-4 h-4 text-[#5B3FD0] flex-shrink-0" />You are opening StuPanel from {COUNTRY_BY_CODE.get(suggested)!.name}, so it is chosen for you.
                 </p>
               )}
-              <label className="sp-rise relative block" style={{ animationDelay: "110ms" }}>
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A8599]" />
-                <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search a country" aria-label="Search countries"
-                  className="w-full h-12 pl-10 pr-4 rounded-[13px] border border-[#E2DEEA] bg-white text-[15.5px] outline-none focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/15 transition" />
-              </label>
+              <div className="sp-rise" style={{ animationDelay: "110ms" }}>
+                <SearchInline boxClassName="h-12" value={q} onChange={e => setQ(e.target.value)} placeholder="Search a country" aria-label="Search countries" />
+              </div>
               <div role="radiogroup" aria-label="Country" className="sp-rise space-y-1.5 max-h-[260px] lg:max-h-[300px] overflow-y-auto p-0.5 -m-0.5" style={{ animationDelay: "160ms" }}>
                 {list.length === 0 && <p className="text-sm text-[#6B6680] px-1 py-3">No country matches “{q}”.</p>}
                 {list.map(c => {

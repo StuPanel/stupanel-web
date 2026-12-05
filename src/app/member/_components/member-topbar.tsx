@@ -12,7 +12,7 @@ import { Bell, Camera, CheckCheck, Loader2, Search, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/notifications";
-import { Tile } from "@/components/ui/apple";
+import { Tile, SearchGlyph } from "@/components/ui/apple";
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 
@@ -69,15 +69,18 @@ export function MemberSearch({ variant }: { variant: "bar" | "icon" }) {
   const typed = q.trim().length > 0;
   const field = (
     <div ref={box} className="relative w-full">
-      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#8A8599] pointer-events-none" aria-hidden />
-      <input ref={input} type="search" role="combobox" aria-label="Search your programs" aria-expanded={open && typed} aria-controls="member-search-list" aria-autocomplete="list"
-        value={q} placeholder="Search your programs…" onFocus={() => { load(); setOpen(true); }} onKeyDown={onKey}
-        onChange={e => { setQ(e.target.value); setAt(0); setOpen(true); }}
-        className="w-full h-11 pl-11 pr-10 rounded-full bg-white border border-[#E4E0EC] text-[15px] text-[#17151F] placeholder:text-[#8A8599] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/35 [&::-webkit-search-cancel-button]:hidden" />
-      {(typed || phone) && (
-        <button type="button" onClick={() => { if (typed) { setQ(""); input.current?.focus(); } else close(); }} aria-label={typed ? "Clear" : "Close search"}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6]"><X className="w-4 h-4" /></button>
-      )}
+      <div role="search" className="sp-sx sp-sx-plain h-11">
+        <SearchGlyph />
+        <span className="sp-sx-line" aria-hidden="true" />
+        <input ref={input} type="search" role="combobox" aria-label="Search your programs" aria-expanded={open && typed} aria-controls="member-search-list" aria-autocomplete="list"
+          value={q} placeholder="Search your programs…" onFocus={() => { load(); setOpen(true); }} onKeyDown={onKey}
+          onChange={e => { setQ(e.target.value); setAt(0); setOpen(true); }} />
+        {(typed || phone) && (
+          <button type="button" onClick={() => { if (typed) { setQ(""); input.current?.focus(); } else close(); }} aria-label={typed ? "Clear" : "Close search"} className="sp-sx-x">
+            <X className="w-3 h-3" strokeWidth={2.8} />
+          </button>
+        )}
+      </div>
       {open && typed && (
         <div id="member-search-list" role="listbox" aria-label="Programs" className="absolute left-0 right-0 top-full mt-2 z-50 rounded-[20px] bg-white p-1.5 shadow-[0_24px_60px_-18px_rgba(22,18,40,.35),0_0_0_1px_rgba(22,18,40,.05)] sp-pane-in">
           {!all && !failed && <p className="px-3 py-4 text-[13.5px] text-[#6B6680] inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Looking…</p>}

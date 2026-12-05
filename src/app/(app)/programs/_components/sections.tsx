@@ -12,7 +12,7 @@ import { fmtDate } from "./constants";
 import type { Booking, ShiftAssignment } from "./types";
 import { Group, Tile } from "@/components/ui/apple";
 import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
-import { cleanSlot, keyOf, makeKey, slotOf, titleOf, typeOf, type ProgramVideo } from "@/lib/work-items";
+import { keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
 import { ProgramVideos, VideoTicks } from "./program-videos";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
@@ -183,101 +183,11 @@ type Submission = {
   /** Copy of an approved version into the client's delivery folder. */
   copy?: { status: "copying" | "done" | "failed" | "skipped"; done?: number; total?: number; error?: string; at: string } | null;
 };
-const DELIVERABLE: Record<string, string> = {
-  highlight_video: "Highlight video", full_video: "Full video", teaser: "Teaser", reel: "Reel",
-  photo_delivery: "Photos", album: "Album", other: "Other",
-};
-
-/** Kinds that are usually made once per day (a film for Holud, one for the Wedding…). */
-const PER_DAY = ["highlight_video", "full_video", "teaser", "photo_delivery"];
-
 /**
  * What an editor must deliver: kinds, and for each kind either one for the whole program or one per day.
  * The studio can also type its own ("Holud same-day edit"). Each becomes its own row for the editor,
  * sent and reviewed on its own.
  */
-function PlanPicker({ kinds, days, value, onChange }: { kinds: string[]; days: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  const isOwn = (k: string) => !!slotOf(k) && !days.includes(slotOf(k));
-  const own = value.filter(isOwn);
-  const of = (t: string) => value.filter(k => typeOf(k) === t && !isOwn(k));
-  // Day / kind choices never touch the studio's own items.
-  const set = (t: string, list: string[]) => onChange([...value.filter(k => typeOf(k) !== t || isOwn(k)), ...list]);
-  const [ownKind, setOwnKind] = useState(kinds[0]);
-  const [ownName, setOwnName] = useState("");
-  const addOwn = () => {
-    const name = cleanSlot(ownName);
-    if (!name) return;
-    const k = makeKey(ownKind, name);
-    if (!value.includes(k)) onChange([...value, k]);
-    setOwnName("");
-  };
-  const pill = (on: boolean) => `text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${on ? "bg-[#17151F] text-white border-[#17151F]" : "border-[#E6E2EE] text-[#4A4658] hover:border-[#CFC8DD]"}`;
-  const dayPill = (on: boolean) => `text-[11.5px] min-h-[30px] px-2.5 rounded-full border font-semibold transition-colors ${on ? "bg-[#EEE8FD] text-[#4A2FB8] border-[#CBBEF7]" : "bg-white text-[#6B6680] border-[#E6E2EE] hover:border-[#CFC8DD]"}`;
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
-        {kinds.map(t => {
-          const on = of(t).length > 0;
-          return (
-            <button key={t} type="button" className={pill(on)}
-              onClick={() => set(t, on ? [] : days.length > 1 && PER_DAY.includes(t) ? days.map(d => makeKey(t, d)) : [t])}>
-              {on && "✓ "}{DELIVERABLE[t] ?? t}{on && of(t).some(k => slotOf(k)) ? ` · ${of(t).length}` : ""}
-            </button>
-          );
-        })}
-      </div>
-      {days.length > 0 && kinds.filter(t => of(t).length > 0 && t !== "other").map(t => {
-        const mine = of(t);
-        const whole = mine.includes(t);
-        return (
-          <div key={t} className="rounded-xl bg-[#F7F5FB] px-2.5 py-2">
-            <p className="text-[11.5px] font-semibold text-[#4A4658] mb-1.5">{DELIVERABLE[t] ?? t}: one for each day you tick, or one for all</p>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${DELIVERABLE[t] ?? t} days`}>
-              <button type="button" aria-pressed={whole} className={dayPill(whole)} onClick={() => set(t, [t])}>One for all</button>
-              {days.map(d => {
-                const k = makeKey(t, d);
-                const on = mine.includes(k);
-                return (
-                  <button key={d} type="button" aria-pressed={on} className={dayPill(on)}
-                    onClick={() => {
-                      const next = on ? mine.filter(x => x !== k) : [...mine.filter(x => x !== t), k];
-                      set(t, next.length ? next : [t]);
-                    }}>{on && "✓ "}{d}</button>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-      <div className="rounded-xl border border-dashed border-[#D9D3E6] px-2.5 py-2 space-y-2">
-        <p className="text-[11.5px] font-semibold text-[#4A4658]">Add your own — each one is its own video for the editor</p>
-        {own.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {own.map(k => (
-              <span key={k} className="inline-flex items-center gap-1 min-h-[30px] pl-2.5 pr-1 rounded-full bg-[#EEE8FD] text-[#4A2FB8] text-[11.5px] font-semibold">
-                {titleOf(k)}
-                <button type="button" aria-label={`Remove ${titleOf(k)}`} onClick={() => onChange(value.filter(x => x !== k))}
-                  className="w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-white/70">×</button>
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="flex gap-1.5 flex-wrap">
-          <select aria-label="Kind" value={ownKind} onChange={e => setOwnKind(e.target.value)}
-            className="h-9 px-2 rounded-[10px] bg-[#F5F3FA] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]">
-            {kinds.map(t => <option key={t} value={t}>{DELIVERABLE[t] ?? t}</option>)}
-          </select>
-          <input value={ownName} maxLength={80} onChange={e => setOwnName(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); addOwn(); } }}
-            placeholder="e.g. Holud same-day edit" aria-label="Name of the video"
-            className="flex-1 min-w-[150px] h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
-          <button type="button" onClick={addOwn} disabled={!ownName.trim()}
-            className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[12.5px] font-semibold disabled:opacity-40">Add</button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** What an editor sent, newest first — open the files, approve, or ask for changes. */
 function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: string; a: EditorAssignment; onChanged: () => void; onDelivered?: () => void }) {
@@ -527,8 +437,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
       return exists ? prev.filter(e => !(e.userId === userId && e.role === role))
         : [...prev, { userId, role, editingDeadline: "", deliveryDeadline: "", studioNote: "",
           // Video editors tick their videos from the program's list; photo editors start with the photos.
-          deliverables: role === "video_editor" ? []
-            : ["photo_delivery"].flatMap(t => (programDays.length > 1 && PER_DAY.includes(t) ? programDays.map(d => makeKey(t, d)) : [t])) }];
+          // Both kinds tick their work from the program's list.
+          deliverables: [] }];
     });
   }
 
@@ -573,8 +483,12 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
       </div>
 
       <div className="px-3 pb-3">
-        <ProgramVideos bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
-          onSaved={list => { setVideos(list); reload(true); }} />
+        <div className="space-y-2.5">
+          <ProgramVideos bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
+            onSaved={list => { setVideos(list); reload(true); }} />
+          <ProgramVideos mode="photo" bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
+            onSaved={list => { setVideos(list); reload(true); }} />
+        </div>
       </div>
 
       {editing ? (
@@ -617,14 +531,9 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                         </div>
                       </div>
                       <div>
-                        <p className="text-xs text-[#8A8599] mb-1">{e.role === "video_editor" ? "Videos this editor makes" : "What to deliver"} <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
-                        {e.role === "video_editor" ? (
-                          <VideoTicks videos={videos} value={e.deliverables ?? []} whoElse={k => whoHas(k, m.id)}
-                            onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
-                        ) : (
-                          <PlanPicker kinds={PLAN_TYPES[e.role]} days={programDays} value={e.deliverables ?? []}
-                            onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
-                        )}
+                        <p className="text-xs text-[#8A8599] mb-1">{e.role === "video_editor" ? "Videos this editor makes" : "Photo work this editor does"} <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
+                        <VideoTicks videos={videos} photo={e.role === "photo_editor"} value={e.deliverables ?? []} whoElse={k => whoHas(k, m.id)}
+                          onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
                       </div>
                       <div>
                         <p className="text-xs text-[#8A8599] mb-0.5">Studio Note</p>

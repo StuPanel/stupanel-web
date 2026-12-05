@@ -9,7 +9,7 @@ import { BookOpen, Camera, ChevronDown, Clapperboard, Film, Loader2, Plus, Smart
 import { Tile } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { QUICK_VIDEOS, typeOf, videoKey, videoLabel, type ProgramVideo } from "@/lib/work-items";
+import { QUICK_PHOTOS, QUICK_VIDEOS, isPhotoKey, typeOf, videoKey, videoLabel, type ProgramVideo } from "@/lib/work-items";
 
 const OPEN_KEY = "sp-program-videos-open";
 /** How each kind of video looks in the list. */
@@ -25,8 +25,10 @@ const KIND: Record<string, { name: string; icon: React.ElementType; bg: string; 
 
 export const WHOLE = "";
 
-export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
+export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, mode = "video" }: {
   bookingId: string;
+  /** "photo": the program's photo work (Photos, Album…) for photo editors; same list underneath. */
+  mode?: "video" | "photo";
   /** The program's days by name ("Holud", "Wedding"). */
   days: string[];
   videos: ProgramVideo[];
@@ -34,23 +36,27 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
   whoHas: (key: string) => string[];
   onSaved: (list: ProgramVideo[]) => void;
 }) {
+  const photo = mode === "photo";
+  // One list holds both; each card shows its own kind.
+  const videos = all.filter(v => isPhotoKey(v.key) === photo);
+  const openKey = photo ? `${OPEN_KEY}-photos` : OPEN_KEY;
   const [day, setDay] = useState(days[0] ?? WHOLE);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   // Open while there is something to do (no list yet, or a video without an editor); the viewer's own choice wins.
   const [chosen, setChosen] = useState<boolean | null>(() => {
-    try { const v = localStorage.getItem(OPEN_KEY); return v ? v === "1" : null; } catch { return null; }
+    try { const v = localStorage.getItem(photo ? `${OPEN_KEY}-photos` : OPEN_KEY); return v ? v === "1" : null; } catch { return null; }
   });
   const open = chosen ?? (!videos.length || videos.some(v => !whoHas(v.key).length));
 
-  async function save(next: { day: string; name: string }[], ok?: string) {
+  async function save(next: { day: string; name: string; key?: string; as?: "photo" }[], ok?: string) {
     setBusy(true);
     try {
       const r = await apiFetch(`${API}/bookings/${bookingId}/videos`, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videos: next }),
       });
       const d = await r.json().catch(() => null);
-      if (!r.ok || !Array.isArray(d)) { notify(d?.message || "Couldn't save the videos", { error: true }); return false; }
+      if (!r.ok || !Array.isArray(d)) { notify(d?.message || `Couldn't save the ${photo ? "photo work" : "videos"}`, { error: true }); return false; }
       onSaved(d);
       // Music makes its parts from this list: tell it to look again.
       window.dispatchEvent(new CustomEvent("sp-program-videos", { detail: bookingId }));
@@ -59,14 +65,15 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
     } finally { setBusy(false); }
   }
   // Only the studio's own list is sent back; older plan items stay where they are.
-  const own = videos.filter(v => v.own).map(v => ({ day: v.day, name: v.name }));
+  // Both cards' items go back together, each with its key so photo work stays photo work.
+  const own = all.filter(v => v.own).map(v => ({ day: v.day, name: v.name, key: v.key }));
 
   async function add(n = name) {
     const clean = n.trim();
     if (!clean) return;
-    const key = videoKey(day, clean).toLowerCase();
-    if (videos.some(v => v.key.toLowerCase() === key)) { notify(`${videoLabel(day, clean)} is already on the list`, { error: true }); return; }
-    if (await save([...own, { day, name: clean }], `${videoLabel(day, clean)} added`)) setName("");
+    const key = videoKey(day, clean, photo ? "photo" : undefined).toLowerCase();
+    if (all.some(v => v.key.toLowerCase() === key)) { notify(`${videoLabel(day, clean)} is already on the list`, { error: true }); return; }
+    if (await save([...own, { day, name: clean, ...(photo ? { as: "photo" as const } : {}) }], `${videoLabel(day, clean)} added`)) setName("");
   }
 
   async function remove(v: ProgramVideo) {
@@ -74,25 +81,25 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
     if (who.length) {
       const yes = await askConfirm({
         title: `Remove ${v.label}?`,
-        message: `${who.join(", ")} ${who.length > 1 ? "have" : "has"} this video. It is taken off them too, unless they already sent work for it.`,
+        message: `${who.join(", ")} ${who.length > 1 ? "have" : "has"} it. It is taken off them too, unless they already sent work for it.`,
         confirmLabel: "Remove", danger: true,
       });
       if (!yes) return;
     }
-    await save(own.filter(x => !(x.day === v.day && x.name === v.name)), `${v.label} removed`);
+    await save(own.filter(x => x.key !== v.key), `${v.label} removed`);
   }
 
   const groups = [...days, WHOLE].map(d => ({ day: d, list: videos.filter(v => (v.day || WHOLE) === d) })).filter(g => g.list.length);
   const free = videos.filter(v => !whoHas(v.key).length).length;
 
-  const toggleOpen = () => { const n = !open; setChosen(n); try { localStorage.setItem(OPEN_KEY, n ? "1" : "0"); } catch { /* private mode */ } };
+  const toggleOpen = () => { const n = !open; setChosen(n); try { localStorage.setItem(openKey, n ? "1" : "0"); } catch { /* private mode */ } };
 
   return (
     <div className="rounded-2xl border border-[#DCE9E4] bg-white overflow-hidden">
       <button type="button" aria-expanded={open} onClick={toggleOpen} className="w-full flex items-center gap-3 p-3 text-left hover:bg-[#F7FBF9]">
-        <Tile icon={Clapperboard} color="teal" size={36} />
+        <Tile icon={photo ? Camera : Clapperboard} color={photo ? "violet" : "teal"} size={36} />
         <div className="flex-1 min-w-0">
-          <p className="text-[14px] font-bold text-[#17151F]">Videos in this program</p>
+          <p className="text-[14px] font-bold text-[#17151F]">{photo ? "Photos in this program" : "Videos in this program"}</p>
           {videos.length > 0 ? (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#4A6762]">
               <span className={`h-6 px-2 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 ${free ? "bg-[#FFF1DC] text-[#8A5200]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>
@@ -101,7 +108,7 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
               </span>
               {groups.map(g => <span key={g.day || "whole"} className="whitespace-nowrap"><b className="text-[#17151F] font-semibold">{g.day || "Whole program"}</b> {g.list.length}</span>)}
             </p>
-          ) : <p className="text-[12.5px] text-[#6B6680]">Write the program&apos;s videos. Editors tick theirs, and Music uses the same list.</p>}
+          ) : <p className="text-[12.5px] text-[#6B6680]">{photo ? "Write the photo work (Holud photos, Wedding album…). Photo editors tick theirs." : "Write the program\u2019s videos. Editors tick theirs, and Music uses the same list."}</p>}
         </div>
         <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
@@ -147,7 +154,7 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
         ))}
 
         <div className="rounded-xl border border-dashed border-[#D9D3E6] p-2.5 space-y-2">
-          <p className="text-[12.5px] font-semibold text-[#33303F]">Add a video</p>
+          <p className="text-[12.5px] font-semibold text-[#33303F]">{photo ? "Add photo work" : "Add a video"}</p>
           <div className="flex gap-1.5 flex-wrap">
             <select aria-label="Day" value={day} onChange={e => setDay(e.target.value)}
               className="h-10 px-2.5 rounded-[12px] bg-[#F5F3FA] text-[13.5px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]">
@@ -156,7 +163,7 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
             </select>
             <input value={name} maxLength={60} onChange={e => setName(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }}
-              placeholder={`Video name, e.g. ${day ? `${day} ` : ""}Outdoor`} aria-label="Video name"
+              placeholder={photo ? `e.g. ${day ? `${day} ` : ""}Couple portraits` : `Video name, e.g. ${day ? `${day} ` : ""}Outdoor`} aria-label={photo ? "Photo work name" : "Video name"}
               className="flex-1 min-w-[160px] h-10 px-3 rounded-[12px] bg-[#F5F3FA] text-[13.5px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]" />
             <button type="button" onClick={() => add()} disabled={!name.trim() || busy}
               className="h-10 px-4 rounded-full bg-[#0B7F60] hover:bg-[#0A7259] text-white text-[13px] font-bold inline-flex items-center gap-1.5 disabled:opacity-40">
@@ -165,7 +172,7 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
           </div>
           <div className="flex gap-1.5 flex-wrap items-center">
             <span className="text-[11.5px] font-semibold text-[#8A8599]">Quick add:</span>
-            {QUICK_VIDEOS.map(q => (
+            {(photo ? QUICK_PHOTOS : QUICK_VIDEOS).map(q => (
               <button key={q} type="button" disabled={busy} onClick={() => add(q)}
                 className="min-h-[32px] px-3 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[12.5px] font-semibold text-[#33303F] disabled:opacity-40">{q}</button>
             ))}
@@ -178,12 +185,15 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
 }
 
 /** Tick which videos one editor makes. */
-export function VideoTicks({ videos, value, onChange, whoElse }: {
+export function VideoTicks({ videos: all, value, onChange, whoElse, photo = false }: {
   videos: ProgramVideo[]; value: string[]; onChange: (v: string[]) => void; whoElse: (key: string) => string[];
+  /** A photo editor: tick photo work (Photos, Album…) instead of videos. */
+  photo?: boolean;
 }) {
-  if (!videos.length) return <p className="text-[12.5px] text-[#9A5B00] bg-[#FFF3E0] rounded-xl px-3 py-2">Add the program&apos;s videos above first, then tick the ones this editor makes.</p>;
+  const videos = all.filter(v => isPhotoKey(v.key) === photo);
+  if (!videos.length) return <p className="text-[12.5px] text-[#9A5B00] bg-[#FFF3E0] rounded-xl px-3 py-2">{photo ? "Add the photo work in \u201cPhotos in this program\u201d above first, then tick what this editor does." : "Add the program\u2019s videos above first, then tick the ones this editor makes."}</p>;
   return (
-    <div className="space-y-1.5" role="group" aria-label="Videos this editor makes">
+    <div className="space-y-1.5" role="group" aria-label={photo ? "Photo work this editor does" : "Videos this editor makes"}>
       {videos.map(v => {
         const on = value.includes(v.key);
         const others = whoElse(v.key);

@@ -8,7 +8,7 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronDown, Loader2, Lock, Mic2, Music2, Pause, Piano, Play, Plus, Send, Star, X,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronDown, Loader2, Pencil, Lock, Mic2, Music2, Pause, Piano, Play, Plus, Send, Star, X,
 } from "lucide-react";
 import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-player";
 
@@ -29,7 +29,9 @@ const T = {
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
     locked: "Your songs are with the studio", lockedSub: "Need a change? Ask the studio to open it again.", ask: "Ask to change", why: "What do you want to change? (optional)", askSend: "Send request", asked: "Request sent — the studio will open it for you.",
-    pickFor: (p: string) => `Pick for ${p}`, seeAll: (n: number) => `See all ${n}`, less: "Show less", picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
+    pickFor: (p: string) => `Pick for ${p}`, progress: (a: number, b: number) => `${a} of ${b} videos have songs`, studioChooses: "The studio will choose", nSongs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
+    noteLabel: "Anything else about the music?", sentTitle: "Sent to the studio!", sentText: (p: string) => `Your songs for ${p} are with the studio now. You can see them here any time.`, doneBtn: "Done",
+    swipe: "Swipe left or right to move between videos", yourSongs: "Your songs", edit: "Edit", seeAll: (n: number) => `See all ${n}`, less: "Show less", picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
     play: "Play", pause: "Pause", prev: "Previous song", nextSong: "Next song", back10: "Back 10 seconds", fwd10: "Forward 10 seconds", seek: "Song position",
     failed: "It may not be allowed to play outside YouTube. Open it there to listen.", cantPlay: "Can't play here", tapHint: "Tap a song to listen", playingNow: "Playing now", forYou: "Picked for you",
     first: "1st choice", order: (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} choice`, up: "Move up", down: "Move down", remove: "Remove", close: "Close", youtube: "Open on YouTube", songs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
@@ -107,16 +109,42 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [asking, setAsking] = useState(false);
   const [why, setWhy] = useState("");
   const [asked, setAsked] = useState(!!music.reopenRequestedAt);
+  /** The "sent" moment after Send to the studio. */
+  const [sentPop, setSentPop] = useState(false);
+  /** Which way the part slid in (swipe / next / back), for the slide animation. */
+  const [dir, setDir] = useState<"l" | "r" | "">("");
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const dirty = useRef(false);
   const latest = useRef({ picks, note });
   useEffect(() => { latest.current = { picks, note }; }, [picks, note]);
 
   const parts = music.parts;
+  const [swiped] = useState(() => { try { return localStorage.getItem("sp-music-swiped") === "1"; } catch { return false; } });
   const locked = status !== "open";
   const part = parts[Math.min(step, parts.length - 1)];
   const list = picks[part.key] ?? [];
   const review = step >= parts.length;
-  const goNext = () => { setStep(s => s + 1); setMsg(""); setOpened([]); setFind(""); };
+  const goTo = (i: number) => {
+    if (i === step || i < 0 || i > parts.length) return;
+    setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setOpened([]); setFind("");
+  };
+  const goNext = () => goTo(step + 1);
+  // The part on screen keeps its tab in view (after a swipe or Next part).
+  useEffect(() => { tabRefs.current[step]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); }, [step]);
+  /** Swipe left / right on the page changes the video (not while typing, dragging the bar or reviewing). */
+  const onTouchStart = (e: React.TouchEvent) => {
+    const el = e.target as HTMLElement;
+    touch.current = el.closest("input, textarea, [data-noswipe]") ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s0 = touch.current; touch.current = null;
+    if (!s0 || review || locked) return;
+    const dx = e.changedTouches[0].clientX - s0.x, dy = e.changedTouches[0].clientY - s0.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - s0.t > 800) return;
+    const next = dx < 0 ? step + 1 : step - 1;
+    if (next >= 0 && next < parts.length) { goTo(next); try { localStorage.setItem("sp-music-swiped", "1"); } catch { /* private mode */ } }
+  };
   // The review list needs the room: the player closes there.
   useEffect(() => { if (review) player.stop(); }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = useMemo(() => parts.reduce((n, p) => n + (picks[p.key]?.length ?? 0), 0), [parts, picks]);
@@ -179,7 +207,7 @@ function MusicSheet({ api, music, brand, onClose }: {
       const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(Array.isArray(d.message) ? d.message[0] : d.message || t.notSaved); return; }
-      setStatus("submitted"); setStep(0);
+      setStatus("submitted"); setStep(0); player.stop(); setSentPop(true);
     } catch { setMsg(t.notSaved); } finally { setSending(false); }
   }
 
@@ -267,6 +295,60 @@ function MusicSheet({ api, music, brand, onClose }: {
     </li>
   );
 
+  // Every video with its songs — the review before sending, and what the client sees once it is sent.
+  const done = parts.length - emptyParts.length;
+  const summary = (
+    <div className="space-y-3">
+      <div className="rounded-[20px] bg-white border border-[#ECEAF1] p-3.5">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <p className="text-[13.5px] font-bold text-[#17151F]">{t.progress(done, parts.length)}</p>
+          <span className="text-[12.5px] font-semibold text-[#6B6680] tabular-nums">{t.nSongs(total)}</span>
+        </div>
+        <div className="h-2 rounded-full bg-[#EEEBF4] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={done}>
+          <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${parts.length ? (done / parts.length) * 100 : 0}%`, backgroundColor: brand }} />
+        </div>
+      </div>
+      {parts.map((p, i) => {
+        const songs = picks[p.key] ?? [];
+        return (
+          <section key={p.key} className="rounded-[20px] bg-white border border-[#ECEAF1] overflow-hidden">
+            <div className="flex items-center gap-2.5 px-3.5 pt-3 pb-2.5">
+              <span className={cn("w-7 h-7 rounded-full text-[12px] font-bold flex items-center justify-center flex-shrink-0", songs.length ? "text-white" : "bg-[#FFF1DC] text-[#8A5200]")}
+                style={songs.length ? { backgroundColor: brand } : undefined}>{songs.length ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14.5px] font-bold text-[#17151F] truncate">{p.label}</p>
+                <p className={cn("text-[12px]", songs.length ? "text-[#6B6680]" : "text-[#8A5200] font-semibold")}>{songs.length ? t.nSongs(songs.length) : t.studioChooses}</p>
+              </div>
+              {!locked && (
+                <button type="button" onClick={() => goTo(i)} className="h-8 px-3 rounded-full bg-[#F4F3F8] text-[12.5px] font-semibold inline-flex items-center gap-1 flex-shrink-0" style={{ color: brand }}>
+                  <Pencil className="w-3.5 h-3.5" aria-hidden />{t.edit}
+                </button>
+              )}
+            </div>
+            {songs.length > 0 && (
+              <ol className="border-t border-[#F3F1F7] divide-y divide-[#F3F1F7]">
+                {songs.map((s2, j) => (
+                  <li key={s2.youtubeId} className="flex items-start gap-3 px-3.5 py-2.5">
+                    <span className="relative w-[60px] h-[38px] rounded-[8px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={s2.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      <span className="absolute left-1 top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-black/70 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">{j + 1}</span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-[13.5px] font-semibold text-[#17151F] leading-snug line-clamp-2 [overflow-wrap:anywhere]">{s2.title}</span>
+                      <span className="block text-[11.5px] text-[#8A8599] mt-0.5">{j === 0 ? t.first : t.order(j + 1)}</span>
+                      {s2.note && <span className="mt-1.5 block rounded-[10px] bg-[#F7F5FB] px-2.5 py-1.5 text-[12.5px] text-[#4A4658]">“{s2.note}”</span>}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+
   return (
     <>
       <div className="sp-backdrop z-[60]" onClick={onClose} />
@@ -282,12 +364,12 @@ function MusicSheet({ api, music, brand, onClose }: {
         </div>
 
         {/* Parts */}
-        {!review && (
-          <div role="tablist" className="px-4 sm:px-5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {!review && !locked && (
+          <div role="tablist" className="px-4 sm:px-5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none] scroll-px-4">
             {parts.map((p, i) => {
               const n = picks[p.key]?.length ?? 0, on = i === step;
               return (
-                <button key={p.key} role="tab" aria-selected={on} type="button" onClick={() => { setStep(i); setMsg(""); setOpened([]); setFind(""); }}
+                <button key={p.key} ref={el => { tabRefs.current[i] = el; }} role="tab" aria-selected={on} type="button" onClick={() => goTo(i)}
                   className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0", on ? "text-white" : "bg-white text-[#4A4658]")}
                   style={on ? { backgroundColor: brand } : undefined}>
                   {n > 0 && <Check className="w-3.5 h-3.5" />}{p.label}<span className="opacity-70 tabular-nums">{music.perPart ? `${n}/${music.perPart}` : n}</span>
@@ -297,7 +379,10 @@ function MusicSheet({ api, music, brand, onClose }: {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+          {!review && !locked && parts.length > 1 && step === 0 && !swiped && (
+            <p className="mb-2 -mt-0.5 text-[12px] text-[#8A8599] flex items-center justify-center gap-1.5"><ArrowLeft className="w-3 h-3" aria-hidden />{t.swipe}<ArrowRight className="w-3 h-3" aria-hidden /></p>
+          )}
           {locked && (
             <div className="mb-3 rounded-2xl bg-[#F0FAF4] border border-[#E7F5EE] p-3.5">
               <p className="text-sm font-bold text-[#14613F] flex items-center gap-1.5"><Lock className="w-4 h-4" />{t.locked}</p>
@@ -314,35 +399,27 @@ function MusicSheet({ api, music, brand, onClose }: {
             </div>
           )}
 
-          {review ? (
-            <>
-              <h3 className="text-[17px] font-extrabold text-[#17151F]">{t.reviewTitle}</h3>
-              <p className="text-[13px] text-[#6B6680] mb-3">{t.reviewSub}</p>
-              {emptyParts.length > 0 && <p className="mb-3 rounded-2xl bg-[#FFF9EF] border border-[#FFF3E0] p-3 text-[13px] text-[#7A4A00]">{t.warn(emptyParts.map(p => p.label).join(", "))}</p>}
-              <div className="space-y-3">
-                {parts.map((p, i) => (
-                  <div key={p.key} className="rounded-2xl bg-white border border-[#F1EFF6] p-3.5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-bold text-[#17151F]">{p.label}</p>
-                      <button type="button" onClick={() => setStep(i)} className="text-[13px] font-semibold" style={{ color: brand }}>{t.change}</button>
-                    </div>
-                    {(picks[p.key] ?? []).length === 0 ? <p className="text-[13px] text-[#8A8599] mt-1">{t.empty}</p> : (
-                      <ol className="mt-1.5 space-y-1.5">
-                        {(picks[p.key] ?? []).map((s, j) => (
-                          <li key={s.youtubeId} className="text-[13px] text-[#17151F] flex gap-2"><span className="font-bold tabular-nums" style={{ color: brand }}>{j + 1}.</span>
-                            <span className="min-w-0"><span className="line-clamp-2">{s.title}</span>{s.note && <span className="block text-[#6B6680]">“{s.note}”</span>}</span></li>
-                        ))}
-                      </ol>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <textarea value={note} onChange={e => { dirty.current = true; setNote(e.target.value); }} rows={2} maxLength={1000} placeholder={t.anyNote} aria-label={t.anyNote}
-                className="mt-3 w-full rounded-2xl bg-white border border-[#F1EFF6] p-3 text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
-              <p className="mt-2 text-xs text-[#6B6680]">{t.after}</p>
-            </>
+          {review || locked ? (
+            <div className="sp-fade-in">
+              {review && !locked && <>
+                <h3 className="text-[19px] font-extrabold text-[#17151F] leading-tight">{t.reviewTitle}</h3>
+                <p className="text-[13px] text-[#6B6680] mt-0.5 mb-3">{t.reviewSub}</p>
+              </>}
+              {summary}
+              {review && !locked && (
+                <>
+                  <label className="block mt-4">
+                    <span className="block text-[13px] font-bold text-[#17151F] mb-1.5">{t.noteLabel} <span className="font-normal text-[#8A8599]">(optional)</span></span>
+                    <textarea value={note} onChange={e => { dirty.current = true; setNote(e.target.value); }} rows={3} maxLength={1000} placeholder={t.anyNote}
+                      className="w-full rounded-2xl bg-white border border-[#ECEAF1] p-3 text-sm outline-none focus:border-[#B5B0C4] placeholder:text-[#A29DB3]" />
+                  </label>
+                  <p className="mt-2 text-[12px] text-[#6B6680] flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />{t.after}</p>
+                </>
+              )}
+              {locked && music.clientNote && <p className="mt-3 rounded-2xl bg-white border border-[#ECEAF1] p-3 text-[13px] text-[#4A4658]"><b className="text-[#17151F]">{t.noteLabel}</b><br />{music.clientNote}</p>}
+            </div>
           ) : (
-            <>
+            <div key={step} className={dir === "l" ? "sp-slide-l" : dir === "r" ? "sp-slide-r" : undefined}>
               <div className="flex items-baseline justify-between mb-1.5 mt-1">
                 <h3 className="text-sm font-bold text-[#17151F]">{t.yours} <span className="text-[#8A8599] tabular-nums">({music.perPart ? `${list.length}/${music.perPart}` : list.length})</span></h3>
               </div>
@@ -437,7 +514,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                   </div>
                 </>
               )}
-            </>
+            </div>
           )}
         </div>
 
@@ -455,12 +532,12 @@ function MusicSheet({ api, music, brand, onClose }: {
         <div className="px-4 sm:px-5 py-3 bg-white/85 backdrop-blur border-t border-[#F1EFF6] flex items-center gap-2">
           {locked ? (
             <>
-              <span className="flex-1 text-[13px] text-[#6B6680]">{t.songs(total)}</span>
-              {step < parts.length - 1 && <button type="button" onClick={() => setStep(s => s + 1)} className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: brand }}>{t.next}<ArrowRight className="w-4 h-4" /></button>}
+              <span className="flex-1 text-[13px] text-[#6B6680] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{t.songs(total)}</span>
+              <button type="button" onClick={onClose} className="h-11 px-6 rounded-full text-white text-sm font-semibold" style={{ backgroundColor: brand }}>{t.close}</button>
             </>
           ) : review ? (
             <>
-              <button type="button" onClick={() => setStep(parts.length - 1)} className="h-11 px-4 rounded-full bg-[#F1EFF6] text-[#33303F] text-sm font-semibold inline-flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" />{t.back}</button>
+              <button type="button" onClick={() => goTo(parts.length - 1)} className="h-11 px-4 rounded-full bg-[#F1EFF6] text-[#33303F] text-sm font-semibold inline-flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" />{t.back}</button>
               <button type="button" onClick={send} disabled={sending || total === 0} className="flex-1 h-11 rounded-full text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50" style={{ backgroundColor: brand }}>
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}{sending ? t.sending : t.send}
               </button>
@@ -490,6 +567,27 @@ function MusicSheet({ api, music, brand, onClose }: {
           )}
         </div>
       </div>
+      {sentPop && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-6 bg-black/45 sp-fade-in" role="alertdialog" aria-modal="true" aria-labelledby="sp-sent-title">
+          <div className="relative w-full max-w-[340px] rounded-[28px] bg-white px-6 pt-8 pb-6 text-center shadow-[0_30px_80px_-20px_rgba(0,0,0,.45)] sp-pop">
+            {/* A check that draws itself, with a few dots bursting out */}
+            <div className="relative mx-auto w-20 h-20">
+              {[0, 1, 2, 3, 4, 5, 6, 7].map(k => (
+                <span key={k} className="sp-burst absolute left-1/2 top-1/2 w-2 h-2 -ml-1 -mt-1 rounded-full"
+                  style={{ backgroundColor: k % 2 ? "#F2B84B" : brand, ["--a" as string]: `${k * 45}deg` }} aria-hidden />
+              ))}
+              <svg viewBox="0 0 80 80" className="relative w-20 h-20" aria-hidden>
+                <circle cx="40" cy="40" r="36" fill={brand} className="sp-ring" />
+                <path d="M24 41 l11 11 l21 -23" fill="none" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" className="sp-tick" />
+              </svg>
+            </div>
+            <h3 id="sp-sent-title" className="mt-5 text-[20px] font-extrabold text-[#17151F]">{t.sentTitle}</h3>
+            <p className="mt-1.5 text-[14px] text-[#4A4658] leading-relaxed">{t.sentText(music.program)}</p>
+            <p className="mt-3 text-[13px] font-semibold text-[#6B6680]">{t.nSongs(total)}</p>
+            <button type="button" autoFocus onClick={() => setSentPop(false)} className="mt-5 w-full h-12 rounded-full text-white text-[15px] font-bold" style={{ backgroundColor: brand }}>{t.doneBtn}</button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

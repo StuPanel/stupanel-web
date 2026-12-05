@@ -790,7 +790,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               {/* The studio: one wide rounded glass card, Apple style */}
               <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
                 {/* Hugs the logo and name, however long the name is, and sits in the middle */}
-                <div className={cn("inline-flex items-center justify-center gap-3.5 max-w-full min-w-[min(300px,100%)] py-3 px-6 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+                <div className={cn("inline-flex items-center justify-center gap-3 max-w-full py-1.5 pl-1.5 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
                   <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={58} /></span>
                   {/* The name's size follows its length: a short name stays big, a long one gets smaller so it still fits on one line */}
                   <span className="min-w-0 font-extrabold tracking-[-0.015em] truncate" style={{ fontSize: studioNameSize(g.studio) }}>{g.studio}</span>

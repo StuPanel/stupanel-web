@@ -115,6 +115,19 @@ export function askText(opts: Omit<Prompt, "resolve">): Promise<string | null> {
   });
 }
 
+/**
+ * Copy text and say so. Where the browser won't copy (an in-app browser, no permission), the text opens in a
+ * box to copy by hand instead of a "copied" that isn't true.
+ */
+export async function copyText(text: string, what = "Link") {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify(`${what} copied`);
+  } catch {
+    await askText({ title: `Copy this ${what.toLowerCase()}`, message: "Copying didn't work here. Select it and copy it.", value: text, confirmLabel: "Done" });
+  }
+}
+
 export function FeedbackHost() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);

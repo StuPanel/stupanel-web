@@ -10,7 +10,7 @@ import Link from "next/link";
 import { Check, Copy, LifeBuoy, Loader2, MessageCircle, Send } from "lucide-react";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { notify } from "@/components/feedback";
+import { notify, copyText } from "@/components/feedback";
 
 type Rec = { type: "A" | "CNAME" | "TXT"; name: string; value: string; why: string };
 type Info = { domain: string | null; records: Rec[]; parts?: { name: string; ok: boolean }[]; error?: string | null };
@@ -34,7 +34,7 @@ function CopyField({ label, value, mono = true, hint }: { label: string; value: 
       <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8A8499]">{label}</div>
       <div className="mt-1 flex items-stretch gap-1.5">
         <div className={cn("flex-1 min-w-0 rounded-[10px] bg-[#F7F5FB] border border-[#EEEBF4] px-3 py-2 text-[14px] text-[#17151F] break-all", mono && "font-mono")}>{value}</div>
-        <button type="button" onClick={() => { navigator.clipboard.writeText(value); notify(`${label} copied`); }} aria-label={`Copy ${label}`}
+        <button type="button" onClick={() => { void copyText(value, label); }} aria-label={`Copy ${label}`}
           className="flex-shrink-0 w-11 rounded-[10px] bg-[#F1EEF8] hover:bg-[#E6E0F6] text-[#5B3FD0] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
       </div>
       {hint && <p className="text-[11.5px] text-[#8A8499] mt-1 leading-snug">{hint}</p>}
@@ -202,7 +202,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
         <h4 className="text-[13.5px] font-bold text-[#17151F]">Ask someone to do it</h4>
         <p className="text-[12.5px] text-[#6B6680] mt-0.5">Send this message to the company you bought the domain from, or to anyone who manages it for you.</p>
         <div className="mt-2.5 flex gap-2 flex-wrap">
-          <button type="button" onClick={() => { navigator.clipboard.writeText(message); notify("Message copied"); }} className="h-10 px-4 rounded-full bg-white border border-[#E1DCEC] hover:border-[#C9C1DE] text-[13px] font-semibold inline-flex items-center gap-1.5"><Copy className="w-4 h-4" />Copy message</button>
+          <button type="button" onClick={() => { void copyText(message, "Message"); }} className="h-10 px-4 rounded-full bg-white border border-[#E1DCEC] hover:border-[#C9C1DE] text-[13px] font-semibold inline-flex items-center gap-1.5"><Copy className="w-4 h-4" />Copy message</button>
           <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-[#1FA855] hover:bg-[#178A45] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4" />Send on WhatsApp</a>
           <a href={`mailto:?subject=${encodeURIComponent(`DNS records for ${d}`)}&body=${encodeURIComponent(message)}`} className="h-10 px-4 rounded-full bg-white border border-[#E1DCEC] hover:border-[#C9C1DE] text-[13px] font-semibold inline-flex items-center gap-1.5"><Send className="w-4 h-4" />Email</a>
         </div>

@@ -68,6 +68,12 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     } finally { setLoading(false); }
   }, [booking.id]);
   useEffect(() => { load(); }, [load]);
+  // Videos added or removed on the Editing tab change the music parts: load them again.
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent<string>).detail === booking.id) void load(); };
+    window.addEventListener("sp-program-videos", on);
+    return () => window.removeEventListener("sp-program-videos", on);
+  }, [load, booking.id]);
 
   /** Another kind of wedding: new ideas, and the parts already ticked keep to the new kind. */
   async function chooseKind(kind: string) {
@@ -409,7 +415,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                       <img src={x.thumb} alt="" className="w-14 h-9 rounded-[8px] object-cover flex-shrink-0 bg-[#EEEBF4]" loading="lazy" />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px] font-semibold text-[#17151F] truncate">{x.title}</span>
-                        <span className="block text-[12px] text-[#6B6680] truncate">{x.note ? `“${x.note}”` : x.from === "studio" ? "From your picks" : "Client's own link"}</span>
+                        <span className="block text-[12px] text-[#6B6680] truncate">{x.note ? `“${x.note}”` : x.from === "studio" ? "From the suggestions" : "Client's own link"}</span>
                       </span>
                       <button type="button" onClick={() => copyLink(x.url)} aria-label={`Copy the YouTube link of ${x.title}`} title="Copy YouTube link"
                         className="h-8 px-2.5 rounded-full bg-[#F5F3FA] text-[#17151F] text-[12.5px] font-semibold inline-flex items-center gap-1 hover:bg-[#EEEBF4] flex-shrink-0"><Copy className="w-3.5 h-3.5" /><span className="hidden sm:inline">Copy link</span></button>

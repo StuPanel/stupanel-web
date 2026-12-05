@@ -53,6 +53,8 @@ export function usePlayer() {
   const ready = useRef(false);
   const [song, setSong] = useState<MusicSong | null>(null);
   const [queue, setQueue] = useState<MusicSong[]>([]);
+  /** Which list the song was started from, so an inline player opens under that row only. */
+  const [place, setPlace] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState(0);
@@ -130,7 +132,8 @@ export function usePlayer() {
 
   useEffect(() => () => { try { yt.current?.destroy(); } catch { /* already gone */ } yt.current = null; ready.current = false; }, []);
 
-  const play = useCallback((s: MusicSong, list: MusicSong[]) => {
+  const play = useCallback((s: MusicSong, list: MusicSong[], from = "") => {
+    setPlace(from);
     setQueue(list.length ? list : [s]); queueRef.current = list.length ? list : [s];
     if (songRef.current?.youtubeId === s.youtubeId && yt.current && ready.current) {
       // Tapping the song that is on: pause or go on.
@@ -162,7 +165,7 @@ export function usePlayer() {
   }, [start]);
   return {
     host: setHost, song, state, time, dur, failed, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
-    play, prev: () => step(-1), next: () => step(1),
+    place, play, prev: () => step(-1), next: () => step(1),
     toggle: () => { const p = yt.current; if (!p || !ready.current) return; if (state === "playing") p.pauseVideo(); else p.playVideo(); },
     seek: (s: number) => { const p = yt.current; if (!p || !ready.current) return; const t = Math.max(0, Math.min(dur || s, s)); p.seekTo(t, true); setTime(t); },
     stop: () => { try { yt.current?.pauseVideo(); } catch { /* not ready */ } songRef.current = null; pending.current = null; setSong(null); setState("idle"); },

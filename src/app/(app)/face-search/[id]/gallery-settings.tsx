@@ -9,7 +9,7 @@
 import { localDateStr } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import {
-  Check, ChevronRight, Download, Images, ImageUp, KeyRound, Loader2, Megaphone, Minus, Plus, Send, Sparkles, Trash2,
+  Check, ChevronRight, Download, Images, ImageUp, KeyRound, Loader2, Megaphone, Send, Sparkles, Trash2,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -17,8 +17,10 @@ import { askConfirm, notify } from "@/components/feedback";
 import { Tile } from "@/components/ui/apple";
 import { PillSelect } from "@/components/ui/pill-select";
 import { Group, PaneHeader, Row, Segmented, SettingsCtx, Switch, TextArea, TextField, type SaveState } from "@/app/(app)/settings/_ui";
-import { DEFAULT_GUEST_MESSAGE, errText, type FaceDetail, type FaceSettings } from "@/lib/face";
+import { DEFAULT_GUEST_MESSAGE, type FaceDetail, type FaceSettings } from "@/lib/face";
 import { PhonePreview, type Screen } from "./phone-preview";
+import { WatermarkEditor } from "@/components/watermark-editor";
+import { useAuth } from "@/context/auth-context";
 import { ClientTab, type ClientPanel } from "./client-tab";
 
 type Save = (patch: Partial<FaceSettings>, extra?: { title?: string }) => Promise<void>;
@@ -80,7 +82,7 @@ export function GallerySettings({ g, onSaved, onRemoved, onAct, start }: { g: Fa
 
   const body = page === "start" ? <StartSec g={g} s={s} save={save} go={go} onAct={onAct} onRemoved={onRemoved} />
     : page === "access" ? <AccessSec g={g} s={s} save={save} />
-    : page === "photos" ? <PhotosSec s={s} save={save} />
+    : page === "photos" ? <PhotosSec g={g} s={s} save={save} />
     : page === "incoming" ? <><LiveSec s={s} save={save} /><h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">From the client and guests</h2><ClientTab part="settings" g={g} onChanged={() => {}} onPanel={setAddP} /></>
     : page === "tell" ? <TellSec g={g} s={s} save={save} toAccess={() => go("access")} />
     : <GrowSec g={g} s={s} save={save} onScreen={setScreen} />;
@@ -360,7 +362,7 @@ const SIZES: { value: NonNullable<FaceSettings["downloadSize"]>; label: string; 
   { value: "small", label: "Small", text: "Same pixels, file about 40–70% smaller. Quickest on mobile data." },
 ];
 
-function PhotosSec({ s, save }: { s: FaceSettings; save: Save }) {
+function PhotosSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save }) {
   const size = s.downloadSize ?? "original";
   return (
     <>
@@ -394,7 +396,7 @@ function PhotosSec({ s, save }: { s: FaceSettings; save: Save }) {
       </Group>
 
       <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Watermark</h2>
-      <MarkSec s={s} save={save} />
+      <MarkSec g={g} s={s} save={save} />
     </>
   );
 }
@@ -624,94 +626,9 @@ function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; sav
 
 // ─── Watermark ───────────────────────────────────────────────────────────────
 
-const SPOTS: { x: number; y: number; label: string }[] = [
-  { x: 3, y: 3, label: "Top left" }, { x: 50, y: 3, label: "Top centre" }, { x: 97, y: 3, label: "Top right" },
-  { x: 3, y: 50, label: "Middle left" }, { x: 50, y: 50, label: "Centre" }, { x: 97, y: 50, label: "Middle right" },
-  { x: 3, y: 97, label: "Bottom left" }, { x: 50, y: 97, label: "Bottom centre" }, { x: 97, y: 97, label: "Bottom right" },
-];
-/** Where the old nine-place setting sits, as the two numbers used now. */
-const fromPos = (p?: string) => ({ x: p?.[1] === "l" ? 3 : p?.[1] === "c" ? 50 : 97, y: p?.[0] === "t" ? 3 : p?.[0] === "c" ? 50 : 97 });
-
-/**
- * The logo as guests will get it: the empty space around it cut off (the server does the same).
- * `ar` is width / height. If the picture can't be read here, the logo is shown as it is.
- */
-function useTightLogo(url: string) {
-  const [out, setOut] = useState<{ url: string; src: string; ar: number } | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    let on = true;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (!on) return;
-      let src = url, ar = img.naturalWidth / Math.max(1, img.naturalHeight);
-      try {
-        const scale = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
-        const c = document.createElement("canvas"); c.width = w; c.height = h;
-        const x = c.getContext("2d", { willReadFrequently: true });
-        if (x) {
-          x.drawImage(img, 0, 0, w, h);
-          const d = x.getImageData(0, 0, w, h).data;
-          let l = w, t = h, r = -1, b = -1;
-          for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) if (d[(yy * w + xx) * 4 + 3] > 12) { if (xx < l) l = xx; if (xx > r) r = xx; if (yy < t) t = yy; if (yy > b) b = yy; }
-          if (r >= l && b >= t && (r - l + 1 < w || b - t + 1 < h)) {
-            const k = document.createElement("canvas"); k.width = r - l + 1; k.height = b - t + 1;
-            k.getContext("2d")?.drawImage(c, l, t, k.width, k.height, 0, 0, k.width, k.height);
-            src = k.toDataURL("image/png"); ar = k.width / k.height;
-          }
-        }
-      } catch { /* the storage did not allow reading the pixels: show it as it is */ }
-      setOut({ url, src, ar });
-    };
-    img.onerror = () => { if (on) setOut({ url, src: url, ar: 3 }); };
-    img.src = url;
-    return () => { on = false; };
-  }, [url]);
-  return out && out.url === url ? out : null;
-}
-
-/** A number with a slider, − / + for one step, and a box to type in. */
-function Dial({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
-  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v))));
-  const btn = "w-10 h-10 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center flex-shrink-0 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50";
-  return (
-    <div className="flex items-center gap-2">
-      <button type="button" className={btn} aria-label={`${label}: less`} disabled={value <= min} onClick={() => set(value - 1)}><Minus className="w-4 h-4" /></button>
-      <input type="range" aria-label={label} min={min} max={max} value={value} onChange={e => set(Number(e.target.value))} className="flex-1 min-w-0 h-10 accent-[#7D5CEF]" />
-      <button type="button" className={btn} aria-label={`${label}: more`} disabled={value >= max} onClick={() => set(value + 1)}><Plus className="w-4 h-4" /></button>
-      <span className="relative flex-shrink-0">
-        <input type="number" aria-label={`${label} as a number`} min={min} max={max} value={value} onChange={e => { if (e.target.value !== "") set(Number(e.target.value)); }}
-          className="w-[78px] h-10 rounded-full bg-[#F5F3FA] pl-3 pr-8 text-right text-sm font-bold tabular-nums text-[#17151F] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#6B6680] pointer-events-none">%</span>
-      </span>
-    </div>
-  );
-}
-
-type Backdrop = "mixed" | "dark" | "light";
-/**
- * A sample picture for the preview: no people, no real photo. "Mixed" runs from dark to bright with soft shapes,
- * so a white logo, a black logo and a coloured one can all be judged on it.
- */
-function Sample({ kind }: { kind: Backdrop }) {
-  if (kind === "dark") return <span aria-hidden className="absolute inset-0 bg-[linear-gradient(160deg,#3B3350_0%,#17151F_100%)]" />;
-  if (kind === "light") return <span aria-hidden className="absolute inset-0 bg-[linear-gradient(160deg,#FFFFFF_0%,#E9E5F1_100%)]" />;
-  return (
-    <svg aria-hidden viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full">
-      <defs>
-        <linearGradient id="fs-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F6E7D4" /><stop offset=".45" stopColor="#C9B6DC" /><stop offset="1" stopColor="#2B2540" /></linearGradient>
-      </defs>
-      <rect width="300" height="300" fill="url(#fs-sky)" />
-      <circle cx="78" cy="84" r="34" fill="#FFF6E6" opacity=".9" />
-      <path d="M0 210 Q60 150 130 196 T300 170 V300 H0Z" fill="#6C5A8E" opacity=".75" />
-      <path d="M0 250 Q90 200 170 240 T300 222 V300 H0Z" fill="#241F36" />
-    </svg>
-  );
-}
-
-function MarkSec({ s, save }: { s: FaceSettings; save: Save }) {
+function MarkSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save }) {
+  const { companyName } = useAuth();
+  const photo = g.coverImage?.url ?? g.cover?.url ?? (g.cover?.driveFileId ? `https://lh3.googleusercontent.com/d/${g.cover.driveFileId}=w1200` : "");
   async function turn(on: boolean) {
     if (!on) return save({ watermark: false });
     const ok = await askConfirm({
@@ -728,173 +645,8 @@ function MarkSec({ s, save }: { s: FaceSettings; save: Save }) {
           <Switch label="Watermark on guest photos" on={!!s.watermark} onChange={turn} />
         </Row>
       </Group>
-      {s.watermark && <MarkEditor s={s} save={save} />}
+      {s.watermark && <div className="max-w-[560px]"><WatermarkEditor mark={s} studio={companyName} photo={photo} save={p => void save(p as Partial<FaceSettings>)} /></div>}
     </>
-  );
-}
-
-/** The watermark's own fields (Face Search and Photo Selection share this editor). */
-export type MarkFields = Pick<FaceSettings, "watermarkText" | "watermarkKind" | "watermarkLogo" | "watermarkPos" | "watermarkSize" | "watermarkOpacity" | "watermarkX" | "watermarkY">;
-
-export function MarkEditor({ s, save }: { s: MarkFields; save: (patch: Partial<MarkFields>) => Promise<unknown> | void }) {
-  const start = s.watermarkX != null && s.watermarkY != null ? { x: s.watermarkX, y: s.watermarkY } : fromPos(s.watermarkPos);
-  const [kind, setKind] = useState<"text" | "logo">(s.watermarkKind ?? "text");
-  const [logo, setLogo] = useState(s.watermarkLogo ?? "");
-  const [at, setAt] = useState(start);
-  const [size, setSize] = useState(s.watermarkSize ?? 18);
-  const [opacity, setOpacity] = useState(s.watermarkOpacity ?? 100);
-  const [back, setBack] = useState<Backdrop>("mixed");
-  const [busy, setBusy] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  const later = useLater();
-
-  const place = (x: number, y: number, now = false) => {
-    const p = { x: Math.min(100, Math.max(0, Math.round(x))), y: Math.min(100, Math.max(0, Math.round(y))) };
-    setAt(p);
-    if (now) void save({ watermarkX: p.x, watermarkY: p.y }); else later(() => save({ watermarkX: p.x, watermarkY: p.y }), 500);
-  };
-
-  async function upload(f: File | undefined) {
-    if (!f) return;
-    if (!/^image\/(png|webp)$/.test(f.type)) return notify("Use a PNG or WebP logo with a see-through background.", { error: true });
-    if (f.size > 2 * 1024 * 1024) return notify("This file is larger than 2 MB. Please use a smaller logo.", { error: true });
-    setBusy(true);
-    const form = new FormData(); form.append("file", f);
-    const r = await apiFetch(`${API}/face-search/watermark-logo`, { method: "POST", body: form }).catch(() => null);
-    const d = r ? await r.json().catch(() => ({})) : {};
-    setBusy(false);
-    if (!r?.ok || !d.url) return notify(errText(d, "Could not upload the logo. Please try again."), { error: true });
-    setLogo(d.url); setKind("logo");
-    void save({ watermarkLogo: d.url, watermarkKind: "logo" });
-    if (d.hasAlpha === false) notify("This logo has a solid background. A PNG with a see-through background looks better.");
-  }
-
-  const tight = useTightLogo(logo);
-  const useLogo = kind === "logo" && !!logo;
-  const text = (s.watermarkText ?? "").trim() || "Your studio name";
-  const frame = { at, size, opacity, back, useLogo, logo: tight?.src ?? logo, ar: tight?.ar ?? null, text, place };
-
-  return (
-    <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 xl:items-start">
-      {/* The preview: one wide photo and one tall photo, so the mark is judged on both */}
-      <section aria-label="Preview" className="mb-7 xl:order-2 xl:sticky xl:top-[68px]">
-        <div className="px-1 mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-[13px] font-bold text-[#4A4658]">Preview</h2>
-          <Segmented<Backdrop> label="Preview background" value={back} onChange={setBack} options={[{ value: "mixed", label: "Mixed" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
-        </div>
-        <div className={cn("p-3 flex xl:flex-col items-end xl:items-center justify-center gap-3", CARD, "rounded-[20px]")}>
-          <Frame {...frame} ratio={3 / 2} label="Wide photo" className="w-[58%] xl:w-full max-w-[300px]" />
-          <Frame {...frame} ratio={2 / 3} label="Tall photo" className="w-[26%] xl:w-[150px] max-w-[150px]" />
-        </div>
-        <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">Sample pictures, not your photos. Drag the mark on either one to move it; both show the same place.</p>
-      </section>
-
-      <div className="min-w-0 xl:order-1">
-        <Group title="The mark">
-          <Row label="Use">
-            <Segmented<"logo" | "text"> label="Watermark kind" value={kind} onChange={v => { setKind(v); void save({ watermarkKind: v }); }} options={[{ value: "logo", label: "My logo" }, { value: "text", label: "Text" }]} />
-          </Row>
-          {kind === "logo" ? (
-            <Row stack label="Logo" hint={logo ? "PNG or WebP with a see-through background, up to 2 MB." : "Upload a PNG or WebP with a see-through background (up to 2 MB). Until then the text is used."}>
-              <div className="flex items-center gap-2">
-                <span className="w-[72px] h-10 rounded-[12px] flex items-center justify-center overflow-hidden flex-shrink-0 bg-[repeating-conic-gradient(#8A8599_0_25%,#A29DB3_0_50%)] bg-[length:12px_12px]">
-                  {logo
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={tight?.src ?? logo} alt="Your watermark logo" className="max-w-full max-h-full object-contain p-1" />
-                    : <ImageUp className="w-4 h-4 text-white" />}
-                </span>
-                <button type="button" onClick={() => file.current?.click()} disabled={busy} className={cn(pill, "bg-[#7D5CEF] text-white disabled:opacity-60")}>
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}{logo ? "Change" : "Upload"}
-                </button>
-                {logo && <button type="button" aria-label="Remove logo" onClick={() => { setLogo(""); setKind("text"); void save({ watermarkLogo: "", watermarkKind: "text" }); }} className="w-10 h-10 rounded-full bg-[#F5F3FA] text-[#A82743] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>}
-                <input ref={file} type="file" accept="image/png,image/webp" className="hidden" onChange={e => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
-              </div>
-            </Row>
-          ) : (
-            <Row label="Text" hint="Leave it empty to use your studio name.">
-              <TextField label="Watermark text" value={s.watermarkText ?? ""} maxLength={40} placeholder="Your studio name" onCommit={v => save({ watermarkText: v })} />
-            </Row>
-          )}
-        </Group>
-
-        <Group title="Size and strength" note={useLogo && tight && size > 40 * tight.ar ? "This logo is tall, so on a wide photo it stops growing at 60% of the photo's height." : undefined}>
-          <Row stack label="Size" hint="The mark's width as a share of the photo's width.">
-            <Dial label="Size" value={size} min={3} max={80} onChange={v => { setSize(v); later(() => save({ watermarkSize: v }), 500); }} />
-          </Row>
-          <Row stack label="Strength" hint="100 is solid. Lower lets the photo show through.">
-            <Dial label="Strength" value={opacity} min={5} max={100} onChange={v => { setOpacity(v); later(() => save({ watermarkOpacity: v }), 500); }} />
-          </Row>
-        </Group>
-
-        <Group title="Place" note="Pick a corner, fine-tune with the two sliders, or drag the mark on the preview.">
-          <Row stack label="Where it sits">
-            <div className="flex gap-4 items-center flex-wrap">
-              <div role="group" aria-label="Quick places" className="grid grid-cols-3 gap-1 w-[120px] p-1 rounded-[14px] bg-[#F5F3FA] flex-shrink-0">
-                {SPOTS.map(p => {
-                  const on = at.x === p.x && at.y === p.y;
-                  return (
-                    <button key={p.label} type="button" aria-pressed={on} aria-label={p.label} title={p.label} onClick={() => place(p.x, p.y, true)}
-                      className={cn("h-9 rounded-[10px] flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]/50", on ? "bg-[#7D5CEF]" : "bg-white hover:bg-[#EEE8FD]")}>
-                      <span className={cn("w-2 h-2 rounded-full", on ? "bg-white" : "bg-[#C9C2DA]")} />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex-1 min-w-[200px] space-y-1">
-                {([["x", "Across"], ["y", "Down"]] as const).map(([k, label]) => (
-                  <label key={k} className="flex items-center gap-2 text-xs font-semibold text-[#6B6680]">
-                    <span className="w-12">{label}</span>
-                    <input type="range" min={0} max={100} value={at[k]} aria-label={`${label} (0 to 100)`} onChange={e => place(k === "x" ? Number(e.target.value) : at.x, k === "y" ? Number(e.target.value) : at.y)} className="flex-1 min-w-0 h-9 accent-[#7D5CEF]" />
-                    <span className="w-8 text-right tabular-nums text-[#17151F]">{at[k]}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </Row>
-        </Group>
-      </div>
-    </div>
-  );
-}
-
-/** One sample photo with the mark on it. The mark can be dragged, or moved with the arrow keys. */
-function Frame({ ratio, label, className, at, size, opacity, back, useLogo, logo, ar, text, place }: {
-  ratio: number; label: string; className?: string; at: { x: number; y: number }; size: number; opacity: number; back: Backdrop;
-  useLogo: boolean; logo: string; ar: number | null; text: string; place: (x: number, y: number, now?: boolean) => void;
-}) {
-  const [drag, setDrag] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const mark = useRef<HTMLElement>(null);
-  /** The pointer is where the middle of the mark should be. */
-  function follow(e: React.PointerEvent) {
-    const b = box.current?.getBoundingClientRect(), m = mark.current?.getBoundingClientRect();
-    if (!b || !m) return;
-    const free = { w: Math.max(1, b.width - m.width), h: Math.max(1, b.height - m.height) };
-    place(((e.clientX - b.left - m.width / 2) / free.w) * 100, ((e.clientY - b.top - m.height / 2) / free.h) * 100);
-  }
-  // Same sums as the server: the width is a share of the photo's width, and a logo is never taller than 60% of the photo.
-  const maxH = 60 / ratio; // in % of the frame's width
-  const logoW = ar ? Math.min(size, maxH * ar) : size;
-  // left: X% with translate(-X%) puts the mark's left edge at X% of the free space, the same way the server places it.
-  const pos: React.CSSProperties = { position: "absolute", left: `${at.x}%`, top: `${at.y}%`, transform: `translate(-${at.x}%, -${at.y}%)`, opacity: opacity / 100 };
-  return (
-    <figure className={cn("min-w-0", className)}>
-      <div ref={box} tabIndex={0} role="application" aria-label={`${label}. Watermark position: ${at.x}% across, ${at.y}% down. Use the arrow keys to move it.`}
-        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); follow(e); }}
-        onPointerMove={e => { if (drag) follow(e); }}
-        onPointerUp={() => setDrag(false)} onPointerCancel={() => setDrag(false)}
-        onKeyDown={e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k) { e.preventDefault(); const n = e.shiftKey ? 10 : 1; place(at.x + k[0] * n, at.y + k[1] * n); } }}
-        className={cn("relative w-full rounded-[12px] overflow-hidden touch-none select-none ring-1 ring-black/5 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/50", drag ? "cursor-grabbing" : "cursor-grab")}
-        style={{ aspectRatio: String(ratio), containerType: "inline-size" }}>
-        <Sample kind={back} />
-        {useLogo
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img ref={mark as React.RefObject<HTMLImageElement>} src={logo} alt="" draggable={false} className="block pointer-events-none" style={{ ...pos, width: `${logoW}cqw`, height: ar ? `${logoW / ar}cqw` : "auto", maxHeight: `${maxH}cqw`, objectFit: "contain" }} />
-          : <span ref={mark as React.RefObject<HTMLSpanElement>} className="font-bold text-white whitespace-nowrap leading-none pointer-events-none" style={{ ...pos, fontSize: `${(size * 0.1267).toFixed(2)}cqw`, textShadow: "0 0 .25cqw rgba(0,0,0,.7)" }}>{text}</span>}
-        {drag && <span aria-hidden className="absolute inset-0 pointer-events-none" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.35) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.35) 1px, transparent 1px)", backgroundSize: "33.333% 33.333%" }} />}
-      </div>
-      <figcaption className="mt-1.5 text-[11.5px] font-semibold text-[#6B6680] text-center">{label}</figcaption>
-    </figure>
   );
 }
 

@@ -46,9 +46,14 @@ export function videoLabel(day: string, name: string) {
   if (!n) return d;
   return n.toLowerCase().startsWith(d.toLowerCase()) ? n : cleanSlot(`${d} ${n}`);
 }
-export function videoKey(day: string, name: string) {
-  const kind = KIND_WORDS.find(([re]) => re.test(name))?.[1] ?? "other";
+export function videoKey(day: string, name: string, as?: "photo") {
+  // Added on the Photos list: an album stays an album, anything else is photos (same rule as the server).
+  const kind = as === "photo" ? (/\balbum\b|অ্যালবাম/i.test(name) ? "album" : "photo_delivery")
+    : KIND_WORDS.find(([re]) => re.test(name))?.[1] ?? "other";
   return makeKey(kind, videoLabel(day, name));
 }
 /** Names the studio picks from most often. */
-export const QUICK_VIDEOS = ["Full film", "Trailer", "Teaser", "Highlight", "Reel", "Outdoor", "Photos", "Album"];
+export const QUICK_VIDEOS = ["Full film", "Trailer", "Teaser", "Highlight", "Reel", "Outdoor"];
+/** Photo work, listed apart and ticked by photo editors (Faisal 5-DEC-2026). */
+export const QUICK_PHOTOS = ["Photos", "Edited photos", "Couple portraits", "Family photos", "Album"];
+export const isPhotoKey = (key: string) => ["photo_delivery", "album"].includes(key.split("|")[0]);

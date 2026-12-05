@@ -27,7 +27,7 @@ const fromPos = (p?: string) => {
 export function WatermarkEditor({ mark, studio, photo, save }: {
   mark: Mark; studio: string; photo: string; save: (patch: Partial<Mark>) => void;
 }) {
-  const kind = mark.watermarkKind === "logo" && mark.watermarkLogo ? "logo" : mark.watermarkKind ?? "text";
+  const kind = mark.watermarkKind === "logo" && mark.watermarkLogo ? "logo" : "text";
   const at = mark.watermarkX != null && mark.watermarkY != null ? { x: mark.watermarkX, y: mark.watermarkY } : fromPos(mark.watermarkPos);
   const [size, setSize] = useState(mark.watermarkSize ?? 30);
   const [strength, setStrength] = useState(mark.watermarkOpacity ?? 55);

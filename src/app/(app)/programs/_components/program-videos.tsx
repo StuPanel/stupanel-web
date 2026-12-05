@@ -52,6 +52,8 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
       const d = await r.json().catch(() => null);
       if (!r.ok || !Array.isArray(d)) { notify(d?.message || "Couldn't save the videos", { error: true }); return false; }
       onSaved(d);
+      // Music makes its parts from this list: tell it to look again.
+      window.dispatchEvent(new CustomEvent("sp-program-videos", { detail: bookingId }));
       if (ok) notify(ok);
       return true;
     } finally { setBusy(false); }

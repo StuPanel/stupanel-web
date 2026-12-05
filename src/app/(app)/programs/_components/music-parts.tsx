@@ -208,13 +208,14 @@ export function PartGroups({ groups, me, library, loadLibrary, source, onChange 
 }
 
 /** One song you can hear on the spot: tap it to play; the player opens right under it. */
-function SongRow({ s, queue, player, right }: { s: MusicSong; queue: MusicSong[]; player: PlayerApi; right?: React.ReactNode }) {
-  const on = player.isOn(s.youtubeId);
+function SongRow({ s, queue, player, place, right }: { s: MusicSong; queue: MusicSong[]; player: PlayerApi; place: string; right?: React.ReactNode }) {
+  // The same song can sit in the group and in a library folder: only the row it was started from is "on".
+  const on = player.isOn(s.youtubeId) && player.place === place;
   const playing = on && (player.state === "playing" || player.state === "loading");
   return (
     <li>
       <div className={cn("flex items-center gap-2 rounded-[10px] p-1.5", on && "bg-[#E3F4EE]")}>
-        <button type="button" onClick={() => player.play(s, queue)} aria-label={`${playing ? "Pause" : "Play"} ${s.title}`}
+        <button type="button" onClick={() => player.play(s, queue, place)} aria-label={`${playing ? "Pause" : "Play"} ${s.title}`}
           className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
           <span className="relative w-12 h-8 rounded-[6px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -266,7 +267,7 @@ function GroupBox({ g, editable, library, loadLibrary, source, onChange, onRemov
       {g.songs.length > 0 && (
         <ul className="space-y-0.5">
           {mineSongs.map(x => (
-            <SongRow key={x.youtubeId} s={x} queue={mineSongs} player={player} right={editable && (
+            <SongRow key={x.youtubeId} s={x} queue={mineSongs} player={player} place="group" right={editable && (
               <button type="button" aria-label={`Take ${x.title} out`} onClick={() => { if (player.isOn(x.youtubeId)) player.stop(); onChange({ ...g, songs: g.songs.filter(y => y.youtubeId !== x.youtubeId) }); }}
                 className="w-8 h-8 rounded-full hover:bg-white flex items-center justify-center text-[#C2304F] flex-shrink-0"><X className="w-4 h-4" /></button>
             )} />
@@ -340,12 +341,12 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
     if (o.includes(id)) { if (songs.some(s => player.isOn(s.youtubeId))) player.stop(); return o.filter(x => x !== id); }
     return [...o, id];
   });
-  const list = (songs: LibrarySong[]) => {
+  const list = (songs: LibrarySong[], place: string) => {
     const queue = songs.map(asSong);
     return (
       <ul className="space-y-0.5 pt-1">
         {queue.map(x => (
-          <SongRow key={x.youtubeId} s={x} queue={queue} player={player} right={has(x.youtubeId)
+          <SongRow key={x.youtubeId} s={x} queue={queue} player={player} place={place} right={has(x.youtubeId)
             ? <span className="h-8 px-3 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-[12px] font-semibold inline-flex items-center flex-shrink-0">Added</span>
             : <button type="button" onClick={() => onAdd(x)} className="h-8 px-3 rounded-full bg-[#0B7F60] text-white text-[12px] font-semibold inline-flex items-center gap-1 flex-shrink-0"><Plus className="w-3.5 h-3.5" />Add</button>} />
         ))}
@@ -367,7 +368,7 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
         {on && (
           <div className="px-2 pb-2 space-y-1">
             {f.kids?.map(k => folder(k, depth + 1))}
-            {f.songs.length > 0 && (f.kids?.length ? <><p className="text-[11.5px] font-semibold text-[#6B6680] px-1 pt-1">Other {f.name} songs</p>{list(f.songs)}</> : list(f.songs))}
+            {f.songs.length > 0 && (f.kids?.length ? <><p className="text-[11.5px] font-semibold text-[#6B6680] px-1 pt-1">Other {f.name} songs</p>{list(f.songs, f.id)}</> : list(f.songs, f.id))}
           </div>
         )}
       </div>
@@ -380,7 +381,7 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
         <input value={q} onChange={e => setQ(e.target.value)} type="search" placeholder="Search your library" aria-label="Search your library"
           className="w-full h-9 pl-8 pr-3 rounded-[10px] bg-white text-[13px] border border-[#F3E3BC] outline-none focus:border-[#0B7F60] [&::-webkit-search-cancel-button]:hidden" />
       </div>
-      {query ? (found.length ? <div className="rounded-[10px] bg-white border border-[#ECE6D4] px-1.5 pb-1.5">{list(found.slice(0, 60))}</div>
+      {query ? (found.length ? <div className="rounded-[10px] bg-white border border-[#ECE6D4] px-1.5 pb-1.5">{list(found.slice(0, 60), "search")}</div>
         : <p className="text-[12.5px] text-[#6B6680] px-1">No song with that name. Paste its YouTube link above.</p>) : (
         <div className="max-h-[420px] overflow-y-auto space-y-2.5 pr-0.5">
           {sections.map(sec => (

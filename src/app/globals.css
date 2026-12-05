@@ -599,6 +599,24 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 .sp-sharp[data-on], .sp-tile[data-on] { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .sp-count, .sp-rise, .sp-cover, .sp-backdrop, .sp-logo-in, .sp-frame-in, .sp-breathe, .sp-fill, .sp-drop, .sp-print-in { animation: none; } .sp-print-l { animation: none; transform: rotate(-7deg) translate(-14px, 6px); } .sp-print-r { animation: none; transform: rotate(5deg) translate(12px, 4px); } .sp-sharp, .sp-tile { transition: none; } .sp-welcome-out { transform: none; } }
 
+/* Album opening (client links): prints fan out and back, the top one floats, a soft light sweeps over it. Shows after a short
+   wait only, so a quick load never flashes it. */
+@keyframes sp-ld-in { from { opacity: 0 } to { opacity: 1 } }
+.sp-ld { animation: sp-ld-in .5s ease .15s both; }
+@keyframes sp-ld-l { 0%, 100% { transform: rotate(-2deg) } 50% { transform: rotate(-10deg) translate(-18px, 6px) } }
+@keyframes sp-ld-r { 0%, 100% { transform: rotate(2deg) } 50% { transform: rotate(8deg) translate(16px, 4px) } }
+@keyframes sp-ld-f { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes sp-ld-sheen { 0%, 35% { transform: translateX(0) } 75%, 100% { transform: translateX(200%) } }
+@keyframes sp-ld-dot { 0%, 100% { opacity: .25; transform: translateY(0) } 40% { opacity: 1; transform: translateY(-3px) } }
+@keyframes sp-ld-glow { 0%, 100% { opacity: .7; transform: translate(-50%, -50%) scale(.95) } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.05) } }
+.sp-ld-l { animation: sp-ld-l 2.4s cubic-bezier(.45, 0, .25, 1) infinite; }
+.sp-ld-r { animation: sp-ld-r 2.4s cubic-bezier(.45, 0, .25, 1) infinite; }
+.sp-ld-f { animation: sp-ld-f 2.4s cubic-bezier(.45, 0, .25, 1) infinite; }
+.sp-ld-sheen { animation: sp-ld-sheen 2.4s ease-in-out infinite; }
+.sp-ld-dot { display: inline-block; animation: sp-ld-dot 1.2s ease-in-out infinite; }
+.sp-ld-glow { animation: sp-ld-glow 4.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sp-ld-l, .sp-ld-r, .sp-ld-f, .sp-ld-sheen, .sp-ld-dot, .sp-ld-glow { animation: none; } .sp-ld-l { transform: rotate(-8deg) translate(-14px, 6px); } .sp-ld-r { transform: rotate(6deg) translate(12px, 4px); } }
+
 /* Month calendar: the new month slides in from the side it was swiped to. */
 @keyframes cal-in-right { from { transform: translateX(28%); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes cal-in-left { from { transform: translateX(-28%); opacity: .3; } to { transform: none; opacity: 1; } }

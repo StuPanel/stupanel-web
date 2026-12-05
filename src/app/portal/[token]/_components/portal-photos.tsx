@@ -7,6 +7,7 @@
  * Before sending: the whole list per album, with a gentle warning if the number is off.
  * After sending you can still change until the studio starts the album.
  */
+import { AlbumOpening } from "@/components/public/album-opening";
 import { coverPos, coverZoom } from "@/lib/cover-focus";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -468,7 +469,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       <main ref={mainRef} onScroll={() => { moved.current = true; }} className="flex-1 overflow-y-auto">
         {!g ? (
           failed ? <p className="text-center text-[#6B6680] py-20 px-6">{failText ?? "Could not open — please try again."}</p>
-            : <div className="max-w-6xl mx-auto p-4 grid grid-cols-3 sm:grid-cols-5 gap-1.5">{Array.from({ length: 15 }).map((_, i) => <div key={i} className="sp-skel aspect-square rounded-xl" />)}</div>
+            : <AlbumOpening />
         ) : (
           <div className="max-w-6xl xl:max-w-[1360px] mx-auto px-3 sm:px-5 pt-4 pb-32 xl:flex xl:items-start xl:gap-6">
           <div className="flex-1 min-w-0">
@@ -789,7 +790,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               {/* The studio: one wide rounded glass card, Apple style */}
               <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
                 {/* Hugs the logo and name, however long the name is, and sits in the middle */}
-                <div className={cn("inline-flex items-center gap-3.5 max-w-full p-3 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+                <div className={cn("inline-flex items-center justify-center gap-3.5 max-w-full min-w-[min(300px,100%)] py-3 pl-4 pr-9 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
                   <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
                   <span className="min-w-0 text-[18px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
                 </div>
@@ -814,11 +815,11 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                   </div>
                 </div>
               )}
-              <div className={cn("px-[22px] flex-shrink-0", !pic && "mt-auto")}>
+              <div className={cn("px-[22px] flex-shrink-0 text-center", !pic && "mt-auto")}>
                 <p className="sp-rise text-[13px] font-semibold text-white/72" style={{ animationDelay: "380ms" }}>{locked ? t.coverLabelDone : t.coverLabel}</p>
                 <h1 className="sp-rise mt-1 text-[32px] sm:text-[36px] leading-[1.05] font-extrabold tracking-[-0.025em] line-clamp-2" style={{ animationDelay: "420ms" }}>{g.program?.name || g.title}</h1>
                 {date && <p className="sp-rise mt-1.5 text-[13.5px] text-white/72" style={{ animationDelay: "450ms" }}>{date}</p>}
-                <div className="sp-rise mt-3 flex flex-wrap gap-1.5" style={{ animationDelay: "490ms" }}>
+                <div className="sp-rise mt-3 flex flex-wrap justify-center gap-1.5" style={{ animationDelay: "490ms" }}>
                   <span className={cn(chip, "bg-white/[.14] ring-white/20")}><Images className="w-3.5 h-3.5" />{t.coverPhotos(g.photos.length)}</span>
                   {one?.limit && <span className={cn(chip, "bg-white/[.14] ring-white/20")}><Check className="w-3.5 h-3.5" strokeWidth={3} />{t.coverPick(one.limit)}</span>}
                   {left && <span className={cn(chip, left.soon ? "bg-[#C2304F]/80 ring-[#C2304F]" : "bg-[#F5A623]/[.18] ring-[#F5A623]/45 text-[#FFD48A]")}><CalendarClock className="w-3.5 h-3.5" />{left.text}</span>}
@@ -830,7 +831,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                     : t.coverOver}
                 </p>
                 {totalPicked > 0 && (
-                  <div className="sp-rise mt-2.5 px-3 py-2 rounded-[14px] bg-white/[.08] ring-1 ring-white/12 flex items-center gap-2.5 text-[12.5px] font-semibold" style={{ animationDelay: "570ms" }}>
+                  <div className="sp-rise mt-2.5 px-3 py-2 rounded-[14px] bg-white/[.08] ring-1 ring-white/12 flex items-center gap-2.5 text-left text-[12.5px] font-semibold" style={{ animationDelay: "570ms" }}>
                     <span className="whitespace-nowrap">{totalPicked} <span className="font-medium text-white/60">{ofText}{locked && g.status !== "open" ? t.sentWord : t.chosenWord}</span></span>
                     <span className="flex-1 h-[5px] rounded-full bg-white/15 overflow-hidden"><span className="sp-fill block h-full rounded-full bg-gradient-to-r from-[#1FAE7E] to-[#7DCEBD] shadow-[0_0_10px_rgba(125,206,189,.6)]" style={{ width: `${Math.min(100, max ? (totalPicked / max) * 100 : (totalPicked / Math.max(1, g.photos.length)) * 100)}%`, animationDelay: "800ms" }} /></span>
                     {!locked && more > 0 && <span className="whitespace-nowrap text-[#9BE6C9]">{t.moreToGo(more)}</span>}

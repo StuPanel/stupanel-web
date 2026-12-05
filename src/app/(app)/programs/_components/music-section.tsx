@@ -22,6 +22,7 @@ import type { Booking } from "./types";
 
 type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
 
+const FOLD_KEY = "sp-music-folded";
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
 const err = async (r: Response) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong"; };
 
@@ -33,6 +34,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
   const [videoKinds, setVideoKinds] = useState<MusicTag[]>([]);
   const [eventTags, setEventTags] = useState<MusicTag[]>([]);
   const [newOnly, setNewOnly] = useState("");
+  /** The viewer folded or opened the music card (null: the card decides). */
+  const [folded, setFolded] = useState<boolean | null>(() => { try { const v = localStorage.getItem(FOLD_KEY); return v === null ? null : v === "1"; } catch { return null; } });
   const [loading, setLoading] = useState(true);
   const [setup, setSetup] = useState(false);
   const [parts, setParts] = useState<MusicPart[]>([]);
@@ -365,10 +368,14 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
   const s = sel!;
   const sent = s.status === "submitted";
   const wantsChange = sent && !!s.reopenRequestedAt;
+  // Folded by default (a line and the videos with their counts); open when the client asks for a change.
+  const open = folded === null ? wantsChange : !folded;
+  const toggle = () => { const n = open; setFolded(n); try { localStorage.setItem(FOLD_KEY, n ? "1" : "0"); } catch { /* private mode */ } };
 
   return (
     <div className="rounded-[16px] bg-[#F5F3FA] p-4">
       <div className="flex items-start gap-3">
+        <button type="button" onClick={toggle} aria-expanded={open} className="flex items-start gap-3 flex-1 min-w-0 text-left">
         <span className="w-10 h-10 rounded-[12px] bg-[#F7E6F3] flex items-center justify-center flex-shrink-0"><Music2 className="w-5 h-5 text-[#9E3A8C]" /></span>
         <div className="flex-1 min-w-0">
           <p className="text-[14px] font-bold text-[#17151F]">Music</p>
@@ -378,10 +385,26 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
               : s.counts.total ? <span className="text-[#6B6680]">Client is choosing — {s.counts.filled} of {s.counts.parts} parts so far</span>
               : <span className="text-[#6B6680]">Waiting for the client · {s.perPart ? `up to ${s.perPart} per part` : "any number per part"}</span>}
           </p>
+          {!open && (
+            <span className="mt-2 flex flex-wrap gap-1.5">
+              {s.parts.filter(p => !p.off).map(p => {
+                const n = (s.picks[p.key] ?? []).length;
+                return (
+                  <span key={p.key} className={cn("h-6 px-2 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1", n ? "bg-[#E3F4EE] text-[#0A5C47]" : "bg-white text-[#6B6680]")}>
+                    {n > 0 && <Check className="w-3 h-3" strokeWidth={3} />}{p.label}<span className="opacity-60 tabular-nums">{s.perPart ? `${n}/${s.perPart}` : n}</span>
+                  </span>
+                );
+              })}
+            </span>
+          )}
         </div>
+        <ChevronDown className={cn("w-5 h-5 text-[#6B6680] flex-shrink-0 mt-2.5 transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
         <button type="button" onClick={openSetup} aria-label="Change parts" className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#6B6680] flex-shrink-0"><Settings2 className="w-4 h-4" /></button>
       </div>
 
+      {open && (
+      <div className="sp-fade-in">
       <div className="flex flex-wrap gap-1.5 mt-3">
         {sent
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className={cn(chip, wantsChange ? "bg-[#7D5CEF] text-white" : "bg-white text-[#17151F]")}><LockOpen className="w-3.5 h-3.5" />Open again for the client</button>
@@ -507,6 +530,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
             ))}
           </ul>
         )}
+      </div>
+      )}
       </div>
       )}
 

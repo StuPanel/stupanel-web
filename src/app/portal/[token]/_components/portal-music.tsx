@@ -20,7 +20,7 @@ const T = {
     done: (a: number, b: number) => `${a} of ${b} parts done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Note for the editor (optional) — e.g. start from 1:20", own: "Add your own song", ownHint: "Open the song on YouTube → Share → Copy link → paste here",
-    paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "Studio pick", srcPicks: "Popular choice", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
+    paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "Studio pick", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => `You already chose ${n} songs for this part. Remove one to add another.`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next part", back: "Back", review: "Review & send",
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
@@ -200,7 +200,9 @@ function MusicSheet({ api, music, brand, onClose }: {
   const shownIdeas = hasSound && sound ? ideas.filter(s => (sound === "inst") === !!s.instrumental) : ideas;
   const isPlaying = (id: string) => player.isOn(id) && (player.state === "playing" || player.state === "loading");
   const pickedAt = (id: string) => list.findIndex(x => x.youtubeId === id);
-  const fromOf = (s: ClientGroup["songs"][number]) => (s.src === "picks" ? t.srcPicks : s.src === "community" ? t.srcCommunity : s.src === "clients" ? t.srcClients : s.channel ?? "");
+  // Where each song comes from, so the client can tell the studio's own songs from the rest.
+  const fromOf = (s: ClientGroup["songs"][number]) => (s.src === "picks" ? t.srcPicks : s.src === "community" ? t.srcCommunity : s.src === "clients" ? t.srcClients
+    : group?.kind === "picked" && !find.trim() ? s.channel ?? "" : [t.fromStudio, s.channel].filter(Boolean).join(" · "));
 
   // a plain function (not a component) so typing a note never loses focus
   const songRow = (s: MusicPick, i: number) => (

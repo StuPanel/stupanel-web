@@ -110,7 +110,8 @@ export async function askDriveDelete(what: string): Promise<"trash" | "forever" 
 export function askText(opts: Omit<Prompt, "resolve">): Promise<string | null> {
   return new Promise((resolve) => {
     if (pushPrompt) pushPrompt({ ...opts, resolve });
-    else resolve(typeof window !== "undefined" ? window.prompt(opts.title, opts.value) : null);
+    // Some browsers (the Claude desktop app, in-app webviews) throw on window.prompt.
+    else { try { resolve(typeof window !== "undefined" ? window.prompt(opts.title, opts.value) : null); } catch { resolve(null); } }
   });
 }
 

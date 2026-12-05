@@ -404,7 +404,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                   <button type="button" disabled={!!busy} onClick={() => hidePart(p)} aria-label={`${p.vkey ? "Hide" : "Remove"} ${p.label}`} title={p.vkey ? "Hide from the client" : "Remove this part"}
                     className="w-8 h-8 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
                 </span></p>
-              <PartTags tags={p.tags ?? []} source={tagSource} editable={!sent} library={library} loadLibrary={loadLib} onChange={tags => savePart(p.key, { tags })} />
+              <PartTags tags={p.tags ?? []} source={tagSource} editable={!sent} library={library} loadLibrary={loadLib} onChange={tags => savePart(p.key, { tags })}
+                preview={{ bookingId: booking.id, partKey: p.key, skip: p.skip ?? [], onSkip: skip => savePart(p.key, { skip }) }} />
               <PartGroups groups={p.groups ?? []} library={library} loadLibrary={loadLib} source={tagSource} onChange={groups => savePart(p.key, { groups })} />
               {list.length > 0 && (
                 <ol className="pt-2 border-t border-[#F1EFF6] space-y-2">

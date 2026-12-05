@@ -5,7 +5,8 @@ export type MusicPart = { key: string; label: string; kind: "day" | "video" | "c
   /** Song folders: an event and/or a kind of video, or the studio's own tag id ("cake_cutting"). */ tags?: PartTag[];
   /** Songs picked by hand, shown to the client first. */ groups?: PartGroup[];
   /** An editor's name when an editor added this music-only part. */ by?: string;
-  /** A video part the studio hid from the client. */ off?: boolean };
+  /** A video part the studio hid from the client. */ off?: boolean;
+  /** Songs the studio took out of this part's folders (YouTube ids). */ skip?: string[] };
 export type PartTag = { event?: string; video?: string };
 export type PartSong = { youtubeId: string; title: string; channel?: string };
 export type PartGroup = { id: string; name: string; songs: PartSong[]; by?: string };

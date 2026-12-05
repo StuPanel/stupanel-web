@@ -9,7 +9,7 @@
  * Used by the studio (everything) and by a video editor (only what they added).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Loader2, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Loader2, Minus, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -37,12 +37,18 @@ const asSong = (x: { youtubeId: string; title: string; channel?: string | null; 
   ({ youtubeId: x.youtubeId, title: x.title, channel: x.channel ?? undefined, thumb: x.thumb || ytThumb(x.youtubeId), url: `https://www.youtube.com/watch?v=${x.youtubeId}` });
 
 /** The part's folders as chips, with a chooser laid out like the Music Library's filters. */
-export function PartTags({ tags, source, editable, onChange, library, loadLibrary }: {
+export function PartTags({ tags, source, editable, onChange, library, loadLibrary, preview }: {
   tags: PartTag[]; source: TagSource; editable: boolean; onChange: (t: PartTag[]) => void;
   /** The studio's songs, for counts next to each choice (loaded when the chooser opens). */
   library?: LibrarySong[] | null; loadLibrary?: () => void;
+  /** Open a folder to hear its songs and take some out of this part (studio only). */
+  preview?: { bookingId: string; partKey: string; skip: string[]; onSkip: (skip: string[]) => void };
 }) {
   const [open, setOpen] = useState(false);
+  /** The folder that is open (its songs listed under the chips). */
+  const [shown, setShown] = useState("");
+  const keyOf = (t: PartTag) => `${t.event ?? ""}|${t.video ?? ""}`;
+  const shownTag = tags.find(t => keyOf(t) === shown);
   const add = (t: PartTag) => {
     if (tags.some(x => sameTag(x, t))) { notify(`${partTagName(t, source)} is already a folder here`, { error: true }); return false; }
     if (tags.length >= 8) { notify("Up to 8 song folders for one part", { error: true }); return false; }
@@ -54,12 +60,17 @@ export function PartTags({ tags, source, editable, onChange, library, loadLibrar
         {tags.length === 0 && !editable && <span className="text-[12.5px] text-[#9893A8]">No song folders</span>}
         {tags.map(t => {
           const name = partTagName(t, source);
+          const on = shown === keyOf(t);
           return (
-            <span key={`${t.event ?? ""}|${t.video ?? ""}`} className={cn(chip, "bg-[#E3F4EE] text-[#0A5C47]", editable && "pr-1.5")}>
-              <Tag className="w-3 h-3" />{name}
+            <span key={keyOf(t)} className={cn(chip, on ? "bg-[#0B7F60] text-white" : "bg-[#E3F4EE] text-[#0A5C47]", editable && "pr-1.5")}>
+              {preview ? (
+                <button type="button" aria-expanded={on} onClick={() => setShown(on ? "" : keyOf(t))} title="See the songs in this folder" className="inline-flex items-center gap-1.5">
+                  <Folder className="w-3 h-3" />{name}<ChevronDown className={cn("w-3 h-3 transition-transform", on && "rotate-180")} />
+                </button>
+              ) : <><Tag className="w-3 h-3" />{name}</>}
               {editable && (
-                <button type="button" aria-label={`Remove the ${name} folder`} onClick={() => onChange(tags.filter(x => !sameTag(x, t)))}
-                  className="w-6 h-6 -my-1 rounded-full hover:bg-white/70 flex items-center justify-center"><X className="w-3 h-3" /></button>
+                <button type="button" aria-label={`Remove the ${name} folder`} onClick={() => { if (on) setShown(""); onChange(tags.filter(x => !sameTag(x, t))); }}
+                  className={cn("w-6 h-6 -my-1 rounded-full flex items-center justify-center", on ? "hover:bg-white/20" : "hover:bg-white/70")}><X className="w-3 h-3" /></button>
               )}
             </span>
           );
@@ -71,12 +82,17 @@ export function PartTags({ tags, source, editable, onChange, library, loadLibrar
           </button>
         )}
       </div>
-      {open && editable && <FolderChooser source={source} library={library ?? null} onAdd={t => { if (add(t)) setOpen(false); }} onClose={() => setOpen(false)} />}
+      {preview && shownTag && (
+        <FolderSongs key={shown} bookingId={preview.bookingId} part={preview.partKey} tag={shownTag} name={partTagName(shownTag, source)}
+          skip={preview.skip} onSkip={editable ? preview.onSkip : undefined} onClose={() => setShown("")} />
+      )}
+      {open && editable && <FolderChooser bookingId={preview?.bookingId} source={source} library={library ?? null} onAdd={t => { if (add(t)) setOpen(false); }} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource; library: LibrarySong[] | null; onAdd: (t: PartTag) => void; onClose: () => void }) {
+function FolderChooser({ source, library, onAdd, onClose, bookingId }: { source: TagSource; library: LibrarySong[] | null; onAdd: (t: PartTag) => void; onClose: () => void; bookingId?: string }) {
+  const [peek, setPeek] = useState(false);
   const [event, setEvent] = useState("");
   const [ritual, setRitual] = useState("");
   const [video, setVideo] = useState("");
@@ -130,7 +146,9 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
                 className="min-h-[34px] pl-2 pr-3 rounded-full text-[12.5px] font-semibold text-[#4A4658] bg-[#F4F7F6] hover:bg-[#E9F1EE] inline-flex items-center gap-1">
                 <ChevronLeft className="w-3.5 h-3.5" aria-hidden />All events
               </button>
-              <span className={pick(true)}><Check className="w-3.5 h-3.5" aria-hidden />{eventName}{n(evCount(event))}</span>
+              <button type="button" onClick={() => bookingId && setPeek(v => !v)} title={bookingId ? "Hear the songs in this folder" : undefined} className={pick(true)}>
+                <Check className="w-3.5 h-3.5" aria-hidden />{eventName}{n(evCount(event))}
+              </button>
             </div>
             {rituals.length > 0 && (
               <div className="rounded-[14px] bg-[#EEF6F3] border border-[#CDE5DC] p-2.5 sp-fade-in">
@@ -171,10 +189,18 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
         </div>
       </div>
 
+      {bookingId && peek && ready && (
+        <FolderSongs key={`${chosen.event ?? ""}|${chosen.video ?? ""}`} bookingId={bookingId} tag={chosen} name={partTagName(chosen, source)} onClose={() => setPeek(false)} />
+      )}
       <div className="flex items-center gap-2 flex-wrap rounded-[12px] bg-[#F4F7F6] px-3 py-2">
         <span className="flex-1 min-w-[140px] text-[13px] text-[#4A4658]">{chosen.event || chosen.video
           ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b>{known && <> · {count ? `${count} song${count === 1 ? "" : "s"}` : <span className="text-[#C2304F] font-semibold">no songs — choose another</span>}</>}</>
           : "Choose an event, a kind of video, or both"}</span>
+        {bookingId && ready && (
+          <button type="button" aria-expanded={peek} onClick={() => setPeek(v => !v)} className="h-9 px-3.5 rounded-full bg-white border border-[#DCE6E2] text-[12.5px] font-semibold text-[#0A7259] inline-flex items-center gap-1">
+            <Play className="w-3.5 h-3.5" fill="currentColor" />{peek ? "Hide songs" : "Hear songs"}
+          </button>
+        )}
         <button type="button" onClick={onClose} className="h-9 px-3.5 rounded-full text-[12.5px] font-semibold text-[#4A4658] hover:bg-white">Cancel</button>
         <button type="button" disabled={!ready} onClick={() => onAdd(chosen)} className="h-9 px-4 rounded-full bg-[#0B7F60] text-white text-[12.5px] font-bold disabled:opacity-40 inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Add folder</button>
       </div>
@@ -425,6 +451,86 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+
+type FolderSong = MusicSong & { src?: string; skipped?: boolean };
+const SHOW_FIRST = 8;
+
+/**
+ * The songs one folder gives the client for this part (Faisal 5-DEC-2026): play any of them on the spot; − takes a
+ * song out of this part (the client won't be offered it here), + puts it back. Without `onSkip` it only lists.
+ */
+function FolderSongs({ bookingId, part, tag, name, skip = [], onSkip, onClose }: {
+  bookingId: string; part?: string; tag: PartTag; name: string; skip?: string[]; onSkip?: (skip: string[]) => void; onClose: () => void;
+}) {
+  const [songs, setSongs] = useState<FolderSong[] | null>(null);
+  const [all, setAll] = useState(false);
+  const player = usePlayer();
+  useEffect(() => {
+    const q = new URLSearchParams({ ...(tag.event ? { event: tag.event } : {}), ...(tag.video ? { video: tag.video } : {}), ...(part ? { part } : {}) });
+    let on = true;
+    apiFetch(`${API}/music/booking/${bookingId}/folder?${q}`).then(r => (r.ok ? r.json() : null)).then(d => { if (on) setSongs(Array.isArray(d?.songs) ? d.songs : []); }).catch(() => on && setSongs([]));
+    return () => { on = false; };
+  }, [bookingId, part, tag.event, tag.video]);
+  const out = new Set(skip);
+  const list = songs ?? [];
+  const kept = list.filter(x => !out.has(x.youtubeId));
+  const taken = list.filter(x => out.has(x.youtubeId));
+  const shown = all ? kept : kept.slice(0, SHOW_FIRST);
+  const queue = shown.map(x => asSong(x));
+  const src = (x: FolderSong) => (x.src === "picks" ? "StuPanel pick" : x.src === "community" ? "Popular in studios" : x.src === "clients" ? "From other clients" : "Your library");
+  return (
+    <div className="rounded-[16px] bg-white border border-[#CDE5DC] p-2.5 space-y-2 sp-fade-in">
+      <div className="flex items-center gap-2 px-1">
+        <Folder className="w-4 h-4 text-[#0B7F60]" fill="#CDE5DC" />
+        <p className="flex-1 min-w-0 text-[13.5px] font-bold text-[#17151F] truncate">{name}</p>
+        <span className="text-[12px] text-[#6B6680] tabular-nums">{songs ? `${kept.length} song${kept.length === 1 ? "" : "s"}${taken.length ? ` · ${taken.length} taken out` : ""}` : "…"}</span>
+        <button type="button" onClick={() => { player.stop(); onClose(); }} aria-label="Close the folder" className="w-8 h-8 rounded-full hover:bg-[#F4F7F6] flex items-center justify-center text-[#6B6680]"><X className="w-4 h-4" /></button>
+      </div>
+      {onSkip && <p className="text-[12px] text-[#6B6680] px-1">Tap a song to listen. <b className="text-[#33303F]">−</b> takes it out for this video, <b className="text-[#33303F]">+</b> puts it back.</p>}
+      {songs === null ? <p className="text-[12.5px] text-[#6B6680] p-2 inline-flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Loading songs…</p>
+        : !list.length ? <p className="text-[12.5px] text-[#6B6680] p-2">No songs in this folder yet.</p> : (
+        <>
+          <ul className="space-y-0.5">
+            {queue.map(x => (
+              <SongRow key={x.youtubeId} s={x} queue={queue} player={player} place="folder" right={(
+                <span className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="hidden sm:inline text-[11.5px] text-[#8A8599]">{src(shown.find(y => y.youtubeId === x.youtubeId)!)}</span>
+                  {onSkip && (
+                    <button type="button" aria-label={`Take ${x.title} out for this video`} title="Take out for this video"
+                      onClick={() => { if (player.isOn(x.youtubeId)) player.stop(); onSkip([...skip, x.youtubeId]); }}
+                      className="w-8 h-8 rounded-full bg-[#FDECEF] text-[#C2304F] flex items-center justify-center"><Minus className="w-4 h-4" /></button>
+                  )}
+                </span>
+              )} />
+            ))}
+          </ul>
+          {kept.length > SHOW_FIRST && (
+            <button type="button" onClick={() => setAll(v => !v)} className="w-full h-9 rounded-full text-[12.5px] font-semibold text-[#0A7259] hover:bg-[#F2FAF7] inline-flex items-center justify-center gap-1">
+              {all ? "Show less" : `See all ${kept.length}`}<ChevronDown className={cn("w-3.5 h-3.5", all && "rotate-180")} />
+            </button>
+          )}
+          {onSkip && taken.length > 0 && (
+            <div className="rounded-[12px] bg-[#F7F6FA] p-2">
+              <p className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1">Taken out for this video</p>
+              <ul className="space-y-0.5">
+                {taken.map(x => (
+                  <li key={x.youtubeId} className="flex items-center gap-2 p-1 opacity-70">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={x.thumb || ytThumb(x.youtubeId)} alt="" className="w-10 h-7 rounded-[5px] object-cover flex-shrink-0 grayscale" loading="lazy" />
+                    <span className="flex-1 min-w-0 text-[12.5px] text-[#4A4658] truncate line-through">{x.title}</span>
+                    <button type="button" aria-label={`Put ${x.title} back`} title="Put back" onClick={() => onSkip(skip.filter(y => y !== x.youtubeId))}
+                      className="w-8 h-8 rounded-full bg-[#E3F4EE] text-[#0A5C47] flex items-center justify-center flex-shrink-0"><Plus className="w-4 h-4" /></button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

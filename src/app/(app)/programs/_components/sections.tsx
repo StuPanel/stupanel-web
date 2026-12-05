@@ -4,7 +4,7 @@ import { askClientMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone } from "lucide-react";
+import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone, Play } from "lucide-react";
 import { askConfirm, notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
@@ -15,6 +15,7 @@ import { Group, Tile } from "@/components/ui/apple";
 import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
 import { keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
 import { ProgramVideos, VideoTicks } from "./program-videos";
+import { WatchWork } from "./watch-work";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
   const [r2FileCount, setR2FileCount] = useState<number | null>(null);
@@ -200,6 +201,8 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
     if (doneKey !== firstDone.current) { firstDone.current = doneKey; onDelivered?.(); }
   }, [doneKey, onDelivered]);
   const [fbFor, setFbFor] = useState<string | null>(null);
+  /** A sent version being watched here */
+  const [watching, setWatching] = useState<{ s: Submission; title: string } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [showAll, setShowAll] = useState<string | null>(null);
@@ -268,11 +271,12 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   const tone = (st: string) => st === "approved" ? "bg-[#E9F5EF] text-[#1F8A5B]" : st === "revision_requested" ? "bg-[#FDECEF] text-[#C2304F]" : "bg-[#EEE8FD] text-[#5B3FD0]";
   const label = (st: string) => st === "approved" ? "Approved" : st === "revision_requested" ? "Changes asked" : "To review";
   const linksOf = (x: Submission) => [
-    x.driveLink && { href: x.driveLink, text: /folders\//.test(x.driveLink) ? "Open files" : "Drive" },
+    // A folder the editor uploaded to: watched here (the work Drive account may not be the one in this browser)
+    x.driveLink && (/folders\//.test(x.driveLink) ? { href: x.driveLink, text: "Open files", watch: x } : { href: x.driveLink, text: "Drive" }),
     x.deliveryLink && { href: x.deliveryLink, text: "Link" },
     x.dropboxLink && { href: x.dropboxLink, text: "Dropbox" },
     x.wetransferLink && { href: x.wetransferLink, text: "WeTransfer" },
-  ].filter(Boolean) as { href: string; text: string }[];
+  ].filter(Boolean) as { href: string; text: string; watch?: Submission }[];
   const waiting = groups.filter(g => g.latest.reviewStatus === "pending");
   async function approveAll() {
     const own = waiting.some(g => !!g.latest.driveLink && /folders\//.test(g.latest.driveLink));
@@ -298,6 +302,7 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   }
   return (
     <div className="space-y-2 pt-1">
+      {watching && <WatchWork bookingId={bookingId} assignmentId={a.id} submissionId={watching.s.id} title={watching.title} driveLink={watching.s.driveLink} onClose={() => setWatching(null)} />}
       {waiting.length > 1 && (
         <div className="flex items-center gap-2 rounded-xl bg-[#EEE8FD] px-3 py-2">
           <p className="flex-1 text-[12.5px] font-semibold text-[#4A2FB8]">{waiting.length} to review — each one on its own, or all at once</p>
@@ -322,7 +327,12 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
             {(s.revisionNotes || s.notes) && <p className="text-[12px] text-[#4A4658] whitespace-pre-line">{[s.revisionNotes, s.notes].filter(Boolean).join("\n")}</p>}
             {s.reviewFeedback && <p className="text-[12px] text-[#C2304F] whitespace-pre-line">{s.reviewedBy === "client" ? "Client:" : "Your note:"} {s.reviewFeedback}</p>}
             <div className="flex flex-wrap items-center gap-1.5">
-              {linksOf(s).map(l => (
+              {linksOf(s).map(l => l.watch ? (
+                <button key={l.href} type="button" onClick={() => setWatching({ s: l.watch!, title: `${g.name} · v${g.versions.length - g.versions.indexOf(l.watch!)}` })}
+                  className="h-8 px-3 rounded-full bg-white text-[12px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                  <Play className="w-3 h-3" fill="currentColor" />{l.text}
+                </button>
+              ) : (
                 <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer"
                   className="h-8 px-3 rounded-full bg-white text-[12px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
                   <ExternalLink className="w-3 h-3" />{l.text}
@@ -378,7 +388,9 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
                   <div key={o.id} className="flex items-center gap-2 text-[12px] text-[#6B6680] mt-1">
                     <b className="text-[#4A4658]">v{older.length - i}</b>
                     <span>{label(o.reviewStatus)}</span>
-                    {linksOf(o).map(l => <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#5B3FD0]">{l.text}</a>)}
+                    {linksOf(o).map(l => l.watch
+                      ? <button key={l.href} type="button" onClick={() => setWatching({ s: l.watch!, title: `${g.name} · v${older.length - i}` })} className="font-semibold text-[#5B3FD0]">{l.text}</button>
+                      : <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#5B3FD0]">{l.text}</a>)}
                   </div>
                 ))}
               </div>

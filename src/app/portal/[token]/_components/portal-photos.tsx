@@ -784,7 +784,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             {picSmall && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={picSmall} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false}
-                className="sp-backdrop absolute inset-[-60px] w-[calc(100%+120px)] h-[calc(100%+120px)] object-cover blur-[40px] saturate-[1.2]" />
+                className="sp-cover-glow absolute inset-[-60px] w-[calc(100%+120px)] h-[calc(100%+120px)] object-cover blur-[40px] saturate-[1.2]" />
             )}
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,9,8,.25),rgba(13,9,8,.55)_40%,rgba(13,9,8,.95)_66%)]" />
             <div className="relative h-full max-w-md mx-auto flex flex-col pt-[max(12px,env(safe-area-inset-top))] pb-[max(28px,calc(env(safe-area-inset-bottom)+12px))]">

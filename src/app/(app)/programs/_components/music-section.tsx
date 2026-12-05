@@ -16,7 +16,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { inputCls } from "@/components/ui/form-kit";
-import { PartGroups, PartTags } from "./music-parts";
+import { PartGroups, PartTags, folderFor } from "./music-parts";
 import { musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
 
@@ -215,10 +215,10 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     const label = newOnly.trim();
     if (!sel || !label) return;
     if (sel.parts.some(p => p.label.toLowerCase() === label.toLowerCase())) { notify(`${label} is already a part`, { error: true }); return; }
-    // Its first song folder is its own name ("Cake cutting" finds the songs tagged so).
-    const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+    // Its first song folder: its own name when that has songs ("Cake cutting"), else an event in its name ("Holud Entry" → Holud).
     setBusy("part");
-    const ok = await put({ parts: [...sel.parts, { key: `custom-${Date.now()}`, label, kind: "custom", tags: id ? [{ event: id }] : [] }] }, `${label} added`);
+    const tags = await folderFor(label, tagSource);
+    const ok = await put({ parts: [...sel.parts, { key: `custom-${Date.now()}`, label, kind: "custom", tags }] }, `${label} added`);
     setBusy(""); if (ok) setNewOnly("");
   }
 

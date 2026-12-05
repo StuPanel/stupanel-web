@@ -29,6 +29,34 @@ function loadFolderSongs() {
   return folderSongs;
 }
 
+/** How many songs a client could get from a folder (its event and that event's parts, the studio's own tag, the video kind). */
+function countTag(rows: TagRow[], t: PartTag, source: TagSource) {
+  const ids = t.event ? [t.event, ...source.events.filter(k => k.parent === t.event).map(k => k.id)] : [];
+  return rows.filter(s => (!t.event || s.events.some(e => ids.includes(e)) || s.tags.includes(t.event))
+    && (!t.video || (t.event ? !s.videos.length || s.videos.includes(t.video) : s.videos.includes(t.video)))).length;
+}
+
+/**
+ * The first folder for a new music-only part, picked so it has songs:
+ * its own name when that finds songs ("Cake cutting"), else an event named inside it ("Holud Entry" → Holud), else none.
+ */
+export async function folderFor(label: string, source: TagSource): Promise<PartTag[]> {
+  const id = tagIdOf(label);
+  const known = source.events.find(e => [e.name, ...e.also].some(x => tagIdOf(x) === id));
+  const own: PartTag[] = known ? [{ event: known.id }] : id ? [{ event: id }] : [];
+  const rows = await loadFolderSongs();
+  if (!rows) return own;
+  if (own.length && countTag(rows, own[0], source) > 0) return own;
+  const words = ` ${label.toLowerCase()} `;
+  const inside = source.events
+    .flatMap(e => [e.name, ...e.also].map(n => ({ e, n: n.toLowerCase() })))
+    .filter(({ n }) => n.length > 2 && words.includes(` ${n} `))
+    .sort((a, b) => b.n.length - a.n.length)
+    .map(({ e }) => ({ event: e.id }) as PartTag)
+    .find(t => countTag(rows, t, source) > 0);
+  return inside ? [inside] : [];
+}
+
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
 const pick = (on: boolean) => cn("min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors",
   on ? "bg-[#0B7F60] border-[#0B7F60] text-white" : "bg-white border-[#DCE6E2] text-[#33303F] hover:border-[#9CCFC0]");
@@ -45,6 +73,9 @@ export function PartTags({ tags, source, editable, onChange, library, loadLibrar
   preview?: { bookingId: string; partKey: string; skip: string[]; onSkip: (skip: string[]) => void };
 }) {
   const [open, setOpen] = useState(false);
+  // Song counts, so a folder that gives the client nothing is marked.
+  const [rows, setRows] = useState<TagRow[] | null>(null);
+  useEffect(() => { if (!editable) return; let on = true; loadFolderSongs().then(r => { if (on) setRows(r); }); return () => { on = false; }; }, [editable]);
   /** The folder that is open (its songs listed under the chips). */
   const [shown, setShown] = useState("");
   const keyOf = (t: PartTag) => `${t.event ?? ""}|${t.video ?? ""}`;
@@ -61,11 +92,13 @@ export function PartTags({ tags, source, editable, onChange, library, loadLibrar
         {tags.map(t => {
           const name = partTagName(t, source);
           const on = shown === keyOf(t);
+          const empty = !!rows && countTag(rows, t, source) === 0;
           return (
-            <span key={keyOf(t)} className={cn(chip, on ? "bg-[#0B7F60] text-white" : "bg-[#E3F4EE] text-[#0A5C47]", editable && "pr-1.5")}>
+            <span key={keyOf(t)} title={empty ? "No songs in this folder yet: the client gets nothing from it" : undefined}
+              className={cn(chip, on ? "bg-[#0B7F60] text-white" : empty ? "bg-[#FFF1DC] text-[#8A5200]" : "bg-[#E3F4EE] text-[#0A5C47]", editable && "pr-1.5")}>
               {preview ? (
                 <button type="button" aria-expanded={on} onClick={() => setShown(on ? "" : keyOf(t))} title="See the songs in this folder" className="inline-flex items-center gap-1.5">
-                  <Folder className="w-3 h-3" />{name}<ChevronDown className={cn("w-3 h-3 transition-transform", on && "rotate-180")} />
+                  <Folder className="w-3 h-3" />{name}{empty && <span className="font-medium opacity-80">· no songs</span>}<ChevronDown className={cn("w-3 h-3 transition-transform", on && "rotate-180")} />
                 </button>
               ) : <><Tag className="w-3 h-3" />{name}</>}
               {editable && (
@@ -410,7 +443,7 @@ function LibraryFolders({ library, source, player, has, onAdd }: {
         {queue.map(x => (
           <SongRow key={x.youtubeId} s={x} queue={queue} player={player} place={place} right={has(x.youtubeId)
             ? <span className="h-8 px-3 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-[12px] font-semibold inline-flex items-center flex-shrink-0">Added</span>
-            : <button type="button" onClick={() => onAdd(x)} className="h-8 px-3 rounded-full bg-[#0B7F60] text-white text-[12px] font-semibold inline-flex items-center gap-1 flex-shrink-0"><Plus className="w-3.5 h-3.5" />Add</button>} />
+            : <button type="button" onClick={() => onAdd(x)} aria-label={`Add ${x.title}`} className="h-8 px-3 rounded-full bg-[#0B7F60] text-white text-[12px] font-semibold inline-flex items-center gap-1 flex-shrink-0"><Plus className="w-3.5 h-3.5" />Add</button>} />
         ))}
       </ul>
     );

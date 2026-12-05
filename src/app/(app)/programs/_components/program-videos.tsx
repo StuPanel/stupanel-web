@@ -22,6 +22,9 @@ const KIND: Record<string, { name: string; icon: React.ElementType; bg: string; 
   album: { name: "Album", icon: BookOpen, bg: "#FDECEF", fg: "#A3243F" },
   other: { name: "Video", icon: Clapperboard, bg: "#EEF2F1", fg: "#33504B" },
 };
+/** A video of no editor kind still says what it is when its name does ("Holud Trailer" → Trailer). */
+const OTHER_NAMES: [RegExp, string][] = [[/\btrailer\b|ট্রেইলার/i, "Trailer"], [/\boutdoor\b|আউটডোর/i, "Outdoor"], [/\bpromo\b/i, "Promo"], [/\bsong\b|গান/i, "Song"]];
+const kindName = (key: string, name: string, fallback: string) => typeOf(key) === "other" ? OTHER_NAMES.find(([re]) => re.test(name))?.[1] ?? fallback : fallback;
 
 export const WHOLE = "";
 
@@ -130,7 +133,7 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
                   <span className="flex-1 min-w-0">
                     <span className="block text-[14px] font-semibold text-[#17151F] truncate" title={v.label}>{v.label}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#8A8599]">
-                      {k.name}
+                      {kindName(v.key, v.name, k.name)}
                       {who.length ? (
                         <span className="h-6 pl-0.5 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full">
                           <span className="w-5 h-5 rounded-full bg-[#0B7F60] text-white text-[10.5px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>

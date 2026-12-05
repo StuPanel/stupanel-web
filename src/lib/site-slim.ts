@@ -1,0 +1,29 @@
+/**
+ * What one page of a studio's website needs, and no more (Faisal 5-DEC-2026: lighter pages on slow phones).
+ * The whole site goes into every page's HTML otherwise (~150 KB of data); each page keeps the same shape, only
+ * the parts it never shows are emptied: package details off the Packages page, album photo lists off Home and
+ * Portfolio, story texts off Home and Stories, and every photo that nothing left on the page points at.
+ * Counts and links (menus, "See all 28 packages") still work: the lists keep their length.
+ */
+import type { SiteData, SitePageName } from "@/components/site/site-view";
+
+export function slimSite(d: SiteData, page: SitePageName): SiteData {
+  const c = d.content;
+  const fullOffers = page === "packages";
+  const fullAlbums = page === "home" || page === "portfolio";
+  const fullStories = page === "home" || page === "stories";
+  const content = {
+    ...c,
+    // A card needs its name, group, words, price, offer and picture; the rest is on the package's own page.
+    offers: fullOffers ? c.offers : (c.offers ?? []).map(o => ({
+      ...o, photos: o.cover ? [] : o.photos.slice(0, 1), gets: [], extras: [], faqs: [], days: [], note: "", film: undefined, filmId: null,
+    })),
+    albums: fullAlbums ? c.albums : c.albums.map(a => ({ ...a, cover: a.cover ?? a.photos[0] ?? null, photos: [] })),
+    stories: fullStories ? c.stories : (c.stories ?? []).map(s => ({ ...s, text: "" })),
+  };
+  const kept = { ...d, content, packages: fullOffers || !(c.offers ?? []).some(o => !o.hidden && o.name) ? d.packages : [], addons: fullOffers ? d.addons : [] };
+  // Only the photos something on this page still points at (ids are long and unique, so a text search is exact).
+  const text = JSON.stringify({ ...kept, photos: undefined });
+  const photos = Object.fromEntries(Object.entries(d.photos).filter(([id]) => text.includes(id)));
+  return { ...kept, photos };
+}

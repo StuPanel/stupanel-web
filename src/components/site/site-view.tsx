@@ -95,6 +95,26 @@ export const HOME_PACKAGES = 2;
 /** Today as YYYY-MM-DD in the visitor's own time (a wedding date is never in the past). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
+/**
+ * The booking form's package list: grouped the way the Packages page groups them (Wedding, Photo only…), each
+ * with its price, so a long list reads at a glance. One group (or none): a plain list.
+ */
+function PackageOptions({ packages }: { packages: SitePackage[] }) {
+  const label = (p: SitePackage) => (p.price > 0 ? `${p.name} · ${money(p.price, p.currency)}` : p.name);
+  const groups: [string, SitePackage[]][] = [];
+  for (const p of packages) {
+    const g = (p.group || "").trim();
+    const at = groups.find(([n]) => n === g);
+    if (at) at[1].push(p); else groups.push([g, [p]]);
+  }
+  if (groups.length < 2) return <>{packages.map(p => <option key={p.id} value={p.name}>{label(p)}</option>)}</>;
+  return <>{groups.map(([g, list]) => (
+    <optgroup key={g || "other"} label={g || "Other packages"}>
+      {list.map(p => <option key={p.id} value={p.name}>{label(p)}</option>)}
+    </optgroup>
+  ))}</>;
+}
+
 export type SitePageName = "home" | "portfolio" | "films" | "packages" | "about" | "reviews" | "faq" | "contact" | "privacy" | "terms" | "stories" | "thank-you" | "notfound" | "member";
 
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join("") || "S";
@@ -901,7 +921,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
               <label className="evp"><span className="cap" style={{ fontSize: 11.5 }}>Package</span>
                 <select value={i === 0 ? ask : ev.pkg} onChange={e => (i === 0 ? setAsk(e.target.value) : setEv(i, { pkg: e.target.value }))}>
                   <option value="">Not sure</option>
-                  {packages.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
+                  <PackageOptions packages={packages} />
                 </select>
               </label>
             )}

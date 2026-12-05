@@ -63,7 +63,7 @@ export function PortalPane() {
 // ─── Notifications ────────────────────────────────────────────────────────────
 type Prefs = { studio: Record<string, boolean>; client: Record<string, boolean>; team: Record<string, boolean> };
 const DEF: Prefs = {
-  studio: { onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
+  studio: { onWebsiteEnquiry: true, onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
   client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, askFirst: true },
   team: { onAssigned: true, onEditorAssigned: true },
 };
@@ -72,6 +72,7 @@ const TEAM_ROWS = [
   { key: "onEditorAssigned", label: "New editing work", hint: "What to deliver and the deadline, when you give them editing" },
 ];
 const STUDIO_ROWS = [
+  { key: "onWebsiteEnquiry", label: "New enquiry from your website", hint: "Who asked, their phone, dates and package — so you can call them back fast" },
   { key: "onNewBooking", label: "New program created" },
   { key: "onBookingConfirmed", label: "Program confirmed" },
   { key: "onBookingCancelled", label: "Program cancelled" },
@@ -102,7 +103,7 @@ export function NotificationsPane() {
       <EmailUsageGroup />
       <Group title="Emails to you" note={`Sent to ${data.email ?? "your studio email"} when someone else does it — a manager, a team member or the client. Not for things you do yourself.`}>
         {STUDIO_ROWS.map(r => (
-          <Row key={r.key} id={`n-${r.key}`} label={r.label}>
+          <Row key={r.key} id={`n-${r.key}`} label={r.label} hint={"hint" in r ? r.hint : undefined}>
             <Switch label={r.label} on={prefs.studio[r.key]} onChange={v => toggle("studio", r.key, v)} />
           </Row>
         ))}

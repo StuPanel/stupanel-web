@@ -18,6 +18,7 @@ import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/p
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { inputCls } from "@/components/ui/form-kit";
 import { SubmitWorkDrawer } from "@/app/member/editing/[id]/submit-drawer";
+import { FloatingUploadPanel } from "@/components/floating-upload-panel";
 import { keyOf, titleOf, typeOf } from "@/lib/work-items";
 
 type Sub = { id: string; deliverableType: string; itemKey?: string | null; title?: string | null; link: string | null; notes?: string | null; reviewStatus: string; reviewFeedback?: string | null; byClient?: boolean; submittedAt: string };
@@ -108,6 +109,8 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
         {v.studio.phone && <a href={`tel:${v.studio.phone}`} aria-label="Call the studio" className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" /></a>}
         {wa && <a href={wa} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#19754D] text-white text-[13.5px] font-semibold inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4" /><span className="hidden sm:inline">WhatsApp</span></a>}
       </>}>
+      {/* Uploads keep going (and show here) after Send work is closed */}
+      <FloatingUploadPanel />
       <p className="text-[13.5px] text-[#6B6680]">Hi {first || "there"}</p>
       <h1 className="text-[26px] sm:text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight [overflow-wrap:anywhere]">{program.name ?? program.number}</h1>
       <p className="mt-1 text-[14px] text-[#4A4658] flex flex-wrap items-center gap-x-2 gap-y-1">

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { applyDuplicateChoice, checkDuplicates, uploadToDrive } from "@/lib/drive-uploader";
 import { uploadStore, type UploadEntry } from "@/lib/upload-store";
+import { sendWhenUploaded, uploadKey } from "@/lib/send-when-uploaded";
 import { fmtSize } from "@/app/(app)/programs/_components/raw-drive-section";
 import { PHOTO_KINDS, VIDEO_KINDS, WORK_LABEL, makeKey, nameFromFile, slotOf, titleOf, typeOf } from "@/lib/work-items";
 
@@ -219,8 +220,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
   const ready = rows.filter(r => (pendingOf(r.key)?.totals.count ?? 0) > 0 || (linkOpen[r.key] && isLink(links[r.key] ?? "")));
   // Ready rows in other kinds too (the editor may switch kinds before sending).
   const allKeys = Object.keys(files).filter(k => (pendingOf(k)?.totals.count ?? 0) > 0);
-  const readyKeys = [...new Set([...ready.map(r => r.key), ...allKeys, ...Object.keys(links).filter(k => linkOpen[k] && isLink(links[k]))])];
-  const canSend = readyKeys.length > 0 && running.length === 0 && !sending;
+  // Rows whose files are still uploading count too: they are sent as soon as the upload finishes.
+  const uploadingKeys = running.map(uploadKey).filter((k): k is string => !!k);
+  const readyKeys = [...new Set([...ready.map(r => r.key), ...allKeys, ...uploadingKeys, ...Object.keys(links).filter(k => linkOpen[k] && isLink(links[k]))])];
+  const canSend = readyKeys.length > 0 && !sending;
 
   async function send() {
     if (!canSend) return;
@@ -239,6 +242,13 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
           link: linkOpen[k] && isLink(links[k] ?? "") ? links[k].trim() : undefined,
         };
       });
+      // Still uploading (a full video can take half an hour): send it by itself when the upload is done
+      if (running.length) {
+        sendWhenUploaded({ base, uploadId, items, notes: common.trim() || undefined, onSent: onDone });
+        notify("Uploading in the background — it goes to the studio as soon as the upload finishes. Keep this tab open.");
+        onClose();
+        return;
+      }
       const r = await apiFetch(`${base}/submit-items`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items, notes: common.trim() || undefined }),
@@ -417,9 +427,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
               <button type="button" onClick={send} disabled={!canSend}
                 className="flex-1 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {running.length > 0 ? "Wait for uploads…" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
+                {running.length > 0 ? "Send when uploaded" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
               </button>
             </div>
+            {running.length > 0 && <p className="text-[12px] leading-snug text-[#6B6680] text-center">No need to wait here — you can close this and keep working. It is sent to the studio as soon as the upload finishes. Keep this browser tab open.</p>}
           </div>
         </div>
       </div>

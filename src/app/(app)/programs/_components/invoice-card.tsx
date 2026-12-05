@@ -6,7 +6,7 @@ import { Copy, ExternalLink, FileText, History, Loader2, Receipt } from "lucide-
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
-import { notify } from "@/components/feedback";
+import { notify, askText } from "@/components/feedback";
 import { Group } from "@/components/ui/apple";
 import { fmtDate } from "./constants";
 
@@ -69,7 +69,7 @@ export function InvoiceCard({ bookingId, version }: { bookingId: string; version
   async function copyLink() {
     if (!inv) return;
     const url = `${window.location.origin}/inv/${inv.publicToken}`;
-    try { await navigator.clipboard.writeText(url); notify("Client link copied"); } catch { window.prompt("Copy this link", url); }
+    try { await navigator.clipboard.writeText(url); notify("Client link copied"); } catch { await askText({ title: "Copy this link", message: "Copying didn't work here. Select the link and copy it.", value: url, confirmLabel: "Done" }); }
     if (inv.sentAt) return;
     // Marking it sent emails the invoice (Settings → Notifications → "Ask before emailing a client").
     const q = await askEmail("sendInvoiceEmail", { to: inv.client ? inv.client.email ?? null : undefined, name: [inv.client?.firstName, inv.client?.lastName].filter(Boolean).join(" ") || null, only: "Don't email", both: "Email the invoice" });

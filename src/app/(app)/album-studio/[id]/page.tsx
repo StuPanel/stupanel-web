@@ -11,7 +11,7 @@ import {
   AlertTriangle, AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Bookmark, Check, ChevronLeft, ChevronRight, Contrast, Download, History, ImagePlus, Loader2, MessageCircle, Move, Plus, Redo2, Repeat, Share2, Shuffle, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { notify } from "@/components/feedback";
+import { notify, askText } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
 import { checkAlbum, dpiOf } from "@/lib/album/checks";
 import { focusFor, fromSaved, makeSpread, nextVariant, photosOn, relayout } from "@/lib/album/layout";
@@ -205,7 +205,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   async function saveMine() {
     if (!spread) return;
     const n = spread.items.filter(i => i.k === "img" && !i.bg).length;
-    const name = window.prompt("Name for this layout", `${lookOf(spread.look).name} · ${n} photos`);
+    const name = await askText({ title: "Name for this layout", value: `${lookOf(spread.look).name} · ${n} photos`, confirmLabel: "Save" });
     if (!name?.trim()) return;
     try { const l = await albumApi.saveLayout({ name: name.trim(), look: spread.look, bg: spread.bg, items: spread.items }); setMine(m => [l, ...m]); notify(`Saved to My layouts: ${l.name}`); }
     catch (e) { notify((e as Error).message, { error: true }); }

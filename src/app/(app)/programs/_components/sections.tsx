@@ -3,6 +3,7 @@
 import { askClientMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone } from "lucide-react";
 import { askConfirm, notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
@@ -592,8 +593,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                 </button>
                 {isOpen && (
               <div className="px-4 pb-3 space-y-1.5 sp-fade-in">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusCfg.cls}`}>{statusCfg.label}</span>
+                <div className="flex items-center gap-2 flex-wrap empty:hidden">
                   {a.editingDeadline && <span className="text-xs text-[#8A8599]">Edit by {fmtDate(a.editingDeadline)}</span>}
                   {a.deliveryDeadline && <span className="text-xs text-[#8A8599]">Deliver by {fmtDate(a.deliveryDeadline)}</span>}
                 </div>
@@ -744,7 +744,8 @@ export function PrivateNotes({ booking, onSaved, field = "internalNotes", people
  * studios?"). Plain words, one card each, and when to use which.
  */
 function WorkHelp({ onClose }: { onClose: () => void }) {
-  return (
+  // On the page itself: inside the program column a transform would keep it in that column.
+  return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-6 sp-fade-in" role="dialog" aria-modal="true" aria-labelledby="sp-work-help" onClick={onClose}>
       <div className="w-full sm:max-w-[520px] max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5 sm:p-6 sp-pop" onClick={e => e.stopPropagation()}>
         <div className="flex items-start gap-3">
@@ -784,6 +785,7 @@ function WorkHelp({ onClose }: { onClose: () => void }) {
         </div>
         <button type="button" onClick={onClose} className="mt-4 w-full h-11 rounded-full bg-[#0B7F60] text-white text-[14px] font-bold">Got it</button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

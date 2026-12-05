@@ -109,6 +109,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [asking, setAsking] = useState(false);
   const [why, setWhy] = useState("");
   const [asked, setAsked] = useState(!!music.reopenRequestedAt);
+  // When they sent it: set fresh on Send (an older send date may still be on the page).
+  const [sentAt, setSentAt] = useState<string | null>(music.status === "open" ? null : music.submittedAt ?? null);
   /** The "sent" moment after Send to the studio. */
   const [sentPop, setSentPop] = useState(false);
   /** Which way the part slid in (swipe / next / back), for the slide animation. */
@@ -214,7 +216,7 @@ function MusicSheet({ api, music, brand, onClose }: {
       const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setMsg(Array.isArray(d.message) ? d.message[0] : d.message || t.notSaved); return; }
-      setStatus("submitted"); setStep(0); player.stop(); setSentPop(true);
+      setStatus("submitted"); setSentAt(typeof d.submittedAt === "string" ? d.submittedAt : new Date().toISOString()); setStep(0); player.stop(); setSentPop(true);
     } catch { setMsg(t.notSaved); } finally { setSending(false); }
   }
 
@@ -394,7 +396,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           {locked && (
             <div className="mb-3 rounded-2xl bg-[#F0FAF4] border border-[#E7F5EE] p-3.5">
               <p className="text-sm font-bold text-[#14613F] flex items-center gap-1.5"><Lock className="w-4 h-4" />{t.locked}</p>
-              <p className="text-[13px] text-[#14613F]/80 mt-0.5">{music.submittedAt ? `${t.sentOn(fmt(music.submittedAt))}. ` : ""}{asked ? t.asked : t.lockedSub}</p>
+              <p className="text-[13px] text-[#14613F]/80 mt-0.5">{sentAt ? `${t.sentOn(fmt(sentAt))}. ` : ""}{asked ? t.asked : t.lockedSub}</p>
               {!asked && !asking && <button type="button" onClick={() => setAsking(true)} className="mt-2.5 h-9 px-4 rounded-full bg-white text-[#14613F] text-[13px] font-semibold border border-[#CDEBDB]">{t.ask}</button>}
               {asking && (
                 <div className="mt-2.5 space-y-2">

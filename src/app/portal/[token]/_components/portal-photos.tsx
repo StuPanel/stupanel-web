@@ -237,7 +237,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     try { stored = (JSON.parse(localStorage.getItem(`sp-seen:${g.id}`) || "{}") as { s?: string[] }).s ?? []; } catch { /* private mode */ }
     const was = new Set([...(g.seen ?? []), ...stored]);
     // A first visit (nothing seen yet, or the studio's preview) has nothing "new": every photo is new to them
-    setFreshOf({ gid: g.id, ids: was.size ? new Set(g.photos.filter(p => p.nw && !was.has(p.id)).map(p => p.id)) : new Set() });
+    setFreshOf({ gid: g.id, ids: was.size && !api.preview ? new Set(g.photos.filter(p => p.nw && !was.has(p.id)).map(p => p.id)) : new Set() });
   }
   const isNew = (p: { id: string; nw?: boolean }) => !!p.nw && !!freshOf?.ids.has(p.id);
   const shown = useMemo(() => query ? findPhotos(inAlbum, nums, query) : inFolder.filter(p =>

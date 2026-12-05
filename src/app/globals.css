@@ -657,3 +657,11 @@ html[data-backdrop="teal"] {
     animation: sp-fade .32s var(--sp-ease) backwards;
   }
 }
+
+/* Client music player (5-DEC-2026): moving bars for "playing now", and a seek bar with a round handle. */
+@keyframes sp-eq { 0%, 100% { transform: scaleY(.35) } 50% { transform: scaleY(1) } }
+.sp-seek { -webkit-appearance: none; appearance: none; background-color: transparent; }
+.sp-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 9999px; background: var(--sp-seek, #0B7F60); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.sp-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 9999px; background: var(--sp-seek, #0B7F60); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.sp-seek::-moz-range-track { background: transparent; }
+.sp-seek:focus-visible { outline: 2px solid var(--sp-seek, #0B7F60); outline-offset: 4px; border-radius: 4px; }

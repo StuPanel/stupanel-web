@@ -788,12 +788,13 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,9,8,.25),rgba(13,9,8,.55)_40%,rgba(13,9,8,.95)_66%)]" />
             <div className="relative h-full max-w-md mx-auto flex flex-col pt-[max(12px,env(safe-area-inset-top))] pb-[max(28px,calc(env(safe-area-inset-bottom)+12px))]">
               {/* The studio: one wide rounded glass card, Apple style */}
-              <div className="sp-drop px-3 flex-shrink-0">
-                <div className="relative flex items-center justify-center gap-3 py-2 px-12 rounded-[24px] bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl">
-                  <span className="rounded-full flex-shrink-0 shadow-[0_0_0_3px_rgba(255,255,255,.16)]"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
+              <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
+                {/* Hugs the logo and name, however long the name is, and sits in the middle */}
+                <div className={cn("inline-flex items-center gap-3 max-w-full py-2 pl-2 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+                  <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
                   <span className="min-w-0 text-[18px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
-                  {onClose && <button type="button" onClick={close} aria-label={t.close} className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
                 </div>
+                {onClose && <button type="button" onClick={close} aria-label={t.close} className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/12 ring-1 ring-white/15 backdrop-blur-xl hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
               </div>
               {/* The cover as album prints: two behind fan out, the photo itself on top */}
               {pic && (

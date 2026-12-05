@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import type { GalleryDetail } from "@/lib/photos";
-import { WatermarkEditor, type Mark as MarkFields } from "./watermark-editor";
+import { WatermarkEditor, type Mark as MarkFields } from "@/components/watermark-editor";
 import { drivePhoto } from "@/lib/photos";
 import { useAuth } from "@/context/auth-context";
 

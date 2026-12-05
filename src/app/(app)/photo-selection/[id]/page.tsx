@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, BellRing, Check, CheckCircle2, ChevronDown, ClipboardCopy, Copy, Download, Eye, FolderOpen, Heart, Image as ImageIcon, ImagePlus, Images, Link2, Loader2,
-  MessageSquareText, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Search, Send, Settings2, Sparkles, Star, StickyNote, ThumbsUp, Trash2, TriangleAlert, X, XCircle,
+  MessageSquareText, Pencil, RefreshCw, RotateCcw, Search, Send, Settings2, Sparkles, Star, StickyNote, ThumbsUp, Trash2, TriangleAlert, X, XCircle,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -341,7 +341,10 @@ export default function GalleryPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <button type="button" onClick={() => setPreviewing(true)} disabled={!g.counts.ready} className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)] disabled:opacity-45"><Eye className="w-4 h-4" />Client preview</button>
           <div className="relative">
-            <button type="button" onClick={() => setMenu(m => (m === "more" ? null : "more"))} aria-label="More" aria-haspopup="menu" aria-expanded={menu === "more"} className="w-10 h-10 rounded-full bg-white text-[#4A4658] inline-flex items-center justify-center hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><MoreHorizontal className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setMenu(m => (m === "more" ? null : "more"))} aria-haspopup="menu" aria-expanded={menu === "more"} title="Photos, cover, settings, sharing"
+              className={cn("h-10 pl-3.5 pr-3 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] transition-colors", menu === "more" ? "bg-[#17151F] text-white" : "bg-white text-[#17151F] hover:bg-[#F5F3FA]")}>
+              <Settings2 className="w-4 h-4" />Manage<ChevronDown className={cn("w-4 h-4 transition-transform duration-200", menu === "more" && "rotate-180")} />
+            </button>
             {menu === "more" && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />

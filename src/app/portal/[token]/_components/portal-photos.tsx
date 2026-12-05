@@ -147,6 +147,12 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [hintSeen, setHintSeen] = useState(false);
   /** The welcome screen: shown when the page opens, gone after "Start". */
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
+  // Back from the photos (to the page's own first step) shows the welcome screen again
+  useEffect(() => {
+    const onPop = () => { const st = history.state as Record<string, unknown> | null; if (!st?.spGrid && !st?.spViewer && !st?.spCompare) setIntro("show"); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   /** The album is full: "blocked" = they tried one more, "done" = they just chose the last one that fits. */
   const [full, setFull] = useState<{ album: string; max: number; why: "blocked" | "done" } | null>(null);
   const toldFull = useRef(new Set<string>());
@@ -770,7 +776,11 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         const pic = g.coverUrl || (cover ? viewOf(cover) : "");
         // A small copy first (fast), the big one fades in over it once it has loaded
         const picSmall = g.coverUrl || (cover ? thumbOf(cover) : "");
-        const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
+        const go = () => {
+          // One step in the history, so the phone's Back from the photos comes back here instead of leaving the page
+          try { if (!history.state?.spGrid) history.pushState({ spGrid: 1 }, ""); } catch { /* no history */ }
+          setIntro("leaving"); setTimeout(() => setIntro("gone"), 420);
+        };
         const max = one?.maxPicks ?? null;
         // "20 of 30–35 sent": the album's limit; with several albums, their limits added up (when all have one)
         const allMax = albums.length > 1 && albums.every(a => a.maxPicks) ? albums.reduce((n, a) => n + (a.maxPicks ?? 0), 0) : null;
@@ -790,7 +800,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               {/* The studio: one wide rounded glass card, Apple style */}
               <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
                 {/* Hugs the logo and name, however long the name is, and sits in the middle */}
-                <div className={cn("inline-flex items-center gap-3 max-w-full py-2 pl-2 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+                <div className={cn("inline-flex items-center gap-3.5 max-w-full p-3 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
                   <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
                   <span className="min-w-0 text-[18px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
                 </div>

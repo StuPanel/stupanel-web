@@ -445,7 +445,7 @@ export default function GalleryPage() {
       {(g.status === "open" || g.status === "submitted") && g.activity && (
         <div className={cn("mb-4 rounded-[18px] bg-white px-4 py-3 flex items-center gap-3 flex-wrap", CARD_SHADOW)}>
           <span className={cn("w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0", g.activity.opens ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#F5F3FA] text-[#A29DB3]")}><Eye className="w-4 h-4" /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[200px] flex-1">
             <p className="text-[14px] font-semibold text-[#17151F]">
               {g.activity.opens
                 ? `${g.client.firstName} opened it ${g.activity.opens} time${g.activity.opens === 1 ? "" : "s"} · last ${timeAgo(g.activity.lastOpenAt)}`

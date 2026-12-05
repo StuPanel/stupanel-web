@@ -303,11 +303,24 @@ export default function GalleryPage() {
   const coverNow = g.coverImage?.url ?? (coverPhoto ? viewOf(coverPhoto) : "");
   const tick = (pid: string) => setSel(s => { const n = new Set(s); if (n.has(pid)) n.delete(pid); else n.add(pid); return n; });
 
+  // One main button for where the selection is now (Faisal 5-DEC-2026: fewer buttons, the right one in front).
   const primary = g.status === "preparing" || g.status === "closed"
     ? <button type="button" onClick={send} disabled={busy || !g.counts.ready} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-45">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Send to client</button>
-    : g.status === "taken"
-      ? <button type="button" onClick={reopen} disabled={busy} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center gap-1.5"><RotateCcw className="w-4 h-4" />Open again</button>
-      : <button type="button" onClick={take} disabled={busy} className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-sm font-semibold inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Start album</button>;
+    : g.status === "open"
+      ? <button type="button" onClick={() => openShare()} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-1.5"><Link2 className="w-4 h-4" />Share link</button>
+      : g.status === "taken"
+        ? <button type="button" onClick={reopen} disabled={busy} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center gap-1.5"><RotateCcw className="w-4 h-4" />Open again</button>
+        : <button type="button" onClick={take} disabled={busy} className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-sm font-semibold inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Start album</button>;
+  const item = (icon: React.ReactNode, label: string, onClick: () => void, hint?: string, danger?: boolean, disabled?: boolean) => (
+    <button type="button" disabled={disabled} onClick={() => { setMenu(null); onClick(); }}
+      className={cn("w-full px-3 py-2 rounded-[12px] text-left flex items-center gap-3 disabled:opacity-40", danger ? "text-[#C2304F] hover:bg-[#FDECEF]" : "text-[#17151F] hover:bg-[#F5F3FA]")}>
+      <span className={cn("w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden", danger ? "bg-[#FDECEF]" : "bg-[#F1EFF6] text-[#4A4658]")}>{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-[14px] font-medium leading-tight">{label}</span>
+        {hint && <span className="block text-[12px] text-[#6B6680] leading-snug mt-0.5">{hint}</span>}
+      </span>
+    </button>
+  );
 
   return (
     <div className="pb-24">
@@ -326,28 +339,27 @@ export default function GalleryPage() {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={() => setAdding(true)} className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><ImagePlus className="w-4 h-4" />Add photos</button>
-          <button type="button" onClick={() => setChoosingCover(true)} disabled={!g.counts.ready} title="The first photo the client sees when they open the link"
-            className="h-10 pl-1 pr-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)] disabled:opacity-45">
-            <span className="w-8 h-8 rounded-full overflow-hidden bg-[#F1EFF6] text-[#A29DB3] flex items-center justify-center flex-shrink-0">
-              {coverThumb
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={coverThumb} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                : <ImageIcon className="w-4 h-4" />}
-            </span>Cover photo
-          </button>
           <button type="button" onClick={() => setPreviewing(true)} disabled={!g.counts.ready} className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)] disabled:opacity-45"><Eye className="w-4 h-4" />Client preview</button>
-          <button type="button" onClick={() => openShare()} className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><Link2 className="w-4 h-4" />Share</button>
-          <button type="button" onClick={() => setSettings(true)} aria-label="Settings" title="Settings" className="w-10 h-10 rounded-full bg-white text-[#4A4658] inline-flex items-center justify-center hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><Settings2 className="w-4 h-4" /></button>
           <div className="relative">
-            <button type="button" onClick={() => setMenu(m => (m === "more" ? null : "more"))} aria-label="More" aria-expanded={menu === "more"} className="w-10 h-10 rounded-full bg-white text-[#4A4658] inline-flex items-center justify-center hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><MoreHorizontal className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setMenu(m => (m === "more" ? null : "more"))} aria-label="More" aria-haspopup="menu" aria-expanded={menu === "more"} className="w-10 h-10 rounded-full bg-white text-[#4A4658] inline-flex items-center justify-center hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><MoreHorizontal className="w-4 h-4" /></button>
             {menu === "more" && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
-                <div className="absolute right-0 top-[calc(100%+6px)] z-40 w-60 bg-white rounded-[16px] p-1.5 shadow-[0_12px_40px_rgba(22,18,40,.18)] border border-[#EEEBF4] sp-pop-in">
-                  {g.status !== "preparing" && <button type="button" onClick={clearAll} className="w-full h-10 px-3 rounded-[10px] text-left text-[14px] text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2"><RefreshCw className="w-4 h-4" />Clear choices & start over</button>}
-                  {g.status !== "closed" && g.status !== "preparing" && <button type="button" onClick={closeIt} className="w-full h-10 px-3 rounded-[10px] text-left text-[14px] text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2"><XCircle className="w-4 h-4" />Close for the client</button>}
-                  <button type="button" onClick={remove} className="w-full h-10 px-3 rounded-[10px] text-left text-[14px] text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center gap-2"><Trash2 className="w-4 h-4" />Delete selection</button>
+                <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-[290px] bg-white rounded-[18px] p-1.5 shadow-[0_16px_48px_rgba(22,18,40,.20)] border border-[#EEEBF4] sp-pop-in">
+                  {item(<ImagePlus className="w-4 h-4" />, "Add photos", () => setAdding(true), "From Drive, or this computer / phone")}
+                  {item(coverThumb
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img src={coverThumb} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    : <ImageIcon className="w-4 h-4" />, "Cover photo", () => setChoosingCover(true), "The first photo the client sees", false, !g.counts.ready)}
+                  {item(<Settings2 className="w-4 h-4" />, "Settings", () => setSettings(true), "Albums, limits, last day, watermark")}
+                  {g.status !== "open" && item(<Link2 className="w-4 h-4" />, "Share link", () => openShare(), "Direct link, WhatsApp, client portal")}
+                  {(g.status === "open" || g.status === "submitted") && <div className="my-1 h-px bg-[#EEEBF4]" />}
+                  {g.status === "open" && item(<CheckCircle2 className="w-4 h-4" />, "Start album now", take, "The client hasn't sent yet — this locks their choice")}
+                  {g.status === "submitted" && item(<RotateCcw className="w-4 h-4" />, "Open again for the client", reopen, "They can change their photos and send again")}
+                  <div className="my-1 h-px bg-[#EEEBF4]" />
+                  {g.status !== "preparing" && item(<RefreshCw className="w-4 h-4" />, "Clear choices & start over", clearAll)}
+                  {g.status !== "closed" && g.status !== "preparing" && item(<XCircle className="w-4 h-4" />, "Close for the client", closeIt)}
+                  {item(<Trash2 className="w-4 h-4" />, "Delete selection", remove, undefined, true)}
                 </div>
               </>
             )}

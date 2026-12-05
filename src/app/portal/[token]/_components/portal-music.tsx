@@ -410,7 +410,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                 <>
                   <label className="block mt-4">
                     <span className="block text-[13px] font-bold text-[#17151F] mb-1.5">{t.noteLabel} <span className="font-normal text-[#8A8599]">(optional)</span></span>
-                    <textarea value={note} onChange={e => { dirty.current = true; setNote(e.target.value); }} rows={3} maxLength={1000} placeholder={t.anyNote}
+                    <textarea value={note} onChange={e => { dirty.current = true; setNote(e.target.value); }} rows={3} maxLength={1000} placeholder="e.g. Keep the songs soft for the Holud"
                       className="w-full rounded-2xl bg-white border border-[#ECEAF1] p-3 text-sm outline-none focus:border-[#B5B0C4] placeholder:text-[#A29DB3]" />
                   </label>
                   <p className="mt-2 text-[12px] text-[#6B6680] flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />{t.after}</p>

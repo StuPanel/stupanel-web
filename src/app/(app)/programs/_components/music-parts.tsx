@@ -182,9 +182,11 @@ function FolderChooser({ source, library, onAdd, onClose, bookingId }: { source:
       <div>
         <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Kind of video <span className="font-medium text-[#8A8599]">(optional)</span></p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of video">
-          {source.videos.filter(t => !known || songs.some(s => s.videos.includes(t.id))).map(t => {
+          {/* Counted inside the chosen event, so "Highlight 656" never sits under an event of 429 songs. */}
+          {source.videos.map(t => ({ t, c: fits({ ...(chosen.event ? { event: chosen.event } : {}), video: t.id }) }))
+            .filter(({ t, c }) => !known || c > 0 || video === t.id).map(({ t, c }) => {
             const on = video === t.id;
-            return <button key={t.id} type="button" aria-pressed={on} onClick={() => setVideo(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.videos.includes(t.id)).length)}</button>;
+            return <button key={t.id} type="button" aria-pressed={on} onClick={() => setVideo(on ? "" : t.id)} className={pick(on)}>{t.name}{n(c)}</button>;
           })}
         </div>
       </div>
@@ -194,7 +196,7 @@ function FolderChooser({ source, library, onAdd, onClose, bookingId }: { source:
       )}
       <div className="flex items-center gap-2 flex-wrap rounded-[12px] bg-[#F4F7F6] px-3 py-2">
         <span className="flex-1 min-w-[140px] text-[13px] text-[#4A4658]">{chosen.event || chosen.video
-          ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b>{known && <> · {count ? `${count} song${count === 1 ? "" : "s"}` : <span className="text-[#C2304F] font-semibold">no songs — choose another</span>}</>}</>
+          ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b>{known && <> · {count ? (count > 40 ? `${count} songs, the client sees the best 40` : `${count} song${count === 1 ? "" : "s"}`) : <span className="text-[#C2304F] font-semibold">no songs — choose another</span>}</>}</>
           : "Choose an event, a kind of video, or both"}</span>
         {bookingId && ready && (
           <button type="button" aria-expanded={peek} onClick={() => setPeek(v => !v)} className="h-9 px-3.5 rounded-full bg-white border border-[#DCE6E2] text-[12.5px] font-semibold text-[#0A7259] inline-flex items-center gap-1">

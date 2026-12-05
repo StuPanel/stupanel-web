@@ -133,6 +133,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   const goTo = (i: number) => {
     if (i === step || i < 0 || i > parts.length) return;
     setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setOpened([]); setFind("");
+    // A new video starts at its top, not halfway down where the last one was left.
+    scroller.current?.scrollTo({ top: 0 });
   };
   const goNext = () => goTo(step + 1);
   // The part on screen keeps its tab in view (after a swipe or Next part).
@@ -471,7 +473,8 @@ function MusicSheet({ api, music, brand, onClose }: {
                           {sections.map(g => {
                             const all = keep(g.songs);
                             if (!all.length) return null;
-                            const open = opened.includes(g.id);
+                            // Next plays on through the whole folder; a song past the first few opens it so its row is seen.
+                            const open = opened.includes(g.id) || (player.place === g.id && all.findIndex(x => x.youtubeId === player.song?.youtubeId) >= FIRST);
                             const shown = open ? all : all.slice(0, FIRST);
                             const picked = g.kind === "picked";
                             return (
@@ -491,7 +494,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                                     </button>
                                   )}
                                 </div>
-                                <ul className="space-y-1.5">{shown.map(s => ideaRow(s, shown, g.id))}</ul>
+                                <ul className="space-y-1.5">{shown.map(s => ideaRow(s, all, g.id))}</ul>
                                 {open && all.length > FIRST && (
                                   <button type="button" onClick={() => setOpened(o => o.filter(x => x !== g.id))} className="mt-2 w-full h-10 rounded-full text-[13px] font-semibold" style={{ color: brand }}>
                                     {t.less}

@@ -9,7 +9,7 @@
  * each can be turned off in Settings → Music. A song from outside is added to My songs with one press.
  * Search finds a song by its name, artist, any tag or other name of a tag (haldi → Holud), or a pasted YouTube link.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowUp, Building2, Check, Copy, ExternalLink, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pencil, Piano, Play, Plus, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -46,6 +46,12 @@ function BackToTop() {
   );
 }
 
+/** Songs in a row on a computer screen when the person has not chosen (Faisal 5-DEC-2026). */
+const DEFAULT_COLS = 5;
+/** A computer-wide screen (1280 px and up), where the usual is five; a small laptop shows three. */
+const XL = "(min-width: 1280px)";
+const subscribeXl = (cb: () => void) => { const m = window.matchMedia(XL); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
+
 export function MusicLibrary({ member = false }: { member?: boolean }) {
   const [songs, setSongs] = useState<LibrarySong[]>([]);
   const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
@@ -64,8 +70,11 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
   const [mcols, setMcols] = useState<1 | 2>(() => { try { return localStorage.getItem("sp-music-cols-m") === "2" ? 2 : 1; } catch { return 1; } });
   const pickMcols = (n: 1 | 2) => { setMcols(n); try { if (n === 2) localStorage.setItem("sp-music-cols-m", "2"); else localStorage.removeItem("sp-music-cols-m"); } catch { /* private window */ } };
   /** Songs in one row on a wide screen: 0 = the usual three; the studio's choice is kept on this device. */
-  const [cols, setCols] = useState(() => { try { const n = Number(localStorage.getItem("sp-music-cols")); return n >= 2 && n <= 6 ? n : 0; } catch { return 0; } });
-  const pickCols = (n: number) => { setCols(n); try { if (n) localStorage.setItem("sp-music-cols", String(n)); else localStorage.removeItem("sp-music-cols"); } catch { /* private window */ } };
+  // Songs in a row on a computer: five unless the person chose otherwise (Faisal 5-DEC-2026; a new key, so
+  // everyone starts from five once). 0 = the usual five.
+  const [cols, setCols] = useState(() => { try { const n = Number(localStorage.getItem("sp-music-cols2")); return n >= 2 && n <= 6 ? n : 0; } catch { return 0; } });
+  const xl = useSyncExternalStore(subscribeXl, () => window.matchMedia(XL).matches, () => true);
+  const pickCols = (n: number) => { const v = n === (xl ? DEFAULT_COLS : 3) ? 0 : n; setCols(v); try { if (v) localStorage.setItem("sp-music-cols2", String(v)); else localStorage.removeItem("sp-music-cols2"); } catch { /* private window */ } };
   const [playing, setPlaying] = useState<string | null>(null);
   /** The add / edit drawer: a song to edit, or a link to start a new one with. */
   const [form, setForm] = useState<{ song?: LibrarySong; url?: string; from?: OutsideSong } | null>(null);
@@ -242,10 +251,12 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
   );
   // The studio's own count of songs in a row applies on wide screens; phones and tablets keep one and two.
   const m2 = mcols === 2;
-  const gridCls = cn("grid sm:grid-cols-2 gap-4", m2 ? "grid-cols-2 max-sm:gap-2.5" : "grid-cols-1", cols ? "lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : "xl:grid-cols-3", cols >= 5 && "lg:gap-3");
+  // Usual: three on a small laptop, five on a computer screen. A chosen count applies from laptop width up.
+  const perRow = cols || (xl ? DEFAULT_COLS : 3);
+  const gridCls = cn("grid sm:grid-cols-2 gap-4", m2 ? "grid-cols-2 max-sm:gap-2.5" : "grid-cols-1", cols ? "lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : "lg:grid-cols-3 xl:grid-cols-5", perRow >= 5 && "xl:gap-3");
   const gridStyle = cols ? ({ ["--cols" as string]: cols } as React.CSSProperties) : undefined;
   /** Many small cards: the tags are left out so the title and the buttons still fit. */
-  const small = cols >= 5;
+  const small = perRow >= 5;
 
   return (
     <div>
@@ -318,11 +329,11 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
               className="w-full h-12 pl-11 pr-11 rounded-full bg-white text-[15px] text-[#17151F] outline-none border border-[#DDD8E8] focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/15 placeholder:text-[#6B6680] [&::-webkit-search-cancel-button]:hidden" />
             {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full hover:bg-white text-[#6B6680] flex items-center justify-center"><X className="w-4 h-4" /></button>}
           </div>
-          {/* How many songs sit in one row (wide screens). The usual is three. */}
+          {/* How many songs sit in one row (wide screens). The usual is five. */}
           <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-1 h-12 px-1.5 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
-            <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={(cols || 3) <= 2} onClick={() => pickCols((cols || 3) - 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
-            <span className="px-1.5 text-[13px] font-semibold text-[#17151F] tabular-nums whitespace-nowrap inline-flex items-center gap-1.5"><LayoutGrid className="w-4 h-4 text-[#6B6680]" />{cols || 3} in a row</span>
-            <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={(cols || 3) >= 6} onClick={() => pickCols((cols || 3) + 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+            <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+            <span className="px-1.5 text-[13px] font-semibold text-[#17151F] tabular-nums whitespace-nowrap inline-flex items-center gap-1.5"><LayoutGrid className="w-4 h-4 text-[#6B6680]" />{perRow} in a row</span>
+            <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
           </div>
         </div>
 
@@ -411,7 +422,7 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
                     {markMatch(s.title, q).map((m, k) => (m.hit ? <mark key={k} className="bg-[#EEE8FD] text-[#5B3FD0] rounded-[4px] px-0.5">{m.text}</mark> : <span key={k}>{m.text}</span>))}
                   </p>
                   {s.channel && <p className="text-[12.5px] text-[#6B6680] truncate mt-0.5">{s.channel}</p>}
-                  <div className={cn("flex flex-wrap gap-1 mt-2.5", small && "lg:hidden", m2 && "max-sm:hidden")}>
+                  <div className={cn("flex flex-wrap gap-1 mt-2.5", small && (cols ? "lg:hidden" : "xl:hidden"), m2 && "max-sm:hidden")}>
                     {s.events.map(id => <span key={id} className="h-6 px-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11.5px] font-semibold inline-flex items-center">{tagName(cat.events, id)}</span>)}
                     {s.videos.map(id => <span key={id} className="h-6 px-2 rounded-full bg-[#E6EEF8] text-[#1F5C99] text-[11.5px] font-semibold inline-flex items-center">{tagName(cat.videos, id)}</span>)}
                     {ownTags.map(t => <span key={t} className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#4A4658] text-[11.5px] font-semibold inline-flex items-center">{t}</span>)}
@@ -420,7 +431,7 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
                     {untagged && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">Fits any part</span>}
                   </div>
                 </div>
-                <div className={cn("flex items-center gap-1 px-0.5 pt-2.5 mt-2.5 border-t border-[#F1EFF6]", small && "lg:flex-wrap", m2 && "max-sm:gap-0 max-sm:pt-2 max-sm:mt-2")}>
+                <div className={cn("flex items-center gap-1 px-0.5 pt-2.5 mt-2.5 border-t border-[#F1EFF6]", small && (cols ? "lg:flex-wrap" : "xl:flex-wrap"), m2 && "max-sm:gap-0 max-sm:pt-2 max-sm:mt-2")}>
                   {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="h-9 px-3.5 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center gap-1.5"><Undo2 className="w-3.5 h-3.5" />Show again</button>
                     : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className={cn("h-9 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5", m2 && "max-sm:px-2.5")}><Pencil className="w-3.5 h-3.5" /><span className={cn(m2 && "max-sm:hidden")}>Edit tags</span></button>
                     : o!.mine ? <span className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center gap-1.5"><Check className="w-3.5 h-3.5" strokeWidth={3} /><span className={cn(m2 && "max-sm:hidden")}>In my songs</span><span className={cn("hidden", m2 && "max-sm:inline")}>Added</span></span>

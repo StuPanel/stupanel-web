@@ -8,7 +8,7 @@
  *   YouTube link or the library, which opens folder by folder; every song can be heard right there.
  * Used by the studio (everything) and by a video editor (only what they added).
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Folder, Loader2, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,17 @@ import { InlinePlayer, usePlayer, type PlayerApi } from "@/components/music/song
 import { partTagName, tagIdOf, ytThumb, type LibrarySong, type MusicSong, type MusicTag, type PartGroup, type PartSong, type PartTag } from "@/lib/music";
 
 export type TagSource = { events: MusicTag[]; videos: MusicTag[]; own: string[] };
+
+/** Tags of every song a client could be shown (library + allowed outside songs). Loaded once per page. */
+type TagRow = { events: string[]; videos: string[]; tags: string[] };
+let folderSongs: Promise<TagRow[] | null> | null = null;
+function loadFolderSongs() {
+  folderSongs ??= apiFetch(`${API}/music/folder-songs`)
+    .then(r => (r.ok ? r.json() : null))
+    .then((d: { e: string[]; v: string[]; t: string[] }[] | null) => (Array.isArray(d) ? d.map(x => ({ events: x.e, videos: x.v, tags: x.t })) : null))
+    .catch(() => { folderSongs = null; return null; });
+  return folderSongs;
+}
 
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
 const pick = (on: boolean) => cn("min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors",
@@ -71,20 +82,32 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
   const [video, setVideo] = useState("");
   const [typed, setTyped] = useState("");
   const [moreEv, setMoreEv] = useState(false);
-  const songs = library ?? [];
+  // Count from every song the client could see; older servers: the studio's own library.
+  const [rows, setRows] = useState<TagRow[] | null>(null);
+  useEffect(() => { let on = true; loadFolderSongs().then(r => { if (on) setRows(r); }); return () => { on = false; }; }, []);
+  const songs: TagRow[] = rows ?? library ?? [];
+  const known = !!(rows || library);
   const kidsOf = (id: string) => source.events.filter(t => t.parent === id);
   const evCount = (id: string) => { const ids = [id, ...kidsOf(id).map(k => k.id)]; return songs.filter(s => s.events.some(e => ids.includes(e))).length; };
-  const n = (x: number) => (library ? <span className="opacity-60 tabular-nums">{x}</span> : null);
+  const n = (x: number) => (known ? <span className="opacity-60 tabular-nums">{x}</span> : null);
+  /** Songs for a folder the way the client gets them: the event (or its parts), and the video kind if set (a song with no video kind fits any). */
+  const fits = (t: PartTag) => {
+    const ids = t.event ? [t.event, ...kidsOf(t.event).map(k => k.id)] : [];
+    return songs.filter(s => (!t.event || s.events.some(e => ids.includes(e))) && (!t.video || (t.event ? !s.videos.length || s.videos.includes(t.video) : s.videos.includes(t.video)))).length;
+  };
   // Events that stand on their own; ones the studio has songs for (or with parts under them) first, the rest behind More.
   const top = source.events.filter(t => !t.parent);
   const ranked = [...top].sort((a, b) => evCount(b.id) - evCount(a.id));
-  const usual = ranked.filter(t => !t.more && (evCount(t.id) > 0 || kidsOf(t.id).length > 0 || !library));
-  const rest = ranked.filter(t => !usual.includes(t));
-  const shownEvents = moreEv ? ranked : usual.length ? usual : ranked.slice(0, 12);
-  const rituals = event ? kidsOf(event) : [];
+  // Only folders that have songs are offered (Faisal 5-DEC): an empty one would show the client nothing.
+  const withSongs = known ? ranked.filter(t => evCount(t.id) > 0) : ranked;
+  const usual = withSongs.filter(t => !t.more);
+  const rest = withSongs.filter(t => t.more);
+  const shownEvents = moreEv ? withSongs : usual.length ? usual : withSongs.slice(0, 12);
+  const rituals = event ? kidsOf(event).filter(k => !known || songs.some(s => s.events.includes(k.id))) : [];
   const eventName = source.events.find(t => t.id === event)?.name ?? "";
   const chosen: PartTag = { ...(ritual || event ? { event: ritual || event } : {}), ...(video ? { video } : {}) };
-  const ready = !!(chosen.event || chosen.video);
+  const count = fits(chosen);
+  const ready = !!(chosen.event || chosen.video) && (!known || count > 0);
 
   function addTyped() {
     const id = tagIdOf(typed);
@@ -132,7 +155,7 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
       <div>
         <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Kind of video <span className="font-medium text-[#8A8599]">(optional)</span></p>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of video">
-          {source.videos.map(t => {
+          {source.videos.filter(t => !known || songs.some(s => s.videos.includes(t.id))).map(t => {
             const on = video === t.id;
             return <button key={t.id} type="button" aria-pressed={on} onClick={() => setVideo(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.videos.includes(t.id)).length)}</button>;
           })}
@@ -140,16 +163,18 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
       </div>
 
       <div className="flex items-center gap-2 flex-wrap rounded-[12px] bg-[#F4F7F6] px-3 py-2">
-        <span className="flex-1 min-w-[140px] text-[13px] text-[#4A4658]">{ready ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b></> : "Choose an event, a kind of video, or both"}</span>
+        <span className="flex-1 min-w-[140px] text-[13px] text-[#4A4658]">{chosen.event || chosen.video
+          ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b>{known && <> · {count ? `${count} song${count === 1 ? "" : "s"}` : <span className="text-[#C2304F] font-semibold">no songs — choose another</span>}</>}</>
+          : "Choose an event, a kind of video, or both"}</span>
         <button type="button" onClick={onClose} className="h-9 px-3.5 rounded-full text-[12.5px] font-semibold text-[#4A4658] hover:bg-white">Cancel</button>
         <button type="button" disabled={!ready} onClick={() => onAdd(chosen)} className="h-9 px-4 rounded-full bg-[#0B7F60] text-white text-[12.5px] font-bold disabled:opacity-40 inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Add folder</button>
       </div>
 
-      {source.own.length > 0 && (
+      {source.own.some(o => !known || songs.some(s => s.tags.includes(o))) && (
         <div>
           <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Your tags</p>
           <div className="flex flex-wrap gap-1.5">
-            {source.own.filter(o => tagIdOf(o)).map(o => (
+            {source.own.filter(o => tagIdOf(o) && (!known || songs.some(s => s.tags.includes(o)))).map(o => (
               <button key={o} type="button" onClick={() => onAdd({ event: tagIdOf(o) })} className={pick(false)}>
                 <Tag className="w-3 h-3" aria-hidden />{o}{n(songs.filter(s => s.tags.includes(o)).length)}
               </button>

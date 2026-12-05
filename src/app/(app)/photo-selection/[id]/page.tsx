@@ -64,6 +64,9 @@ export default function GalleryPage() {
   const [settings, setSettings] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
+  /** The studio said the cover it has now is fine (this browser only) — the hint to choose one stays away */
+  const [coverOk, setCoverOk] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("sp-cover-ok") || "[]"); } catch { return []; } });
+  const keepCover = (gid: string) => { const n = [...coverOk, gid].slice(-200); setCoverOk(n); try { localStorage.setItem("sp-cover-ok", JSON.stringify(n)); } catch { /* private mode */ } };
   const [portal, setPortal] = useState(false);
   const [sharing, setSharing] = useState(false);
   /** Why the share window is open: first send, opened again, new photos — picks the WhatsApp message. */
@@ -404,6 +407,22 @@ export default function GalleryPage() {
       )}
       {g.status !== "submitted" && g.clientNote && (
         <div className="mb-4 rounded-[18px] bg-white p-4 flex items-start gap-3"><MessageSquareText className="w-5 h-5 text-[#5B3FD0] flex-shrink-0 mt-0.5" /><p className="text-[14px] text-[#17151F]">“{g.clientNote}”</p></div>
+      )}
+
+      {/* Photos are in, but no cover chosen yet: show which one the client will see first, and offer to choose */}
+      {g.counts.ready > 0 && g.counts.working === 0 && !g.coverPhotoId && !g.coverImage && g.status !== "taken" && g.status !== "closed" && !coverOk.includes(g.id) && coverThumb && (
+        <div className="mb-4 rounded-[20px] bg-white p-3 pr-4 flex items-center gap-3.5 flex-wrap sm:flex-nowrap sp-pop-in shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_-14px_rgba(91,63,208,.25)] ring-1 ring-[#E4DEF8]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={coverThumb} alt="" referrerPolicy="no-referrer" className="w-16 h-16 rounded-[14px] object-cover flex-shrink-0 ring-1 ring-black/5" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[14.5px] font-semibold text-[#17151F]">Choose the cover photo</p>
+            <p className="text-[12.5px] leading-snug text-[#6B6680]">{g.client.firstName} sees it big when the link opens. Until you choose, this one is used{coverPhoto?.hl ? " (your first highlight)" : " (the first photo)"}.</p>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+            <button type="button" onClick={() => keepCover(g.id)} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold hover:bg-[#EEEBF4] flex-1 sm:flex-none">Keep this</button>
+            <button type="button" onClick={() => setChoosingCover(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#6C4BE0] flex-1 sm:flex-none"><ImageIcon className="w-4 h-4" />Choose cover</button>
+          </div>
+        </div>
       )}
 
       {/* Photos added after the client last saw it: tell them (an email; the new ones show "New" for them) */}

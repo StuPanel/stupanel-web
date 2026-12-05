@@ -382,7 +382,7 @@ export default function GalleryPage() {
         <div className="mb-4 rounded-[18px] bg-[#E2F4EA] p-4 flex items-start gap-3 sp-fade-in">
           <CheckCircle2 className="w-5 h-5 text-[#1F8A5B] flex-shrink-0 mt-0.5" />
           <div className="flex-1 text-[14px] text-[#14532D]">
-            <p><b>{g.client.firstName} sent {g.counts.picked} photos</b> on {fmt(g.submittedAt)}{g.counts.important ? ` · ${g.counts.important} most important` : ""}.{g.changedAfterSubmitAt ? " They changed something after sending." : ""}</p>
+            <p><b>{g.client.firstName} sent {g.counts.picked} photo{g.counts.picked === 1 ? "" : "s"}</b> on {fmt(g.submittedAt)}{g.counts.important ? ` · ${g.counts.important} most important` : ""}.{g.changedAfterSubmitAt ? " They changed something after sending." : ""}</p>
             {g.clientNote && <p className="mt-1 text-[#1F5132]">“{g.clientNote}”</p>}
           </div>
         </div>

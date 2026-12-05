@@ -14,6 +14,7 @@ import { PhotoViewer } from "./site-viewer";
 import "./site-offers.css";
 import { packageDetail, siteTrack } from "./site-tracking";
 import { extraCost, liveOffers, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
+import { siteHome } from "@/lib/site-seo";
 
 export { liveOffers, priceNow, type SiteOffer };
 
@@ -28,7 +29,8 @@ const endsText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateStrin
 export function bookChoices(d: SiteData): SitePackage[] {
   const live = liveOffers(d);
   if (!live.length) return d.packages;
-  return live.map(o => ({ id: o.id, name: o.name, group: o.group, price: o.price ?? 0, currency: d.currency ?? "BDT", team: "", lines: [] }));
+  // Today's price (an offer that ended shows the old price again), as the package cards do.
+  return live.map(o => ({ id: o.id, name: o.name, group: o.group, price: priceNow(o).price ?? 0, currency: d.currency ?? "BDT", team: "", lines: [] }));
 }
 
 /** Whole days left of an offer, counting today (0 = it ended; its last day = 1). */
@@ -169,7 +171,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   useEffect(() => {
     try { sessionStorage.setItem(buildKey(data.slug), JSON.stringify({ pkg: o.name, addons: addonNames, offer: o.id, days: o.days.map(d => d.name), extras: extras.map(e => e.name), extraDays })); } catch { /* private window */ }
   }, [data.slug, o.name, o.id, addonNames.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const waText = `Hi ${data.studio.name}, I would like to know about the ${o.name} package${extras.length ? ` with ${extras.map(e => e.name).join(", ")}` : ""}${total !== null ? ` (${money(total, cur)})` : ""}.${typeof window !== "undefined" ? ` ${window.location.href.split("?")[0]}` : ""}`;
+  const waText = `Hi ${data.studio.name}, I would like to know about the ${o.name} package${extras.length ? ` with ${extras.map(e => e.name).join(", ")}` : ""}${total !== null ? ` (${money(total, cur)})` : ""}. ${siteHome(data)}/packages/${o.id}`;
   const waHref = wa ? `${wa}?text=${encodeURIComponent(waText)}` : "";
   const book = () => { siteTrack("checkout", packageDetail(o, total, cur)); router.push(L("/contact")); };
   const toggle = (name: string) => setPick(l => (l.includes(name) ? l.filter(x => x !== name) : [...l, name]));

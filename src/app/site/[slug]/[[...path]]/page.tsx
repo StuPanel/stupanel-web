@@ -14,6 +14,7 @@ import { SitePreview } from "./preview";
 import { SiteBeacon, SiteTracking } from "@/components/site/site-tracking";
 import { ldJson, offerSummary, pageSeo, shareImage, siteHome, structuredData } from "@/lib/site-seo";
 import { liveOffers } from "@/lib/site-offer-kit";
+import { slimSite } from "@/lib/site-slim";
 
 const PAGES: Record<string, string> = {
   portfolio: "Portfolio", films: "Films", packages: "Packages", about: "About", reviews: "Reviews",
@@ -162,7 +163,7 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
     {data.content.tracking && <SiteTracking ids={data.content.tracking} />}
     <SiteBeacon slug={data.slug} />
     {ld.map((o, i) => <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(o) }} />)}
-    <SiteView key={`${page}-${r.storyId ?? ""}-${r.offerId ?? ""}`} data={data} base={base} page={page} albumId={missing ? undefined : r.albumId} storyId={missing ? undefined : r.storyId} offerId={missing ? undefined : r.offerId} />
+    <SiteView key={`${page}-${r.storyId ?? ""}-${r.offerId ?? ""}`} data={slimSite(data, page)} base={base} page={page} albumId={missing ? undefined : r.albumId} storyId={missing ? undefined : r.storyId} offerId={missing ? undefined : r.offerId} />
   </>;
 }
 

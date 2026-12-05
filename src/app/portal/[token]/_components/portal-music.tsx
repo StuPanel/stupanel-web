@@ -53,13 +53,54 @@ function Thumb({ song, onPlay, playing, label }: { song: MusicSong; onPlay: () =
 }
 
 /** The music card. Inside the portal it uses the portal link; a direct link (/m/…) passes its own api and opens at once. */
-export function PortalMusic({ token, api, music, brand, onChanged, autoOpen }: {
+export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, hero }: {
   token?: string; api?: SelectApi; music: ClientMusic; brand: string; onChanged: () => void; autoOpen?: boolean;
+  /** The music link's own page: progress and one big button instead of the portal's small row. */
+  hero?: boolean;
 }) {
   const [open, setOpen] = useState(!!autoOpen);
   const sheetApi = useMemo(() => api ?? portalMusicApi(token ?? "", music.bookingId), [api, token, music.bookingId]);
   const t = T;
   const sent = music.status === "submitted";
+
+  const sheet = open && createPortal(<MusicSheet api={sheetApi} music={music} brand={brand}
+    onClose={() => { setOpen(false); onChanged(); }} />, document.body);
+
+  if (hero) {
+    const { filled, parts, total } = music.counts;
+    const pct = parts ? Math.round((filled / parts) * 100) : 0;
+    return (
+      <>
+        <div className="px-5 pb-5">
+          {sent ? (
+            <div className="rounded-[18px] bg-[#E7F5EE] px-4 py-3.5 flex items-center gap-3">
+              <CheckCircle2 className="w-6 h-6 text-[#1F8A5B] flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[14.5px] font-bold text-[#14613F]">{t.sent}</p>
+                <p className="text-[12.5px] text-[#14613F]/80">{total} song{total === 1 ? "" : "s"} for {filled} of {parts} videos</p>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[13px] font-semibold text-[#33303F]">{total ? t.done(filled, parts) : `${parts} video${parts === 1 ? "" : "s"} to choose songs for`}</p>
+                {total > 0 && <p className="text-[12.5px] text-[#6B6680] tabular-nums">{total} song{total === 1 ? "" : "s"}</p>}
+              </div>
+              <div className="mt-2 h-2 rounded-full bg-[#ECEAF1] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={parts} aria-valuenow={filled} aria-label="Videos with songs">
+                <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(pct, total ? 6 : 0)}%`, backgroundColor: brand }} />
+              </div>
+            </div>
+          )}
+          <button type="button" onClick={() => setOpen(true)}
+            className="mt-4 w-full h-12 rounded-full text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 hover:opacity-90 active:scale-[.99] transition"
+            style={{ backgroundColor: brand, boxShadow: `0 10px 24px -12px ${brand}` }}>
+            <Music2 className="w-[18px] h-[18px]" />{sent ? t.see : total ? t.change : t.open}
+          </button>
+        </div>
+        {sheet}
+      </>
+    );
+  }
 
   return (
     <>
@@ -80,8 +121,7 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen }: {
         </button>
       </div>
       {/* On the page itself — inside the program card a transform would trap the full-screen sheet. */}
-      {open && createPortal(<MusicSheet api={sheetApi} music={music} brand={brand}
-        onClose={() => { setOpen(false); onChanged(); }} />, document.body)}
+      {sheet}
     </>
   );
 }

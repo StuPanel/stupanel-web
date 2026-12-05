@@ -7,7 +7,8 @@
  */
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutGrid, Link2Off } from "lucide-react";
+import { CalendarDays, LayoutGrid, Link2Off, Music2, Phone } from "lucide-react";
+import { StudioLogo } from "@/components/studio-logo";
 import { useBrandColor } from "@/lib/use-studio-look";
 import { fmtDate } from "@/lib/format";
 import { linkMusicApi } from "@/lib/select-api";
@@ -36,19 +37,53 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   if (failed) return <LinkFailed kind="music" token={token}><PublicMessage icon={Link2Off} tone="red" title="This link is not working" text="Please ask the studio for a new one." /></LinkFailed>;
   if (!data) return <PublicLoading />;
   const { music, brand } = data;
+  const steps = ["Listen to the songs", "Pick up to " + (music.perPart || "a few") + " for each video", "Send them to the studio"];
   return (
-    <PublicShell studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand, backdrop: brand.backdrop }} sub="Choose your music" width="max-w-[640px]">
-      <div className={`bg-white rounded-[22px] pt-5 ${CARD_SHADOW}`}>
+    <PublicShell bare studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand, backdrop: brand.backdrop }} width="max-w-[560px]">
+      {/* The studio first: its logo in the middle and its name under it. */}
+      <header className="flex flex-col items-center text-center pt-6 sm:pt-10 pb-6 sp-fade-in">
+        <div className="relative">
+          <span className="absolute -inset-5 rounded-full blur-2xl opacity-40" style={{ backgroundColor: accent }} aria-hidden />
+          <div className="relative p-1.5 rounded-[30px] bg-white/80 backdrop-blur shadow-[0_18px_40px_-18px_rgba(23,21,31,.45)]">
+            <StudioLogo url={brand.logoUrl} name={brand.studio} size={96} className="rounded-[24px]" />
+          </div>
+        </div>
+        <p className="mt-4 text-[24px] sm:text-[26px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight [text-wrap:balance]">{brand.studio}</p>
+        <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: accent }}>
+          <Music2 className="w-3.5 h-3.5" aria-hidden />Music for your videos
+        </p>
+      </header>
+
+      <div className={`bg-white rounded-[26px] pt-5 ${CARD_SHADOW}`}>
         <div className="px-5 pb-4">
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-[#17151F]">Hi {brand.firstName || "there"}!</h1>
-          <p className="text-[14px] text-[#6B6680] mt-1">
-            Pick the songs you want in the videos of <span className="font-semibold text-[#33303F]">{music.program}</span>
-            {music.eventDate ? <> ({fmtDate(music.eventDate)})</> : null}.
+          <p className="text-[14px] text-[#6B6680] mt-1 leading-relaxed">
+            Pick the songs you want in the videos of <span className="font-semibold text-[#33303F]">{music.program}</span>.
           </p>
+          {music.eventDate && (
+            <span className="mt-2.5 inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#F4F3F8] text-[12.5px] font-medium text-[#4A4658]">
+              <CalendarDays className="w-3.5 h-3.5" aria-hidden />{fmtDate(music.eventDate)}
+            </span>
+          )}
         </div>
-        <PortalMusic api={api} music={music} brand={accent} autoOpen={first}
+        {music.status !== "submitted" && (
+          <ol className="mx-5 mb-4 grid grid-cols-3 gap-2" aria-label="How it works">
+            {steps.map((x, i) => (
+              <li key={x} className="rounded-[14px] bg-[#F7F6FA] px-2.5 py-2.5 text-center">
+                <span className="mx-auto w-6 h-6 rounded-full text-white text-[12px] font-bold flex items-center justify-center" style={{ backgroundColor: accent }}>{i + 1}</span>
+                <span className="mt-1.5 block text-[11.5px] leading-snug text-[#4A4658]">{x}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <PortalMusic hero api={api} music={music} brand={accent} autoOpen={first}
           onChanged={() => { setFirst(false); load(); }} />
       </div>
+      {brand.phone && (
+        <a href={`tel:${brand.phone}`} className="mt-4 flex items-center justify-center gap-1.5 text-[13px] text-[#6B6680] hover:text-[#17151F]">
+          <Phone className="w-3.5 h-3.5" aria-hidden />Questions? Call {brand.studio}
+        </a>
+      )}
       {brand.portalUrl && <PortalLink url={brand.portalUrl} icon={LayoutGrid} />}
     </PublicShell>
   );

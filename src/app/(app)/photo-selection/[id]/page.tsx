@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowLeft, BellRing, Check, CheckCircle2, ChevronDown, ClipboardCopy, Copy, Download, Eye, FolderOpen, Heart, Image as ImageIcon, ImagePlus, Images, Link2, Loader2,
+  ArrowLeft, BellRing, Check, CheckCircle2, ChevronDown, ClipboardCopy, Copy, Download, Eye, FolderOpen, Heart, Image as ImageIcon, HardDrive, ImagePlus, Images, Link2, Loader2,
   MessageSquareText, Pencil, RefreshCw, RotateCcw, Search, Send, Settings2, Sparkles, Star, StickyNote, ThumbsUp, Trash2, TriangleAlert, X, XCircle,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -61,6 +61,9 @@ export default function GalleryPage() {
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
+  /** Photos picked with the page's "Add photos" button (the phone's / computer's own picker opens straight away). */
+  const [picked, setPicked] = useState<File[] | undefined>(undefined);
+  const pickInput = useRef<HTMLInputElement>(null);
   const [settings, setSettings] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
@@ -343,6 +346,10 @@ export default function GalleryPage() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button type="button" onClick={() => setPreviewing(true)} disabled={!g.counts.ready} className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)] disabled:opacity-45"><Eye className="w-4 h-4" />Client preview</button>
+          <button type="button" onClick={() => pickInput.current?.click()} title="Choose photos from this phone or computer"
+            className="h-10 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] shadow-[0_1px_2px_rgba(22,18,40,.06)]"><ImagePlus className="w-4 h-4" />Add photos</button>
+          <input ref={pickInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden" aria-hidden="true" tabIndex={-1}
+            onChange={e => { const list = [...(e.target.files ?? [])]; e.target.value = ""; if (list.length) { setPicked(list); setAdding(true); } }} />
           <div className="relative">
             <button type="button" onClick={() => setMenu(m => (m === "more" ? null : "more"))} aria-haspopup="menu" aria-expanded={menu === "more"} title="Photos, cover, settings, sharing"
               className={cn("h-10 pl-3.5 pr-3 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] transition-colors", menu === "more" ? "bg-[#17151F] text-white" : "bg-white text-[#17151F] hover:bg-[#F5F3FA]")}>
@@ -352,7 +359,7 @@ export default function GalleryPage() {
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
                 <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-[290px] bg-white rounded-[18px] p-1.5 shadow-[0_16px_48px_rgba(22,18,40,.20)] border border-[#EEEBF4] sp-pop-in">
-                  {item(<ImagePlus className="w-4 h-4" />, "Add photos", () => setAdding(true), "From Drive, or this computer / phone")}
+                  {item(<HardDrive className="w-4 h-4" />, "Add from Google Drive", () => { setPicked(undefined); setAdding(true); }, "The program's raw files or delivery")}
                   {item(coverThumb
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={coverThumb} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
@@ -705,7 +712,7 @@ export default function GalleryPage() {
           notify("Cover saved");
           return true;
         }} />}
-      {adding && <AddPhotos galleryId={g.id} programId={g.program.id} programName={g.program.name} albums={g.albums} onClose={() => setAdding(false)} onAdded={load} />}
+      {adding && <AddPhotos galleryId={g.id} programId={g.program.id} programName={g.program.name} albums={g.albums} initialFiles={picked} onClose={() => { setAdding(false); setPicked(undefined); }} onAdded={load} />}
       {settings && <GallerySettings g={g} onClose={() => setSettings(false)} onSaved={load} />}
       {sharing && (
         <SelectLinkModal title={shareWhy === "reopen" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link}

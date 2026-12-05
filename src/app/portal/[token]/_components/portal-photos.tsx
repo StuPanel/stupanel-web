@@ -790,9 +790,10 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               {/* The studio: one wide rounded glass card, Apple style */}
               <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
                 {/* Hugs the logo and name, however long the name is, and sits in the middle */}
-                <div className={cn("inline-flex items-center justify-center gap-3.5 max-w-full min-w-[min(300px,100%)] py-3 pl-4 pr-9 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
-                  <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
-                  <span className="min-w-0 text-[18px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
+                <div className={cn("inline-flex items-center justify-center gap-3.5 max-w-full min-w-[min(300px,100%)] py-3 px-6 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+                  <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={g.studio} logo={g.studioLogo} size={58} /></span>
+                  {/* The name's size follows its length: a short name stays big, a long one gets smaller so it still fits on one line */}
+                  <span className="min-w-0 font-extrabold tracking-[-0.015em] truncate" style={{ fontSize: studioNameSize(g.studio) }}>{g.studio}</span>
                 </div>
                 {onClose && <button type="button" onClick={close} aria-label={t.close} className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/12 ring-1 ring-white/15 backdrop-blur-xl hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
               </div>
@@ -1060,6 +1061,12 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
 }
 
 /** The studio's logo in a circle (its first letter when there is none, or the picture does not load). */
+/** The studio's name on the welcome card: big when short, smaller as it gets longer (one line, never cut short when it fits). */
+function studioNameSize(name: string) {
+  const n = (name ?? "").trim().length;
+  return n <= 12 ? 21 : n <= 16 ? 20 : n <= 20 ? 18.5 : n <= 26 ? 17 : n <= 32 ? 15.5 : 14.5;
+}
+
 function StudioMark({ name, logo, size, ring }: { name: string; logo?: string | null; size: number; ring?: boolean }) {
   const [bad, setBad] = useState(false);
   const box = { width: size, height: size };

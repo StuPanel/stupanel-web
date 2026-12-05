@@ -92,16 +92,18 @@ export async function uploadToSelection(opts: {
   return started;
 }
 
-export function AddPhotos({ galleryId, programId, programName, albums, onClose, onAdded }: {
+export function AddPhotos({ galleryId, programId, programName, albums, onClose, onAdded, initialFiles }: {
   galleryId: string; programId: string; programName?: string; albums: Album[];
   onClose: () => void; onAdded: () => void;
+  /** Photos already picked on this phone/computer (the page's own "Add photos" button): opens on that tab with them ready. */
+  initialFiles?: File[];
 }) {
-  const [tab, setTab] = useState<Tab>("raw");
+  const [tab, setTab] = useState<Tab>(initialFiles?.length ? "computer" : "raw");
   const [src, setSrc] = useState<Sources | null>(null);
   const [chosen, setChosen] = useState<Record<string, boolean>>({}); // Drive folder path → ticked
   const [names, setNames] = useState<Record<string, string>>({}); // folder path (or computer folder) → name inside the album
   const [busy, setBusy] = useState(false);
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const [target, setTarget] = useState<string>(albums[0]?.id ?? NEW);
   const [newName, setNewName] = useState("Album");
   const folderInput = useRef<HTMLInputElement>(null);
@@ -116,9 +118,9 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
       return d as Sources;
     }).then(d => {
       setSrc(d);
-      if (!d.raw.length) setTab(d.delivery.length ? "delivery" : "computer");
+      if (!d.raw.length && !initialFiles?.length) setTab(d.delivery.length ? "delivery" : "computer");
     }).catch((e: Error) => setLoadErr(e.message || "Couldn't read the program's Drive folders. Check your internet and try again."));
-  }, [programId]);
+  }, [programId, initialFiles]);
 
   useEffect(() => { setChosen({}); setNames({}); }, [tab]);
 
@@ -276,7 +278,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
                       <span className="w-9 h-9 rounded-[10px] bg-[#FDECEF] text-[#C2304F] flex items-center justify-center flex-shrink-0"><Images className="w-4 h-4" /></span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-[14px] font-semibold text-[#17151F] truncate">{folderLabel(f.path)}</span>
-                        <span className="block text-[12.5px] text-[#6B6680]">{ph(f.photos)} · {mb(f.bytes)}{f.other ? ` · ${f.other} other files left out` : ""}</span>
+                        <span className="block text-[12.5px] text-[#6B6680]">{ph(f.photos)} · {mb(f.bytes)}</span>
                       </span>
                     </label>
                     {on && (

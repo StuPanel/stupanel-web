@@ -3,7 +3,8 @@
 /**
  * Which photos the client has already looked at, and where they stopped — so a big gallery
  * shows "Seen 320 of 800" and offers "Continue where you left off" next time.
- * Kept on this device (browser storage); a photo the client marked counts as seen anyway.
+ * Kept on this device (browser storage) and sent to StuPanel now and then, so another phone shows the same
+ * (Faisal 5-DEC-2026). A photo the client marked counts as seen anyway.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -16,7 +17,10 @@ function read(galleryId: string): Stored {
   try { return JSON.parse(localStorage.getItem(key(galleryId)) || "{}") as Stored; } catch { return {}; }
 }
 
-export function useSeen(galleryId: string | undefined) {
+type Server = { seen?: string[]; spot?: LastSpot | null };
+type Send = (body: { seen: string[]; spot: LastSpot | null }) => void;
+
+export function useSeen(galleryId: string | undefined, server?: Server, send?: Send) {
   const seen = useRef<Set<string>>(new Set());
   const last = useRef<LastSpot | null>(null);
   /** Bumps when the seen set grows, so counts recompute. */
@@ -24,15 +28,42 @@ export function useSeen(galleryId: string | undefined) {
   /** Where they stopped last time (read once when the gallery opens). */
   const [resume, setResume] = useState<LastSpot | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Seen here but not sent to StuPanel yet; sent a few seconds after scrolling stops. */
+  const unsent = useRef<Set<string>>(new Set());
+  const spotDirty = useRef(false);
+  const sendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendRef = useRef(send);
+  useEffect(() => { sendRef.current = send; });
+  const srv = useRef(server);
+  useEffect(() => { srv.current = server; });
 
   useEffect(() => {
     if (!galleryId) return;
     const d = read(galleryId);
-    seen.current = new Set(Array.isArray(d.s) ? d.s : []);
-    last.current = d.l && d.l.a && d.l.p ? d.l : null;
+    const s = srv.current;
+    // This phone's list and the one from StuPanel (other phones) together.
+    seen.current = new Set([...(Array.isArray(d.s) ? d.s : []), ...(s?.seen ?? [])]);
+    last.current = d.l && d.l.a && d.l.p ? d.l : s?.spot ?? null;
     setResume(last.current);
     setVersion(v => v + 1);
   }, [galleryId]);
+
+  const flushSend = useCallback(() => {
+    if (sendTimer.current) { clearTimeout(sendTimer.current); sendTimer.current = null; }
+    if (!sendRef.current || (!unsent.current.size && !spotDirty.current)) return;
+    sendRef.current({ seen: [...unsent.current], spot: last.current });
+    unsent.current.clear(); spotDirty.current = false;
+  }, []);
+  const queueSend = useCallback(() => {
+    if (sendTimer.current) clearTimeout(sendTimer.current);
+    sendTimer.current = setTimeout(flushSend, 4000);
+  }, [flushSend]);
+  // Leaving the page (or hiding it) sends what is left.
+  useEffect(() => {
+    const away = () => { if (document.visibilityState === "hidden") flushSend(); };
+    document.addEventListener("visibilitychange", away);
+    return () => { document.removeEventListener("visibilitychange", away); flushSend(); };
+  }, [flushSend]);
 
   const persist = useCallback(() => {
     if (!galleryId) return;
@@ -45,15 +76,16 @@ export function useSeen(galleryId: string | undefined) {
 
   const markSeen = useCallback((ids: string[]) => {
     let added = false;
-    for (const id of ids) if (!seen.current.has(id)) { seen.current.add(id); added = true; }
-    if (added) { setVersion(v => v + 1); persist(); }
-  }, [persist]);
+    for (const id of ids) if (!seen.current.has(id)) { seen.current.add(id); unsent.current.add(id); added = true; }
+    if (added) { setVersion(v => v + 1); persist(); queueSend(); }
+  }, [persist, queueSend]);
 
   const setLast = useCallback((spot: LastSpot) => {
     if (last.current?.a === spot.a && last.current?.p === spot.p) return;
     last.current = spot;
-    persist();
-  }, [persist]);
+    spotDirty.current = true;
+    persist(); queueSend();
+  }, [persist, queueSend]);
 
   const isSeen = useCallback((id: string) => seen.current.has(id), []);
 

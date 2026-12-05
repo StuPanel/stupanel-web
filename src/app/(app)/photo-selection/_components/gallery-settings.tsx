@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import type { GalleryDetail } from "@/lib/photos";
+import { MarkEditor, type MarkFields } from "@/app/(app)/face-search/[id]/gallery-settings";
 
 type Row = { id?: string; name: string; min: string; max: string; allowExtra: boolean; total?: number; gone?: boolean };
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
@@ -18,6 +19,15 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
   const [allowNotes, setAllowNotes] = useState(g.allowNotes);
   const [allowLove, setAllowLove] = useState(g.allowLove !== false);
   const [welcome, setWelcome] = useState(g.welcome ?? "");
+  const [watermark, setWatermark] = useState(!!g.watermark);
+  const [allowDownload, setAllowDownload] = useState(!!g.allowDownload);
+  /** The mark's look is saved as it is changed (like in AI Face Search). */
+  const [mark, setMark] = useState<MarkFields>((g.markStyle ?? {}) as MarkFields);
+  async function saveMark(patch: Partial<MarkFields>) {
+    setMark(m => ({ ...m, ...patch }));
+    const r = await apiFetch(`${API}/photo-selection/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markStyle: patch }) }).catch(() => null);
+    if (!r?.ok) { const d = r ? await r.json().catch(() => ({})) : {}; notify(d.message || "Couldn't save the watermark", { error: true }); }
+  }
   /** Reminder email: days before the last day; 0 = off (the default). */
   const [remind, setRemind] = useState<number>(g.remindBefore ?? 0);
   const [rows, setRows] = useState<Row[]>(g.albums.map(a => ({ id: a.id, name: a.name, min: a.minPicks?.toString() ?? "", max: a.maxPicks?.toString() ?? "", allowExtra: !!a.allowExtra, total: a.total })));
@@ -40,7 +50,7 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
       const fail = async (r: Response) => { const d = await r.json().catch(() => ({})); throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save"); };
       const r = await j("", "PATCH", {
         title: title.trim(), deadline: deadline ? new Date(`${deadline}T23:59:00`).toISOString() : null,
-        allowNotes, allowLove, welcome: welcome.trim() || null, remindBefore: deadline && remind ? remind : null,
+        allowNotes, allowLove, welcome: welcome.trim() || null, remindBefore: deadline && remind ? remind : null, watermark, allowDownload,
       });
       if (!r.ok) await fail(r);
       let order = 0;
@@ -148,6 +158,16 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
           {id => <textarea id={id} value={welcome} maxLength={2000} rows={3} onChange={e => setWelcome(e.target.value)} className={cn(inputCls, "h-auto py-2.5 resize-none")} />}
         </Field>
       </FormGroup>
+
+      <FormGroup title="Protect your photos" note={!allowDownload || watermark ? "The client never gets your original files: every photo comes through StuPanel, at most 2560 px wide." : "Photos open straight from your Google Drive, and the client can save the original files."}>
+        <SwitchRow label="Client can save photos" hint={allowDownload ? (watermark ? "A save button on each photo. They get a copy with your watermark." : "A save button on each photo. They get the original file.") : "Off: they can only look and choose."} on={allowDownload} onChange={setAllowDownload} />
+        <SwitchRow label="Watermark on photos" hint="Your logo or name on every photo the client sees. Photos open a little slower." on={watermark} onChange={setWatermark} />
+      </FormGroup>
+      {watermark && (
+        <div className="mt-1">
+          <MarkEditor s={mark} save={saveMark} />
+        </div>
+      )}
     </FormDrawer>
   );
 }

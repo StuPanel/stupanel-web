@@ -11,13 +11,14 @@ import { coverPos, coverZoom } from "@/lib/cover-focus";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, Columns2, Eye, FolderOpen, Heart, Images, Loader2, Lock, MessageSquareText, Search, Send, Sparkles, StickyNote, X,
+  ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, Columns2, Download, Eye, FolderOpen, Heart, Images, Loader2, Lock, MessageSquareText, Search, Send, Sparkles, StickyNote, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { portalPhotoApi, type SelectApi } from "@/lib/select-api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { useSeen } from "./use-seen";
-import { albumProgress, drivePhoto, findPhotos, foldersOf, photoNumbers, isPicked, thumbOf, timeLeft, viewOf, zoomOf, type ClientGallery, type ClientGalleryCard, type GPhoto, type Mark } from "@/lib/photos";
+import { API_URL as API } from "@/lib/api";
+import { albumProgress, drivePhoto, findPhotos, foldersOf, photoNumbers, isPicked, protectedPhoto, saveOf, thumbOf, timeLeft, viewOf, withProtected, zoomOf, type ClientGallery, type ClientGalleryCard, type GPhoto, type Mark } from "@/lib/photos";
 
 const T = {
     card: "Choose your album photos", cardSub: (n: number) => `${n} photos are ready for you`, open: "Choose photos", continue: "Continue choosing", see: "See your photos",
@@ -35,10 +36,16 @@ const T = {
     folders: "Folders", allFolders: "All", otherPhotos: "Other photos",
     hi: (n: string) => (n ? `Hi ${n},` : "Hello,"), coverLabel: "Choose your album photos", start: "Start choosing", goOn: "Continue choosing", look: "See your photos",
     coverPhotos: (n: number) => `${n} photos`, coverPick: (l: string) => `Choose ${l}`, coverSoFar: (n: number, of: number) => `${n} chosen so far · ${of} photos`,
+    save: "Save this photo",
     coverSaved: "Your choices save by themselves. Stop any time and come back later — on this phone or another.",
+    coverLabelDone: "Your album photos",
+    coverSent: (n: number, d: string) => `you sent ${n} photo${n === 1 ? "" : "s"} to the studio${d ? ` on ${d}` : ""}. Thank you! Need a change? Open your photos and tap “Ask to change”.`,
+    coverTaken: (n: number) => `the studio has started your album with the ${n} photo${n === 1 ? "" : "s"} you chose.`,
+    coverOver: "the time to choose is over. Ask the studio if you need more time.",
+    coverSentShort: (n: number) => `${n} chosen · sent to the studio`,
     chosenOf: (of: number) => `of ${of} chosen`,
     fullTitle: (n: number) => `You have already chosen ${n} photos`, fullText: (n: number) => `Your album has room for ${n}, so this photo was not added. To choose it, first take out one of your ${n}. Or send your choice to the studio now.`,
-    fullDoneTitle: (n: number) => `All ${n} photos chosen`, fullDoneText: "Your album is complete. Have a last look and send it to the studio — you can still change it until they start the album.",
+    fullDoneTitle: (n: number) => `All ${n} photos chosen`, fullDoneText: "Your album is complete. Have a last look, then send it to the studio.",
     fullShort: "complete", fullChange: "Change my chosen photos", fullSee: (n: number) => `See my ${n} photos`, fullKeep: "Keep looking", coverDefault: "your photos are ready. Pick the ones you want in your album.",
     find: "Find a photo", findPh: "Photo number or file name", findIn: (a: string) => `in ${a}`, noMatch: (q: string) => `No photo matches “${q}”. Try the number on the photo, e.g. 45.`, clearFind: "Clear",
     compare: "Compare", cmpHint: "Tap 2 to 4 photos to see them side by side", cmpCount: (n: number) => `${n} of 4 picked`, cmpGo: "Compare", cmpCancel: "Cancel", cmpDone: "Done", cmpMax: "You can compare up to 4 photos at a time.",
@@ -64,14 +71,14 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
         const left = g.status === "open" || g.status === "submitted" ? timeLeft(g.deadline) : null;
         return (
           <div key={g.id} className="mx-4 sm:mx-5 mb-4 rounded-2xl overflow-hidden border border-[#EEEBF4]" style={{ backgroundColor: `${brand}0D` }}>
-            {g.covers.length > 0 && (
+            {(g.pk ? g.coverIds?.length : g.covers.length) ? (
               <div className="grid grid-cols-4 gap-0.5">
-                {g.covers.slice(0, 4).map((c, i) => (
+                {(g.pk ? (g.coverIds ?? []).map(id => protectedPhoto(API, g.id, id, g.pk!, g.pv).replace("{size}", "480")) : g.covers.map(c => drivePhoto(c))).slice(0, 4).map((src, i) => (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img key={i} src={drivePhoto(c)} alt="" loading="lazy" referrerPolicy="no-referrer" className="block w-full h-20 object-cover" />
+                  <img key={i} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="block w-full h-20 object-cover" />
                 ))}
               </div>
-            )}
+            ) : null}
             <div className="p-3.5 flex items-center gap-3">
               <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: brand }}><Images className="w-5 h-5" /></span>
               <div className="flex-1 min-w-0">
@@ -157,7 +164,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       const r = await (api.fetch ?? fetch)(api.url(""), { headers: api.headers() });
       if (!r.ok) throw new Error();
       const d: ClientGallery = await r.json();
-      setG(d); onLoaded?.(d); setNote(d.clientNote ?? ""); setAsked(!!d.reopenRequestedAt);
+      setG(withProtected(d, API)); onLoaded?.(d); setNote(d.clientNote ?? ""); setAsked(!!d.reopenRequestedAt);
       setAlbum(a => a || d.albums[0]?.id || "");
     } catch { setFailed(true); onFailed?.(); }
   }, [api, onLoaded, onFailed]);
@@ -224,7 +231,12 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     filter === "all" ? true : filter === "new" ? !!p.nw : filter === "unseen" ? !p.m : filter === "picked" ? isPicked(p.m) : p.m === filter), [inFolder, filter, inAlbum, nums, query]);
   const highlights = useMemo(() => inFolder.filter(p => p.hl), [inFolder]);
   const locked = !g?.canChange;
-  const { isSeen, version, resume, clearResume, markSeen, setLast } = useSeen(g?.id);
+  // What was looked at goes to StuPanel too, so the client's other phone shows the same (not in the studio's preview).
+  const sendSeen = useCallback((body: { seen: string[]; spot: { a: string; p: string } | null }) => {
+    if (api.preview) return;
+    void fetch(api.url("/seen"), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify(body), keepalive: true }).catch(() => undefined);
+  }, [api]);
+  const { isSeen, version, resume, clearResume, markSeen, setLast } = useSeen(g?.id, g ? { seen: g.seen, spot: g.spot } : undefined, sendSeen);
   const seenIn = useMemo(() => inAlbum.filter(p => p.m || isSeen(p.id)).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [inAlbum, isSeen, version]);
@@ -273,8 +285,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   }
 
   /** Returns false when the photo could not be chosen (the album is full). */
-  /** `next`: in the big view, slide to the next photo after marking. */
-  function mark(p: GPhoto, m: Mark, next = false): boolean {
+  /** In the big view the photo stays on screen after a mark (Faisal 5-DEC-2026): a note typed next goes to it. Swipe for the next. */
+  function mark(p: GPhoto, m: Mark): boolean {
     if (!g || locked) return false;
     const nextMark: Mark | null = p.m === m ? null : m;
     const a = albums.find(x => x.id === p.a);
@@ -289,14 +301,13 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     setG(x => (x ? { ...x, photos: x.photos.map(y => (y.id === p.id ? { ...y, m: nextMark } : y)) } : x));
     queue.current.set(p.id, { ...(queue.current.get(p.id) ?? { id: p.id }), mark: nextMark });
     schedule();
-    if (next) slideOn(nextMark);
     return true;
   }
   /** Double-tap: choose it (never un-chooses — that's what the ✓ button is for). False = it was not chosen. */
-  function quickChoose(p: GPhoto, next = false): boolean {
+  function quickChoose(p: GPhoto): boolean {
     if (!g || locked) return false;
-    if (isPicked(p.m)) { if (next) slideOn(p.m); return true; }
-    return mark(p, "selected", next);
+    if (isPicked(p.m)) return true;
+    return mark(p, "selected");
   }
   function onCellTap(p: GPhoto, i: number) {
     if (tap.current?.id === p.id) {
@@ -374,17 +385,16 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const loved = (g?.photos ?? []).filter(p => p.m === "important").length;
   /** The side card on wide screens: the last 8 chosen photos of the album in view. */
   const recent = (g?.photos ?? []).filter(p => isPicked(p.m) && (!current || p.a === current.id)).slice(-8);
-  const vp = view !== null ? shown[view] : null;
+  // The big view keeps the list it opened with: a photo chosen in "Not decided" stays on screen (its note goes to it, not the next one).
+  const [frozen, setFrozen] = useState<string[] | null>(null);
+  if (view !== null && frozen === null) setFrozen(shown.map(p => p.id));
+  if (view === null && frozen !== null) setFrozen(null);
+  const byId = useMemo(() => new Map((g?.photos ?? []).map(p => [p.id, p])), [g?.photos]);
+  const vlist = useMemo(() => (frozen ? frozen.map(id => byId.get(id)).filter((p): p is GPhoto => !!p) : shown), [frozen, byId, shown]);
+  const vp = view !== null ? vlist[view] ?? null : null;
   // Big view, top right: "20 / 20–30" for the album of the photo shown (just the number when it has no limit).
   const viewAlbum = view !== null && g ? albums.find(a => a.id === vp?.a) : undefined;
   const viewCount = viewAlbum ? albumProgress(viewAlbum, pickedIn(viewAlbum.id)).text : String(totalPicked);
-  // After a mark in the big view, the next photo slides in — unless the marked one leaves this list
-  // (e.g. "Not decided"), then the next one is already in its place.
-  const [nextSig, setNextSig] = useState(0);
-  function slideOn(next: Mark | null) {
-    const stays = filter === "all" || filter === "new" ? true : filter === "unseen" ? !next : filter === "picked" ? isPicked(next) : next === filter;
-    if (stays) setNextSig(n => n + 1);
-  }
   useEffect(() => {
     if (!vp) return;
     markSeen([vp.id]);
@@ -410,7 +420,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         const on = p.m === b.m || (b.m === "selected" && p.m === "important" && !big);
         return (
           <button key={b.m} type="button" disabled={locked} aria-pressed={p.m === b.m} aria-label={b.label}
-            onClick={big ? e => { e.stopPropagation(); mark(p, b.m, true); } : e => { e.stopPropagation(); mark(p, b.m); }}
+            onClick={e => { e.stopPropagation(); mark(p, b.m); }}
             className={cn("rounded-full flex items-center justify-center gap-1.5 font-semibold transition-all active:scale-90 disabled:opacity-60",
               big ? "h-12 px-2.5 text-[13.5px] flex-1 whitespace-nowrap" : "w-8 h-8",
               p.m === b.m ? b.on : big ? "bg-white/10 text-white hover:bg-white/20" : on ? "bg-[#1F8A5B]/90 text-white" : "bg-white/85 text-[#33303F] backdrop-blur hover:bg-white")}>
@@ -428,6 +438,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       <header className="flex-shrink-0 bg-white/85 backdrop-blur-xl border-b border-[#F1EFF6]">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">
           {onClose && <button type="button" onClick={close} aria-label={t.close} className="w-10 h-10 rounded-full hover:bg-[#F1EFF6] flex items-center justify-center text-[#33303F]"><ArrowLeft className="w-5 h-5" /></button>}
+          {g && <StudioMark name={g.studio} logo={g.studioLogo} size={36} ring />}
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-bold text-[#17151F] truncate">{g?.title ?? "…"}</p>
             <p className="text-[12px] text-[#6B6680] truncate">
@@ -577,7 +588,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                   <button type="button" onClick={() => setFinding(true)} aria-label={t.find} title={t.find} className="w-9 h-9 rounded-full bg-white text-[#4A4658] flex items-center justify-center flex-shrink-0 hover:bg-[#EFEDF4]"><Search className="w-4 h-4" /></button>
                   {inAlbum.length > 1 && <button type="button" onClick={startCmp} className="h-9 pl-2.5 pr-3 rounded-full bg-white text-[#4A4658] text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 hover:bg-[#EFEDF4]"><Columns2 className="w-4 h-4" />{t.compare}</button>}
                   <span className="w-px h-5 bg-[#E4E0EC] flex-shrink-0" aria-hidden />
-                  <div className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto [scrollbar-width:none] -mr-3 pr-3">
+                  <div className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto [scrollbar-width:none] -mr-3 pr-3 pl-1 [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-16px),transparent)]">
                     {filters.map(f => (
                       <button key={f.id} type="button" onClick={() => setFilter(f.id)}
                         className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors flex-shrink-0", filter === f.id ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658]")}>
@@ -603,9 +614,9 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                 {shown.map((p, i) => { const ci = cmpSel.indexOf(p.id); const no = nums.get(p.id); return (
                   <div key={p.id} id={`ph-${p.id}`} data-pid={p.id} style={flash === p.id ? { outline: `3px solid ${brand}`, outlineOffset: 2 } : cmpPick && ci >= 0 ? { outline: `3px solid ${brand}`, outlineOffset: 2 } : undefined}
                     className={cn("relative aspect-square rounded-xl overflow-hidden bg-[#E4E0EC] [content-visibility:auto] [contain-intrinsic-size:140px]",
-                    !cmpPick && isPicked(p.m) && "ring-[3px] ring-[#1F8A5B]", !cmpPick && p.m === "important" && "ring-[#C2304F]", p.m === "rejected" && "opacity-45")}>
+                    !cmpPick && isPicked(p.m) && "ring-[3px] ring-inset ring-[#1F8A5B] bg-[#E9F6EF]", !cmpPick && p.m === "important" && "ring-[#C2304F] bg-[#FCEEF1]", p.m === "rejected" && "opacity-45")}>
                     <button type="button" onClick={() => (cmpPick ? toggleCmp(p) : onCellTap(p, i))} aria-label={`${t.photoNo(no)} ${p.n}`} aria-pressed={cmpPick ? ci >= 0 : undefined}
-                      className={cn("absolute inset-0 [touch-action:manipulation] transition-transform duration-200 ease-out", isPicked(p.m) && "scale-[.9] rounded-lg overflow-hidden")}>
+                      className={cn("absolute inset-0 [touch-action:manipulation] transition-transform duration-200 ease-out", isPicked(p.m) && "scale-[.86] rounded-[9px] overflow-hidden")}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={thumbOf(p)} alt="" loading="lazy" decoding="async" draggable={false} referrerPolicy="no-referrer" onContextMenu={e => e.preventDefault()} className="w-full h-full object-cover" />
                     </button>
@@ -743,7 +754,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
 
       {/* Welcome screen */}
       {g && intro !== "gone" && !thanks && (() => {
-        const cover = g.cover ? { d: g.cover } : g.photos.find(p => p.hl) ?? g.photos[0];
+        const cover = (g.coverId ? g.photos.find(p => p.id === g.coverId) : undefined) ?? (g.cover ? { d: g.cover } : undefined) ?? g.photos.find(p => p.hl) ?? g.photos[0];
         const one = albums.length === 1 ? albums[0] : null;
         const date = g.program?.date ? new Date(g.program.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
         const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 380); };
@@ -758,14 +769,15 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/85" />
             <div className="relative h-full max-w-xl mx-auto px-6 flex flex-col pt-[max(20px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
               <div className="flex items-center gap-2.5 sp-rise">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {g.studioLogo ? <img src={g.studioLogo} alt="" className="w-10 h-10 rounded-full object-cover bg-white" />
-                  : <span className="w-10 h-10 rounded-full bg-white/15 backdrop-blur flex items-center justify-center text-[15px] font-bold">{g.studio.slice(0, 1)}</span>}
-                <span className="text-[14px] font-semibold tracking-wide">{g.studio}</span>
+                {/* The studio, clearly: its logo and name on a soft glass pill */}
+                <span className="inline-flex items-center gap-2.5 h-12 pl-1 pr-4 rounded-full bg-black/25 backdrop-blur-xl ring-1 ring-white/15 shadow-[0_8px_24px_-12px_rgba(0,0,0,.5)] min-w-0">
+                  <StudioMark name={g.studio} logo={g.studioLogo} size={40} />
+                  <span className="text-[15px] font-semibold tracking-[-0.01em] truncate">{g.studio}</span>
+                </span>
                 {onClose && <button type="button" onClick={close} aria-label={t.close} className="ml-auto w-10 h-10 rounded-full bg-white/15 backdrop-blur flex items-center justify-center"><X className="w-5 h-5" /></button>}
               </div>
               <div className="mt-auto">
-                <p className="sp-rise text-[11.5px] font-bold uppercase tracking-[0.22em] text-white/75" style={{ animationDelay: "80ms" }}>{t.coverLabel}</p>
+                <p className="sp-rise text-[11.5px] font-bold uppercase tracking-[0.22em] text-white/75" style={{ animationDelay: "80ms" }}>{locked ? t.coverLabelDone : t.coverLabel}</p>
                 <h1 className="sp-rise mt-2 text-[34px] sm:text-[44px] leading-[1.05] font-extrabold tracking-[-0.02em]" style={{ animationDelay: "140ms" }}>{g.program?.name || g.title}</h1>
                 {date && <p className="sp-rise mt-2 text-[14px] text-white/75" style={{ animationDelay: "180ms" }}>{date}</p>}
                 <div className="sp-rise mt-5 flex flex-wrap gap-2" style={{ animationDelay: "240ms" }}>
@@ -774,11 +786,14 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                   {left && <span className={cn("h-8 px-3 rounded-full backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5", left.soon ? "bg-[#C2304F]/85" : "bg-white/15")}><CalendarClock className="w-3.5 h-3.5" />{left.text}</span>}
                 </div>
                 <p className="sp-rise mt-5 text-[15px] leading-relaxed text-white/90" style={{ animationDelay: "300ms" }}>
-                  <span className="font-bold">{t.hi(g.clientName ?? "")}</span> {g.welcome || t.coverDefault}
+                  <span className="font-bold">{t.hi(g.clientName ?? "")}</span> {!locked ? g.welcome || t.coverDefault
+                    : g.status === "taken" ? t.coverTaken(totalPicked)
+                    : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? new Date(g.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "")
+                    : t.coverOver}
                 </p>
                 {totalPicked > 0 && (
                   <div className="sp-rise mt-4" style={{ animationDelay: "340ms" }}>
-                    <p className="text-[13px] font-semibold text-[#9AE6BD] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />{t.coverSoFar(totalPicked, g.photos.length)}</p>
+                    <p className="text-[13px] font-semibold text-[#9AE6BD] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />{locked && g.status !== "open" ? t.coverSentShort(totalPicked) : t.coverSoFar(totalPicked, g.photos.length)}</p>
                     <div className="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden"><div className="h-full rounded-full bg-[#4ADE80]" style={{ width: `${Math.min(100, one?.maxPicks ? (totalPicked / one.maxPicks) * 100 : (totalPicked / Math.max(1, g.photos.length)) * 100)}%` }} /></div>
                   </div>
                 )}
@@ -874,21 +889,27 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
 
       {/* Viewer */}
       {g && vp && view !== null && (
-        <PhotoViewer count={shown.length} index={view} onIndex={setView} onClose={() => { setView(null); setHintSeen(true); }}
+        <PhotoViewer count={vlist.length} index={view} onIndex={setView} onClose={() => { setView(null); setHintSeen(true); }}
           src={viewOf(vp)}
-          srcAt={i => (shown[i] ? viewOf(shown[i]) : "")} thumbAt={i => (shown[i] ? thumbOf(shown[i]) : "")} zoomAt={i => (shown[i] ? zoomOf(shown[i]) : "")}
-          preload={[shown[view + 1], shown[view + 2], shown[view + 3], shown[view - 1]].filter(Boolean).map(p => viewOf(p!))}
-          title={`${view + 1} ${t.of} ${shown.length}`} sub={[nums.get(vp.id) ? `Photo #${nums.get(vp.id)}` : "", albums.length > 1 ? albums.find(a => a.id === vp.a)?.name : "", vp.f].filter(Boolean).join(" · ") || undefined}
-          top={<span className="h-8 pl-1.5 pr-3 rounded-full bg-white/10 inline-flex items-center gap-1.5 text-[13px] font-bold tabular-nums"><span className="w-5 h-5 rounded-full bg-[#1F8A5B] flex items-center justify-center"><Check className="w-3 h-3" strokeWidth={3} /></span><span key={totalPicked} className="sp-count">{viewCount}</span></span>}
-          onDoubleTap={locked ? undefined : () => quickChoose(vp, true)}
-          nextSignal={nextSig}
+          srcAt={i => (vlist[i] ? viewOf(vlist[i]) : "")} thumbAt={i => (vlist[i] ? thumbOf(vlist[i]) : "")} zoomAt={i => (vlist[i] ? zoomOf(vlist[i]) : "")}
+          preload={[vlist[view + 1], vlist[view + 2], vlist[view + 3], vlist[view - 1]].filter(Boolean).map(p => viewOf(p!))}
+          title={nums.get(vp.id) ? `Photo ${nums.get(vp.id)}` : vp.n} sub={[albums.length > 1 ? albums.find(a => a.id === vp.a)?.name : "", vp.f].filter(Boolean).join(" · ") || undefined}
+          top={<>
+            {/* Saving a photo: only when the studio allows it (the marked copy when its watermark is on) */}
+            {g.allowDownload && saveOf(vp) && (
+              <a href={saveOf(vp)} download aria-label={t.save} title={t.save} target="_blank" rel="noopener noreferrer"
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition flex items-center justify-center"><Download className="w-[18px] h-[18px]" /></a>
+            )}
+            <span className="h-8 pl-1.5 pr-3 rounded-full bg-white/10 inline-flex items-center gap-1.5 text-[13px] font-bold tabular-nums"><span className="w-5 h-5 rounded-full bg-[#1F8A5B] flex items-center justify-center"><Check className="w-3 h-3" strokeWidth={3} /></span><span key={totalPicked} className="sp-count">{viewCount}</span></span>
+          </>}
+          onDoubleTap={locked ? undefined : () => quickChoose(vp)}
           hint={!locked && !hintSeen ? t.viewHint : undefined}
           onKey={e => {
             if (locked) return false;
             const k = e.key.toLowerCase();
-            if (k === "1" || k === "s" || k === " ") { mark(vp, "selected", true); return true; }
-            if ((k === "2" || k === "l") && g.allowLove !== false) { mark(vp, "important", true); return true; }
-            if (k === "3" || k === "x") { mark(vp, "rejected", true); return true; }
+            if (k === "1" || k === "s" || k === " ") { mark(vp, "selected"); return true; }
+            if ((k === "2" || k === "l") && g.allowLove !== false) { mark(vp, "important"); return true; }
+            if (k === "3" || k === "x") { mark(vp, "rejected"); return true; }
             return false;
           }}
           footer={
@@ -996,4 +1017,15 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       )}
     </div>
   );
+}
+
+/** The studio's logo in a circle (its first letter when there is none, or the picture does not load). */
+function StudioMark({ name, logo, size, ring }: { name: string; logo?: string | null; size: number; ring?: boolean }) {
+  const [bad, setBad] = useState(false);
+  const box = { width: size, height: size };
+  if (logo && !bad) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={logo} alt="" onError={() => setBad(true)} style={box} className={cn("flex-shrink-0 rounded-full object-contain bg-white p-[3px]", ring && "ring-1 ring-black/[.06] shadow-[0_1px_3px_rgba(22,18,40,.10)]")} />;
+  }
+  return <span aria-hidden style={box} className={cn("flex-shrink-0 rounded-full flex items-center justify-center font-bold text-white bg-gradient-to-br from-[#0B7F60] to-[#14A37C]", size >= 40 ? "text-[16px]" : "text-[14px]")}>{(name.trim()[0] ?? "S").toUpperCase()}</span>;
 }

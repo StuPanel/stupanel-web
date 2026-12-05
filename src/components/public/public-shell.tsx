@@ -17,7 +17,9 @@ export function SentWith({ off }: { off?: boolean }) {
   return <>Sent with <span className="font-semibold text-[#4A4658]">StuPanel</span></>;
 }
 
-export function PublicShell({ studio, sub, right, children, width = "max-w-[880px]", footer, className }: {
+export function PublicShell({ studio, sub, right, children, width = "max-w-[880px]", footer, className, bare }: {
+  /** No top bar: the page shows the studio itself (e.g. a centred logo). The backdrop and footer stay. */
+  bare?: boolean;
   /** noBrand: the studio's plan takes the "Sent with StuPanel" line off */
   studio?: { name?: string | null; logoUrl?: string | null; noBrand?: boolean; /** the studio's backdrop, so the page looks like its app */ backdrop?: string | null } | null;
   /** Small line under the studio name, e.g. "Client portal" */
@@ -33,7 +35,7 @@ export function PublicShell({ studio, sub, right, children, width = "max-w-[880p
   return (
     <div className="min-h-dvh sp-shell flex flex-col print:bg-white">
       <div className="sp-scene print:hidden" aria-hidden="true" />
-      {studio && (
+      {studio && !bare && (
         <header className="sticky top-0 z-30 sp-topbar border-b border-white/60 print:hidden">
           <div className={cn("mx-auto px-4 h-16 flex items-center gap-3", width)}>
             <StudioLogo url={studio.logoUrl} name={studio.name} size={38} />

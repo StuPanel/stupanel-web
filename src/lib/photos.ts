@@ -17,6 +17,8 @@ export type GPhoto = {
   d: string | null;
   /** client only: added after the studio last told them about new photos → "New" */
   nw?: boolean;
+  /** client only, when the studio protects its photos: the picture link through StuPanel, with {size} in it */
+  px?: string;
   /** studio only */
   st?: "pending" | "processing" | "ready" | "failed"; err?: string | null; src?: string; t?: boolean;
 };
@@ -54,12 +56,16 @@ export type GalleryDetail = {
   coverImage?: { url: string; sm: string; w: number; h: number } | null; coverFocus?: CoverFocus | null;
   /** Ready photos the client hasn't been told about yet */
   newPhotos?: number; newPhotosToldAt?: string | null;
+  /** The studio's mark on every photo the client sees, whether the client may save photos, and how the mark looks */
+  watermark?: boolean; allowDownload?: boolean; markStyle?: Record<string, unknown>;
 };
 
 export type ClientGalleryCard = {
   id: string; title: string; status: GalleryStatus; deadline: string | null; bookingId: string; program: string; submittedAt: string | null;
   photos: number; picked: number; albums: { id: string; name: string; minPicks: number | null; maxPicks: number | null; limit: string; picked: number }[];
   covers: string[];
+  /** Protected selections: photo ids for the covers, and the key for their links (see protectedPhoto) */
+  coverIds?: string[]; pk?: string; pv?: string;
 };
 
 export type ClientGallery = {
@@ -73,7 +79,22 @@ export type ClientGallery = {
   /** A cover the studio uploaded (its own picture), and how the cover sits in its frame */
   coverUrl?: string | null; coverFocus?: CoverFocus | null; program?: { name: string | null; date: string | null };
   albums: Album[]; photos: GPhoto[];
+  /** Set when the studio protects its photos (watermark on, or saving off): every picture comes through StuPanel */
+  pk?: string; pv?: string; coverId?: string | null;
+  /** The client may save the photos; the studio's mark is on them */
+  allowDownload?: boolean; watermark?: boolean;
+  /** Photos the client already looked at (any of their phones) and where they stopped */
+  seen?: string[]; spot?: { a: string; p: string } | null;
 };
+
+/** A protected photo's link through StuPanel (the client never gets the Drive file); {size} = 480, 1600 or 2560. */
+export const protectedPhoto = (api: string, galleryId: string, photoId: string, pk: string, pv?: string) =>
+  `${api}/public/selection-photo/${galleryId}/${photoId}/{size}.jpg?k=${encodeURIComponent(pk)}&v=${encodeURIComponent(pv ?? "")}`;
+/** Give every photo its protected link (when the studio protects them). */
+export function withProtected<T extends { id: string; pk?: string; pv?: string; photos: GPhoto[] }>(g: T, api: string): T {
+  if (!g.pk) return g;
+  return { ...g, photos: g.photos.map(p => ({ ...p, px: protectedPhoto(api, g.id, p.id, g.pk!, g.pv) })) };
+}
 
 /**
  * Picture link for a photo: it comes straight from Google Drive at the width asked
@@ -83,11 +104,15 @@ export const THUMB_W = 480;
 export const VIEW_W = 1600;
 export const drivePhoto = (driveFileId: string, width: number = THUMB_W) => `https://lh3.googleusercontent.com/d/${driveFileId}=w${width}`;
 /** Small (grid) and big (opened) links of a photo; "" while it is not ready. */
-export const thumbOf = (p: { d: string | null }) => (p.d ? drivePhoto(p.d, THUMB_W) : "");
-export const viewOf = (p: { d: string | null }) => (p.d ? drivePhoto(p.d, VIEW_W) : "");
+type Pic = { d: string | null; px?: string };
+const sized = (p: Pic, w: number) => (p.px ? p.px.replace("{size}", String(w)) : p.d ? drivePhoto(p.d, w) : "");
+export const thumbOf = (p: Pic) => sized(p, THUMB_W);
+export const viewOf = (p: Pic) => sized(p, VIEW_W);
 /** A sharper copy, loaded only when someone zooms in. */
 export const ZOOM_W = 2560;
-export const zoomOf = (p: { d: string | null }) => (p.d ? drivePhoto(p.d, ZOOM_W) : "");
+export const zoomOf = (p: Pic) => sized(p, ZOOM_W);
+/** The file the client saves (only when the studio lets them): the marked 2560 copy, or the original from Drive. */
+export const saveOf = (p: Pic) => (p.px ? p.px.replace("{size}", String(ZOOM_W)) + "&dl=1" : p.d ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(p.d)}` : "");
 
 /** The folders inside an album, in the order the photos come (photos without one are last, as ""). */
 export function foldersOf(photos: { a: string; f: string | null }[], albumId?: string) {

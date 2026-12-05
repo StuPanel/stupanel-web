@@ -105,13 +105,19 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
   const [target, setTarget] = useState<string>(albums[0]?.id ?? NEW);
   const [newName, setNewName] = useState("Album");
   const folderInput = useRef<HTMLInputElement>(null);
+  /** The program's folders could not be read (no more endless loading). */
+  const [loadErr, setLoadErr] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    apiFetch(`${API}/photo-selection/sources/${programId}`).then(r => (r.ok ? r.json() : null)).then((d: Sources | null) => {
+    apiFetch(`${API}/photo-selection/sources/${programId}`).then(async r => {
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 404 ? "This program was deleted, so its Drive folders can't be read." : d.message || "Couldn't read the program's Drive folders.");
+      return d as Sources;
+    }).then(d => {
       setSrc(d);
-      if (d && !d.raw.length) setTab(d.delivery.length ? "delivery" : "computer");
-    }).catch(() => setSrc(null));
+      if (!d.raw.length) setTab(d.delivery.length ? "delivery" : "computer");
+    }).catch((e: Error) => setLoadErr(e.message || "Couldn't read the program's Drive folders. Check your internet and try again."));
   }, [programId]);
 
   useEffect(() => { setChosen({}); setNames({}); }, [tab]);
@@ -242,7 +248,13 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
       </div>
 
       {tab !== "computer" ? (
-        src === null ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-14 rounded-[16px]" />)}</div>
+        loadErr ? (
+          <div role="alert" className={cn("bg-white rounded-[20px] p-6 text-center", CARD_SHADOW)}>
+            <FolderOpen className="w-8 h-8 text-[#C2304F] mx-auto" />
+            <p className="text-[14px] font-semibold text-[#17151F] mt-2">Couldn&apos;t open the folders</p>
+            <p className="text-[13px] text-[#6B6680] mt-1">{loadErr}</p>
+          </div>
+        ) : src === null ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-14 rounded-[16px]" />)}</div>
           : folders.length === 0 ? (
             <div className={cn("bg-white rounded-[20px] p-6 text-center", CARD_SHADOW)}>
               <FolderOpen className="w-8 h-8 text-[#A29DB3] mx-auto" />

@@ -733,7 +733,10 @@ function MarkSec({ s, save }: { s: FaceSettings; save: Save }) {
   );
 }
 
-function MarkEditor({ s, save }: { s: FaceSettings; save: Save }) {
+/** The watermark's own fields (Face Search and Photo Selection share this editor). */
+export type MarkFields = Pick<FaceSettings, "watermarkText" | "watermarkKind" | "watermarkLogo" | "watermarkPos" | "watermarkSize" | "watermarkOpacity" | "watermarkX" | "watermarkY">;
+
+export function MarkEditor({ s, save }: { s: MarkFields; save: (patch: Partial<MarkFields>) => Promise<unknown> | void }) {
   const start = s.watermarkX != null && s.watermarkY != null ? { x: s.watermarkX, y: s.watermarkY } : fromPos(s.watermarkPos);
   const [kind, setKind] = useState<"text" | "logo">(s.watermarkKind ?? "text");
   const [logo, setLogo] = useState(s.watermarkLogo ?? "");

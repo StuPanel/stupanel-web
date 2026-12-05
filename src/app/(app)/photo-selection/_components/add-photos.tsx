@@ -98,7 +98,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
   /** Photos already picked on this phone/computer (the page's own "Add photos" button): opens on that tab with them ready. */
   initialFiles?: File[];
 }) {
-  const [tab, setTab] = useState<Tab>(initialFiles?.length ? "computer" : "raw");
+  const [tab, setTab] = useState<Tab>("computer"); // Phone or computer first (Faisal 6-DEC-2026): Raw files are easy to pick by mistake
   const [src, setSrc] = useState<Sources | null>(null);
   const [chosen, setChosen] = useState<Record<string, boolean>>({}); // Drive folder path → ticked
   const [names, setNames] = useState<Record<string, string>>({}); // folder path (or computer folder) → name inside the album
@@ -118,7 +118,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
       return d as Sources;
     }).then(d => {
       setSrc(d);
-      if (!d.raw.length && !initialFiles?.length) setTab(d.delivery.length ? "delivery" : "computer");
+      // Stays on "Phone or computer"; Raw files and Delivery are one tap away
     }).catch((e: Error) => setLoadErr(e.message || "Couldn't read the program's Drive folders. Check your internet and try again."));
   }, [programId, initialFiles]);
 

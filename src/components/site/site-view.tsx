@@ -92,6 +92,9 @@ export const fontHref = (theme: string) => `https://fonts.googleapis.com/css2?${
 /** Website packages shown on the Home page (Faisal 24-NOV): the first two, then "See all packages". */
 export const HOME_PACKAGES = 2;
 
+/** Today as YYYY-MM-DD in the visitor's own time (a wedding date is never in the past). */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
 export type SitePageName = "home" | "portfolio" | "films" | "packages" | "about" | "reviews" | "faq" | "contact" | "privacy" | "terms" | "stories" | "thank-you" | "notfound" | "member";
 
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join("") || "S";
@@ -392,6 +395,8 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   const root = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
+  // The open menu takes the keyboard: focus goes to its close button.
+  useEffect(() => { if (menu) (document.querySelector(".sg .mnu .x") as HTMLButtonElement | null)?.focus(); }, [menu]);
   const [album, setAlbum] = useState<SiteAlbum | null>(() => (albumId ? data.content.albums.find(a => a.id === albumId) ?? null : null));
   const [shot, setShot] = useState<number | null>(null);
   const [rev, setRev] = useState(0);
@@ -610,11 +615,13 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         </div>
       </header>
 
-      <div className={`mnu${menu ? " on" : ""}`} aria-hidden={!menu}>
+      <div className={`mnu${menu ? " on" : ""}`} aria-hidden={!menu} role="dialog" aria-modal={menu || undefined} aria-label="Menu">
         <button type="button" className="x" aria-label="Close the menu" onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1}><Ic d={ICON.x} size={26} /></button>
         {[[L(""), "Home"] as [string, string], ...more].map(([h, t], i) => (
-          <Link key={h} href={h} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} style={{ ["--i" as string]: i }}>{t}</Link>
+          <Link key={h} href={h} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} aria-current={h === L(`/${page}`) || (page === "home" && h === L("")) ? "page" : undefined} style={{ ["--i" as string]: i }}>{t}</Link>
         ))}
+        {/* The one thing a visitor came for, right in the menu. */}
+        <Link href={bookHref} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} className="cap mbook" style={{ ["--i" as string]: more.length + 1, marginTop: 18, fontFamily: "var(--fb)", padding: "15px 30px", border: "1px solid currentColor", fontSize: 12, letterSpacing: ".2em" }}>Book your date</Link>
       </div>
 
       <main>
@@ -679,11 +686,12 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         </footer>
       ) : (
       <footer style={{ background: "var(--dark)", color: "var(--ond)", position: "relative", overflow: "hidden" }}>
-        <div className="wrap" style={{ paddingTop: "clamp(70px,9vw,110px)", textAlign: "center" }}>
+        {/* Not on the booking form's own page or right after sending it. */}
+        {page !== "contact" && page !== "thank-you" && <div className="wrap" style={{ paddingTop: "clamp(70px,9vw,110px)", textAlign: "center" }}>
           <div className="sc rv" style={{ fontSize: "clamp(34px, 3.4vw, 48px)", lineHeight: 1, color: "var(--sc2)" }}>let us tell</div>
           <h2 className="cz rv" style={{ margin: "4px 0 28px", fontSize: "clamp(26px, 3.2vw, 46px)", letterSpacing: ".08em", lineHeight: 1.1 }}>Your story next</h2>
           <Link href={bookHref} className="cap fbtn" style={{ display: "inline-block", padding: "18px 38px", border: "1px solid var(--ond2)", color: "var(--ond2)" }}>Book your date</Link>
-        </div>
+        </div>}
         <div className="wrap" style={{ paddingTop: "clamp(60px,8vw,90px)" }}>
           <div className="fline" aria-hidden="true" style={{ height: 1, background: "var(--ond2)", opacity: 0.35, transformOrigin: "left" }} />
           <div className="fcols" style={{ padding: "60px 0 56px" }}>
@@ -868,29 +876,29 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
       </>}
       <form onSubmit={send} style={{ textAlign: "left" }} noValidate>
         <div className="fm2" style={{ marginTop: 0 }}>
-          <label><span className="cap" style={{ fontSize: 10 }}>Your name</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
-          <label><span className="cap" style={{ fontSize: 10 }}>Phone or WhatsApp</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
+          <label><span className="cap" style={{ fontSize: 11.5 }}>Your name</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
+          <label><span className="cap" style={{ fontSize: 11.5 }}>Phone or WhatsApp</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
         </div>
-        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 10 }}>Email</span><input type="email" name="email" autoComplete="email" inputMode="email" maxLength={255} spellCheck={false} autoCapitalize="none" /></label>
+        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 11.5 }}>Email</span><input type="email" name="email" autoComplete="email" inputMode="email" maxLength={255} spellCheck={false} autoCapitalize="none" /></label>
         {events.map((ev, i) => (
           <fieldset key={i} className="evr">
-            <legend className="cap" style={{ fontSize: 10 }}>{events.length > 1 ? `Event ${i + 1}` : "Your event"}</legend>
-            <label className="evk"><span className="cap" style={{ fontSize: 10 }}>Event</span>
+            <legend className="cap" style={{ fontSize: 11.5 }}>{events.length > 1 ? `Event ${i + 1}` : "Your event"}</legend>
+            <label className="evk"><span className="cap" style={{ fontSize: 11.5 }}>Event</span>
               <select value={ev.kind} onChange={e => setEv(i, { kind: e.target.value })}>
                 <option value="">Not sure</option>
                 {kindList.map(k => <option key={k} value={k}>{k}</option>)}
                 <option value={OTHER}>Other</option>
               </select>
             </label>
-            {ev.kind === OTHER && <label className="evo"><span className="cap" style={{ fontSize: 10 }}>Which event?</span><input type="text" value={ev.other} maxLength={60} placeholder="e.g. Aqiqah, anniversary" onChange={e => setEv(i, { other: e.target.value })} /></label>}
-            <label className="evd"><span className="cap" style={{ fontSize: 10 }}>Date</span><input type="date" value={ev.date} onChange={e => setEv(i, { date: e.target.value })} /></label>
-            <label className="evt"><span className="cap" style={{ fontSize: 10 }}>Time of day</span>
+            {ev.kind === OTHER && <label className="evo"><span className="cap" style={{ fontSize: 11.5 }}>Which event?</span><input type="text" value={ev.other} maxLength={60} placeholder="e.g. Aqiqah, anniversary" onChange={e => setEv(i, { other: e.target.value })} /></label>}
+            <label className="evd"><span className="cap" style={{ fontSize: 11.5 }}>Date</span><input type="date" value={ev.date} min={today()} onChange={e => setEv(i, { date: e.target.value })} /></label>
+            <label className="evt"><span className="cap" style={{ fontSize: 11.5 }}>Time of day</span>
               <select value={ev.shift} onChange={e => setEv(i, { shift: e.target.value })}>
                 <option value="">Not sure</option><option>Morning</option><option>Day</option><option>Evening</option><option>Full day</option>
               </select>
             </label>
             {packages.length > 0 && (
-              <label className="evp"><span className="cap" style={{ fontSize: 10 }}>Package</span>
+              <label className="evp"><span className="cap" style={{ fontSize: 11.5 }}>Package</span>
                 <select value={i === 0 ? ask : ev.pkg} onChange={e => (i === 0 ? setAsk(e.target.value) : setEv(i, { pkg: e.target.value }))}>
                   <option value="">Not sure</option>
                   {packages.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
@@ -909,7 +917,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
             </div>
           </div>
         )}
-        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 10 }}>Anything we should know</span><textarea name="message" maxLength={1000} placeholder="Venue, number of guests, anything special" /></label>
+        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 11.5 }}>Anything we should know</span><textarea name="message" maxLength={1000} placeholder="Venue, number of guests, anything special" /></label>
         <label className="hp" aria-hidden="true">Website<input type="text" name="website" tabIndex={-1} autoComplete="off" /></label>
         {err && <p className="err" role="alert">{err}</p>}
         <div style={{ textAlign: "center", marginTop: 34 }}>

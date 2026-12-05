@@ -102,8 +102,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (d && "redirect" in d) permanentRedirect(await movedTo(slug, d.redirect, path));
   if (d && "offline" in d) return { title: "Website not available", robots: { index: false } };
   if (isSite(d)) await toOwnDomain(slug, d.domain, path);
-  if (!isSite(d) || r.page === "notfound") return { title: "Page not found", robots: { index: false } };
-  if (r.page === "thank-you") return { title: { absolute: `Thank you | ${d.studio.name}` }, robots: { index: false } };
+  if (!isSite(d)) return { title: "Page not found", robots: { index: false } };
+  // The studio's own name and words, never StuPanel's, even on these two.
+  const quiet = (t: string) => ({ title: { absolute: `${t} | ${d.studio.name}` }, description: pageSeo(d, "home").description, robots: { index: false } });
+  if (r.page === "notfound") return quiet("Page not found");
+  if (r.page === "thank-you") return quiet("Thank you");
   const album = r.albumId ? d.content.albums.find(a => a.id === r.albumId) : undefined;
   const story = r.storyId ? (d.content.stories ?? []).find(x => x.id === r.storyId) : undefined;
   const offer = r.offerId ? liveOffers(d).find(x => x.id === r.offerId) : undefined;

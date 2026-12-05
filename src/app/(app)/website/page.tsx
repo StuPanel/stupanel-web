@@ -179,22 +179,44 @@ export default function WebsitePage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  /** The save on its way: saves go one after another, so an older draft never lands after a newer one. */
+  const inFlight = useRef<Promise<void> | null>(null);
+  const failed = useRef(0);
+  const flushRef = useRef<() => Promise<void>>(async () => {});
   const flush = useCallback(async () => {
+    while (inFlight.current) await inFlight.current;
     const body = pending.current;
     pending.current = {};
     if (!body.theme && !body.content) return;
     setSaving("saving");
-    try {
-      const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error();
-      const d = (await res.json()) as Mine;
-      // Keep what is on screen (the person may still be typing); take only the server's status.
-      setSite(s => (s ? { ...s, hasChanges: d.hasChanges, isPublished: d.isPublished } : d));
-      setSaving("saved");
-    } catch {
-      setSaving("idle");
-      notify("Could not save. Check your internet and change it again.", { error: true });
-    }
+    const run = (async () => {
+      try {
+        const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error();
+        const d = (await res.json()) as Mine;
+        // Keep what is on screen (the person may still be typing); take only the server's status.
+        setSite(s => (s ? { ...s, hasChanges: d.hasChanges, isPublished: d.isPublished } : d));
+        failed.current = 0;
+        setSaving(Object.keys(pending.current).length ? "saving" : "saved");
+      } catch {
+        // Kept, not lost: anything newer wins, and the save tries again by itself.
+        pending.current = { ...body, ...pending.current };
+        failed.current += 1;
+        setSaving("idle");
+        if (failed.current === 1) notify("Could not save — trying again. Keep this page open.", { error: true });
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => { void flushRef.current(); }, Math.min(30_000, 3000 * failed.current));
+      }
+    })();
+    inFlight.current = run;
+    try { await run; } finally { inFlight.current = null; }
+  }, []);
+  useEffect(() => { flushRef.current = flush; }, [flush]);
+  // Closing the tab with a change not saved yet asks first.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length || inFlight.current) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
   }, []);
   const queue = (patch: { theme?: string; content?: SiteContent }) => {
     pending.current = { ...pending.current, ...patch };

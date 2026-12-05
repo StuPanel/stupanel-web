@@ -86,7 +86,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     } finally { setBusy(""); }
   }
 
-  function openSetup() {
+  function openSetup() { openSetupWith(defaults); }
+  function openSetupWith(defaults: MusicPart[]) {
     const start = sel ? sel.parts : defaults;
     // Saved parts keep the kind of wedding they were made for (the studio may have chosen another than the program's)
     const saved = start.find(p => p.key.startsWith("p-") && p.scope)?.scope;
@@ -225,8 +226,13 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
         </div>
         <button type="button" disabled={busy === "setup"} onClick={async () => {
           // The program has its own video list: each video is a part already — turn on straight away.
-          if (!defaults.some(p => p.vkey)) { openSetup(); return; }
-          setBusy("setup"); await put({ parts: defaults, perPart: 3 }, "Music is on — one part for each video"); setBusy("");
+          // Fresh parts: videos may have been added on this page since it opened.
+          setBusy("setup");
+          const r = await apiFetch(`${API}/music/booking/${booking.id}`).catch(() => null);
+          const fresh: MusicPart[] = r?.ok ? ((await r.json()).defaultParts ?? defaults) : defaults;
+          setDefaults(fresh);
+          if (!fresh.some(p => p.vkey)) { setBusy(""); openSetupWith(fresh); return; }
+          await put({ parts: fresh, perPart: 3 }, "Music is on — one part for each video"); setBusy("");
         }} className="h-9 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold flex-shrink-0 disabled:opacity-60">Turn on</button>
       </div>
     );

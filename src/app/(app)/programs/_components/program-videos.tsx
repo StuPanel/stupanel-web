@@ -143,7 +143,7 @@ export function VideoTicks({ videos, value, onChange, whoElse }: {
         const others = whoElse(v.key);
         return (
           <label key={v.key} className={`flex items-center gap-2.5 rounded-xl px-3 min-h-[44px] cursor-pointer ${on ? "bg-[#E3F4EE]" : "bg-[#F7F5FB]"}`}>
-            <input type="checkbox" checked={on} onChange={() => onChange(on ? value.filter(k => k !== v.key) : [...value, v.key])}
+            <input type="checkbox" aria-label={v.label} checked={on} onChange={() => onChange(on ? value.filter(k => k !== v.key) : [...value, v.key])}
               className="w-[18px] h-[18px] accent-[#0B7F60]" />
             <span className={`flex-1 min-w-0 text-[13.5px] truncate ${on ? "font-bold text-[#0A7259]" : "font-semibold text-[#33303F]"}`}>{v.label}</span>
             {others.length > 0 && <span className="text-[11.5px] text-[#6B6680] truncate max-w-[40%]">{others.join(", ")}</span>}

@@ -618,7 +618,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                       </div>
                       <div>
                         <p className="text-xs text-[#8A8599] mb-1">{e.role === "video_editor" ? "Videos this editor makes" : "What to deliver"} <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
-                        {e.role === "video_editor" || videos.length > 0 ? (
+                        {e.role === "video_editor" ? (
                           <VideoTicks videos={videos} value={e.deliverables ?? []} whoElse={k => whoHas(k, m.id)}
                             onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
                         ) : (

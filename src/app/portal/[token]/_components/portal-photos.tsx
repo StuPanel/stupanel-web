@@ -236,7 +236,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     let stored: string[] = [];
     try { stored = (JSON.parse(localStorage.getItem(`sp-seen:${g.id}`) || "{}") as { s?: string[] }).s ?? []; } catch { /* private mode */ }
     const was = new Set([...(g.seen ?? []), ...stored]);
-    setFreshOf({ gid: g.id, ids: new Set(g.photos.filter(p => p.nw && !was.has(p.id)).map(p => p.id)) });
+    // A first visit (nothing seen yet, or the studio's preview) has nothing "new": every photo is new to them
+    setFreshOf({ gid: g.id, ids: was.size ? new Set(g.photos.filter(p => p.nw && !was.has(p.id)).map(p => p.id)) : new Set() });
   }
   const isNew = (p: { id: string; nw?: boolean }) => !!p.nw && !!freshOf?.ids.has(p.id);
   const shown = useMemo(() => query ? findPhotos(inAlbum, nums, query) : inFolder.filter(p =>
@@ -889,6 +890,9 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                 <div key={p.id} className={cn("relative min-h-0 min-w-0 rounded-2xl bg-white/[.04] overflow-hidden flex flex-col sp-pop-in", cmpPhotos.length === 3 && i === 2 && "col-span-2 lg:col-span-1",
                   isPicked(p.m) && "ring-2 ring-[#1F8A5B]", p.m === "important" && "ring-[#C2304F]")} style={{ animationDelay: `${i * 60}ms` }}>
                   <div className="relative flex-1 min-h-0">
+                    {/* The small copy (already loaded in the grid) shows at once; the big one replaces it */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={thumbOf(p)} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false} className={cn("absolute inset-0 w-full h-full object-contain", p.m === "rejected" && "opacity-40")} />
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={viewOf(p)} alt={p.n} referrerPolicy="no-referrer" draggable={false} onContextMenu={e => e.preventDefault()} className={cn("absolute inset-0 w-full h-full object-contain transition-opacity", p.m === "rejected" && "opacity-40")} />
                     <span className="absolute left-2 top-2 h-7 px-2.5 rounded-full bg-black/55 backdrop-blur text-[12.5px] font-bold tabular-nums inline-flex items-center gap-1">

@@ -227,8 +227,17 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const inFolder = useMemo(() => (folder === null ? inAlbum : inAlbum.filter(p => (p.f ?? "") === folder)), [inAlbum, folder]);
   const nums = useMemo(() => photoNumbers(g?.photos ?? []), [g?.photos]);
   const query = finding ? q.trim() : "";
+  // "New" shows once: only for new photos the client had not looked at when this visit began (Faisal 5-DEC-2026).
+  const [freshOf, setFreshOf] = useState<{ gid: string; ids: Set<string> } | null>(null);
+  if (g && freshOf?.gid !== g.id) {
+    let stored: string[] = [];
+    try { stored = (JSON.parse(localStorage.getItem(`sp-seen:${g.id}`) || "{}") as { s?: string[] }).s ?? []; } catch { /* private mode */ }
+    const was = new Set([...(g.seen ?? []), ...stored]);
+    setFreshOf({ gid: g.id, ids: new Set(g.photos.filter(p => p.nw && !was.has(p.id)).map(p => p.id)) });
+  }
+  const isNew = (p: { id: string; nw?: boolean }) => !!p.nw && !!freshOf?.ids.has(p.id);
   const shown = useMemo(() => query ? findPhotos(inAlbum, nums, query) : inFolder.filter(p =>
-    filter === "all" ? true : filter === "new" ? !!p.nw : filter === "unseen" ? !p.m : filter === "picked" ? isPicked(p.m) : p.m === filter), [inFolder, filter, inAlbum, nums, query]);
+    filter === "all" ? true : filter === "new" ? (!!p.nw && !!freshOf?.ids.has(p.id)) : filter === "unseen" ? !p.m : filter === "picked" ? isPicked(p.m) : p.m === filter), [inFolder, filter, inAlbum, nums, query, freshOf]);
   const highlights = useMemo(() => inFolder.filter(p => p.hl), [inFolder]);
   const locked = !g?.canChange;
   // What was looked at goes to StuPanel too, so the client's other phone shows the same (not in the studio's preview).
@@ -403,7 +412,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   }, [vp, markSeen, setLast]);
   const filters: { id: Filter; label: string; n: number }[] = [
     { id: "all", label: t.all, n: inFolder.length },
-    ...(inFolder.some(p => p.nw) ? [{ id: "new" as Filter, label: t.fresh, n: inFolder.filter(p => p.nw).length }] : []),
+    ...(inFolder.some(p => isNew(p)) ? [{ id: "new" as Filter, label: t.fresh, n: inFolder.filter(p => isNew(p)).length }] : []),
     { id: "unseen", label: t.unseen, n: inFolder.filter(p => !p.m).length },
     { id: "picked", label: t.picked, n: inFolder.filter(p => isPicked(p.m)).length },
     ...(g?.allowLove !== false ? [{ id: "important" as Filter, label: t.important, n: inFolder.filter(p => p.m === "important").length }] : []),
@@ -601,10 +610,10 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             </div>
             {query && albums.length > 1 && current && <p className="text-[12.5px] text-[#6B6680] mb-2">{t.findIn(current.name)}</p>}
             {!locked && !query && !cmpPick && filter === "all" && !totalPicked && <p className="text-[12.5px] text-[#6B6680] mb-2">{t.tapHint}</p>}
-            {!locked && !query && !cmpPick && filter === "all" && inFolder.some(p => p.nw) && (
+            {!locked && !query && !cmpPick && filter === "all" && inFolder.some(p => isNew(p)) && (
               <button type="button" onClick={() => setFilter("new")} className="mb-2 w-full text-left rounded-2xl bg-white px-3.5 py-2.5 text-[13px] text-[#33303F] shadow-sm flex items-center gap-2">
                 <span className="h-5 px-2 rounded-full text-white text-[11px] font-bold inline-flex items-center flex-shrink-0" style={{ backgroundColor: brand }}>{t.fresh}</span>
-                <span className="flex-1">{t.freshNote(inFolder.filter(p => p.nw).length)}</span><ArrowRight className="w-4 h-4 text-[#8A8599]" />
+                <span className="flex-1">{t.freshNote(inFolder.filter(p => isNew(p)).length)}</span><ArrowRight className="w-4 h-4 text-[#8A8599]" />
               </button>
             )}
 
@@ -625,7 +634,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                         <Check className="w-9 h-9" strokeWidth={3} />
                       </span>
                     )}
-                    {p.nw && <span className="absolute left-1.5 bottom-1.5 h-5 px-1.5 rounded-full text-white text-[10.5px] font-bold inline-flex items-center shadow pointer-events-none" style={{ backgroundColor: brand }}>{t.fresh}</span>}
+                    {isNew(p) && <span className="absolute left-1.5 bottom-1.5 h-5 px-1.5 rounded-full text-white text-[10.5px] font-bold inline-flex items-center shadow pointer-events-none" style={{ backgroundColor: brand }}>{t.fresh}</span>}
                     {/* The photo's number (the studio sees the same one) — with ♥ when they love it most */}
                     {no && (
                       <span className={cn("absolute left-1.5 top-1.5 h-6 px-1.5 rounded-full text-white text-[11px] font-bold tabular-nums inline-flex items-center gap-0.5 shadow pointer-events-none",

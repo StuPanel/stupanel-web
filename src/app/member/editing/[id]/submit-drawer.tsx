@@ -39,6 +39,10 @@ const chip = (on: boolean) => cn(
 const area = "w-full px-3 py-2.5 rounded-xl bg-[#F5F3FA] text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40";
 const isLink = (v: string) => /^https?:\/\/\S+\.\S+$/i.test(v.trim());
 
+const VIDEO_EXT = /\.(mp4|m4v|mov|avi|mkv|mxf|mts|m2ts|wmv|flv|webm|3gp|mpg|mpeg|r3d|braw|insv)$/i;
+/** What a photo editor may pick: photos, RAW, PSD, TIFF */
+const PHOTO_ACCEPT = "image/*,.arw,.cr2,.cr3,.nef,.dng,.raf,.orf,.rw2,.pef,.srw,.psd,.psb,.tif,.tiff,.heic,.heif";
+
 export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan = [], sent = [], days = [], onClose, onDone }: {
   assignmentId: string; role: string; title: string;
   /** An editor's private work link (no login): the public endpoints are used. */
@@ -155,7 +159,15 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
 
   /** Several files at once: each goes to its own row — a listed day whose name is in the file name, else a new row. */
   async function addMany(list: FileList | null, fromFolder: boolean) {
-    const chosen = Array.from(list ?? []);
+    let chosen = Array.from(list ?? []);
+    // Photo editing work takes photos only (a folder often has a stray clip in it)
+    if (isPhoto) {
+      const vids = chosen.filter(f => f.type.startsWith("video/") || VIDEO_EXT.test(f.name));
+      if (vids.length) {
+        chosen = chosen.filter(f => !vids.includes(f));
+        notify(`${vids.length} video${vids.length > 1 ? "s" : ""} left out — photo editing work takes photos only`, { error: !chosen.length });
+      }
+    }
     if (pick.current) pick.current.value = "";
     if (pickFolder.current) pickFolder.current.value = "";
     if (!chosen.length || busy) return;
@@ -387,7 +399,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
               {connected !== false && !isPhoto && days.length > 0 && rows.length === 0 && (
                 <p className="text-[12px] text-[#6B6680]">Tip: a file named after a day (Holud, Wedding…) is put on that day by itself. You can rename each one.</p>
               )}
-              <input ref={pick} type="file" multiple hidden onChange={e => addMany(e.target.files, false)} />
+              <input ref={pick} type="file" multiple hidden accept={isPhoto ? PHOTO_ACCEPT : undefined} onChange={e => addMany(e.target.files, false)} />
               <input ref={pickFolder} type="file" multiple hidden onChange={e => addMany(e.target.files, true)}
                 {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} />
             </section>

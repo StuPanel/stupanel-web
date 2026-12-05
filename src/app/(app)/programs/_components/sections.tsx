@@ -580,7 +580,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                     </span>
                     <span className="mt-1 flex items-center gap-2">
                       <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${statusCfg.cls}`}>{statusCfg.label}</span>
-                      {total > 0 && (
+                      {/* A finished editor needs no bar: a stale "0/2" beside "Delivered" reads as a contradiction. */}
+                      {total > 0 && a.status !== "delivered" && (
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="w-16 h-1.5 rounded-full bg-[#ECEAF1] overflow-hidden"><span className="block h-full rounded-full bg-[#1FAE7E]" style={{ width: `${(done / total) * 100}%` }} /></span>
                           <span className="text-[11.5px] text-[#6B6680] tabular-nums">{done}/{total}</span>
@@ -744,6 +745,14 @@ export function PrivateNotes({ booking, onSaved, field = "internalNotes", people
  * studios?"). Plain words, one card each, and when to use which.
  */
 function WorkHelp({ onClose }: { onClose: () => void }) {
+  // Escape closes it and the page behind stays still while it is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
   // On the page itself: inside the program column a transform would keep it in that column.
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-6 sp-fade-in" role="dialog" aria-modal="true" aria-labelledby="sp-work-help" onClick={onClose}>
@@ -783,7 +792,7 @@ function WorkHelp({ onClose }: { onClose: () => void }) {
             <p className="text-[13px] text-[#4A4658] flex gap-2 mt-1"><Upload className="w-4 h-4 text-[#6B6680] flex-shrink-0 mt-0.5" />You already have the files → Add work.</p>
           </div>
         </div>
-        <button type="button" onClick={onClose} className="mt-4 w-full h-11 rounded-full bg-[#0B7F60] text-white text-[14px] font-bold">Got it</button>
+        <button type="button" autoFocus onClick={onClose} className="mt-4 w-full h-11 rounded-full bg-[#0B7F60] text-white text-[14px] font-bold">Got it</button>
       </div>
     </div>,
     document.body,

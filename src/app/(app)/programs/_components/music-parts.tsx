@@ -9,7 +9,7 @@
  * Used by the studio (everything) and by a video editor (only what they added).
  */
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Folder, Loader2, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Loader2, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -102,7 +102,7 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
   const withSongs = known ? ranked.filter(t => evCount(t.id) > 0) : ranked;
   const usual = withSongs.filter(t => !t.more);
   const rest = withSongs.filter(t => t.more);
-  const shownEvents = moreEv ? withSongs : usual.length ? usual : withSongs.slice(0, 12);
+  const shownEvents = (usual.length ? usual : withSongs).slice(0, 10);
   const rituals = event ? kidsOf(event).filter(k => !known || songs.some(s => s.events.includes(k.id))) : [];
   const eventName = source.events.find(t => t.id === event)?.name ?? "";
   const chosen: PartTag = { ...(ritual || event ? { event: ritual || event } : {}), ...(video ? { video } : {}) };
@@ -120,34 +120,43 @@ function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource;
 
   return (
     <div className="rounded-[16px] bg-white border border-[#DCE6E2] p-3 space-y-3 shadow-[0_10px_28px_-20px_rgba(15,74,62,.45)]">
-      {/* Event, then its parts — like the Music Library */}
+      {/* Event, then its parts — like the Music Library. Choosing an event puts the rest away and opens its parts. */}
       <div>
-        <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Event</p>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Event">
-          {shownEvents.map(t => {
-            const on = event === t.id;
-            return (
-              <button key={t.id} type="button" aria-pressed={on} onClick={() => { setEvent(on ? "" : t.id); setRitual(""); }} className={pick(on)}>
-                {t.name}{kidsOf(t.id).length > 0 && <ChevronDown className={cn("w-3 h-3", on && "rotate-180")} aria-hidden />}{n(evCount(t.id))}
+        <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">{event ? "Event" : "Choose an event"}</p>
+        {event ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onClick={() => { setEvent(""); setRitual(""); }}
+                className="min-h-[34px] pl-2 pr-3 rounded-full text-[12.5px] font-semibold text-[#4A4658] bg-[#F4F7F6] hover:bg-[#E9F1EE] inline-flex items-center gap-1">
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden />All events
               </button>
-            );
-          })}
-          {rest.length > 0 && (
-            <button type="button" onClick={() => setMoreEv(m => !m)} className="min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold border border-dashed border-[#9CCFC0] text-[#0A7259]">
-              {moreEv ? "Fewer events" : `More events (${rest.length})`}
-            </button>
-          )}
-        </div>
-        {rituals.length > 0 && (
-          <div className="mt-2 rounded-[14px] bg-[#EEF6F3] border border-[#CDE5DC] p-2.5">
-            <p className="text-[12px] font-bold text-[#0A5C47] px-0.5 mb-1.5">{eventName}: which part?</p>
-            <div className="flex gap-1.5 flex-wrap" role="group" aria-label={`Parts of ${eventName}`}>
-              <button type="button" aria-pressed={!ritual} onClick={() => setRitual("")} className={pick(!ritual)}>Whole {eventName}{n(evCount(event))}</button>
-              {rituals.map(t => {
-                const on = ritual === t.id;
-                return <button key={t.id} type="button" aria-pressed={on} onClick={() => setRitual(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.events.includes(t.id)).length)}</button>;
-              })}
+              <span className={pick(true)}><Check className="w-3.5 h-3.5" aria-hidden />{eventName}{n(evCount(event))}</span>
             </div>
+            {rituals.length > 0 && (
+              <div className="rounded-[14px] bg-[#EEF6F3] border border-[#CDE5DC] p-2.5 sp-fade-in">
+                <p className="text-[12px] font-bold text-[#0A5C47] px-0.5 mb-1.5">Which part of {eventName}?</p>
+                <div className="flex gap-1.5 flex-wrap" role="group" aria-label={`Parts of ${eventName}`}>
+                  <button type="button" aria-pressed={!ritual} onClick={() => setRitual("")} className={pick(!ritual)}>Whole {eventName}{n(evCount(event))}</button>
+                  {rituals.map(t => {
+                    const on = ritual === t.id;
+                    return <button key={t.id} type="button" aria-pressed={on} onClick={() => setRitual(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.events.includes(t.id)).length)}</button>;
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Event">
+            {(moreEv ? withSongs : shownEvents).map(t => (
+              <button key={t.id} type="button" onClick={() => { setEvent(t.id); setRitual(""); }} className={pick(false)}>
+                {t.name}{kidsOf(t.id).length > 0 && <ChevronRight className="w-3 h-3 opacity-60" aria-hidden />}{n(evCount(t.id))}
+              </button>
+            ))}
+            {(rest.length > 0 || withSongs.length > shownEvents.length) && (
+              <button type="button" onClick={() => setMoreEv(m => !m)} className="min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold border border-dashed border-[#9CCFC0] text-[#0A7259]">
+                {moreEv ? "Fewer events" : `More events (${withSongs.length - shownEvents.length})`}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -665,3 +665,22 @@ html[data-backdrop="teal"] {
 .sp-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 9999px; background: var(--sp-seek, #0B7F60); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .sp-seek::-moz-range-track { background: transparent; }
 .sp-seek:focus-visible { outline: 2px solid var(--sp-seek, #0B7F60); outline-offset: 4px; border-radius: 4px; }
+
+/* Client music (5-DEC-2026): the next video slides in from the side it was swiped from; the "sent" moment. */
+@keyframes sp-slide-l { from { opacity: 0; transform: translateX(28px) } to { opacity: 1; transform: none } }
+@keyframes sp-slide-r { from { opacity: 0; transform: translateX(-28px) } to { opacity: 1; transform: none } }
+.sp-slide-l { animation: sp-slide-l .26s cubic-bezier(.2,.8,.2,1) both; }
+.sp-slide-r { animation: sp-slide-r .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes sp-pop { 0% { opacity: 0; transform: scale(.86) translateY(12px) } 60% { opacity: 1; transform: scale(1.02) } 100% { transform: none } }
+.sp-pop { animation: sp-pop .45s cubic-bezier(.2,.8,.2,1) both; }
+.sp-ring { transform-origin: 40px 40px; animation: sp-ring .45s .1s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes sp-ring { from { transform: scale(0) } to { transform: scale(1) } }
+.sp-tick { stroke-dasharray: 60; stroke-dashoffset: 60; animation: sp-tick .4s .45s ease-out forwards; }
+@keyframes sp-tick { to { stroke-dashoffset: 0 } }
+.sp-burst { opacity: 0; animation: sp-burst .7s .4s ease-out both; }
+@keyframes sp-burst { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1) } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-56px) scale(.4) } }
+@media (prefers-reduced-motion: reduce) {
+  .sp-slide-l, .sp-slide-r, .sp-pop, .sp-ring, .sp-burst { animation: none; }
+  .sp-burst { opacity: 0; }
+  .sp-tick { animation: none; stroke-dashoffset: 0; }
+}

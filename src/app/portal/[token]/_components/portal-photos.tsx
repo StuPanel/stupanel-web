@@ -772,6 +772,9 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         const picSmall = g.coverUrl || (cover ? thumbOf(cover) : "");
         const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
         const max = one?.maxPicks ?? null;
+        // "20 of 30–35 sent": the album's limit; with several albums, their limits added up (when all have one)
+        const allMax = albums.length > 1 && albums.every(a => a.maxPicks) ? albums.reduce((n, a) => n + (a.maxPicks ?? 0), 0) : null;
+        const ofText = one?.limit ? `of ${one.limit} ` : allMax ? `of ${allMax} ` : "";
         const more = max ? Math.max(0, (one?.minPicks ?? max) - totalPicked) : 0;
         const chip = "h-[30px] px-2.5 rounded-full ring-1 backdrop-blur text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap";
         return (
@@ -786,10 +789,10 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             <div className="relative h-full max-w-md mx-auto flex flex-col pt-[max(12px,env(safe-area-inset-top))] pb-[max(28px,calc(env(safe-area-inset-bottom)+12px))]">
               {/* The studio: one wide rounded glass card, Apple style */}
               <div className="sp-drop px-3 flex-shrink-0">
-                <div className="flex items-center gap-3 p-2 pr-3 rounded-[22px] bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl">
-                  <StudioMark name={g.studio} logo={g.studioLogo} size={40} />
-                  <span className="flex-1 min-w-0 text-[17px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
-                  {onClose && <button type="button" onClick={close} aria-label={t.close} className="w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center flex-shrink-0 transition-colors"><X className="w-[18px] h-[18px]" /></button>}
+                <div className="relative flex items-center justify-center gap-3 py-2 px-12 rounded-[24px] bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05))] ring-1 ring-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl">
+                  <span className="rounded-full flex-shrink-0 shadow-[0_0_0_3px_rgba(255,255,255,.16)]"><StudioMark name={g.studio} logo={g.studioLogo} size={52} /></span>
+                  <span className="min-w-0 text-[18px] font-extrabold tracking-[-0.015em] truncate">{g.studio}</span>
+                  {onClose && <button type="button" onClick={close} aria-label={t.close} className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
                 </div>
               </div>
               {/* The cover as album prints: two behind fan out, the photo itself on top */}
@@ -828,7 +831,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                 </p>
                 {totalPicked > 0 && (
                   <div className="sp-rise mt-2.5 px-3 py-2 rounded-[14px] bg-white/[.08] ring-1 ring-white/12 flex items-center gap-2.5 text-[12.5px] font-semibold" style={{ animationDelay: "570ms" }}>
-                    <span className="whitespace-nowrap">{totalPicked} <span className="font-medium text-white/60">{locked && g.status !== "open" ? t.sentWord : t.chosenWord}</span></span>
+                    <span className="whitespace-nowrap">{totalPicked} <span className="font-medium text-white/60">{ofText}{locked && g.status !== "open" ? t.sentWord : t.chosenWord}</span></span>
                     <span className="flex-1 h-[5px] rounded-full bg-white/15 overflow-hidden"><span className="sp-fill block h-full rounded-full bg-gradient-to-r from-[#1FAE7E] to-[#7DCEBD] shadow-[0_0_10px_rgba(125,206,189,.6)]" style={{ width: `${Math.min(100, max ? (totalPicked / max) * 100 : (totalPicked / Math.max(1, g.photos.length)) * 100)}%`, animationDelay: "800ms" }} /></span>
                     {!locked && more > 0 && <span className="whitespace-nowrap text-[#9BE6C9]">{t.moreToGo(more)}</span>}
                   </div>

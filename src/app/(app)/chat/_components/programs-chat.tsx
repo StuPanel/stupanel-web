@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 import { useState, useEffect, useRef } from "react";
 import { apiFetch } from "@/lib/api";
@@ -192,11 +193,7 @@ export function ProgramsChat() {
             </div>
             <div className={cn("w-2 h-2 rounded-full", connected ? "bg-[#1F8A5B]" : "bg-[#B5B0C4]")} title={connected ? "Connected" : "Connecting…"} />
           </div>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A8599]" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search programs…"
-              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-[#F7F5FB]" />
-          </div>
+          <SearchInline value={search} onChange={e => setSearch(e.target.value)} placeholder="Search programs…" />
         </div>
 
         <div className="flex-1 overflow-y-auto">

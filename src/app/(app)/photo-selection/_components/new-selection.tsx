@@ -12,7 +12,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
-import { CARD_SHADOW } from "@/components/ui/apple";
+import { CARD_SHADOW, SearchInline } from "@/components/ui/apple";
 
 type Program = {
   id: string; bookingNumber: string; eventName: string | null; eventDate: string | null; status: string;
@@ -132,10 +132,7 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
           </div>
         ) : (
           <>
-            <div className="relative mb-2">
-              <Search className="w-4 h-4 text-[#A29DB3] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search program, number or client" className={cn(inputCls, "pl-10")} aria-label="Search programs" />
-            </div>
+            <SearchInline boxClassName="mb-2" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search program, number or client" aria-label="Search programs" />
             <div className="max-h-[260px] overflow-y-auto -mx-1">
               {programs === null ? <div className="space-y-2 p-1">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-12 rounded-[12px]" />)}</div>
                 : programs.length === 0 ? <p className="text-[13px] text-[#6B6680] p-3">No program found.</p>

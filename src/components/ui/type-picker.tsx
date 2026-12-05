@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 /**
  * Program type chooser. One tidy field shows the chosen type; under it sit the few types this person
@@ -89,11 +90,7 @@ export function TypePicker({ types, value, onChange, emptyText }: { types: T[]; 
     <>
       {types.length > 7 && (
         <div className="px-3 pt-3 pb-1">
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680] pointer-events-none" aria-hidden />
-            <input autoFocus={!phone} value={q} onChange={e => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey} placeholder="Search types" aria-label="Search program types"
-              className="w-full h-11 pl-10 pr-3 rounded-full bg-[#F5F3FA] text-[14.5px] text-[#17151F] placeholder:text-[#6B6680] !outline-none !ring-0 focus:bg-[#EFECF6] transition-colors" />
-          </div>
+          <SearchInline autoFocus={!phone} value={q} onChange={e => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey} placeholder="Search types" aria-label="Search program types" />
         </div>
       )}
       <div ref={list} role="listbox" aria-label="Program type" tabIndex={-1} onKeyDown={onKey} className="overflow-y-auto overscroll-contain px-2 pb-2 pt-1 max-h-[min(60vh,420px)] outline-none">

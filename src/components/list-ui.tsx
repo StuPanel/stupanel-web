@@ -1,24 +1,13 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { SearchField } from "@/components/ui/apple";
 
 /** DESIGN_SYSTEM §6: every list page has a search pill that filters live. */
+/** The list search: StuPanel's one search box (see SearchField). */
 export function SearchPill({ value, onChange, placeholder = "Search…" }: {
   value: string; onChange: (v: string) => void; placeholder?: string;
 }) {
-  return (
-    <div className="relative">
-      <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680] pointer-events-none" />
-      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
-        className="w-full h-11 pl-11 pr-10 rounded-full bg-white border border-[#E3DFEC] text-sm text-[#17151F] placeholder:text-[#6B6680] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/30 focus:border-[#5B3FD0] transition-colors" />
-      {value && (
-        <button onClick={() => onChange("")} aria-label="Clear search"
-          className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]">
-          <X className="w-3.5 h-3.5" />
-        </button>
-      )}
-    </div>
-  );
+  return <SearchField value={value} onChange={onChange} placeholder={placeholder} />;
 }
 
 /** DESIGN_SYSTEM §6: loading = skeleton shimmer, not a lone spinner. */

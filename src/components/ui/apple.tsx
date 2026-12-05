@@ -6,7 +6,7 @@
  *   - a page header = big tile + title + one line, actions on the right
  */
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -153,23 +153,62 @@ export function Initial({ name, size = 40 }: { name?: string | null; size?: numb
   );
 }
 
-/** White search pill for page headers. */
-export function SearchField({ value, onChange, placeholder, className }: {
+/** The search icon, drawn once for every search box. */
+export function SearchGlyph({ size = 18 }: { size?: number }) {
+  return <svg className="sp-sx-ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>;
+}
+/** The round teal "go" button's arrow. */
+export function GoArrow({ size = 17 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
+}
+
+/**
+ * The same search look without the "go" button, for a search inside a picker, drawer or small list
+ * (it filters as you type). Every input prop passes through; `boxClassName` sizes the frame.
+ */
+export const SearchInline = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { boxClassName?: string }>(
+  function SearchInline({ boxClassName, className, ...p }, ref) {
+    return (
+      <div className={cn("sp-sx sp-sx-plain h-11", boxClassName)}>
+        <SearchGlyph />
+        <span className="sp-sx-line" aria-hidden="true" />
+        <input ref={ref} type="search" autoComplete="off" spellCheck={false} {...p} className={className} />
+      </div>
+    );
+  },
+);
+
+/**
+ * StuPanel's search box (Faisal 5-DEC-2026): search icon, a thin line, the words, × to clear, and a round teal
+ * button. Lists filter as you type, so the button closes the phone keyboard (or runs `onSubmit`); empty, it puts
+ * the cursor in the box. `big` adds the soft glow for a search that leads its page.
+ */
+export function SearchField({ value, onChange, placeholder, className, big, busy, onSubmit, autoFocus, label }: {
   value: string; onChange: (v: string) => void; placeholder: string; className?: string;
+  big?: boolean; busy?: boolean; onSubmit?: () => void; autoFocus?: boolean;
+  /** What a screen reader says (else the placeholder). */ label?: string;
 }) {
-  return (
-    <div className={cn("relative", className)}>
-      <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680] pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
-        className="w-full h-10 pl-10 pr-9 rounded-full bg-white text-sm text-[#17151F] placeholder:text-[#6B6680] shadow-[0_1px_2px_rgba(22,18,40,.06)] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40" />
+  const ref = useRef<HTMLInputElement>(null);
+  const go = () => {
+    if (!value.trim()) { ref.current?.focus(); return; }
+    if (onSubmit) onSubmit(); else ref.current?.blur();
+  };
+  const box = (
+    <div role="search" className={cn("sp-sx", !big && "h-11", big && "h-[58px]")}>
+      <SearchGlyph size={big ? 21 : 18} />
+      <span className="sp-sx-line" aria-hidden="true" />
+      <input ref={ref} type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={label ?? placeholder}
+        autoFocus={autoFocus} enterKeyHint="search" autoComplete="off" spellCheck={false}
+        onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
       {value && (
-        <button type="button" onClick={() => onChange("")} aria-label="Clear search"
-          className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]">
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        <button type="button" className="sp-sx-x" onClick={() => { onChange(""); ref.current?.focus(); }} aria-label="Clear search">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       )}
+      <button type="button" className="sp-sx-go" onClick={go} aria-label={busy ? "Searching" : "Search"}>{busy ? <span className="sp-sx-spin" aria-hidden="true" /> : <GoArrow size={big ? 21 : 17} />}</button>
     </div>
   );
+  return big ? <div className={cn("sp-sx-halo", className)}>{box}</div> : <div className={className}>{box}</div>;
 }
 
 /** Filter chips in one scrollable line (iOS segmented feel).

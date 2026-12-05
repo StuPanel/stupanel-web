@@ -14,6 +14,7 @@ import Link from "next/link";
 import { ArrowUp, Building2, Check, Copy, ExternalLink, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pencil, Piano, Play, Plus, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { SearchField } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
@@ -322,15 +323,10 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
       {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}
       <section aria-label="Find songs" className="bg-white rounded-[22px] p-3 sm:p-4 mb-4 flex flex-col gap-3.5 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
         <div className="flex items-center gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#6B6680] pointer-events-none" />
-            <input value={q} onChange={e => setQ(e.target.value)} type="search" enterKeyHint="search" aria-label="Search songs"
-              placeholder="Search a song, artist or tag, or paste a YouTube link"
-              className="w-full h-12 pl-11 pr-11 rounded-full bg-white text-[15px] text-[#17151F] outline-none border border-[#DDD8E8] focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/15 placeholder:text-[#6B6680] [&::-webkit-search-cancel-button]:hidden" />
-            {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full hover:bg-white text-[#6B6680] flex items-center justify-center"><X className="w-4 h-4" /></button>}
-          </div>
+          <SearchField big className="flex-1 min-w-0" value={q} onChange={setQ} label="Search songs"
+            placeholder="Search a song, artist or tag, or paste a YouTube link" />
           {/* How many songs sit in one row (wide screens). The usual is five. */}
-          <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-1 h-12 px-1.5 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
+          <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-1 h-[58px] px-2 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
             <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
             <span className="px-1.5 text-[13px] font-semibold text-[#17151F] tabular-nums whitespace-nowrap inline-flex items-center gap-1.5"><LayoutGrid className="w-4 h-4 text-[#6B6680]" />{perRow} in a row</span>
             <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>

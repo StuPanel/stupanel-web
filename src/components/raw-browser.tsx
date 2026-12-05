@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 
 /**
  * Folder browser for a program's raw files (studio and team member).
@@ -141,11 +142,8 @@ export function RawBrowser({
 
       {/* Search every folder */}
       {files.length > 8 && (
-        <div className="px-3 py-2 border-b border-[#EEEBF4] flex items-center gap-2">
-          <Search className="w-3.5 h-3.5 text-[#A29DB3] flex-shrink-0" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#17151F] outline-none placeholder:text-[#A29DB3]" />
-          {query && <button type="button" onClick={() => setQuery("")} title="Clear" className="w-6 h-6 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#F2EFF8]"><X className="w-3.5 h-3.5" /></button>}
+        <div className="px-3 py-2 border-b border-[#EEEBF4]">
+          <SearchInline boxClassName="h-10" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search files" aria-label="Search files" />
         </div>
       )}
 

@@ -1,4 +1,5 @@
 "use client";
+import { SearchGlyph } from "@/components/ui/apple";
 
 /**
  * Settings — laid out like macOS System Settings.
@@ -309,21 +310,19 @@ export default function SettingsPage() {
   const View = PANE_VIEWS[shownPane];
 
   const searchBox = (ref: React.RefObject<HTMLInputElement | null>, id: string, onWhite = true) => (
-    <div className="relative">
-      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680] pointer-events-none" />
-      <input ref={ref} id={id} value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey}
+    <div role="search" className={cn("sp-sx sp-sx-plain h-11", !onWhite && "shadow-[0_8px_24px_rgba(22,18,40,.05)]")}>
+      <SearchGlyph />
+      <span className="sp-sx-line" aria-hidden="true" />
+      <input ref={ref} id={id} type="search" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey}
         placeholder="Search settings" aria-label="Search settings" autoComplete="off"
         role="combobox" aria-expanded={!!q} aria-controls={`${id}-results`}
-        aria-activedescendant={q && results[cursor] ? `${id}-opt-${cursor}` : undefined}
-        className={cn("w-full h-11 pl-10 pr-16 rounded-full text-sm", onWhite ? "bg-[#F5F3FA]" : "bg-white shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]",
-          " text-[#17151F] placeholder:text-[#6B6680] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40")} />
+        aria-activedescendant={q && results[cursor] ? `${id}-opt-${cursor}` : undefined} />
       {q ? (
-        <button onClick={() => setQ("")} aria-label="Clear search"
-          className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-white">
-          <X className="w-3.5 h-3.5" />
+        <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="sp-sx-x">
+          <X className="w-3 h-3" strokeWidth={2.8} />
         </button>
       ) : (
-        <kbd className="hidden md:inline-flex absolute right-3 top-1/2 -translate-y-1/2 h-6 px-2 items-center rounded-md bg-white text-[11px] font-semibold text-[#6B6680] border border-[#E3DFEC]">/</kbd>
+        <kbd className="hidden md:inline-flex h-6 px-2 mr-1 items-center rounded-md bg-[#F3F8F6] text-[11px] font-semibold text-[#4A5A56] border border-[#DCE9E4]">/</kbd>
       )}
     </div>
   );

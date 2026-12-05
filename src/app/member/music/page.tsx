@@ -9,7 +9,7 @@ import { CheckCircle2, Clock3, ListMusic, Music2, Search } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
-import { EmptyState, Group, ListRow, PageHeader, RowsSkeleton } from "@/components/ui/apple";
+import { EmptyState, Group, ListRow, PageHeader, RowsSkeleton, SearchInline } from "@/components/ui/apple";
 import { MusicLibrary } from "@/components/music/music-library";
 
 type Row = {
@@ -66,11 +66,7 @@ export default function MemberMusicPage() {
         <EmptyState icon={ListMusic} title="No programs yet" text="When the studio has programs, you choose their songs here." />
       ) : (
         <>
-          <div className="relative mb-3">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#6B6680] pointer-events-none" />
-            <input value={q} onChange={e => setQ(e.target.value)} type="search" aria-label="Search programs" placeholder="Search a program or client"
-              className="w-full h-11 pl-11 pr-4 rounded-full bg-white text-[15px] text-[#17151F] outline-none border border-transparent focus:border-[#7D5CEF] placeholder:text-[#A29DB3]" />
-          </div>
+          <SearchInline boxClassName="mb-3" value={q} onChange={e => setQ(e.target.value)} type="search" aria-label="Search programs" placeholder="Search a program or client" />
           {shown.length === 0 ? <p className="text-center text-sm text-[#6B6680] py-10">Nothing matches.</p> : (
             <Group>
               {shown.map(r => {

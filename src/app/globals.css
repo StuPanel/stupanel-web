@@ -684,3 +684,48 @@ html[data-backdrop="teal"] {
   .sp-burst { opacity: 0; }
   .sp-tick { animation: none; stroke-dashoffset: 0; }
 }
+
+/* ── Search (Faisal 5-DEC-2026): search icon, a thin line, the words, a round teal "go" button.
+   One look everywhere; .sp-sx-halo adds the soft glow for the big searches. Calm, quick motion. ── */
+.sp-sx { position: relative; display: flex; align-items: center; gap: 10px; background: #fff; border: 1.5px solid #CDE5DC; border-radius: 9999px; padding: 4px 4px 4px 14px;
+  transition: border-color .22s cubic-bezier(.2,.7,.2,1), box-shadow .22s cubic-bezier(.2,.7,.2,1), background-color .22s; }
+.sp-sx:hover { border-color: #9CCFC0; }
+.sp-sx:focus-within { border-color: #0B7F60; box-shadow: 0 0 0 4px rgba(11,127,96,.14); }
+.sp-sx > .sp-sx-ic { flex-shrink: 0; color: #0B7F60; transition: transform .25s cubic-bezier(.2,.7,.2,1); }
+.sp-sx:focus-within > .sp-sx-ic { transform: scale(1.08); }
+.sp-sx > .sp-sx-line { flex-shrink: 0; width: 1.5px; height: 18px; border-radius: 2px; background: #CDE5DC; transition: background-color .22s, height .22s; }
+.sp-sx:focus-within > .sp-sx-line { background: #9CCFC0; height: 22px; }
+.sp-sx input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 14px; color: #17151F; text-overflow: ellipsis; }
+.sp-sx input::placeholder { color: #5F7570; transition: opacity .2s; }
+.sp-sx:focus-within input::placeholder { opacity: .7; }
+.sp-sx input::-webkit-search-cancel-button { display: none; }
+.sp-sx-x { flex-shrink: 0; width: 28px; height: 28px; border-radius: 9999px; border: 0; background: #EEF4F2; color: #4A5A56; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  animation: sp-sx-in .2s cubic-bezier(.2,.7,.2,1); transition: background-color .15s, color .15s; }
+.sp-sx-x:hover { background: #E0EEE9; color: #17151F; }
+.sp-sx-go { flex-shrink: 0; height: 34px; width: 42px; border: 0; border-radius: 9999px; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  background: linear-gradient(135deg, #0B7F60, #14A37C); box-shadow: 0 6px 14px -8px rgba(11,127,96,.9);
+  transition: transform .18s cubic-bezier(.2,.7,.2,1), box-shadow .2s, filter .2s; }
+.sp-sx-go:hover { filter: brightness(1.06); box-shadow: 0 8px 18px -8px rgba(11,127,96,1); }
+.sp-sx-go:active { transform: scale(.94); }
+.sp-sx-go:focus-visible, .sp-sx-x:focus-visible { outline: 2px solid #0B7F60; outline-offset: 2px; }
+.sp-sx-go > svg { transition: transform .22s cubic-bezier(.2,.7,.2,1); }
+.sp-sx-go:hover > svg, .sp-sx:focus-within .sp-sx-go > svg { transform: translateX(2px); }
+.sp-sx-spin { width: 16px; height: 16px; border-radius: 9999px; border: 2.2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: sp-sx-rot .8s linear infinite; }
+/* Bigger, with the glow: Music Library and other searches that lead a page. */
+.sp-sx-halo { padding: 7px; border-radius: 9999px; background: rgba(255,255,255,.85); border: 1px solid rgba(11,127,96,.10);
+  box-shadow: 0 20px 40px -24px rgba(11,127,96,.45); transition: box-shadow .3s cubic-bezier(.2,.7,.2,1), border-color .3s; }
+.sp-sx-halo:focus-within { border-color: rgba(11,127,96,.2); box-shadow: 0 24px 48px -20px rgba(11,127,96,.6); }
+.sp-sx-halo > .sp-sx { padding: 5px 5px 5px 18px; gap: 12px; }
+.sp-sx-halo > .sp-sx > .sp-sx-line { height: 22px; }
+.sp-sx-halo > .sp-sx input { font-size: 15px; font-weight: 500; }
+.sp-sx-halo .sp-sx-go { height: 44px; width: 58px; }
+.sp-sx-halo .sp-sx-x { width: 32px; height: 32px; }
+/* No button (a search inside a small list or picker): the same frame, a bit tighter. */
+.sp-sx-plain { padding-right: 6px; }
+@keyframes sp-sx-in { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .sp-sx, .sp-sx-halo, .sp-sx-go, .sp-sx-go > svg, .sp-sx > .sp-sx-ic, .sp-sx > .sp-sx-line { transition: none; }
+  .sp-sx-x { animation: none; }
+  .sp-sx-go:hover > svg, .sp-sx:focus-within .sp-sx-go > svg, .sp-sx:focus-within > .sp-sx-ic { transform: none; }
+}
+@keyframes sp-sx-rot { to { transform: rotate(360deg); } }

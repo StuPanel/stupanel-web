@@ -1,4 +1,5 @@
 "use client";
+import { SearchInline } from "@/components/ui/apple";
 /**
  * "Who referred?" — pick a team member, a client, or anyone else (name + phone or email).
  * Used on the client form and the program form. The choice is saved as a referrer (POST /referrers/resolve).
@@ -104,11 +105,7 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
         // Opens in place (pushes what is below down), so no card around it can cover it
         <div className="mt-2 rounded-[18px] bg-white border border-[#E4E0EC] shadow-[0_12px_32px_-16px_rgba(40,28,96,.30)] overflow-hidden" role="dialog" aria-label="Who referred">
           <div className="p-2.5 border-b border-[#EEEBF4]">
-            <label className="relative block">
-              <span className="sr-only">Search</span>
-              <Search className="w-4 h-4 text-[#8A8599] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search a name or phone" className={cn(inputCls, "pl-9")} />
-            </label>
+            <SearchInline autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search a name or phone" aria-label="Search a name or phone" />
           </div>
           <div className="max-h-[340px] overflow-y-auto p-1.5">
             {!opts ? <div className="py-8 flex justify-center text-[#B5B0C4]"><Loader2 className="w-5 h-5 animate-spin" /></div> : (

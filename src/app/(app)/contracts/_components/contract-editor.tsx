@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { currencySymbol, getStudioCurrency } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { askConfirm, notify } from "@/components/feedback";
-import { CARD_SHADOW } from "@/components/ui/apple";
+import { CARD_SHADOW, SearchInline } from "@/components/ui/apple";
 import { Field, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { ContractPaper } from "@/components/contracts/contract-paper";
 import {
@@ -333,10 +333,7 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
                             className={cn("h-8 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5", by === k ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680]")}><Icon className="w-3.5 h-3.5" />{l}</button>
                         ))}
                       </div>
-                      <div className="relative mb-2">
-                        <Search className="w-4 h-4 text-[#A29DB3] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input value={q} onChange={e => setQ(e.target.value)} placeholder={by === "program" ? "Search program, number or client" : "Search client by name or phone"} className={cn(inputCls, "pl-10")} aria-label="Search" />
-                      </div>
+                      <SearchInline boxClassName="mb-2" value={q} onChange={e => setQ(e.target.value)} placeholder={by === "program" ? "Search program, number or client" : "Search client by name or phone"} aria-label="Search" />
                       <div className="max-h-[260px] overflow-y-auto -mx-1">
                         {found === null ? <div className="space-y-2 p-1">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-12 rounded-[12px]" />)}</div>
                           : found.length === 0 ? <p className="text-[13px] text-[#6B6680] p-3">Nothing found.</p>

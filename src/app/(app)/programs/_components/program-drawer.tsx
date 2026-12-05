@@ -22,7 +22,7 @@ import { formatCurrency, fmtMoney, currencySymbol, currencyPad, getStudioCurrenc
 import { askConfirm, askLeave, notify } from "@/components/feedback";
 import { jumpToField } from "@/lib/jump-to-field";
 import { AccountPicker } from "@/components/account-picker";
-import { CARD_SHADOW, TILE, Tile, type TileColor } from "@/components/ui/apple";
+import { CARD_SHADOW, TILE, Tile, type TileColor, SearchInline } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, inputCls, phoneKey } from "@/components/ui/form-kit";
 import { ClientFormFields, blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { ReferrerPicker, type Referrer } from "@/components/ui/referrer-picker";
@@ -143,11 +143,7 @@ export function ClientPicker({ client, onPick, mode, setMode, newClient, setNewC
 
   return (
     <Card className="p-3">
-      <div className="relative">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680]" />
-        <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or phone…" aria-label="Search clients" className={cn(inputCls, "pl-10")} />
-        {busy && <Loader2 className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-[#A29DB3]" />}
-      </div>
+      <SearchInline autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or phone…" aria-label="Search clients" />
       <div className="mt-2 max-h-64 overflow-y-auto">
         {list.map(c => (
           <button key={c.id} type="button" onClick={() => onPick(c)}
@@ -280,10 +276,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
       {!member ? (
         <FormGroup title="Who">
           <div className="p-3">
-            <div className="relative mb-2">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B6680]" />
-              <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search team…" aria-label="Search team" className={cn(inputCls, "pl-10")} />
-            </div>
+            <SearchInline boxClassName="mb-2" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search team…" aria-label="Search team" />
             <div className="max-h-[46vh] overflow-y-auto">
               {shown.map(m => {
                 const busy = isBusy(m.id);

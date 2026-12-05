@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { GoArrow, SearchGlyph } from "@/components/ui/apple";
 import { BrandMark } from "@/components/layout/app-sidebar";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { useAuth } from "@/context/auth-context";
@@ -131,8 +132,9 @@ export function AppHeader({ onMenuClick }: AppHeaderProps) {
     if (!open) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setSelected(s => Math.min(s + 1, results.length - 1)); }
     if (e.key === "ArrowUp") { e.preventDefault(); setSelected(s => Math.max(s - 1, 0)); }
-    if (e.key === "Enter" && selected >= 0 && results[selected]) {
-      navigate(results[selected]);
+    if (e.key === "Enter" && results.length) {
+      e.preventDefault();
+      navigate(results[selected >= 0 ? selected : 0]);
     }
     if (e.key === "Escape") { e.preventDefault(); setOpen(false); inputRef.current?.blur(); }
   }
@@ -183,25 +185,30 @@ export function AppHeader({ onMenuClick }: AppHeaderProps) {
               "lg:relative lg:block lg:w-80 xl:w-96",
               mobileSearch ? "absolute left-3 right-3 top-[60px] sm:left-4 sm:right-4 z-30" : "hidden"
             )}>
-              <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A8599] pointer-events-none" />
+              <div role="search" className="sp-sx h-11 shadow-sm">
+                <SearchGlyph />
+                <span className="sp-sx-line" aria-hidden="true" />
                 <input
                   ref={inputRef}
+                  type="search"
                   value={query}
                   onChange={handleChange}
                   onKeyDown={handleKeyDown}
                   onFocus={() => { if (results.length > 0) setOpen(true); }}
                   placeholder="Search programs, clients, invoices…"
-                  className="w-full h-10 pl-10 pr-9 bg-white border border-[#E4E0EC] rounded-xl text-sm shadow-sm placeholder:text-[#8A8599] focus:outline-none focus:ring-4 focus:ring-[#7D5CEF]/15 focus:border-[#A28BF5] transition-shadow"
+                  aria-label="Search programs, clients, invoices"
+                  enterKeyHint="search" autoComplete="off" spellCheck={false}
                 />
-                {searching && (
-                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#7D5CEF] animate-spin" />
-                )}
-                {query && !searching && (
-                  <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A8599] hover:text-[#4A4658]" aria-label="Clear search">
-                    <X className="w-4 h-4" />
+                {query && (
+                  <button type="button" onClick={clearSearch} className="sp-sx-x" aria-label="Clear search">
+                    <X className="w-3 h-3" strokeWidth={2.8} />
                   </button>
                 )}
+                {/* Go: the first result (or the cursor back in the box when it is empty). */}
+                <button type="button" className="sp-sx-go" aria-label={searching ? "Searching" : "Search"}
+                  onClick={() => { if (results[0]) navigate(results[Math.max(selected, 0)]); else inputRef.current?.focus(); }}>
+                  {searching ? <span className="sp-sx-spin" aria-hidden="true" /> : <GoArrow />}
+                </button>
               </div>
 
               {/* Dropdown results */}

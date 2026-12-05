@@ -589,6 +589,10 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 @keyframes sp-print-r { from { opacity: 0; transform: none } to { opacity: 1; transform: rotate(5deg) translate(12px, 4px) } }
 .sp-print-l { animation: sp-print-l .9s cubic-bezier(.34, 1.3, .5, 1) .55s both; }
 .sp-print-r { animation: sp-print-r .9s cubic-bezier(.34, 1.3, .5, 1) .62s both; }
+/* The studio's logo glows softly, like something live */
+@keyframes sp-glow { 0%, 100% { box-shadow: 0 0 0 3px rgba(255,255,255,.18), 0 0 14px 2px rgba(125,206,189,.35) } 50% { box-shadow: 0 0 0 3px rgba(255,255,255,.26), 0 0 22px 6px rgba(125,206,189,.55) } }
+.sp-glow { animation: sp-glow 2.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sp-glow { animation: none; box-shadow: 0 0 0 3px rgba(255,255,255,.2), 0 0 16px 3px rgba(125,206,189,.45); } }
 /* A photo shows once it has loaded: a soft fade, never a half-drawn picture */
 .sp-sharp, .sp-tile { opacity: 0; transition: opacity .5s ease, transform .6s cubic-bezier(.2, .8, .2, 1); }
 .sp-tile { transform: scale(1.04); }

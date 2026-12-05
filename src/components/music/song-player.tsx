@@ -7,7 +7,7 @@
  * when one player starts, every other one on the page pauses.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Check, ExternalLink, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MusicSong } from "@/lib/music";
 
@@ -59,6 +59,8 @@ export function usePlayer() {
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState(0);
   const [failed, setFailed] = useState(false);
+  /** This one song can't play here (its owner turned off playing on other sites, or it was removed). */
+  const [songErr, setSongErr] = useState(false);
   const pending = useRef<string | null>(null);
   const queueRef = useRef<MusicSong[]>([]);
   const songRef = useRef<MusicSong | null>(null);
@@ -105,11 +107,11 @@ export function usePlayer() {
               // The next song in the list plays by itself.
               const q = queueRef.current, cur = songRef.current;
               const i = cur ? q.findIndex(x => x.youtubeId === cur.youtubeId) : -1;
-              if (i >= 0 && i < q.length - 1) { songRef.current = q[i + 1]; setSong(q[i + 1]); setTime(0); setDur(0); setState("loading"); yt.current?.loadVideoById(q[i + 1].youtubeId); }
+              if (i >= 0 && i < q.length - 1) { songRef.current = q[i + 1]; setSongErr(false); setSong(q[i + 1]); setTime(0); setDur(0); setState("loading"); yt.current?.loadVideoById(q[i + 1].youtubeId); }
               else setState("paused");
             }
           },
-          onError: () => setState("paused"),
+          onError: () => { setState("paused"); setSongErr(true); },
         },
       });
     };
@@ -140,7 +142,7 @@ export function usePlayer() {
       if (yt.current.getPlayerState() === 1) yt.current.pauseVideo(); else yt.current.playVideo();
       return;
     }
-    songRef.current = s; setSong(s); setTime(0); setDur(0); setState("loading");
+    songRef.current = s; setSongErr(false); setSong(s); setTime(0); setDur(0); setState("loading");
     start(s.youtubeId);
   }, [start]);
 
@@ -149,7 +151,7 @@ export function usePlayer() {
     const i = cur ? q.findIndex(x => x.youtubeId === cur.youtubeId) : -1;
     const next = q[i + d];
     if (!next) return;
-    songRef.current = next; setSong(next); setTime(0); setDur(0); setState("loading");
+    songRef.current = next; setSongErr(false); setSong(next); setTime(0); setDur(0); setState("loading");
     start(next.youtubeId);
   }, [start]);
 
@@ -164,7 +166,7 @@ export function usePlayer() {
     if (want) start(want);
   }, [start]);
   return {
-    host: setHost, song, state, time, dur, failed, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
+    host: setHost, song, state, time, dur, failed, songErr, broken: failed || songErr, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
     place, play, prev: () => step(-1), next: () => step(1),
     toggle: () => { const p = yt.current; if (!p || !ready.current) return; if (state === "playing") p.pauseVideo(); else p.playVideo(); },
     seek: (s: number) => { const p = yt.current; if (!p || !ready.current) return; const t = Math.max(0, Math.min(dur || s, s)); p.seekTo(t, true); setTime(t); },
@@ -188,7 +190,7 @@ export function Bars({ color, still }: { color: string; still?: boolean }) {
 /** The player at the bottom of the sheet. `picked`: the song is already among the client's choices for this part. */
 export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels }: {
   p: PlayerApi; brand: string; partName: string; picked: boolean; canPick: boolean; onPick: () => void;
-  labels: { pick: (part: string) => string; picked: string; close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string };
+  labels: { pick: (part: string) => string; picked: string; close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string; cantPlay: string; youtube: string };
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const { host, ...q } = p;
@@ -204,11 +206,13 @@ export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels
         {/* The YouTube player stays on screen (as YouTube asks) — a small picture of the song. */}
         <div className="relative w-[148px] sm:w-[200px] aspect-video rounded-[10px] overflow-hidden bg-black flex-shrink-0">
           <div ref={host} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
-          {q.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {q.broken && song.thumb && <img src={song.thumb} alt="" className="absolute inset-0 w-full h-full object-cover" />}
+          {q.state === "loading" && !q.broken && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color: brand }}>
-            <Bars color={brand} still={q.state !== "playing"} />{q.state === "playing" ? "Playing now" : q.state === "loading" ? "Loading…" : "Paused"}
+          <p className="text-[11.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color: q.broken ? "#C2304F" : brand }}>
+            {!q.broken && <Bars color={brand} still={q.state !== "playing"} />}{q.broken ? labels.cantPlay : q.state === "playing" ? "Playing now" : q.state === "loading" ? "Loading…" : "Paused"}
           </p>
           <p className="text-[14px] font-bold text-[#17151F] leading-snug line-clamp-2">{song.title}</p>
           {song.channel && <p className="text-[12px] text-[#6B6680] truncate">{song.channel}</p>}
@@ -216,7 +220,12 @@ export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels
         <button type="button" onClick={q.stop} aria-label={labels.close} className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] flex-shrink-0"><X className="w-4 h-4" /></button>
       </div>
 
-      {q.failed ? <p className="text-[12.5px] text-[#C2304F]">{labels.failed}</p> : (
+      {q.broken ? (
+        <p className="text-[12.5px] text-[#4A4658] flex items-center gap-2 flex-wrap">
+          <span className="flex-1 min-w-[160px]">{labels.failed}</span>
+          <a href={song.url} target="_blank" rel="noreferrer" className="h-9 px-3.5 rounded-full border border-[#E6E3EC] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5"><ExternalLink className="w-3.5 h-3.5" />{labels.youtube}</a>
+        </p>
+      ) : (
         <div className="flex items-center gap-2">
           <span className="w-10 text-right text-[12px] tabular-nums text-[#4A4658]">{clock(shown)}</span>
           <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label={labels.seek} aria-valuetext={`${clock(shown)} of ${clock(q.dur)}`}
@@ -271,7 +280,9 @@ export function InlinePlayer({ p, color = "#0B7F60" }: { p: PlayerApi; color?: s
         {q.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-4 h-4 text-white animate-spin" /></span>}
       </div>
       <div className="flex-1 min-w-0 space-y-1">
-        {q.failed ? <p className="text-[12px] text-[#C2304F]">The player didn&apos;t load. Open the song on YouTube instead.</p> : (
+        {q.broken ? (
+          <p className="text-[12px] text-[#4A4658]">This song can&apos;t play here. <a href={q.song?.url} target="_blank" rel="noreferrer" className="font-semibold text-[#0A7259] underline">Open it on YouTube</a></p>
+        ) : (
           <div className="flex items-center gap-1.5">
             <span className="w-9 text-right text-[11.5px] tabular-nums text-[#4A4658]">{clock(shown)}</span>
             <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label="Song position" aria-valuetext={`${clock(shown)} of ${clock(q.dur)}`}

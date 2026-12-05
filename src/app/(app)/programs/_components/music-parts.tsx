@@ -2,42 +2,41 @@
 
 /**
  * One music part's song folders and hand-picked groups (Faisal 5-DEC-2026).
- * Tags: which songs the client is shown (an event, a kind of video, or the studio's own tag like "Cake cutting").
- * Groups: songs picked by hand under a name ("Studio's favourites"), shown to the client first.
+ * Folders (tags): which songs the client is shown — chosen the way the Music Library filters (an event, then its
+ *   parts, a kind of video, or the studio's own tag like "Cake cutting").
+ * Groups: songs picked by hand under a name ("Studio's favourites"), shown to the client first. Songs come from a
+ *   YouTube link or the library, which opens folder by folder; every song can be heard right there.
  * Used by the studio (everything) and by a video editor (only what they added).
  */
-import { useState } from "react";
-import { Loader2, Plus, Star, Tag, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, Folder, Loader2, Pause, Play, Plus, Search, Star, Tag, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
-import { partTagName, tagIdOf, ytThumb, type LibrarySong, type MusicTag, type PartGroup, type PartTag } from "@/lib/music";
+import { InlinePlayer, usePlayer, type PlayerApi } from "@/components/music/song-player";
+import { partTagName, tagIdOf, ytThumb, type LibrarySong, type MusicSong, type MusicTag, type PartGroup, type PartSong, type PartTag } from "@/lib/music";
 
 export type TagSource = { events: MusicTag[]; videos: MusicTag[]; own: string[] };
 
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
+const pick = (on: boolean) => cn("min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors",
+  on ? "bg-[#0B7F60] border-[#0B7F60] text-white" : "bg-white border-[#DCE6E2] text-[#33303F] hover:border-[#9CCFC0]");
 const sameTag = (a: PartTag, b: PartTag) => (a.event ?? "") === (b.event ?? "") && (a.video ?? "") === (b.video ?? "");
+const asSong = (x: { youtubeId: string; title: string; channel?: string | null; thumb?: string }): MusicSong =>
+  ({ youtubeId: x.youtubeId, title: x.title, channel: x.channel ?? undefined, thumb: x.thumb || ytThumb(x.youtubeId), url: `https://www.youtube.com/watch?v=${x.youtubeId}` });
 
-/** The part's folders as chips, with a picker to add more. */
-export function PartTags({ tags, source, editable, onChange }: {
+/** The part's folders as chips, with a chooser laid out like the Music Library's filters. */
+export function PartTags({ tags, source, editable, onChange, library, loadLibrary }: {
   tags: PartTag[]; source: TagSource; editable: boolean; onChange: (t: PartTag[]) => void;
+  /** The studio's songs, for counts next to each choice (loaded when the chooser opens). */
+  library?: LibrarySong[] | null; loadLibrary?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
   const add = (t: PartTag) => {
-    if (tags.some(x => sameTag(x, t))) { setOpen(false); return; }
-    if (tags.length >= 8) { notify("Up to 8 song folders for one part", { error: true }); return; }
-    onChange([...tags, t]); setOpen(false); setTyped("");
+    if (tags.some(x => sameTag(x, t))) { notify(`${partTagName(t, source)} is already a folder here`, { error: true }); return false; }
+    if (tags.length >= 8) { notify("Up to 8 song folders for one part", { error: true }); return false; }
+    onChange([...tags, t]); return true;
   };
-  const addTyped = () => {
-    const id = tagIdOf(typed);
-    if (!id) { notify("Write the tag in English letters, e.g. Cake cutting", { error: true }); return; }
-    // A shared tag with that name is used as it is; anything else is the studio's own tag.
-    const ev = source.events.find(e => [e.name, ...e.also].some(n => tagIdOf(n) === id));
-    const vi = source.videos.find(v => [v.name, ...v.also].some(n => tagIdOf(n) === id));
-    add(ev ? { event: ev.id } : vi ? { video: vi.id } : { event: id });
-  };
-  const ownLeft = source.own.filter(o => tagIdOf(o) && !tags.some(t => t.event === tagIdOf(o)));
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-1.5 items-center">
@@ -55,49 +54,124 @@ export function PartTags({ tags, source, editable, onChange }: {
           );
         })}
         {editable && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
+          <button type="button" aria-expanded={open} onClick={() => { setOpen(o => !o); if (!library) loadLibrary?.(); }}
             className={cn(chip, "border border-dashed border-[#9CCFC0] text-[#0A7259] bg-white hover:bg-[#F2FAF7]")}>
-            <Plus className="w-3 h-3" />Song folder
+            {open ? <ChevronDown className="w-3 h-3 rotate-180" /> : <Plus className="w-3 h-3" />}Song folder
           </button>
         )}
       </div>
-      {open && editable && (
-        <div className="rounded-[12px] bg-white border border-[#E3EEEA] p-2.5 space-y-2">
-          <div className="flex gap-1.5">
-            <input value={typed} onChange={e => setTyped(e.target.value)} maxLength={40} autoFocus
-              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim()) { e.preventDefault(); addTyped(); } }}
-              placeholder="Type a folder, e.g. Cake cutting" aria-label="New song folder"
-              className="flex-1 min-w-0 h-9 px-3 rounded-[10px] bg-[#F5F7F6] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]" />
-            <button type="button" disabled={!typed.trim()} onClick={addTyped}
-              className="h-9 px-3.5 rounded-full bg-[#0B7F60] text-white text-[12.5px] font-bold disabled:opacity-40">Add</button>
-          </div>
-          <TagChoices title="Your tags" items={ownLeft.map(o => ({ key: o, name: o, tag: { event: tagIdOf(o) } }))} onPick={add} />
-          <TagChoices title="Events" items={source.events.filter(e => !e.more).map(e => ({ key: e.id, name: e.name, tag: { event: e.id } }))} onPick={add} />
-          <TagChoices title="Kinds of video" items={source.videos.map(v => ({ key: v.id, name: v.name, tag: { video: v.id } }))} onPick={add} />
-        </div>
-      )}
+      {open && editable && <FolderChooser source={source} library={library ?? null} onAdd={t => { if (add(t)) setOpen(false); }} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-function TagChoices({ title, items, onPick }: { title: string; items: { key: string; name: string; tag: PartTag }[]; onPick: (t: PartTag) => void }) {
-  if (!items.length) return null;
+function FolderChooser({ source, library, onAdd, onClose }: { source: TagSource; library: LibrarySong[] | null; onAdd: (t: PartTag) => void; onClose: () => void }) {
+  const [event, setEvent] = useState("");
+  const [ritual, setRitual] = useState("");
+  const [video, setVideo] = useState("");
+  const [typed, setTyped] = useState("");
+  const [moreEv, setMoreEv] = useState(false);
+  const songs = library ?? [];
+  const kidsOf = (id: string) => source.events.filter(t => t.parent === id);
+  const evCount = (id: string) => { const ids = [id, ...kidsOf(id).map(k => k.id)]; return songs.filter(s => s.events.some(e => ids.includes(e))).length; };
+  const n = (x: number) => (library ? <span className="opacity-60 tabular-nums">{x}</span> : null);
+  // Events that stand on their own; ones the studio has songs for (or with parts under them) first, the rest behind More.
+  const top = source.events.filter(t => !t.parent);
+  const ranked = [...top].sort((a, b) => evCount(b.id) - evCount(a.id));
+  const usual = ranked.filter(t => !t.more && (evCount(t.id) > 0 || kidsOf(t.id).length > 0 || !library));
+  const rest = ranked.filter(t => !usual.includes(t));
+  const shownEvents = moreEv ? ranked : usual.length ? usual : ranked.slice(0, 12);
+  const rituals = event ? kidsOf(event) : [];
+  const eventName = source.events.find(t => t.id === event)?.name ?? "";
+  const chosen: PartTag = { ...(ritual || event ? { event: ritual || event } : {}), ...(video ? { video } : {}) };
+  const ready = !!(chosen.event || chosen.video);
+
+  function addTyped() {
+    const id = tagIdOf(typed);
+    if (!id) { notify("Write the folder in English letters, e.g. Cake cutting", { error: true }); return; }
+    // A shared tag with that name is used as it is; anything else is the studio's own tag.
+    const ev = source.events.find(e => [e.name, ...e.also].some(x => tagIdOf(x) === id));
+    const vi = source.videos.find(v => [v.name, ...v.also].some(x => tagIdOf(x) === id));
+    onAdd(ev ? { event: ev.id } : vi ? { video: vi.id } : { event: id });
+  }
+
   return (
-    <div>
-      <p className="text-[11.5px] font-semibold text-[#6B6680] mb-1">{title}</p>
-      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-        {items.map(i => (
-          <button key={i.key} type="button" onClick={() => onPick(i.tag)}
-            className="min-h-[32px] px-2.5 rounded-full bg-[#F5F7F6] hover:bg-[#E3F4EE] text-[12.5px] font-semibold text-[#33303F]">{i.name}</button>
-        ))}
+    <div className="rounded-[16px] bg-white border border-[#DCE6E2] p-3 space-y-3 shadow-[0_10px_28px_-20px_rgba(15,74,62,.45)]">
+      {/* Event, then its parts — like the Music Library */}
+      <div>
+        <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Event</p>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Event">
+          {shownEvents.map(t => {
+            const on = event === t.id;
+            return (
+              <button key={t.id} type="button" aria-pressed={on} onClick={() => { setEvent(on ? "" : t.id); setRitual(""); }} className={pick(on)}>
+                {t.name}{kidsOf(t.id).length > 0 && <ChevronDown className={cn("w-3 h-3", on && "rotate-180")} aria-hidden />}{n(evCount(t.id))}
+              </button>
+            );
+          })}
+          {rest.length > 0 && (
+            <button type="button" onClick={() => setMoreEv(m => !m)} className="min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold border border-dashed border-[#9CCFC0] text-[#0A7259]">
+              {moreEv ? "Fewer events" : `More events (${rest.length})`}
+            </button>
+          )}
+        </div>
+        {rituals.length > 0 && (
+          <div className="mt-2 rounded-[14px] bg-[#EEF6F3] border border-[#CDE5DC] p-2.5">
+            <p className="text-[12px] font-bold text-[#0A5C47] px-0.5 mb-1.5">{eventName}: which part?</p>
+            <div className="flex gap-1.5 flex-wrap" role="group" aria-label={`Parts of ${eventName}`}>
+              <button type="button" aria-pressed={!ritual} onClick={() => setRitual("")} className={pick(!ritual)}>Whole {eventName}{n(evCount(event))}</button>
+              {rituals.map(t => {
+                const on = ritual === t.id;
+                return <button key={t.id} type="button" aria-pressed={on} onClick={() => setRitual(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.events.includes(t.id)).length)}</button>;
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Kind of video <span className="font-medium text-[#8A8599]">(optional)</span></p>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of video">
+          {source.videos.map(t => {
+            const on = video === t.id;
+            return <button key={t.id} type="button" aria-pressed={on} onClick={() => setVideo(on ? "" : t.id)} className={pick(on)}>{t.name}{n(songs.filter(s => s.videos.includes(t.id)).length)}</button>;
+          })}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap rounded-[12px] bg-[#F4F7F6] px-3 py-2">
+        <span className="flex-1 min-w-[140px] text-[13px] text-[#4A4658]">{ready ? <>New folder: <b className="text-[#17151F]">{partTagName(chosen, source)}</b></> : "Choose an event, a kind of video, or both"}</span>
+        <button type="button" onClick={onClose} className="h-9 px-3.5 rounded-full text-[12.5px] font-semibold text-[#4A4658] hover:bg-white">Cancel</button>
+        <button type="button" disabled={!ready} onClick={() => onAdd(chosen)} className="h-9 px-4 rounded-full bg-[#0B7F60] text-white text-[12.5px] font-bold disabled:opacity-40 inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Add folder</button>
+      </div>
+
+      {source.own.length > 0 && (
+        <div>
+          <p className="text-[12px] font-bold text-[#4A6762] mb-1.5">Your tags</p>
+          <div className="flex flex-wrap gap-1.5">
+            {source.own.filter(o => tagIdOf(o)).map(o => (
+              <button key={o} type="button" onClick={() => onAdd({ event: tagIdOf(o) })} className={pick(false)}>
+                <Tag className="w-3 h-3" aria-hidden />{o}{n(songs.filter(s => s.tags.includes(o)).length)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-1.5">
+        <input value={typed} onChange={e => setTyped(e.target.value)} maxLength={40}
+          onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim()) { e.preventDefault(); addTyped(); } }}
+          placeholder="Or type your own, e.g. Cake cutting" aria-label="Your own song folder"
+          className="flex-1 min-w-0 h-9 px-3 rounded-[10px] bg-[#F5F7F6] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]" />
+        <button type="button" disabled={!typed.trim()} onClick={addTyped} className="h-9 px-3.5 rounded-full bg-white border border-[#9CCFC0] text-[#0A7259] text-[12.5px] font-bold disabled:opacity-40">Add</button>
       </div>
     </div>
   );
 }
 
 /** Hand-picked groups of one part. `me`: an editor's name — they change only the groups they added. */
-export function PartGroups({ groups, me, library, loadLibrary, onChange }: {
-  groups: PartGroup[]; me?: string; library: LibrarySong[] | null; loadLibrary?: () => void; onChange: (g: PartGroup[]) => void;
+export function PartGroups({ groups, me, library, loadLibrary, source, onChange }: {
+  groups: PartGroup[]; me?: string; library: LibrarySong[] | null; loadLibrary?: () => void; source?: TagSource; onChange: (g: PartGroup[]) => void;
 }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -112,7 +186,7 @@ export function PartGroups({ groups, me, library, loadLibrary, onChange }: {
   return (
     <div className="space-y-2">
       {groups.map(g => (
-        <GroupBox key={g.id} g={g} editable={mine(g)} library={library} loadLibrary={loadLibrary}
+        <GroupBox key={g.id} g={g} editable={mine(g)} library={library} loadLibrary={loadLibrary} source={source}
           onChange={next => onChange(groups.map(x => (x.id === g.id ? next : x)))}
           onRemove={() => onChange(groups.filter(x => x.id !== g.id))} />
       ))}
@@ -133,15 +207,40 @@ export function PartGroups({ groups, me, library, loadLibrary, onChange }: {
   );
 }
 
-function GroupBox({ g, editable, library, loadLibrary, onChange, onRemove }: {
-  g: PartGroup; editable: boolean; library: LibrarySong[] | null; loadLibrary?: () => void;
+/** One song you can hear on the spot: tap it to play; the player opens right under it. */
+function SongRow({ s, queue, player, right }: { s: MusicSong; queue: MusicSong[]; player: PlayerApi; right?: React.ReactNode }) {
+  const on = player.isOn(s.youtubeId);
+  const playing = on && (player.state === "playing" || player.state === "loading");
+  return (
+    <li>
+      <div className={cn("flex items-center gap-2 rounded-[10px] p-1.5", on && "bg-[#E3F4EE]")}>
+        <button type="button" onClick={() => player.play(s, queue)} aria-label={`${playing ? "Pause" : "Play"} ${s.title}`}
+          className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
+          <span className="relative w-12 h-8 rounded-[6px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={s.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
+            <span className={cn("absolute inset-0 flex items-center justify-center", on ? "bg-black/50" : "bg-black/15")}>
+              {playing ? <Pause className="w-3.5 h-3.5 text-white" fill="currentColor" /> : <Play className="w-3.5 h-3.5 text-white ml-0.5" fill="currentColor" />}
+            </span>
+          </span>
+          <span className={cn("flex-1 min-w-0 text-[13px] truncate", on ? "font-bold text-[#0A5C47]" : "text-[#17151F]")} title={s.title}>{s.title}</span>
+        </button>
+        {right}
+      </div>
+      {on && <InlinePlayer p={player} />}
+    </li>
+  );
+}
+
+function GroupBox({ g, editable, library, loadLibrary, source, onChange, onRemove }: {
+  g: PartGroup; editable: boolean; library: LibrarySong[] | null; loadLibrary?: () => void; source?: TagSource;
   onChange: (g: PartGroup) => void; onRemove: () => void;
 }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [lib, setLib] = useState(false);
-  const [q, setQ] = useState("");
-  const addSong = (s: { youtubeId: string; title: string; channel?: string }) => {
+  const player = usePlayer();
+  const addSong = (s: PartSong) => {
     if (g.songs.some(x => x.youtubeId === s.youtubeId)) { notify("Already in this group", { error: true }); return; }
     if (g.songs.length >= 30) { notify("Up to 30 songs in a group", { error: true }); return; }
     onChange({ ...g, songs: [...g.songs, { youtubeId: s.youtubeId, title: s.title, ...(s.channel ? { channel: s.channel } : {}) }] });
@@ -156,7 +255,7 @@ function GroupBox({ g, editable, library, loadLibrary, onChange, onRemove }: {
       addSong(d); setLink("");
     } finally { setBusy(false); }
   }
-  const query = q.trim().toLowerCase();
+  const mineSongs = g.songs.map(asSong);
   return (
     <div className="rounded-[12px] bg-[#FFFBF0] border border-[#F3E3BC] p-2.5 space-y-2">
       <p className="flex items-center gap-2 text-[13px] font-bold text-[#5C3D00]">
@@ -165,15 +264,12 @@ function GroupBox({ g, editable, library, loadLibrary, onChange, onRemove }: {
         {editable && <button type="button" aria-label={`Remove the group ${g.name}`} onClick={onRemove} className="w-8 h-8 -my-1 rounded-full hover:bg-white flex items-center justify-center text-[#8A6A2E]"><X className="w-4 h-4" /></button>}
       </p>
       {g.songs.length > 0 && (
-        <ul className="space-y-1.5">
-          {g.songs.map(x => (
-            <li key={x.youtubeId} className="flex items-center gap-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ytThumb(x.youtubeId)} alt="" className="w-12 h-8 rounded-[6px] object-cover flex-shrink-0 bg-[#EEEBF4]" loading="lazy" />
-              <span className="flex-1 min-w-0 text-[13px] text-[#17151F] truncate">{x.title}</span>
-              {editable && <button type="button" aria-label={`Take ${x.title} out`} onClick={() => onChange({ ...g, songs: g.songs.filter(y => y.youtubeId !== x.youtubeId) })}
-                className="w-8 h-8 rounded-full hover:bg-white flex items-center justify-center text-[#C2304F] flex-shrink-0"><X className="w-4 h-4" /></button>}
-            </li>
+        <ul className="space-y-0.5">
+          {mineSongs.map(x => (
+            <SongRow key={x.youtubeId} s={x} queue={mineSongs} player={player} right={editable && (
+              <button type="button" aria-label={`Take ${x.title} out`} onClick={() => { if (player.isOn(x.youtubeId)) player.stop(); onChange({ ...g, songs: g.songs.filter(y => y.youtubeId !== x.youtubeId) }); }}
+                className="w-8 h-8 rounded-full hover:bg-white flex items-center justify-center text-[#C2304F] flex-shrink-0"><X className="w-4 h-4" /></button>
+            )} />
           ))}
         </ul>
       )}
@@ -189,33 +285,111 @@ function GroupBox({ g, editable, library, loadLibrary, onChange, onRemove }: {
             </button>
           </div>
           {loadLibrary && (
-            <button type="button" onClick={() => { setLib(v => !v); if (!library) loadLibrary(); }} className="text-[12.5px] font-semibold text-[#0A7259]">
-              {lib ? "Hide my library" : "Pick from my library"}
+            <button type="button" aria-expanded={lib} onClick={() => { setLib(v => !v); if (!library) loadLibrary(); if (lib) player.stop(); }}
+              className="text-[12.5px] font-semibold text-[#0A7259] inline-flex items-center gap-1">
+              <ChevronDown className={cn("w-3.5 h-3.5", lib && "rotate-180")} />{lib ? "Hide my library" : "Pick from my library"}
             </button>
           )}
-          {lib && (
-            <div className="space-y-1.5">
-              {(library?.length ?? 0) > 6 && <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search your library" aria-label="Search your library"
-                className="w-full h-9 px-3 rounded-[10px] bg-white text-[13px] border border-[#F3E3BC] outline-none focus:border-[#0B7F60]" />}
-              <ul className="max-h-56 overflow-y-auto rounded-[10px] bg-white divide-y divide-[#F1EFF6]">
-                {library === null && <li className="p-2.5 text-[12.5px] text-[#6B6680]">Loading…</li>}
-                {library?.length === 0 && <li className="p-2.5 text-[12.5px] text-[#6B6680]">Your library is empty.</li>}
-                {library?.filter(x => !query || x.title.toLowerCase().includes(query) || x.tags.some(t => t.toLowerCase().includes(query))).slice(0, 80).map(x => {
-                  const has = g.songs.some(y => y.youtubeId === x.youtubeId);
-                  return (
-                    <li key={x.id} className="flex items-center gap-2 p-2">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={x.thumb} alt="" className="w-10 h-7 rounded-[5px] object-cover flex-shrink-0" loading="lazy" />
-                      <span className="flex-1 min-w-0 text-[12.5px] text-[#17151F] truncate">{x.title}</span>
-                      <button type="button" disabled={has} onClick={() => addSong(x)}
-                        className="h-8 px-3 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold disabled:opacity-50 flex-shrink-0">{has ? "Added" : "Add"}</button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
+          {lib && <LibraryFolders library={library} source={source} player={player} has={id => g.songs.some(y => y.youtubeId === id)} onAdd={addSong} />}
         </>
+      )}
+    </div>
+  );
+}
+
+type FolderDef = { id: string; name: string; songs: LibrarySong[]; kids?: FolderDef[]; total?: number };
+
+/** The library, folder by folder (events with their parts, kinds of video, your tags); a search shows every match. */
+function LibraryFolders({ library, source, player, has, onAdd }: {
+  library: LibrarySong[] | null; source?: TagSource; player: PlayerApi; has: (id: string) => boolean; onAdd: (s: PartSong) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<string[]>([]);
+  const src = source ?? { events: [], videos: [], own: [] };
+  const sections = useMemo(() => {
+    const songs = library ?? [];
+    const named = (list: MusicTag[], id: string) => list.find(t => t.id === id)?.name ?? id.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+    const ev: FolderDef[] = src.events.filter(t => !t.parent).map(t => {
+      const kids = src.events.filter(k => k.parent === t.id);
+      const ids = [t.id, ...kids.map(k => k.id)];
+      const all = songs.filter(s => s.events.some(e => ids.includes(e)));
+      const kidFolders = kids.map(k => ({ id: `ev-${k.id}`, name: k.name, songs: songs.filter(s => s.events.includes(k.id)) })).filter(f => f.songs.length);
+      const own = songs.filter(s => s.events.includes(t.id) && !kids.some(k => s.events.includes(k.id)));
+      return { id: `ev-${t.id}`, name: t.name, songs: kidFolders.length ? own : all, kids: kidFolders, total: all.length };
+    }).filter(f => (f.total ?? 0) > 0).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
+    // Tags on songs that are not in the catalog any more still make a folder.
+    const known = new Set(src.events.map(t => t.id));
+    const lost = [...new Set(songs.flatMap(s => s.events).filter(e => !known.has(e)))].map(id => ({ id: `ev-${id}`, name: named(src.events, id), songs: songs.filter(s => s.events.includes(id)) }));
+    const vids: FolderDef[] = src.videos.map(t => ({ id: `vi-${t.id}`, name: t.name, songs: songs.filter(s => s.videos.includes(t.id)) })).filter(f => f.songs.length);
+    const ownTags = [...new Set(songs.flatMap(s => s.tags))].sort((a, b) => a.localeCompare(b));
+    const own: FolderDef[] = ownTags.map(t => ({ id: `ow-${t}`, name: t, songs: songs.filter(s => s.tags.includes(t)) }));
+    const none = songs.filter(s => !s.events.length && !s.videos.length && !s.tags.length);
+    return [
+      { title: "Events", folders: [...ev, ...lost] },
+      { title: "Kinds of video", folders: vids },
+      { title: "Your tags", folders: own },
+      ...(none.length ? [{ title: "Not tagged", folders: [{ id: "none", name: "Songs with no tag", songs: none }] }] : []),
+    ].filter(x => x.folders.length);
+  }, [library, src.events, src.videos]);
+
+  if (library === null) return <p className="text-[12.5px] text-[#6B6680] p-2">Loading your library…</p>;
+  if (!library.length) return <p className="text-[12.5px] text-[#6B6680] p-2">Your library is empty. Add songs in Music Library.</p>;
+  const query = q.trim().toLowerCase();
+  const found = query ? library.filter(x => x.title.toLowerCase().includes(query) || x.tags.some(t => t.toLowerCase().includes(query)) || (x.altNames ?? "").toLowerCase().includes(query)) : [];
+  const toggle = (id: string, songs: LibrarySong[]) => setOpen(o => {
+    if (o.includes(id)) { if (songs.some(s => player.isOn(s.youtubeId))) player.stop(); return o.filter(x => x !== id); }
+    return [...o, id];
+  });
+  const list = (songs: LibrarySong[]) => {
+    const queue = songs.map(asSong);
+    return (
+      <ul className="space-y-0.5 pt-1">
+        {queue.map(x => (
+          <SongRow key={x.youtubeId} s={x} queue={queue} player={player} right={has(x.youtubeId)
+            ? <span className="h-8 px-3 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-[12px] font-semibold inline-flex items-center flex-shrink-0">Added</span>
+            : <button type="button" onClick={() => onAdd(x)} className="h-8 px-3 rounded-full bg-[#0B7F60] text-white text-[12px] font-semibold inline-flex items-center gap-1 flex-shrink-0"><Plus className="w-3.5 h-3.5" />Add</button>} />
+        ))}
+      </ul>
+    );
+  };
+  const folder = (f: FolderDef, depth = 0): React.ReactNode => {
+    const on = open.includes(f.id);
+    const total = f.kids?.length ? new Set([...f.songs, ...f.kids.flatMap(k => k.songs)].map(s => s.id)).size : f.songs.length;
+    return (
+      <div key={f.id} className={cn("rounded-[10px]", depth ? "bg-[#F7FAF9]" : "bg-white border border-[#ECE6D4]")}>
+        <button type="button" aria-expanded={on} onClick={() => toggle(f.id, [...f.songs, ...(f.kids ?? []).flatMap(k => k.songs)])}
+          className="w-full flex items-center gap-2 px-2.5 min-h-[40px] text-left">
+          <Folder className={cn("w-4 h-4 flex-shrink-0", on ? "text-[#0B7F60]" : "text-[#8A8599]")} fill={on ? "#CDE5DC" : "none"} />
+          <span className={cn("flex-1 min-w-0 truncate text-[13px]", on ? "font-bold text-[#0A5C47]" : "font-semibold text-[#33303F]")}>{f.name}</span>
+          <span className="text-[12px] tabular-nums text-[#8A8599]">{total}</span>
+          <ChevronDown className={cn("w-4 h-4 text-[#8A8599] transition-transform", on && "rotate-180")} />
+        </button>
+        {on && (
+          <div className="px-2 pb-2 space-y-1">
+            {f.kids?.map(k => folder(k, depth + 1))}
+            {f.songs.length > 0 && (f.kids?.length ? <><p className="text-[11.5px] font-semibold text-[#6B6680] px-1 pt-1">Other {f.name} songs</p>{list(f.songs)}</> : list(f.songs))}
+          </div>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#9893A8]" />
+        <input value={q} onChange={e => setQ(e.target.value)} type="search" placeholder="Search your library" aria-label="Search your library"
+          className="w-full h-9 pl-8 pr-3 rounded-[10px] bg-white text-[13px] border border-[#F3E3BC] outline-none focus:border-[#0B7F60] [&::-webkit-search-cancel-button]:hidden" />
+      </div>
+      {query ? (found.length ? <div className="rounded-[10px] bg-white border border-[#ECE6D4] px-1.5 pb-1.5">{list(found.slice(0, 60))}</div>
+        : <p className="text-[12.5px] text-[#6B6680] px-1">No song with that name. Paste its YouTube link above.</p>) : (
+        <div className="max-h-[420px] overflow-y-auto space-y-2.5 pr-0.5">
+          {sections.map(sec => (
+            <div key={sec.title} className="space-y-1.5">
+              <p className="text-[11.5px] font-bold text-[#8A6A2E] px-0.5">{sec.title}</p>
+              {sec.folders.map(f => folder(f))}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

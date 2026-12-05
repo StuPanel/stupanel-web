@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, Loader2, Lock, Mic2, Music2, Pause, Piano, Play, Plus, Send, Star, X,
 } from "lucide-react";
-import { Bars, PlayerDock, clock, usePlayer } from "./music-player";
+import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-player";
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
 import { EMPTY_CATALOG, searchSongs, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong } from "@/lib/music";

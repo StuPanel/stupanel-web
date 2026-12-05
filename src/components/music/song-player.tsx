@@ -3,9 +3,10 @@
 /**
  * The client's song player (Faisal 5-DEC-2026): tap a song and it plays at once, a bar you can drag,
  * clear "playing now", back / forward, and the next song after one ends. One YouTube player is reused,
- * so changing songs is instant (no new frame each time).
+ * so changing songs is instant (no new frame each time). Shared by the client's page and the studio's song pickers;
+ * when one player starts, every other one on the page pauses.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MusicSong } from "@/lib/music";
@@ -43,6 +44,7 @@ export const clock = (s: number) => {
 };
 
 export type PlayerApi = ReturnType<typeof usePlayer>;
+const PLAY_EVENT = "sp-song-play";
 
 /** One player for the sheet. `play(song, queue)` starts a song; the queue gives back / forward. */
 export function usePlayer() {
@@ -59,11 +61,26 @@ export function usePlayer() {
   const queueRef = useRef<MusicSong[]>([]);
   const songRef = useRef<MusicSong | null>(null);
   useEffect(() => { queueRef.current = queue; songRef.current = song; }, [queue, song]);
+  const me = useId();
+  // Another player on the page started: this one pauses.
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === me) return;
+      try { if (yt.current && ready.current) yt.current.pauseVideo(); } catch { /* not ready */ }
+    };
+    window.addEventListener(PLAY_EVENT, on);
+    return () => window.removeEventListener(PLAY_EVENT, on);
+  }, []);
 
   // Start loading the API as soon as the sheet opens, so the first tap plays without a wait.
   useEffect(() => { loadYouTube().catch(() => setFailed(true)); }, []);
 
   const start = useCallback((id: string) => {
+    // Its place left the page (an inline player closed): drop it; the next place makes a new one.
+    if (host.current && !host.current.isConnected) {
+      try { yt.current?.destroy(); } catch { /* gone */ }
+      yt.current = null; ready.current = false; host.current = null; pending.current = id; return;
+    }
     if (yt.current && ready.current) { yt.current.loadVideoById(id); return; }
     pending.current = id;
     if (yt.current || !host.current) return;
@@ -79,14 +96,14 @@ export function usePlayer() {
         events: {
           onReady: () => { ready.current = true; const p = pending.current; pending.current = null; if (p) yt.current?.loadVideoById(p); },
           onStateChange: (e: { data: number }) => {
-            if (e.data === Y.PlayerState.PLAYING) setState("playing");
+            if (e.data === Y.PlayerState.PLAYING) { setState("playing"); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: me })); }
             else if (e.data === Y.PlayerState.PAUSED) setState("paused");
             else if (e.data === Y.PlayerState.BUFFERING) setState(s => (s === "playing" ? s : "loading"));
             else if (e.data === Y.PlayerState.ENDED) {
               // The next song in the list plays by itself.
               const q = queueRef.current, cur = songRef.current;
               const i = cur ? q.findIndex(x => x.youtubeId === cur.youtubeId) : -1;
-              if (i >= 0 && i < q.length - 1) { setSong(q[i + 1]); setTime(0); setDur(0); setState("loading"); yt.current?.loadVideoById(q[i + 1].youtubeId); }
+              if (i >= 0 && i < q.length - 1) { songRef.current = q[i + 1]; setSong(q[i + 1]); setTime(0); setDur(0); setState("loading"); yt.current?.loadVideoById(q[i + 1].youtubeId); }
               else setState("paused");
             }
           },
@@ -114,13 +131,13 @@ export function usePlayer() {
   useEffect(() => () => { try { yt.current?.destroy(); } catch { /* already gone */ } yt.current = null; ready.current = false; }, []);
 
   const play = useCallback((s: MusicSong, list: MusicSong[]) => {
-    setQueue(list.length ? list : [s]);
+    setQueue(list.length ? list : [s]); queueRef.current = list.length ? list : [s];
     if (songRef.current?.youtubeId === s.youtubeId && yt.current && ready.current) {
       // Tapping the song that is on: pause or go on.
       if (yt.current.getPlayerState() === 1) yt.current.pauseVideo(); else yt.current.playVideo();
       return;
     }
-    setSong(s); setTime(0); setDur(0); setState("loading");
+    songRef.current = s; setSong(s); setTime(0); setDur(0); setState("loading");
     start(s.youtubeId);
   }, [start]);
 
@@ -129,19 +146,26 @@ export function usePlayer() {
     const i = cur ? q.findIndex(x => x.youtubeId === cur.youtubeId) : -1;
     const next = q[i + d];
     if (!next) return;
-    setSong(next); setTime(0); setDur(0); setState("loading");
+    songRef.current = next; setSong(next); setTime(0); setDur(0); setState("loading");
     start(next.youtubeId);
   }, [start]);
 
   const index = song ? queue.findIndex(x => x.youtubeId === song.youtubeId) : -1;
   /** Where the YouTube player lives (a callback, so the dock can hand it to its div). */
-  const setHost = useCallback((el: HTMLDivElement | null) => { if (el) host.current = el; }, []);
+  // The player's place can move (an inline player opens under the song that plays): it is made again there.
+  const setHost = useCallback((el: HTMLDivElement | null) => {
+    if (!el || el === host.current) return;
+    if (yt.current) { try { yt.current.destroy(); } catch { /* gone */ } yt.current = null; ready.current = false; }
+    host.current = el;
+    const want = pending.current ?? songRef.current?.youtubeId;
+    if (want) start(want);
+  }, [start]);
   return {
     host: setHost, song, state, time, dur, failed, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
     play, prev: () => step(-1), next: () => step(1),
     toggle: () => { const p = yt.current; if (!p || !ready.current) return; if (state === "playing") p.pauseVideo(); else p.playVideo(); },
     seek: (s: number) => { const p = yt.current; if (!p || !ready.current) return; const t = Math.max(0, Math.min(dur || s, s)); p.seekTo(t, true); setTime(t); },
-    stop: () => { try { yt.current?.pauseVideo(); } catch { /* not ready */ } setSong(null); setState("idle"); },
+    stop: () => { try { yt.current?.pauseVideo(); } catch { /* not ready */ } songRef.current = null; pending.current = null; setSong(null); setState("idle"); },
     isOn: (id: string) => song?.youtubeId === id,
   };
 }
@@ -220,6 +244,51 @@ export function PlayerDock({ p, brand, partName, picked, canPick, onPick, labels
             <span className="truncate">{picked ? labels.picked : labels.pick(partName)}</span>
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A small player that opens right under the song that plays (studio song pickers): the picture, a bar to drag,
+ * back / play / forward. Render it once, under the row whose song is on.
+ */
+export function InlinePlayer({ p, color = "#0B7F60" }: { p: PlayerApi; color?: string }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const { host, ...q } = p;
+  const shown = drag ?? q.time;
+  const max = Math.max(q.dur, 1);
+  const pct = Math.min(100, (shown / max) * 100);
+  const commit = () => { if (drag !== null) { q.seek(drag); setDrag(null); } };
+  const btn = "w-9 h-9 rounded-full flex items-center justify-center text-[#17151F] hover:bg-white disabled:opacity-30 flex-shrink-0";
+  return (
+    <div className="mt-1.5 rounded-[12px] bg-[#EEF6F3] p-2 flex gap-2.5 items-center" role="region" aria-label="Player">
+      <div className="relative w-[112px] sm:w-[144px] aspect-video rounded-[8px] overflow-hidden bg-black flex-shrink-0">
+        <div ref={host} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
+        {q.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-4 h-4 text-white animate-spin" /></span>}
+      </div>
+      <div className="flex-1 min-w-0 space-y-1">
+        {q.failed ? <p className="text-[12px] text-[#C2304F]">The player didn&apos;t load. Open the song on YouTube instead.</p> : (
+          <div className="flex items-center gap-1.5">
+            <span className="w-9 text-right text-[11.5px] tabular-nums text-[#4A4658]">{clock(shown)}</span>
+            <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label="Song position" aria-valuetext={`${clock(shown)} of ${clock(q.dur)}`}
+              onChange={e => setDrag(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+              className="sp-seek flex-1 min-w-0 h-6 cursor-pointer touch-none"
+              style={{ ["--sp-seek" as string]: color, background: `linear-gradient(to right, ${color} ${pct}%, #D5E3DE ${pct}%) center / 100% 4px no-repeat` }} />
+            <span className="w-9 text-[11.5px] tabular-nums text-[#4A4658]">{clock(q.dur)}</span>
+          </div>
+        )}
+        <div className="flex items-center gap-0.5">
+          <button type="button" aria-label="Previous song" disabled={!q.hasPrev} onClick={q.prev} className={btn}><SkipBack className="w-4 h-4" fill="currentColor" /></button>
+          <button type="button" aria-label="Back 10 seconds" onClick={() => q.seek(q.time - 10)} className={cn(btn, "hidden sm:flex")}><RotateCcw className="w-4 h-4" /></button>
+          <button type="button" aria-label={q.state === "playing" ? "Pause" : "Play"} onClick={q.toggle}
+            className="w-10 h-10 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: color }}>
+            {q.state === "playing" ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
+          </button>
+          <button type="button" aria-label="Forward 10 seconds" onClick={() => q.seek(q.time + 10)} className={cn(btn, "hidden sm:flex")}><RotateCw className="w-4 h-4" /></button>
+          <button type="button" aria-label="Next song" disabled={!q.hasNext} onClick={q.next} className={btn}><SkipForward className="w-4 h-4" fill="currentColor" /></button>
+          <button type="button" aria-label="Close the player" onClick={q.stop} className={cn(btn, "ml-auto text-[#6B6680]")}><X className="w-4 h-4" /></button>
+        </div>
       </div>
     </div>
   );

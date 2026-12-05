@@ -143,8 +143,8 @@ function EditorMusicParts({ assignmentId, data, onSaved }: { assignmentId: strin
                 {own && <button type="button" disabled={busy} onClick={() => save(parts.filter(x => x.key !== p.key), `${p.label} removed`)}
                   className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#C2304F] hover:bg-white">Remove</button>}
               </p>
-              <PartTags tags={p.tags} source={source} editable={own} onChange={tags => change(p.key, { tags })} />
-              <PartGroups groups={p.groups} me={me} library={library} loadLibrary={loadLibrary} onChange={groups => change(p.key, { groups })} />
+              <PartTags tags={p.tags} source={source} editable={own} library={library} loadLibrary={loadLibrary} onChange={tags => change(p.key, { tags })} />
+              <PartGroups groups={p.groups} me={me} library={library} loadLibrary={loadLibrary} source={source} onChange={groups => change(p.key, { groups })} />
             </div>
           );
         })}

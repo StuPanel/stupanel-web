@@ -5,11 +5,23 @@
  * Editors tick theirs from this list, and the client's music parts are made from it.
  */
 import { useState } from "react";
-import { Clapperboard, Loader2, Plus, X } from "lucide-react";
+import { BookOpen, Camera, ChevronDown, Clapperboard, Film, Loader2, Plus, Smartphone, Sparkles, X, Zap } from "lucide-react";
 import { Tile } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { QUICK_VIDEOS, videoKey, videoLabel, type ProgramVideo } from "@/lib/work-items";
+import { QUICK_VIDEOS, typeOf, videoKey, videoLabel, type ProgramVideo } from "@/lib/work-items";
+
+const OPEN_KEY = "sp-program-videos-open";
+/** How each kind of video looks in the list. */
+const KIND: Record<string, { name: string; icon: React.ElementType; bg: string; fg: string }> = {
+  full_video: { name: "Full film", icon: Film, bg: "#E3F4EE", fg: "#0A5C47" },
+  highlight_video: { name: "Highlight", icon: Sparkles, bg: "#FFF1DC", fg: "#8A5200" },
+  teaser: { name: "Teaser", icon: Zap, bg: "#F7E6F3", fg: "#7A2C6C" },
+  reel: { name: "Reel", icon: Smartphone, bg: "#E6F0FB", fg: "#1F5C99" },
+  photo_delivery: { name: "Photos", icon: Camera, bg: "#EEE8FD", fg: "#5B3FD0" },
+  album: { name: "Album", icon: BookOpen, bg: "#FDECEF", fg: "#A3243F" },
+  other: { name: "Video", icon: Clapperboard, bg: "#EEF2F1", fg: "#33504B" },
+};
 
 export const WHOLE = "";
 
@@ -25,6 +37,11 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
   const [day, setDay] = useState(days[0] ?? WHOLE);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // Open while there is something to do (no list yet, or a video without an editor); the viewer's own choice wins.
+  const [chosen, setChosen] = useState<boolean | null>(() => {
+    try { const v = localStorage.getItem(OPEN_KEY); return v ? v === "1" : null; } catch { return null; }
+  });
+  const open = chosen ?? (!videos.length || videos.some(v => !whoHas(v.key).length));
 
   async function save(next: { day: string; name: string }[], ok?: string) {
     setBusy(true);
@@ -66,34 +83,62 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
   const groups = [...days, WHOLE].map(d => ({ day: d, list: videos.filter(v => (v.day || WHOLE) === d) })).filter(g => g.list.length);
   const free = videos.filter(v => !whoHas(v.key).length).length;
 
+  const toggleOpen = () => { const n = !open; setChosen(n); try { localStorage.setItem(OPEN_KEY, n ? "1" : "0"); } catch { /* private mode */ } };
+
   return (
-    <div className="rounded-2xl border border-[#E6E2EE] overflow-hidden">
-      <div className="flex items-center gap-3 p-3">
+    <div className="rounded-2xl border border-[#DCE9E4] bg-white overflow-hidden">
+      <button type="button" aria-expanded={open} onClick={toggleOpen} className="w-full flex items-center gap-3 p-3 text-left hover:bg-[#F7FBF9]">
         <Tile icon={Clapperboard} color="teal" size={36} />
         <div className="flex-1 min-w-0">
           <p className="text-[14px] font-bold text-[#17151F]">Videos in this program</p>
-          <p className="text-[12.5px] text-[#6B6680]">You write the list. Editors tick theirs, and Music uses the same list.</p>
+          {open || !videos.length
+            ? <p className="text-[12.5px] text-[#6B6680]">You write the list. Editors tick theirs, and Music uses the same list.</p>
+            : (
+              <p className="text-[12.5px] text-[#4A6762] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {groups.map(g => <span key={g.day || "whole"}><b className="text-[#17151F]">{g.day || "Whole program"}</b> {g.list.length}</span>)}
+              </p>
+            )}
         </div>
         {videos.length > 0 && (
-          <span className="text-[12px] font-semibold text-[#6B6680] flex-shrink-0 hidden sm:inline">
-            {videos.length} video{videos.length === 1 ? "" : "s"}{free ? ` · ${free} without an editor` : ""}
+          <span className={`h-7 px-2.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 ${free ? "bg-[#FFF1DC] text-[#8A5200]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${free ? "bg-[#E08A00]" : "bg-[#1FAE7E]"}`} aria-hidden />
+            {free ? `${free} without an editor` : `${videos.length} video${videos.length === 1 ? "" : "s"} · all assigned`}
           </span>
         )}
-      </div>
+        <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
 
+      {open && (
       <div className="px-3 pb-3 space-y-3">
         {groups.map(g => (
-          <div key={g.day || "whole"} className="space-y-1.5">
-            <p className="text-[11.5px] font-bold uppercase tracking-wide text-[#8A8599]">{g.day || "Whole program"}</p>
+          <div key={g.day || "whole"} className="rounded-[16px] bg-[#F2F8F6] border-l-[3px] border-[#0B7F60] p-2.5 space-y-1.5">
+            <p className="flex items-center gap-2 px-1">
+              <span className="text-[13.5px] font-bold text-[#0F2E2A]">{g.day || "Whole program"}</span>
+              <span className="h-5 px-2 rounded-full bg-white text-[11.5px] font-bold text-[#0A5C47] inline-flex items-center tabular-nums">{g.list.length}</span>
+            </p>
             {g.list.map(v => {
               const who = whoHas(v.key);
+              const k = KIND[typeOf(v.key)] ?? KIND.other;
               return (
-                <div key={v.key} className={`flex items-center gap-2 rounded-xl px-3 py-2 ${who.length ? "bg-[#F7F5FB]" : "bg-[#FFF3E0]"}`}>
-                  <span className="flex-1 min-w-0 text-[14px] font-semibold text-[#17151F] truncate">{v.label}</span>
-                  <span className={`text-[12px] truncate max-w-[45%] ${who.length ? "text-[#6B6680]" : "text-[#9A5B00] font-semibold"}`}>{who.length ? who.join(", ") : "No editor yet"}</span>
+                <div key={v.key} className="flex items-center gap-2.5 rounded-[12px] bg-white border border-[#E3EEEA] pl-2 pr-1.5 py-1.5">
+                  <span className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: k.bg, color: k.fg }}><k.icon className="w-4 h-4" aria-hidden /></span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[14px] font-semibold text-[#17151F] truncate">{v.label}</span>
+                    <span className="block text-[11.5px] text-[#8A8599]">{k.name}</span>
+                  </span>
+                  {who.length ? (
+                    <span className="h-7 pl-1 pr-2.5 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold inline-flex items-center gap-1.5 max-w-[45%] min-w-0">
+                      <span className="w-5 h-5 rounded-full bg-[#0B7F60] text-white text-[10.5px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
+                      <span className="truncate">{who.join(", ")}</span>
+                    </span>
+                  ) : (
+                    <span className="h-7 px-2.5 rounded-full bg-[#FFF1DC] text-[#8A5200] text-[12px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#E08A00]" aria-hidden />No editor yet
+                    </span>
+                  )}
                   {v.own && (
                     <button type="button" aria-label={`Remove ${v.label}`} disabled={busy} onClick={() => remove(v)}
-                      className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#8A8599] hover:bg-white flex-shrink-0"><X className="w-4 h-4" /></button>
+                      className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#8A8599] hover:bg-[#F4F7F6] flex-shrink-0"><X className="w-4 h-4" /></button>
                   )}
                 </div>
               );
@@ -127,6 +172,7 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

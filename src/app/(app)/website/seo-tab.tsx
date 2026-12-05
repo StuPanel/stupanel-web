@@ -8,7 +8,7 @@ import { AutofillPair, AutofillText } from "@/lib/site-autofill";
 import { useState } from "react";
 import { ChevronDown, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
 import { Field, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
-import { notify } from "@/components/feedback";
+import { notify, copyText } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import type { SiteContent, SiteData } from "@/components/site/site-view";
 import { DESC_FIT, EMPTY_SEO, SEO_PAGES, TITLE_FIT, autoSeo, type SiteSeo } from "@/lib/site-seo";
@@ -72,7 +72,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
   const pic = photo(seo.image) ?? photo(content.heroPhotos[0]) ?? photo(content.slides?.[0]);
   const [open, setOpen] = useState<string | null>(null);
   const sitemap = `${url}/sitemap.xml`;
-  const copy = (t: string, what: string) => { navigator.clipboard.writeText(t); notify(`${what} copied`); };
+  const copy = (t: string, what: string) => { void copyText(t, what); };
 
   return (
     <>

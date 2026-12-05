@@ -177,17 +177,6 @@ export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbA
     return () => window.removeEventListener("keydown", k);
   }, [go, onClose, onKey]);
 
-  // The browser's back button closes the viewer (phones)
-  useEffect(() => {
-    window.history.pushState({ spViewer: true }, "");
-    const pop = () => onClose();
-    window.addEventListener("popstate", pop);
-    return () => {
-      window.removeEventListener("popstate", pop);
-      if (window.history.state?.spViewer) window.history.back();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     document.documentElement.classList.add("sp-locked");

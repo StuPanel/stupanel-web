@@ -91,20 +91,16 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
         <Tile icon={Clapperboard} color="teal" size={36} />
         <div className="flex-1 min-w-0">
           <p className="text-[14px] font-bold text-[#17151F]">Videos in this program</p>
-          {open || !videos.length
-            ? <p className="text-[12.5px] text-[#6B6680]">You write the list. Editors tick theirs, and Music uses the same list.</p>
-            : (
-              <p className="text-[12.5px] text-[#4A6762] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                {groups.map(g => <span key={g.day || "whole"}><b className="text-[#17151F]">{g.day || "Whole program"}</b> {g.list.length}</span>)}
-              </p>
-            )}
+          {videos.length > 0 ? (
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#4A6762]">
+              <span className={`h-6 px-2 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 ${free ? "bg-[#FFF1DC] text-[#8A5200]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${free ? "bg-[#E08A00]" : "bg-[#1FAE7E]"}`} aria-hidden />
+                {free ? `${free} without an editor` : "All have an editor"}
+              </span>
+              {groups.map(g => <span key={g.day || "whole"} className="whitespace-nowrap"><b className="text-[#17151F] font-semibold">{g.day || "Whole program"}</b> {g.list.length}</span>)}
+            </p>
+          ) : <p className="text-[12.5px] text-[#6B6680]">Write the program&apos;s videos. Editors tick theirs, and Music uses the same list.</p>}
         </div>
-        {videos.length > 0 && (
-          <span className={`h-7 px-2.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 ${free ? "bg-[#FFF1DC] text-[#8A5200]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${free ? "bg-[#E08A00]" : "bg-[#1FAE7E]"}`} aria-hidden />
-            {free ? `${free} without an editor` : `${videos.length} video${videos.length === 1 ? "" : "s"} · all assigned`}
-          </span>
-        )}
         <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
 
@@ -123,19 +119,21 @@ export function ProgramVideos({ bookingId, days, videos, whoHas, onSaved }: {
                 <div key={v.key} className="flex items-center gap-2.5 rounded-[12px] bg-white border border-[#E3EEEA] pl-2 pr-1.5 py-1.5">
                   <span className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: k.bg, color: k.fg }}><k.icon className="w-4 h-4" aria-hidden /></span>
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[14px] font-semibold text-[#17151F] truncate">{v.label}</span>
-                    <span className="block text-[11.5px] text-[#8A8599]">{k.name}</span>
+                    <span className="block text-[14px] font-semibold text-[#17151F] truncate" title={v.label}>{v.label}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#8A8599]">
+                      {k.name}
+                      {who.length ? (
+                        <span className="h-6 pl-0.5 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                          <span className="w-5 h-5 rounded-full bg-[#0B7F60] text-white text-[10.5px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
+                          <span className="truncate">{who.join(", ")}</span>
+                        </span>
+                      ) : (
+                        <span className="h-6 px-2 rounded-full bg-[#FFF1DC] text-[#8A5200] text-[12px] font-semibold inline-flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#E08A00]" aria-hidden />No editor yet
+                        </span>
+                      )}
+                    </span>
                   </span>
-                  {who.length ? (
-                    <span className="h-7 pl-1 pr-2.5 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold inline-flex items-center gap-1.5 max-w-[45%] min-w-0">
-                      <span className="w-5 h-5 rounded-full bg-[#0B7F60] text-white text-[10.5px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
-                      <span className="truncate">{who.join(", ")}</span>
-                    </span>
-                  ) : (
-                    <span className="h-7 px-2.5 rounded-full bg-[#FFF1DC] text-[#8A5200] text-[12px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#E08A00]" aria-hidden />No editor yet
-                    </span>
-                  )}
                   {v.own && (
                     <button type="button" aria-label={`Remove ${v.label}`} disabled={busy} onClick={() => remove(v)}
                       className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#8A8599] hover:bg-[#F4F7F6] flex-shrink-0"><X className="w-4 h-4" /></button>

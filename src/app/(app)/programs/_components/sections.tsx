@@ -3,7 +3,7 @@
 import { askClientMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette } from "lucide-react";
+import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone } from "lucide-react";
 import { askConfirm, notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
@@ -399,6 +399,9 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
   const [draft, setDraft] = useState<{ userId: string; role: "photo_editor" | "video_editor"; editingDeadline?: string; deliveryDeadline?: string; studioNote?: string; deliverables?: string[] }[]>([]);
   const [completing, setCompleting] = useState<string | null>(null);
   const [work, setWork] = useState<{ kind: "add" | "link"; a: EditorAssignment } | null>(null);
+  /** Which editors are open (unset: open when there is work to review). */
+  const [edOpen, setEdOpen] = useState<Record<string, boolean>>({});
+  const [help, setHelp] = useState(false);
   // The program's own list of videos (Faisal 5-DEC): written once, ticked per editor, used by Music.
   const [videos, setVideos] = useState<ProgramVideo[]>([]);
   useEffect(() => {
@@ -559,14 +562,36 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
           {assignments.map(a => {
             const name = `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim();
             const statusCfg = ASSIGNMENT_STATUS_CFG[a.status] ?? { label: a.status, cls: "bg-[#F1EFF6] text-[#4A4658]" };
+            const photo = a.role === "photo_editor";
+            const toReview = (a.submissions ?? []).filter(x => x.reviewStatus === "pending" || x.reviewStatus === "submitted").length;
+            const isOpen = edOpen[a.id] ?? toReview > 0;
+            const done = a.progress?.done ?? 0, total = a.progress?.total ?? 0;
             return (
-              <div key={a.id} className="px-4 py-3 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#17151F]">{name}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${a.role === "photo_editor" ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#EEE8FD] text-[#5B3FD0]"}`}>
-                    {a.role === "photo_editor" ? "Photo Editor" : "Video Editor"}
+              <div key={a.id}>
+                {/* One line per editor; it opens to the work, versions and actions. */}
+                <button type="button" aria-expanded={isOpen} onClick={() => setEdOpen(o => ({ ...o, [a.id]: !isOpen }))}
+                  className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[#F8FAF9]">
+                  <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold flex-shrink-0 ${photo ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#E3F4EE] text-[#0A5C47]"}`} aria-hidden>{(name || "?").charAt(0).toUpperCase()}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="text-[14px] font-semibold text-[#17151F] truncate">{name}</span>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${photo ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>{photo ? "Photo editor" : "Video editor"}</span>
+                    </span>
+                    <span className="mt-1 flex items-center gap-2">
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${statusCfg.cls}`}>{statusCfg.label}</span>
+                      {total > 0 && (
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="w-16 h-1.5 rounded-full bg-[#ECEAF1] overflow-hidden"><span className="block h-full rounded-full bg-[#1FAE7E]" style={{ width: `${(done / total) * 100}%` }} /></span>
+                          <span className="text-[11.5px] text-[#6B6680] tabular-nums">{done}/{total}</span>
+                        </span>
+                      )}
+                      {toReview > 0 && <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-[#FFF1DC] text-[#8A5200]">{toReview} to review</span>}
+                    </span>
                   </span>
-                </div>
+                  <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                </button>
+                {isOpen && (
+              <div className="px-4 pb-3 space-y-1.5 sp-fade-in">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusCfg.cls}`}>{statusCfg.label}</span>
                   {a.editingDeadline && <span className="text-xs text-[#8A8599]">Edit by {fmtDate(a.editingDeadline)}</span>}
@@ -618,10 +643,17 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                 <Submissions bookingId={booking.id} a={a} onChanged={silentReload} onDelivered={onSaved} />
                 {a.studioNote && <p className="text-xs text-[#4A4658] bg-[#F7F5FB] rounded-lg px-2 py-1">{a.studioNote}</p>}
                 {a.status !== "delivered" && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button type="button" onClick={() => setWork({ kind: "add", a })} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F]">Add work</button>
-                    <button type="button" onClick={() => setWork({ kind: "link", a })} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F]">Work link</button>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button type="button" onClick={() => setWork({ kind: "add", a })} title="You add the editor's finished files yourself"
+                      className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5"><Upload className="w-3.5 h-3.5" />Add work</button>
+                    <button type="button" onClick={() => setWork({ kind: "link", a })} title="A private link for the editor to hand in work without logging in"
+                      className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5"><Link2 className="w-3.5 h-3.5" />Work link</button>
+                    <button type="button" onClick={() => setHelp(true)} className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#0A7259] hover:bg-[#F2FAF7] inline-flex items-center gap-1.5">
+                      <HelpCircle className="w-4 h-4" />How it works
+                    </button>
                   </div>
+                )}
+              </div>
                 )}
               </div>
             );
@@ -632,6 +664,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
           <p className="text-xs text-[#8A8599]">No editors assigned — click Assign</p>
         </div>
       )}
+      {help && <WorkHelp onClose={() => setHelp(false)} />}
       {work && (() => {
         const a = work.a;
         const who = { id: a.id, name: `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim() || "the editor", phone: a.user?.phone, role: a.role, plan: a.progress?.plan ?? [], missing: a.progress?.missing ?? [] };
@@ -702,5 +735,55 @@ export function PrivateNotes({ booking, onSaved, field = "internalNotes", people
         <NotePoints label={text.title} value={value} onChange={save} people={people} placeholder={text.placeholder} mentionHint={text.hint} />
       </div>
     </Group>
+  );
+}
+
+
+/**
+ * "How it works" for Add work and Work link (Faisal 5-DEC-2026: "I didn't get this at first — how will other
+ * studios?"). Plain words, one card each, and when to use which.
+ */
+function WorkHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-6 sp-fade-in" role="dialog" aria-modal="true" aria-labelledby="sp-work-help" onClick={onClose}>
+      <div className="w-full sm:max-w-[520px] max-h-[90dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5 sm:p-6 sp-pop" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start gap-3">
+          <span className="w-10 h-10 rounded-[12px] bg-[#E3F4EE] text-[#0A5C47] flex items-center justify-center flex-shrink-0"><HelpCircle className="w-5 h-5" /></span>
+          <div className="flex-1 min-w-0">
+            <h3 id="sp-work-help" className="text-[18px] font-extrabold text-[#17151F]">Getting an editor&apos;s work in</h3>
+            <p className="text-[13px] text-[#6B6680] mt-0.5">Editors who log in to StuPanel hand in their work from their own panel. These two are for everyone else.</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full hover:bg-[#F4F3F8] flex items-center justify-center text-[#6B6680] flex-shrink-0"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          <section className="rounded-[18px] border border-[#ECEAF1] p-4">
+            <p className="flex items-center gap-2 text-[15px] font-bold text-[#17151F]"><Upload className="w-4 h-4 text-[#0B7F60]" />Add work — you add it</p>
+            <p className="text-[13px] text-[#4A4658] mt-1">The editor sent you the files some other way (WhatsApp, Drive). You put them in for them.</p>
+            <ol className="mt-2.5 space-y-1.5 text-[13px] text-[#33303F]">
+              <li className="flex gap-2"><b className="text-[#0B7F60]">1</b>Choose which video or photo set it is (e.g. Holud Full film).</li>
+              <li className="flex gap-2"><b className="text-[#0B7F60]">2</b>Paste the link to the files, add a note if you like.</li>
+              <li className="flex gap-2"><b className="text-[#0B7F60]">3</b>It counts as approved at once, and the editor&apos;s progress moves on.</li>
+            </ol>
+          </section>
+          <section className="rounded-[18px] border border-[#ECEAF1] p-4">
+            <p className="flex items-center gap-2 text-[15px] font-bold text-[#17151F]"><Link2 className="w-4 h-4 text-[#0B7F60]" />Work link — the editor adds it</p>
+            <p className="text-[13px] text-[#4A4658] mt-1">A private link for a freelancer who doesn&apos;t log in. Send it once on WhatsApp.</p>
+            <ol className="mt-2.5 space-y-1.5 text-[13px] text-[#33303F]">
+              <li className="flex gap-2"><b className="text-[#0B7F60]">1</b>The editor opens the link — no password — and sees their list of work.</li>
+              <li className="flex gap-2"><b className="text-[#0B7F60]">2</b>They upload the files or paste a link for each one.</li>
+              <li className="flex gap-2"><b className="text-[#0B7F60]">3</b>It shows here for you to approve, or to ask for changes.</li>
+            </ol>
+          </section>
+          <div className="rounded-[18px] bg-[#F4F7F6] p-4">
+            <p className="text-[13px] font-bold text-[#17151F] mb-1.5">Which one?</p>
+            <p className="text-[13px] text-[#4A4658] flex gap-2"><UserRound className="w-4 h-4 text-[#6B6680] flex-shrink-0 mt-0.5" />Editor is a team member who logs in → nothing to do, they use their panel.</p>
+            <p className="text-[13px] text-[#4A4658] flex gap-2 mt-1"><Smartphone className="w-4 h-4 text-[#6B6680] flex-shrink-0 mt-0.5" />Freelancer who will hand in themselves → Work link.</p>
+            <p className="text-[13px] text-[#4A4658] flex gap-2 mt-1"><Upload className="w-4 h-4 text-[#6B6680] flex-shrink-0 mt-0.5" />You already have the files → Add work.</p>
+          </div>
+        </div>
+        <button type="button" onClick={onClose} className="mt-4 w-full h-11 rounded-full bg-[#0B7F60] text-white text-[14px] font-bold">Got it</button>
+      </div>
+    </div>
   );
 }

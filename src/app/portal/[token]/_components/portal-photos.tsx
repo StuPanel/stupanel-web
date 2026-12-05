@@ -35,9 +35,9 @@ const T = {
     resume: "Continue where you left off", resumeSub: (i: number, n: number, a: string) => `Photo ${i} of ${n}${a ? ` · ${a}` : ""}`, resumeGo: "Continue", dismiss: "Dismiss",
     folders: "Folders", allFolders: "All", otherPhotos: "Other photos",
     hi: (n: string) => (n ? `Hi ${n},` : "Hello,"), coverLabel: "Choose your album photos", start: "Start choosing", goOn: "Continue choosing", look: "See your photos",
-    coverPhotos: (n: number) => `${n} photos`, coverPick: (l: string) => `Choose ${l}`, coverSoFar: (n: number, of: number) => `${n} chosen so far · ${of} photos`,
+    coverPhotos: (n: number) => `${n} photos`, coverPick: (l: string) => `Choose ${l}`, coverSoFar: (n: number, of: number) => `${n} chosen so far · ${of} photos`, coverChosen: (n: number) => `${n} chosen`,
     save: "Save this photo",
-    coverSaved: "Your choices save by themselves. Stop any time and come back later — on this phone or another.",
+    coverSaved: "Your choices save by themselves. Come back any time, on any phone.",
     coverLabelDone: "Your album photos",
     coverSent: (n: number, d: string) => `you sent ${n} photo${n === 1 ? "" : "s"} to the studio${d ? ` on ${d}` : ""}. Thank you! Need a change? Open your photos and tap “Ask to change”.`,
     coverTaken: (n: number) => `the studio has started your album with the ${n} photo${n === 1 ? "" : "s"} you chose.`,
@@ -757,51 +757,63 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         const cover = (g.coverId ? g.photos.find(p => p.id === g.coverId) : undefined) ?? (g.cover ? { d: g.cover } : undefined) ?? g.photos.find(p => p.hl) ?? g.photos[0];
         const one = albums.length === 1 ? albums[0] : null;
         const date = g.program?.date ? new Date(g.program.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
-        const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 380); };
+        const pic = g.coverUrl || (cover ? viewOf(cover) : "");
+        const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
         return (
-          <div className={cn("absolute inset-0 z-[70] bg-[#0E0C14] text-white overflow-hidden transition-opacity duration-300", intro === "leaving" && "opacity-0 pointer-events-none")}>
-            {(g.coverUrl || cover) && (
-              <div className="absolute inset-0" style={coverZoom(g.coverFocus)}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={g.coverUrl || viewOf(cover!)} alt="" referrerPolicy="no-referrer" draggable={false} onContextMenu={e => e.preventDefault()} className="sp-cover absolute inset-0 w-full h-full object-cover" style={coverPos(g.coverFocus)} />
-              </div>
+          <div className={cn("sp-welcome absolute inset-0 z-[70] bg-[#0E0C14] text-white overflow-hidden", intro === "leaving" && "sp-welcome-out pointer-events-none")}>
+            {/* The same photo, blurred, behind everything: the page takes the photo's colours */}
+            {pic && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={pic} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false}
+                className="sp-backdrop absolute inset-[-60px] w-[calc(100%+120px)] h-[calc(100%+120px)] object-cover blur-[34px] saturate-[1.15] opacity-70" />
             )}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/85" />
-            <div className="relative h-full max-w-xl mx-auto px-6 flex flex-col pt-[max(20px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
-              <div className="flex items-center gap-2.5 sp-rise">
-                {/* The studio, clearly: its logo and name on a soft glass pill */}
-                <span className="inline-flex items-center gap-2.5 h-12 pl-1 pr-4 rounded-full bg-black/25 backdrop-blur-xl ring-1 ring-white/15 shadow-[0_8px_24px_-12px_rgba(0,0,0,.5)] min-w-0">
-                  <StudioMark name={g.studio} logo={g.studioLogo} size={40} />
-                  <span className="text-[15px] font-semibold tracking-[-0.01em] truncate">{g.studio}</span>
+            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,8,12,.38),rgba(10,8,12,.62)_45%,rgba(10,8,12,.9)_78%)]" />
+            <div className="relative h-full max-w-xl mx-auto px-5 sm:px-6 flex flex-col pt-[max(18px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]">
+              {onClose && <button type="button" onClick={close} aria-label={t.close} className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] z-10 w-10 h-10 rounded-full bg-white/15 backdrop-blur-xl ring-1 ring-white/15 flex items-center justify-center transition-colors hover:bg-white/25"><X className="w-5 h-5" /></button>}
+              {/* The studio, big and clear */}
+              <div className="flex flex-col items-center text-center flex-shrink-0">
+                <span className="sp-logo-in rounded-full shadow-[0_0_0_5px_rgba(255,255,255,.16),0_16px_34px_-12px_rgba(0,0,0,.65)]">
+                  <StudioMark name={g.studio} logo={g.studioLogo} size={72} />
                 </span>
-                {onClose && <button type="button" onClick={close} aria-label={t.close} className="ml-auto w-10 h-10 rounded-full bg-white/15 backdrop-blur flex items-center justify-center"><X className="w-5 h-5" /></button>}
+                <span className="sp-rise mt-3 text-[21px] leading-tight font-extrabold tracking-[-0.02em] max-w-full truncate" style={{ animationDelay: "120ms" }}>{g.studio}</span>
+                {g.studioCity && <span className="sp-rise mt-0.5 text-[12.5px] font-medium text-white/70" style={{ animationDelay: "170ms" }}>{g.studioCity}</span>}
               </div>
-              <div className="mt-auto">
-                <p className="sp-rise text-[11.5px] font-bold uppercase tracking-[0.22em] text-white/75" style={{ animationDelay: "80ms" }}>{locked ? t.coverLabelDone : t.coverLabel}</p>
-                <h1 className="sp-rise mt-2 text-[34px] sm:text-[44px] leading-[1.05] font-extrabold tracking-[-0.02em]" style={{ animationDelay: "140ms" }}>{g.program?.name || g.title}</h1>
-                {date && <p className="sp-rise mt-2 text-[14px] text-white/75" style={{ animationDelay: "180ms" }}>{date}</p>}
-                <div className="sp-rise mt-5 flex flex-wrap gap-2" style={{ animationDelay: "240ms" }}>
-                  <span className="h-8 px-3 rounded-full bg-white/15 backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5"><Images className="w-3.5 h-3.5" />{t.coverPhotos(g.photos.length)}</span>
-                  {one?.limit && <span className="h-8 px-3 rounded-full bg-white/15 backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5"><Check className="w-3.5 h-3.5" strokeWidth={3} />{t.coverPick(one.limit)}</span>}
-                  {left && <span className={cn("h-8 px-3 rounded-full backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5", left.soon ? "bg-[#C2304F]/85" : "bg-white/15")}><CalendarClock className="w-3.5 h-3.5" />{left.text}</span>}
+              {/* The cover photo, whole and sharp in its own frame: the logo never sits on a face */}
+              {pic && (
+                <div className="sp-frame-in relative mt-4 flex-1 min-h-[150px] max-h-[48vh] rounded-[24px] overflow-hidden ring-1 ring-white/15 shadow-[0_26px_54px_-22px_rgba(0,0,0,.85)]" style={{ animationDelay: "160ms" }}>
+                  <div className="absolute inset-0" style={coverZoom(g.coverFocus)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={pic} alt="" referrerPolicy="no-referrer" draggable={false} onContextMenu={e => e.preventDefault()} className="sp-cover sp-breathe absolute inset-0 w-full h-full object-cover" style={coverPos(g.coverFocus)} />
+                  </div>
                 </div>
-                <p className="sp-rise mt-5 text-[15px] leading-relaxed text-white/90" style={{ animationDelay: "300ms" }}>
+              )}
+              <div className={cn("flex-shrink-0", pic ? "mt-5" : "mt-auto")}>
+                <p className="sp-rise text-[13px] font-semibold text-white/75" style={{ animationDelay: "260ms" }}>{locked ? t.coverLabelDone : t.coverLabel}</p>
+                <h1 className="sp-rise mt-1 text-[30px] sm:text-[38px] leading-[1.06] font-extrabold tracking-[-0.025em] line-clamp-2" style={{ animationDelay: "300ms" }}>{g.program?.name || g.title}</h1>
+                {date && <p className="sp-rise mt-1.5 text-[13.5px] text-white/72" style={{ animationDelay: "340ms" }}>{date}</p>}
+                <div className="sp-rise mt-3 flex flex-wrap gap-1.5" style={{ animationDelay: "380ms" }}>
+                  <span className="h-[30px] px-3 rounded-full bg-white/[.14] ring-1 ring-white/20 backdrop-blur text-[12.5px] font-semibold inline-flex items-center gap-1.5"><Images className="w-3.5 h-3.5" />{t.coverPhotos(g.photos.length)}</span>
+                  {one?.limit && <span className="h-[30px] px-3 rounded-full bg-white/[.14] ring-1 ring-white/20 backdrop-blur text-[12.5px] font-semibold inline-flex items-center gap-1.5"><Check className="w-3.5 h-3.5" strokeWidth={3} />{t.coverPick(one.limit)}</span>}
+                  {left && <span className={cn("h-[30px] px-3 rounded-full backdrop-blur ring-1 text-[12.5px] font-semibold inline-flex items-center gap-1.5", left.soon ? "bg-[#C2304F]/85 ring-[#C2304F]" : "bg-white/[.14] ring-white/20")}><CalendarClock className="w-3.5 h-3.5" />{left.text}</span>}
+                </div>
+                <p className="sp-rise mt-3 text-[14px] leading-[1.5] text-white/88 line-clamp-3" style={{ animationDelay: "420ms" }}>
                   <span className="font-bold">{t.hi(g.clientName ?? "")}</span> {!locked ? g.welcome || t.coverDefault
                     : g.status === "taken" ? t.coverTaken(totalPicked)
                     : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? new Date(g.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "")
                     : t.coverOver}
                 </p>
                 {totalPicked > 0 && (
-                  <div className="sp-rise mt-4" style={{ animationDelay: "340ms" }}>
-                    <p className="text-[13px] font-semibold text-[#9AE6BD] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />{locked && g.status !== "open" ? t.coverSentShort(totalPicked) : t.coverSoFar(totalPicked, g.photos.length)}</p>
-                    <div className="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden"><div className="h-full rounded-full bg-[#4ADE80]" style={{ width: `${Math.min(100, one?.maxPicks ? (totalPicked / one.maxPicks) * 100 : (totalPicked / Math.max(1, g.photos.length)) * 100)}%` }} /></div>
+                  <div className="sp-rise mt-3 flex items-center gap-2.5 text-[13px] font-semibold" style={{ animationDelay: "460ms" }}>
+                    <span className="flex-1 h-1.5 rounded-full bg-white/20 overflow-hidden"><span className="sp-fill block h-full rounded-full bg-gradient-to-r from-[#1FAE7E] to-[#7DCEBD]" style={{ width: `${Math.min(100, one?.maxPicks ? (totalPicked / one.maxPicks) * 100 : (totalPicked / Math.max(1, g.photos.length)) * 100)}%`, animationDelay: "700ms" }} /></span>
+                    <span className="flex-shrink-0">{locked && g.status !== "open" ? t.coverSentShort(totalPicked) : t.coverChosen(totalPicked)}</span>
                   </div>
                 )}
                 <button type="button" onClick={go}
-                  className="sp-rise mt-6 w-full h-14 rounded-full bg-white text-[#17151F] text-[16px] font-bold inline-flex items-center justify-center gap-2 shadow-[0_18px_40px_-12px_rgba(0,0,0,.6)] active:scale-[.98] transition-transform" style={{ animationDelay: "400ms" }}>
-                  {locked ? t.look : totalPicked ? t.goOn : t.start}<ArrowRight className="w-5 h-5" />
+                  className="sp-rise mt-4 w-full h-[54px] rounded-full bg-white text-[#0F2E2A] text-[16px] font-bold inline-flex items-center justify-center gap-2 shadow-[0_18px_40px_-14px_rgba(0,0,0,.7)] active:scale-[.97] transition-transform duration-150 group" style={{ animationDelay: "500ms" }}>
+                  {locked ? t.look : totalPicked ? t.goOn : t.start}<ArrowRight className="w-5 h-5 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </button>
-                {!locked && <p className="sp-rise mt-3 text-center text-[12.5px] leading-snug text-white/70" style={{ animationDelay: "460ms" }}>{t.coverSaved}</p>}
+                {!locked && <p className="sp-rise mt-2.5 text-center text-[12px] leading-snug text-white/65" style={{ animationDelay: "560ms" }}>{t.coverSaved}</p>}
+                {!g.noBrand && <p className="sp-rise mt-1.5 text-center text-[12px] text-white/50" style={{ animationDelay: "600ms" }}>Sent with <b className="font-bold text-white/70">StuPanel</b></p>}
               </div>
             </div>
           </div>

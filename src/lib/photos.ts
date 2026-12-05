@@ -74,6 +74,8 @@ export type ClientGallery = {
   studio: string; canChange: boolean; lockedWhy: string;
   /** For the welcome screen */
   studioLogo?: string | null; clientName?: string;
+  /** The studio's city, under its name; noBrand: its plan takes the "Sent with StuPanel" line off */
+  studioCity?: string | null; noBrand?: boolean;
   /** Drive file of the cover photo the studio chose (null = the first highlight, else the first photo) */
   cover?: string | null;
   /** A cover the studio uploaded (its own picture), and how the cover sits in its frame */

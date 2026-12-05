@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { applyDuplicateChoice, checkDuplicates, uploadToDrive } from "@/lib/drive-uploader";
 import { uploadStore, type UploadEntry } from "@/lib/upload-store";
+import { sendWhenUploaded, uploadKey } from "@/lib/send-when-uploaded";
 import { fmtSize } from "@/app/(app)/programs/_components/raw-drive-section";
 import { PHOTO_KINDS, VIDEO_KINDS, WORK_LABEL, makeKey, nameFromFile, slotOf, titleOf, typeOf } from "@/lib/work-items";
 
@@ -38,6 +39,10 @@ const chip = (on: boolean) => cn(
 );
 const area = "w-full px-3 py-2.5 rounded-xl bg-[#F5F3FA] text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40";
 const isLink = (v: string) => /^https?:\/\/\S+\.\S+$/i.test(v.trim());
+
+const VIDEO_EXT = /\.(mp4|m4v|mov|avi|mkv|mxf|mts|m2ts|wmv|flv|webm|3gp|mpg|mpeg|r3d|braw|insv)$/i;
+/** What a photo editor may pick: photos, RAW, PSD, TIFF */
+const PHOTO_ACCEPT = "image/*,.arw,.cr2,.cr3,.nef,.dng,.raf,.orf,.rw2,.pef,.srw,.psd,.psb,.tif,.tiff,.heic,.heif";
 
 export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan = [], sent = [], days = [], onClose, onDone }: {
   assignmentId: string; role: string; title: string;
@@ -155,7 +160,15 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
 
   /** Several files at once: each goes to its own row — a listed day whose name is in the file name, else a new row. */
   async function addMany(list: FileList | null, fromFolder: boolean) {
-    const chosen = Array.from(list ?? []);
+    let chosen = Array.from(list ?? []);
+    // Photo editing work takes photos only (a folder often has a stray clip in it)
+    if (isPhoto) {
+      const vids = chosen.filter(f => f.type.startsWith("video/") || VIDEO_EXT.test(f.name));
+      if (vids.length) {
+        chosen = chosen.filter(f => !vids.includes(f));
+        notify(`${vids.length} video${vids.length > 1 ? "s" : ""} left out — photo editing work takes photos only`, { error: !chosen.length });
+      }
+    }
     if (pick.current) pick.current.value = "";
     if (pickFolder.current) pickFolder.current.value = "";
     if (!chosen.length || busy) return;
@@ -207,8 +220,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
   const ready = rows.filter(r => (pendingOf(r.key)?.totals.count ?? 0) > 0 || (linkOpen[r.key] && isLink(links[r.key] ?? "")));
   // Ready rows in other kinds too (the editor may switch kinds before sending).
   const allKeys = Object.keys(files).filter(k => (pendingOf(k)?.totals.count ?? 0) > 0);
-  const readyKeys = [...new Set([...ready.map(r => r.key), ...allKeys, ...Object.keys(links).filter(k => linkOpen[k] && isLink(links[k]))])];
-  const canSend = readyKeys.length > 0 && running.length === 0 && !sending;
+  // Rows whose files are still uploading count too: they are sent as soon as the upload finishes.
+  const uploadingKeys = running.map(uploadKey).filter((k): k is string => !!k);
+  const readyKeys = [...new Set([...ready.map(r => r.key), ...allKeys, ...uploadingKeys, ...Object.keys(links).filter(k => linkOpen[k] && isLink(links[k]))])];
+  const canSend = readyKeys.length > 0 && !sending;
 
   async function send() {
     if (!canSend) return;
@@ -227,6 +242,13 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
           link: linkOpen[k] && isLink(links[k] ?? "") ? links[k].trim() : undefined,
         };
       });
+      // Still uploading (a full video can take half an hour): send it by itself when the upload is done
+      if (running.length) {
+        sendWhenUploaded({ base, uploadId, items, notes: common.trim() || undefined, onSent: onDone });
+        notify("Uploading in the background — it goes to the studio as soon as the upload finishes. Keep this tab open.");
+        onClose();
+        return;
+      }
       const r = await apiFetch(`${base}/submit-items`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items, notes: common.trim() || undefined }),
@@ -387,7 +409,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
               {connected !== false && !isPhoto && days.length > 0 && rows.length === 0 && (
                 <p className="text-[12px] text-[#6B6680]">Tip: a file named after a day (Holud, Wedding…) is put on that day by itself. You can rename each one.</p>
               )}
-              <input ref={pick} type="file" multiple hidden onChange={e => addMany(e.target.files, false)} />
+              <input ref={pick} type="file" multiple hidden accept={isPhoto ? PHOTO_ACCEPT : undefined} onChange={e => addMany(e.target.files, false)} />
               <input ref={pickFolder} type="file" multiple hidden onChange={e => addMany(e.target.files, true)}
                 {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} />
             </section>
@@ -405,9 +427,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
               <button type="button" onClick={send} disabled={!canSend}
                 className="flex-1 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {running.length > 0 ? "Wait for uploads…" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
+                {running.length > 0 ? "Send when uploaded" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
               </button>
             </div>
+            {running.length > 0 && <p className="text-[12px] leading-snug text-[#6B6680] text-center">No need to wait here — you can close this and keep working. It is sent to the studio as soon as the upload finishes. Keep this browser tab open.</p>}
           </div>
         </div>
       </div>

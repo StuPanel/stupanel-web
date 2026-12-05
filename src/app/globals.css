@@ -568,7 +568,19 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 .sp-rise { animation: sp-rise .7s var(--sp-ease) both; }
 @keyframes sp-cover { from { transform: scale(1.08) } to { transform: scale(1) } }
 .sp-cover { animation: sp-cover 1.6s cubic-bezier(.2, .7, .2, 1) both; }
-@media (prefers-reduced-motion: reduce) { .sp-count, .sp-rise, .sp-cover { animation: none; } }
+/* The welcome screen: the blurred photo fades in, the logo settles, the framed photo rises and breathes slowly; going on, it all lifts away. */
+@keyframes sp-backdrop { from { opacity: 0; transform: scale(1.12) } to { opacity: .7; transform: none } }
+.sp-backdrop { animation: sp-backdrop 1.4s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes sp-logo-in { from { opacity: 0; transform: translateY(8px) scale(.82) } 60% { opacity: 1 } to { opacity: 1; transform: none } }
+.sp-logo-in { display: inline-flex; animation: sp-logo-in .8s cubic-bezier(.34, 1.4, .5, 1) both; }
+@keyframes sp-frame-in { from { opacity: 0; transform: translateY(22px) scale(.95); filter: blur(6px) } to { opacity: 1; transform: none; filter: none } }
+.sp-frame-in { animation: sp-frame-in 1s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes sp-breathe { from { scale: 1 } to { scale: 1.06 } }
+.sp-breathe { animation: sp-cover 1.6s cubic-bezier(.2, .7, .2, 1) both, sp-breathe 14s ease-in-out 1.6s infinite alternate; }
+@keyframes sp-fill { from { transform: scaleX(0) } to { transform: none } }
+.sp-fill { transform-origin: left; animation: sp-fill 1s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-welcome-out { transition: opacity .42s ease, transform .42s cubic-bezier(.4, 0, .2, 1); opacity: 0; transform: scale(1.04); }
+@media (prefers-reduced-motion: reduce) { .sp-count, .sp-rise, .sp-cover, .sp-backdrop, .sp-logo-in, .sp-frame-in, .sp-breathe, .sp-fill { animation: none; } .sp-welcome-out { transform: none; } }
 
 /* Month calendar: the new month slides in from the side it was swiped to. */
 @keyframes cal-in-right { from { transform: translateX(28%); opacity: .3; } to { transform: none; opacity: 1; } }

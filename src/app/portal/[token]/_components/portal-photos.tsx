@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { portalPhotoApi, type SelectApi } from "@/lib/select-api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { useSeen } from "./use-seen";
+import { useBackClose } from "@/lib/back-stack";
 import { API_URL as API } from "@/lib/api";
 import { albumProgress, drivePhoto, findPhotos, foldersOf, photoNumbers, isPicked, protectedPhoto, saveOf, thumbOf, timeLeft, viewOf, withProtected, zoomOf, type ClientGallery, type ClientGalleryCard, type GPhoto, type Mark } from "@/lib/photos";
 
@@ -147,12 +148,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [hintSeen, setHintSeen] = useState(false);
   /** The welcome screen: shown when the page opens, gone after "Start". */
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
-  // Back from the photos (to the page's own first step) shows the welcome screen again
-  useEffect(() => {
-    const onPop = () => { const st = history.state as Record<string, unknown> | null; if (!st?.spGrid && !st?.spViewer && !st?.spCompare) setIntro("show"); };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  // The phone's Back from the photos comes back to the welcome screen instead of leaving the page
+  useBackClose(intro === "gone", () => setIntro("show"));
   /** The album is full: "blocked" = they tried one more, "done" = they just chose the last one that fits. */
   const [full, setFull] = useState<{ album: string; max: number; why: "blocked" | "done" } | null>(null);
   const toldFull = useRef(new Set<string>());
@@ -163,7 +160,6 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [cmpPick, setCmpPick] = useState(false);
   const [cmpSel, setCmpSel] = useState<string[]>([]);
   const [cmpOpen, setCmpOpen] = useState(false);
-  const cmpPushed = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -352,19 +348,14 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   function openCmp() {
     if (cmpSel.length < 2) return;
     setCmpOpen(true);
-    try { history.pushState({ spCompare: 1 }, ""); cmpPushed.current = true; } catch { /* no history */ }
   }
-  function closeCmp() {
-    setCmpOpen(false);
-    if (cmpPushed.current) { cmpPushed.current = false; try { history.back(); } catch { /* ignore */ } }
-  }
+  function closeCmp() { setCmpOpen(false); }
+  useBackClose(cmpOpen, () => setCmpOpen(false));
   useEffect(() => {
     if (!cmpOpen) return;
-    const onPop = () => { cmpPushed.current = false; setCmpOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !full) closeCmp(); };
-    window.addEventListener("popstate", onPop);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !full) setCmpOpen(false); };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("keydown", onKey); };
+    return () => window.removeEventListener("keydown", onKey);
   }, [cmpOpen, full]);
   const cmpPhotos = useMemo(() => cmpSel.map(id => g?.photos.find(p => p.id === id)).filter((p): p is GPhoto => !!p), [cmpSel, g?.photos]);
 
@@ -777,8 +768,6 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         // A small copy first (fast), the big one fades in over it once it has loaded
         const picSmall = g.coverUrl || (cover ? thumbOf(cover) : "");
         const go = () => {
-          // One step in the history, so the phone's Back from the photos comes back here instead of leaving the page
-          try { if (!history.state?.spGrid) history.pushState({ spGrid: 1 }, ""); } catch { /* no history */ }
           setIntro("leaving"); setTimeout(() => setIntro("gone"), 420);
         };
         const max = one?.maxPicks ?? null;

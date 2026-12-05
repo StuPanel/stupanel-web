@@ -28,7 +28,7 @@ const T = {
     locked: "Your songs are with the studio", lockedSub: "Need a change? Ask the studio to open it again.", ask: "Ask to change", why: "What do you want to change? (optional)", askSend: "Send request", asked: "Request sent — the studio will open it for you.",
     pickFor: (p: string) => `Pick for ${p}`, picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
     play: "Play", pause: "Pause", prev: "Previous song", nextSong: "Next song", back10: "Back 10 seconds", fwd10: "Forward 10 seconds", seek: "Song position",
-    failed: "The player didn't load. Use the YouTube button on a song instead.", tapHint: "Tap a song to listen", playingNow: "Playing now", forYou: "Picked for you",
+    failed: "It may not be allowed to play outside YouTube. Open it there to listen.", cantPlay: "Can't play here", tapHint: "Tap a song to listen", playingNow: "Playing now", forYou: "Picked for you",
     first: "1st choice", order: (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} choice`, up: "Move up", down: "Move down", remove: "Remove", close: "Close", youtube: "Open on YouTube", songs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
 } as const;
 
@@ -113,6 +113,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   const part = parts[Math.min(step, parts.length - 1)];
   const list = picks[part.key] ?? [];
   const review = step >= parts.length;
+  // The review list needs the room: the player closes there.
+  useEffect(() => { if (review) player.stop(); }, [review]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = useMemo(() => parts.reduce((n, p) => n + (picks[p.key]?.length ?? 0), 0), [parts, picks]);
   const emptyParts = parts.filter(p => !(picks[p.key]?.length));
 
@@ -293,7 +295,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                       <ol className="mt-1.5 space-y-1.5">
                         {(picks[p.key] ?? []).map((s, j) => (
                           <li key={s.youtubeId} className="text-[13px] text-[#17151F] flex gap-2"><span className="font-bold tabular-nums" style={{ color: brand }}>{j + 1}.</span>
-                            <span className="min-w-0"><span className="block line-clamp-2">{s.title}</span>{s.note && <span className="block text-[#6B6680]">“{s.note}”</span>}</span></li>
+                            <span className="min-w-0"><span className="line-clamp-2">{s.title}</span>{s.note && <span className="block text-[#6B6680]">“{s.note}”</span>}</span></li>
                         ))}
                       </ol>
                     )}
@@ -394,7 +396,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                                   </span>
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                  <span className="block text-[13.5px] font-semibold leading-snug line-clamp-2" style={{ color: on ? brand : "#17151F" }}>{s.title}</span>
+                                  <span className="text-[13.5px] font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]" style={{ color: on ? brand : "#17151F" }}>{s.title}</span>
                                   <span className="block text-xs text-[#6B6680] truncate">
                                     {at >= 0 ? <span className="font-semibold text-[#1F8A5B]">✓ {t.yourPick(at + 1)} · </span> : null}
                                     {on ? <span className="font-semibold" style={{ color: brand }}>{player.state === "loading" ? "…" : `${t.playingNow} · ${clock(player.time)}`}</span>
@@ -421,7 +423,7 @@ function MusicSheet({ api, music, brand, onClose }: {
         <PlayerDock p={player} brand={brand} partName={part.label} canPick={!locked && !review}
           picked={!!player.song && list.some(x => x.youtubeId === player.song!.youtubeId)}
           onPick={() => { if (player.song) addSong(player.song, "studio"); }}
-          labels={{ pick: t.pickFor, picked: t.picked, close: t.close, play: t.play, pause: t.pause, prev: t.prev, next: t.nextSong, back10: t.back10, fwd10: t.fwd10, seek: t.seek, failed: t.failed }} />
+          labels={{ pick: t.pickFor, picked: t.picked, close: t.close, play: t.play, pause: t.pause, prev: t.prev, next: t.nextSong, back10: t.back10, fwd10: t.fwd10, seek: t.seek, failed: t.failed, cantPlay: t.cantPlay, youtube: t.youtube }} />
 
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 bg-white/85 backdrop-blur border-t border-[#F1EFF6] flex items-center gap-2">

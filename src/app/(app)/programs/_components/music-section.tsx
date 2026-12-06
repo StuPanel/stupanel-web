@@ -567,7 +567,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
       )}
 
       {sharing && client && (
-        <SelectLinkModal title="Share music choosing" what="this program's music" client={client} link={shareLink}
+        <SelectLinkModal title="Share music choosing" what={booking.bookingNumber ? "this program's music" : "this music"} client={client} link={shareLink}
           onSet={setLinkOn}
           message={url => `Hi ${client.firstName}, please choose the songs for ${program} here — no code needed:\n${url}`}
           onPortal={member ? undefined : () => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />

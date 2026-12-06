@@ -15,6 +15,8 @@ import type { ClientOnlyMusicRow } from "@/components/music/client-only-music";
 export default function ClientOnlyMusicPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [row, setRow] = useState<ClientOnlyMusicRow | null | undefined>(undefined);
+  // The client (name, phone) for "Share with client" — the link and WhatsApp message need them.
+  const [client, setClient] = useState<{ id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null } | null>(null);
   const router = useRouter();
   async function remove() {
     if (!(await askConfirm({ title: "Delete this music selection?", message: "The client won't see it in their portal any more, and its direct link stops working.", confirmLabel: "Delete", danger: true }))) return;
@@ -25,6 +27,12 @@ export default function ClientOnlyMusicPage({ params }: { params: Promise<{ id: 
   useEffect(() => {
     apiFetch(`${API}/music/client-only`).then(r => (r.ok ? r.json() : [])).then((l: ClientOnlyMusicRow[]) => setRow(l.find(x => x.id === id) ?? null)).catch(() => setRow(null));
   }, [id]);
+  useEffect(() => {
+    if (!row?.client?.id) return;
+    apiFetch(`${API}/clients/${row.client.id}`).then(r => (r.ok ? r.json() : null))
+      .then(c => { if (c?.id) setClient({ id: c.id, firstName: c.firstName, lastName: c.lastName ?? null, phone: c.phone ?? null, email: c.email ?? null }); })
+      .catch(() => {});
+  }, [row?.client?.id]);
 
   if (row === undefined) return <div className="sp-skel h-40 rounded-[22px]" />;
   if (row === null) return (
@@ -34,7 +42,7 @@ export default function ClientOnlyMusicPage({ params }: { params: Promise<{ id: 
     </div>
   );
   // The music section works on a program; a client-only selection stands in for one (its id is the key).
-  const stand = { id, eventName: row.title, bookingNumber: "" } as unknown as Booking;
+  const stand = { id, eventName: row.title, bookingNumber: "", ...(client ? { client } : {}) } as unknown as Booking;
   return (
     <div>
       <Link href="/music" className="mb-3 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#4A4658] hover:bg-[#F5F3FA]"><ArrowLeft className="w-4 h-4" />Music</Link>

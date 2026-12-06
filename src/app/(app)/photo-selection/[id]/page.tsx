@@ -233,7 +233,7 @@ export default function GalleryPage() {
   }
   async function remove() {
     setMenu(null);
-    if (!g || !(await askConfirm({ title: "Delete this photo selection?", message: `The ${g.counts.total} photos leave this selection and the client's choices are deleted. Your photos on Google Drive are not touched.`, confirmLabel: "Delete", danger: true }))) return;
+    if (!g || !(await askConfirm({ title: "Delete this photo selection?", message: g.counts.total ? `The ${g.counts.total} photo${g.counts.total === 1 ? "" : "s"} leave this selection and the client's choices are deleted. Your photos on Google Drive are not touched.` : "This selection has no photos yet. It will be removed from your list.", confirmLabel: "Delete", danger: true }))) return;
     const r = await apiFetch(`${API}/photo-selection/${id}`, { method: "DELETE" }).catch(() => null);
     if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
     notify("Deleted"); router.push("/photo-selection");

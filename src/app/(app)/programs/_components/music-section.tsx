@@ -18,7 +18,7 @@ import { PortalAccessModal } from "@/components/portal-access-modal";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { inputCls } from "@/components/ui/form-kit";
 import { PartGroups, PartTags, folderFor } from "./music-parts";
-import { musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
+import { limitOf, musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
 
 type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
@@ -340,7 +340,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
             className="h-10 px-4 rounded-[12px] bg-white text-[#5B3FD0] text-[13px] font-semibold disabled:opacity-50 flex-shrink-0">Add</button>
         </div>
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-[13px] font-semibold text-[#4A4658]">Songs the client can choose for each part</p>
+          <p className="text-[13px] font-semibold text-[#4A4658]">Songs the client can choose for each video <span className="font-normal text-[#8A8599]">— change one video on its card</span></p>
           <div className="flex items-center gap-1 bg-white rounded-full p-0.5 flex-wrap" role="group" aria-label="Songs per part">
             {[1, 2, 3, 5, 10].map(n => (
               <button key={n} type="button" aria-pressed={perPart === n} onClick={() => setPerPart(n)}
@@ -384,7 +384,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
             {wantsChange ? <span className="font-semibold text-[#C2304F]">Client wants to change the songs{s.reopenReason ? ` — “${s.reopenReason}”` : ""}</span>
               : sent ? <span className="font-semibold text-[#1F8A5B] inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />Client sent {s.counts.total} song{s.counts.total === 1 ? "" : "s"}{s.submittedAt ? ` · ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(s.submittedAt))}` : ""}</span>
               : s.counts.total ? <span className="text-[#6B6680]">Client is choosing — {s.counts.filled} of {s.counts.parts} parts so far</span>
-              : <span className="text-[#6B6680]">Waiting for the client · {s.perPart ? `up to ${s.perPart} per part` : "any number per part"}</span>}
+              : <span className="text-[#6B6680]">Waiting for the client · {s.parts.some(p => !p.off && p.max !== undefined) ? "songs per video set below" : s.perPart ? `up to ${s.perPart} per video` : "any number per video"}</span>}
           </p>
           {!open && (
             <span className="mt-2 flex flex-wrap gap-1.5">
@@ -392,7 +392,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                 const n = (s.picks[p.key] ?? []).length;
                 return (
                   <span key={p.key} className={cn("h-6 px-2 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1", n ? "bg-[#E3F4EE] text-[#0A5C47]" : "bg-white text-[#6B6680]")}>
-                    {n > 0 && <Check className="w-3 h-3" strokeWidth={3} />}{p.label}<span className="opacity-60 tabular-nums">{s.perPart ? `${n}/${s.perPart}` : n}</span>
+                    {n > 0 && <Check className="w-3 h-3" strokeWidth={3} />}{p.label}<span className="opacity-60 tabular-nums">{limitOf(p, s.perPart) ? `${n}/${limitOf(p, s.perPart)}` : n}</span>
                   </span>
                 );
               })}
@@ -424,7 +424,18 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
               <p className="text-[13.5px] font-bold text-[#17151F] flex items-center justify-between gap-2"><span className="min-w-0 truncate">{p.label}
                 {p.by && <span className="ml-1.5 text-[11.5px] font-semibold text-[#6B6680]">added by {p.by}</span>}</span>
                 <span className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums" title="Songs the client chose">{s.perPart ? `${list.length}/${s.perPart}` : list.length} chosen</span>
+                  {/* How many songs the client may choose for this video — shown plainly, changed right here */}
+                  <label className="h-8 pl-2.5 pr-1 rounded-full bg-[#F5F3FA] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1" title="How many songs the client can choose for this video">
+                    <span className="tabular-nums">{list.length} of</span>
+                    <select value={p.max === undefined ? "d" : String(p.max)} disabled={!!busy}
+                      onChange={e => void savePart(p.key, { max: e.target.value === "d" ? undefined : Number(e.target.value) }, "Saved")}
+                      aria-label={`Songs the client can choose for ${p.label}`}
+                      className="h-7 rounded-full bg-white px-1.5 text-[12px] font-bold text-[#17151F] outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]">
+                      <option value="d">{s.perPart ? `${s.perPart} (same as all)` : "any (same as all)"}</option>
+                      {[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].filter(n => p.max === n || n !== s.perPart).map(n => <option key={n} value={n}>{n}</option>)}
+                      <option value="0">no limit</option>
+                    </select>
+                  </label>
                   <button type="button" disabled={!!busy} onClick={() => hidePart(p)} aria-label={`${p.vkey ? "Hide" : "Remove"} ${p.label}`} title={p.vkey ? "Hide from the client" : "Remove this part"}
                     className="w-8 h-8 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
                 </span></p>

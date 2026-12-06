@@ -12,7 +12,7 @@ import { StudioLogo } from "@/components/studio-logo";
 import { useBrandColor } from "@/lib/use-studio-look";
 import { fmtDate } from "@/lib/format";
 import { linkMusicApi } from "@/lib/select-api";
-import type { ClientMusic } from "@/lib/music";
+import { limitOf, type ClientMusic } from "@/lib/music";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { PortalLink, type LinkBrand } from "@/components/public/portal-link";
@@ -37,7 +37,9 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   if (failed) return <LinkFailed kind="music" token={token}><PublicMessage icon={Link2Off} tone="red" title="This link is not working" text="Please ask the studio for a new one." /></LinkFailed>;
   if (!data) return <PublicLoading />;
   const { music, brand } = data;
-  const steps = ["Listen to the songs", "Pick up to " + (music.perPart || "a few") + " for each video", "Send them to the studio"];
+  // One number for every video: say it; different numbers: each video shows its own
+  const caps = [...new Set(music.parts.filter(p => !p.off).map(p => limitOf(p, music.perPart)))];
+  const steps = ["Listen to the songs", caps.length === 1 && caps[0] ? `Pick up to ${caps[0]} for each video` : "Pick songs for each video (each shows how many)", "Send them to the studio"];
   return (
     <PublicShell bare studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand, backdrop: brand.backdrop }} width="max-w-[560px]">
       {/* The studio first: its logo in the middle and its name under it. */}

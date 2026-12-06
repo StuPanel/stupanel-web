@@ -7,7 +7,7 @@
  * "Remove" takes it off the list at once (with Undo) and goes to the next one.
  */
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, ExternalLink, Loader2, SkipBack, SkipForward, Trash2, Undo2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, ExternalLink, Loader2, Pause, Play, SkipBack, SkipForward, Trash2, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type ReviewSong = { youtubeId: string; title: string; channel?: string | null; url: string; tags: string[] };
@@ -20,6 +20,8 @@ export function loadChecked(): Set<string> {
 export function saveChecked(s: Set<string>) {
   try { localStorage.setItem(KEY, JSON.stringify([...s])); } catch { /* private window: forget it */ }
 }
+
+const clock = (n: number) => { const s = Math.max(0, Math.floor(n)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side }: {
   songs: ReviewSong[]; current: string; onPick: (id: string) => void; onClose: () => void;
@@ -37,6 +39,15 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
   const prev = songs[i - 1]?.youtubeId;
   const next = songs[i + 1]?.youtubeId;
 
+  // Where the song is (YouTube reports it a few times a second): the line to move through it with the video hidden.
+  const [pos, setPos] = useState<{ id: string; t: number; d: number; on: boolean } | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const songId = song?.youtubeId ?? "";
+  const here = pos && pos.id === songId ? pos : null;
+  const cmd = (func: string, args: unknown[] = []) => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+  const idRef = useRef(songId);
+  useEffect(() => { idRef.current = songId; });
+
   // YouTube tells the page when a song ends (enablejsapi); then the next one starts.
   const state = useRef({ auto, next, onPick });
   useEffect(() => { state.current = { auto, next, onPick }; });
@@ -45,6 +56,13 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
       if (!/youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return;
       let d: { event?: string; info?: number | { playerState?: number } } | null = null;
       try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
+      if (d?.event === "infoDelivery" && d.info && typeof d.info === "object") {
+        const inf = d.info as { currentTime?: number; duration?: number; playerState?: number };
+        setPos(p => {
+          const base = p && p.id === idRef.current ? p : { id: idRef.current, t: 0, d: 0, on: true };
+          return { ...base, t: inf.currentTime ?? base.t, d: inf.duration || base.d, on: inf.playerState === undefined ? base.on : inf.playerState === 1 || inf.playerState === 3 };
+        });
+      }
       const ended = (d?.event === "onStateChange" && d.info === 0) || (d?.event === "infoDelivery" && typeof d.info === "object" && d.info?.playerState === 0);
       const s = state.current;
       if (ended && s.auto && s.next) s.onPick(s.next);
@@ -103,6 +121,23 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
             </button>
             <button type="button" onClick={onClose} aria-label="Close the player" className="h-10 w-10 lg:h-8 lg:w-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 inline-flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
           </div>
+          {/* Video hidden (just listening): play / pause and the line to move through the song */}
+          {small && (
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={() => cmd(here?.on ? "pauseVideo" : "playVideo")} aria-label={here?.on ? "Pause" : "Play"}
+                className="h-11 w-11 lg:h-8 lg:w-8 rounded-full bg-white text-slate-900 inline-flex items-center justify-center flex-shrink-0">
+                {here?.on ? <Pause className="w-5 h-5 lg:w-4 lg:h-4" fill="currentColor" /> : <Play className="w-5 h-5 lg:w-4 lg:h-4 ml-0.5" fill="currentColor" />}
+              </button>
+              <span className="text-xs text-slate-300 tabular-nums w-10 text-right">{clock(drag ?? here?.t ?? 0)}</span>
+              <input type="range" min={0} max={Math.max(1, Math.round(here?.d ?? 0))} step={1} value={Math.round(drag ?? here?.t ?? 0)} disabled={!here?.d}
+                aria-label="Where in the song"
+                onChange={e => setDrag(Number(e.target.value))}
+                onPointerUp={() => { if (drag != null) { cmd("seekTo", [drag, true]); setPos(p => (p ? { ...p, t: drag } : p)); setDrag(null); } }}
+                onKeyUp={() => { if (drag != null) { cmd("seekTo", [drag, true]); setDrag(null); } }}
+                className="flex-1 min-w-0 h-8 accent-rose-500 cursor-pointer" />
+              <span className="text-xs text-slate-400 tabular-nums w-10">{clock(here?.d ?? 0)}</span>
+            </div>
+          )}
           {/* Phones: four big buttons in one row for the thumb. */}
           <div className="grid grid-cols-[56px_1fr_1fr_56px] gap-2 lg:flex lg:items-center lg:flex-wrap">
             <button type="button" onClick={() => prev && onPick(prev)} disabled={!prev} title="Previous (P)" aria-label="Previous song" className={cn(btn, "h-12 lg:h-9 lg:w-9 px-0 bg-slate-700 hover:bg-slate-600 text-slate-200")}><SkipBack className="w-5 h-5 lg:w-4 lg:h-4" /></button>

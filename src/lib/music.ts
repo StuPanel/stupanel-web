@@ -2,6 +2,7 @@
 /** A part of a program that needs music: a day and/or a kind of video ("Holud · Trailer"). */
 export type MusicPart = { key: string; label: string; kind: "day" | "video" | "custom"; event?: string; video?: string; /** Kind of wedding (sanatani, muslim): songs only for another kind are not suggested */ scope?: string;
   /** Made from the program's video with this key (Editing tab). */ vkey?: string;
+  /** Songs the client may choose for this video (0 = no limit); none = the selection's number. */ max?: number;
   /** Song folders: an event and/or a kind of video, or the studio's own tag id ("cake_cutting"). */ tags?: PartTag[];
   /** Songs picked by hand, shown to the client first. */ groups?: PartGroup[];
   /** An editor's name when an editor added this music-only part. */ by?: string;
@@ -203,3 +204,6 @@ export function musicAsText(program: string, parts: MusicPart[], picks: Record<s
   if (note) lines.push("", `Note: ${note}`);
   return lines.join("\n");
 }
+
+/** How many songs the client may choose for a video: its own number, else the selection's (0 = no limit). */
+export const limitOf = (part: { max?: number } | undefined, perPart: number) => (part?.max === undefined ? perPart : part.max);

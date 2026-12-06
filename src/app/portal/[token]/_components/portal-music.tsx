@@ -16,7 +16,7 @@ import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-play
 const FIRST = 3;
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
-import { EMPTY_CATALOG, searchSongs, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong } from "@/lib/music";
+import { EMPTY_CATALOG, searchSongs, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf } from "@/lib/music";
 
 const T = {
     card: "Choose your music", cardSub: "Tell us the songs you want in your videos", open: "Choose songs", see: "See your songs", change: "Change songs",
@@ -169,7 +169,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   const list = picks[part.key] ?? [];
   const review = step >= parts.length;
   /** This video already has as many songs as the studio allows. */
-  const full = !!music.perPart && (picks[part.key]?.length ?? 0) >= music.perPart;
+  const cap = limitOf(part, music.perPart);
+  const full = !!cap && (picks[part.key]?.length ?? 0) >= cap;
   // A message goes away by itself after a while.
   useEffect(() => { if (!msg) return; const id = setTimeout(() => setMsg(""), 6000); return () => clearTimeout(id); }, [msg]);
   const goTo = (i: number) => {
@@ -225,7 +226,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   }
   function addSong(s: MusicSong, from: "studio" | "client") {
     if (list.some(x => x.youtubeId === s.youtubeId)) { setMsg(t.dup); return false; }
-    if (music.perPart && list.length >= music.perPart) { setMsg(t.full(music.perPart)); return false; }
+    if (cap && list.length >= cap) { setMsg(t.full(cap)); return false; }
     change([...list, { youtubeId: s.youtubeId, title: s.title, channel: s.channel, thumb: s.thumb, url: s.url, from }]);
     return true;
   }
@@ -236,7 +237,7 @@ function MusicSheet({ api, music, brand, onClose }: {
 
   async function addOwn() {
     const url = link.trim(); if (!url) return;
-    if (music.perPart && list.length >= music.perPart) { setMsg(t.full(music.perPart)); return; }
+    if (cap && list.length >= cap) { setMsg(t.full(cap)); return; }
     setAdding(true); setMsg("");
     try {
       const r = await fetch(api.url("/lookup"), {
@@ -422,7 +423,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                 <button key={p.key} ref={el => { tabRefs.current[i] = el; }} role="tab" aria-selected={on} type="button" onClick={() => goTo(i)}
                   className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0", on ? "text-white" : "bg-white text-[#4A4658]")}
                   style={on ? { backgroundColor: brand } : undefined}>
-                  {n > 0 && <Check className="w-3.5 h-3.5" />}{p.label}<span className="opacity-70 tabular-nums">{music.perPart ? `${n}/${music.perPart}` : n}</span>
+                  {n > 0 && <Check className="w-3.5 h-3.5" />}{p.label}<span className="opacity-70 tabular-nums">{limitOf(p, music.perPart) ? `${n}/${limitOf(p, music.perPart)}` : n}</span>
                 </button>
               );
             })}
@@ -471,9 +472,9 @@ function MusicSheet({ api, music, brand, onClose }: {
           ) : (
             <div key={step} className={dir === "l" ? "sp-slide-l" : dir === "r" ? "sp-slide-r" : undefined}>
               <div className="flex items-baseline justify-between mb-1.5 mt-1">
-                <h3 className="text-sm font-bold text-[#17151F]">{t.yours} <span className="text-[#8A8599] tabular-nums">({music.perPart ? `${list.length}/${music.perPart}` : list.length})</span></h3>
+                <h3 className="text-sm font-bold text-[#17151F]">{t.yours} <span className="text-[#8A8599] tabular-nums">({cap ? `${list.length}/${cap}` : list.length})</span></h3>
               </div>
-              {!locked && <p className="text-xs text-[#6B6680] mb-2">{t.upTo(music.perPart)}</p>}
+              {!locked && <p className="text-xs text-[#6B6680] mb-2">{t.upTo(cap)}</p>}
               {list.length === 0 ? <p className="rounded-2xl border border-dashed border-[#E4E0EC] bg-white/60 p-4 text-center text-[13px] text-[#6B6680]">{t.none}</p>
                 : <ol className="space-y-2">{list.map((s, i) => songRow(s, i))}</ol>}
 
@@ -619,7 +620,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                   : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
                       className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[75%]", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
                       style={full ? undefined : { backgroundColor: brand }}>
-                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(music.perPart) : t.pickFor(part.label)}</span>
+                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(cap) : t.pickFor(part.label)}</span>
                     </button>
               ) : (
                 <button type="button" onClick={goNext}

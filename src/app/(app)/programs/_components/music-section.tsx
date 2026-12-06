@@ -125,6 +125,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     const all = typed && !parts.some(p => p.label.toLowerCase() === typed.toLowerCase())
       ? [...parts, { key: `custom-${Date.now()}`, label: typed, kind: "custom" as const }] : parts;
     if (!all.length) { notify("Add at least one part", { error: true }); return; }
+    // A smaller number than the client already chose takes their last songs off — say so first
+    if (sel && !(await okToCut(all.map(p => ({ part: p, cap: limitOf(p, perPart) }))))) return;
     setBusy("setup");
     if (await put({ parts: all, perPart }, sel ? "Saved" : "Music is on — the client can choose in their portal")) { setNewPart(""); setSetup(false); }
     setBusy("");
@@ -192,6 +194,23 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     if (library) return;
     const r = await apiFetch(`${API}/music/songs`).catch(() => null);
     setLibrary(r?.ok ? await r.json() : []);
+  }
+  /** Lowering how many songs a video takes drops the client's last ones: ask first. */
+  async function okToCut(list: { part: MusicPart; cap: number }[]) {
+    if (!sel) return true;
+    const cut = list.map(({ part, cap }) => ({ part, have: (sel.picks[part.key] ?? []).length, cap })).filter(x => x.cap > 0 && x.have > x.cap);
+    if (!cut.length) return true;
+    return askConfirm({
+      title: "The client already chose more songs",
+      message: cut.map(x => `${x.part.label}: ${x.have} chosen → only the first ${x.cap} stay`).join("\n") + "\nThe others are taken off.",
+      confirmLabel: "Keep the first ones", danger: true,
+    });
+  }
+  async function setPartCap(p: MusicPart, v: string) {
+    if (!sel) return;
+    const max = v === "d" ? undefined : Number(v);
+    if (!(await okToCut([{ part: p, cap: limitOf({ max }, sel.perPart) }]))) return;
+    await savePart(p.key, { max }, "Saved");
   }
   /** Change one part and save at once. */
   async function savePart(key: string, patch: Partial<MusicPart>, okText?: string) {
@@ -428,7 +447,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
                   <label className="h-8 pl-2.5 pr-1 rounded-full bg-[#F5F3FA] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1" title="How many songs the client can choose for this video">
                     <span className="tabular-nums">{list.length} of</span>
                     <select value={p.max === undefined ? "d" : String(p.max)} disabled={!!busy}
-                      onChange={e => void savePart(p.key, { max: e.target.value === "d" ? undefined : Number(e.target.value) }, "Saved")}
+                      onChange={e => void setPartCap(p, e.target.value)}
                       aria-label={`Songs the client can choose for ${p.label}`}
                       className="h-7 rounded-full bg-white px-1.5 text-[12px] font-bold text-[#17151F] outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]">
                       <option value="d">{s.perPart ? `${s.perPart} (same as all)` : "any (same as all)"}</option>

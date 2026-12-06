@@ -379,6 +379,9 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the studio as /companies/me sends it
   const [companyData, setCompanyData] = useState<any>(null);
   const [nextNumber, setNextNumber] = useState("");
+  /** The studio's invoice design and the studio as the invoice shows it (same as the client's page) */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [look, setLook] = useState<{ design: any; company: any } | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [phonePreview, setPhonePreview] = useState(false);
   useBackClose(phonePreview, () => setPhonePreview(false));
@@ -437,6 +440,7 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
         setDueDate(localDateStr(dd));
       }
     }).catch(() => {});
+    apiFetch(`${API}/studio-invoices/design`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setLook(d); }).catch(() => {});
     // The number this invoice will get (nothing is used up until it is saved).
     apiFetch(`${API}/numbering`).then(r => (r.ok ? r.json() : null)).then(n => { if (n?.next?.invoice) setNextNumber(n.next.invoice); }).catch(() => {});
   }, []);
@@ -501,10 +505,10 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
     : clientMode === "new" && newClient.firstName.trim() ? `${newClient.firstName} ${newClient.lastName}`.trim() : "Client name";
   const filled = items.filter(i => i.name.trim());
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const design = withDefaults(companyData?.invoiceDesign);
+  const design = withDefaults(look?.design ?? companyData?.invoiceDesign);
   const docData: DocData = {
     kind: "invoice", number: nextNumber || "INV-…", issueDate, dueDate: dueDate || null, currency,
-    studio: companyData ?? { name: "Your studio" },
+    studio: look?.company ?? companyData ?? { name: "Your studio" },
     client: { name: shownName, phone: selectedClient?.phone ?? (newClient.phone || null), email: selectedClient?.email ?? (newClient.email || null) },
     programName: linkedBooking?.eventName ?? null, programRef: linkedBooking?.bookingNumber ?? null,
     items: (filled.length ? filled : [{ name: "Your first item", quantity: 1, unitPrice: 0, total: 0 } as InvoiceItem])

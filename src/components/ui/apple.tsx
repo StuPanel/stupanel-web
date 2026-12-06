@@ -133,12 +133,21 @@ export function DateBox({ date }: { date?: string | Date | null }) {
       <span className="text-[10px] font-semibold text-[#8A8597] leading-tight">No<br />date</span>
     </span>
   );
+  // Faisal 6-DEC-2026: red on every program read as "something is wrong". Now the colour says when:
+  // today = solid teal, coming up = light teal, already done = quiet grey.
+  const day = (d: Date) => d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
+  const diff = day(dt!) - day(new Date());
+  const look = diff === 0
+    ? { box: "bg-[#126B66]", mon: "text-white/85", num: "text-white" }
+    : diff > 0
+      ? { box: "bg-[#E4F3F0]", mon: "text-[#126B66]", num: "text-[#17151F]" }
+      : { box: "bg-[#F1EFF5]", mon: "text-[#8A8597]", num: "text-[#4A4658]" };
   return (
-    <span className="w-12 flex-shrink-0 rounded-[12px] bg-[#FDECEF] text-center py-1.5" aria-hidden="true">
-      <span className="block text-[11px] font-bold text-[#C2304F] leading-none">
+    <span className={cn("w-12 flex-shrink-0 rounded-[12px] text-center py-1.5", look.box)} aria-hidden="true">
+      <span className={cn("block text-[11px] font-bold leading-none", look.mon)}>
         {new Intl.DateTimeFormat("en-GB", { month: "short" }).format(dt!).toUpperCase()}
       </span>
-      <span className="block text-lg font-extrabold text-[#17151F] leading-tight tabular-nums">{dt!.getDate()}</span>
+      <span className={cn("block text-lg font-extrabold leading-tight tabular-nums", look.num)}>{dt!.getDate()}</span>
     </span>
   );
 }

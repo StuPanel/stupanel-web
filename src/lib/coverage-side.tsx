@@ -33,12 +33,12 @@ export function typeHasSides(t?: { id?: string; name?: string; sides?: boolean }
 
 // Colour is not the only sign — the words are always there.
 const TONE: Record<Side, string> = {
-  bride: "bg-[#FCE9F1] text-[#9B2257]",
+  bride: "bg-[#FBF0DF] text-[#8F5410]", // warm gold — red read as a warning (Faisal 6-DEC-2026)
   groom: "bg-[#E6F0FB] text-[#1F5C99]",
   both: "bg-[#EEE8FD] text-[#5B3FD0]",
 };
 const TONE_DARK: Record<Side, string> = {
-  bride: "bg-[#9B2257]/30 text-[#FFC2DA]",
+  bride: "bg-[#B36B12]/30 text-[#FFD9A3]",
   groom: "bg-[#1F5C99]/35 text-[#BBD9FF]",
   both: "bg-[#5B3FD0]/35 text-[#D5C8FF]",
 };

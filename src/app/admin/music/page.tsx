@@ -124,6 +124,16 @@ export default function AdminMusicPage() {
     finally { setTagBusy(false); }
   }
   const playingRow = tab === "picks" && playing ? picks.find(r => r.youtubeId === playing) : undefined;
+  /** A new event (or a part under one) added while listening: for every studio, then on this song. */
+  async function addEventTag(name: string, parent: string | null): Promise<string | null> {
+    const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: "event", name, also: [], countries: [], hidden: false, parent }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d?.id) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't add the tag", { error: true }); return null; }
+    const t = await fetch(`${API}/admin/music/tags`, { headers: authH() });
+    if (t.ok) setTags(await t.json());
+    notify(parent ? `“${name}” added as a part — for every studio` : `“${name}” added — for every studio`);
+    return d.id as string;
+  }
 
   function keep(id: string) {
     const s = new Set(checked); s.add(id); setChecked(s); saveChecked(s);
@@ -297,7 +307,7 @@ export default function AdminMusicPage() {
         <ReviewPlayer songs={songs} current={playing} checked={checked} onPick={id => { setPlaying(id); }} onClose={() => setPlaying(null)}
           onKeep={keep} onRemove={quickRemove} removeLabel={tab === "picks" ? "Remove" : "Take out"}
           undo={undo?.text ?? null} onUndo={async () => { const u = undo; setUndo(null); if (u) await u.run(); }}
-          side={playingRow ? <SongTags value={{ events: playingRow.events, videos: playingRow.videos, moods: playingRow.moods, language: playingRow.language }} lists={{ EVENTS, VIDEOS, MOODS, LANGS }} busy={tagBusy} onChange={p => void setSongTags(playingRow, p)} /> : undefined} />
+          side={playingRow ? <SongTags value={{ events: playingRow.events, videos: playingRow.videos, moods: playingRow.moods, language: playingRow.language }} lists={{ EVENTS, VIDEOS, MOODS, LANGS }} busy={tagBusy} onChange={p => void setSongTags(playingRow, p)} onCreate={addEventTag} /> : undefined} />
       )}
 
       {tagForm && tags && <TagForm kind={tagForm.kind} tag={tagForm.tag} suggestion={tagForm.suggestion} list={tags[KINDS.find(k => k.kind === tagForm.kind)!.key]} onClose={() => setTagForm(null)}

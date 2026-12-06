@@ -310,7 +310,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
 
   const c = g.counts;
   if (!c.photos) return (
-    <EmptyState icon={ImagePlus} title="No photos yet" text="Upload your best photos from this phone or computer, or pick the program's folders on Google Drive. Each photo is read once and uses 1 credit."
+    <EmptyState icon={ImagePlus} title="No photos yet" text={g.program ? "Upload your best photos from this phone or computer, or pick the program's folders on Google Drive. Each photo is read once and uses 1 credit." : "Upload your best photos from this phone or computer — they are saved on your Google Drive. Each photo is read once and uses 1 credit."}
       action={<button type="button" onClick={onAdd} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />Add photos</button>} />
   );
 

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { ChevronRight, Loader2, Music2, Plus, X } from "lucide-react";
+import { ChevronRight, Loader2, Music2, Plus, UserRound, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -32,9 +32,14 @@ const STATE: Record<string, { label: string; cls: string }> = {
   off: { label: "Off", cls: "bg-[#F5F3FA] text-[#6B6680]" },
 };
 
+/**
+ * The Music page's button "Music for a client" (Faisal 6-DEC-2026: not a card on top of the library) — it opens a
+ * panel with the client-only selections and "New".
+ */
 export function ClientOnlyMusic() {
   const router = useRouter();
   const [rows, setRows] = useState<ClientOnlyMusicRow[] | null>(null);
+  const [panel, setPanel] = useState(false);
   const [creating, setCreating] = useState(false);
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/music/client-only`).catch(() => null);
@@ -42,37 +47,49 @@ export function ClientOnlyMusic() {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
+  const waiting = (rows ?? []).filter(m => m.reopenRequestedAt || m.status === "submitted").length;
 
   return (
-    <section className={cn("bg-white rounded-[22px] p-4 sm:p-5 mb-5", CARD_SHADOW)}>
-      <div className="flex items-center gap-3">
-        <span className="w-10 h-10 rounded-[12px] bg-[#F7E6F3] flex items-center justify-center flex-shrink-0"><Music2 className="w-5 h-5 text-[#9E3A8C]" /></span>
-        <div className="flex-1 min-w-0">
-          <h2 className="text-[15px] font-bold text-[#17151F]">Music for a client</h2>
-          <p className="text-[12.5px] text-[#6B6680]">No program needed — pick the client, name the parts, and they choose songs in their portal.</p>
-        </div>
-        <button type="button" onClick={() => setCreating(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0"><Plus className="w-4 h-4" />New</button>
-      </div>
-      {rows && rows.length > 0 && (
-        <div className="mt-3 divide-y divide-[#EEEBF4]">
-          {rows.map(m => {
-            const st = m.reopenRequestedAt ? { label: "Wants a change", cls: "bg-[#FFF3DC] text-[#8A5A00]" } : STATE[m.status] ?? STATE.open;
-            return (
-              <Link key={m.id} href={`/music/c/${m.id}`} className="flex items-center gap-3 py-2.5 -mx-1 px-1 rounded-[12px] hover:bg-[#F7F5FB] transition-colors">
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[14px] font-semibold text-[#17151F] truncate">{m.title || "Music"}</span>
-                  <span className="block text-[12.5px] text-[#6B6680] truncate">{m.client?.name ?? "Client"} · Client only</span>
-                </span>
-                <span className={cn("h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center flex-shrink-0", st.cls)}>{st.label}</span>
-                <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
-              </Link>
-            );
-          })}
-        </div>
-      )}
-      {/* On the page itself: the Music Library around this card makes a "fixed" drawer sit inside the card */}
+    <>
+      <button type="button" onClick={() => { setPanel(true); void load(); }}
+        className="h-11 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.08)] hover:bg-[#F7F5FB] transition-colors">
+        <UserRound className="w-4 h-4 text-[#9E3A8C]" />Music for a client
+        {(rows?.length ?? 0) > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[12px] font-bold inline-flex items-center justify-center", waiting ? "bg-[#9E3A8C] text-white" : "bg-[#F5F3FA] text-[#6B6680]")}>{rows!.length}</span>}
+      </button>
+
+      {/* On the page itself: the Music Library around this button makes a "fixed" drawer sit inside its box */}
+      {panel && !creating && createPortal(
+        <FormDrawer open onClose={() => setPanel(false)} icon={Music2} color="orchid" title="Music for a client" sub="No program needed — the client chooses songs in their portal"
+          footer={<button type="button" onClick={() => setCreating(true)} className="flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2"><Plus className="w-4 h-4" />New music for a client</button>}>
+          {rows === null ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-16 rounded-[16px]" />)}</div>
+            : rows.length === 0 ? (
+              <div className={cn("bg-white rounded-[20px] p-6 text-center", CARD_SHADOW)}>
+                <span className="w-12 h-12 mx-auto rounded-[14px] bg-[#F7E6F3] flex items-center justify-center"><Music2 className="w-5 h-5 text-[#9E3A8C]" /></span>
+                <p className="mt-3 text-[15px] font-bold text-[#17151F]">None yet</p>
+                <p className="mt-1 text-[13px] text-[#6B6680]">Pick a client, name the parts (Highlight, Holud…), and they choose songs in their portal.</p>
+              </div>
+            ) : (
+              <div className={cn("bg-white rounded-[20px] px-2 py-1 divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
+                {rows.map(m => {
+                  const st = m.reopenRequestedAt ? { label: "Wants a change", cls: "bg-[#FFF3DC] text-[#8A5A00]" } : STATE[m.status] ?? STATE.open;
+                  return (
+                    <Link key={m.id} href={`/music/c/${m.id}`} onClick={() => setPanel(false)} className="flex items-center gap-3 py-3 px-2 rounded-[14px] hover:bg-[#F7F5FB] transition-colors">
+                      <span className="w-9 h-9 rounded-full bg-[#F7E6F3] text-[#9E3A8C] text-[14px] font-bold flex items-center justify-center flex-shrink-0">{(m.client?.name ?? "C").trim()[0]?.toUpperCase()}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[14px] font-semibold text-[#17151F] truncate">{m.title || "Music"}</span>
+                        <span className="block text-[12.5px] text-[#6B6680] truncate">{m.client?.name ?? "Client"}</span>
+                      </span>
+                      <span className={cn("h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center flex-shrink-0", st.cls)}>{st.label}</span>
+                      <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+        </FormDrawer>, document.body)}
+
       {creating && createPortal(<NewClientMusic onClose={() => setCreating(false)} onCreated={id => router.push(`/music/c/${id}`)} />, document.body)}
-    </section>
+    </>
   );
 }
 

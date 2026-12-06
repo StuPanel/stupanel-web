@@ -5,5 +5,5 @@ import { ClientOnlyMusic } from "@/components/music/client-only-music";
 
 /** Music Library (studio side). */
 export default function MusicLibraryPage() {
-  return <MusicLibrary afterHeader={<ClientOnlyMusic />} />;
+  return <MusicLibrary headerExtra={<ClientOnlyMusic />} />;
 }

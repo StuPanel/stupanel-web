@@ -167,6 +167,8 @@ export async function middleware(request: NextRequest) {
     const auth = ADMIN_AUTH_PAGES[pathname];
     if (auth) return NextResponse.rewrite(new URL(`${auth}${search}`, request.url));
     if (pathname === "/account") return NextResponse.redirect(new URL("/admin/account", request.url));
+    // "/admin" alone has no page of its own (it showed a 404)
+    if (pathname === "/admin" || pathname === "/admin/" || pathname === "/platform" || pathname === "/platform/") return NextResponse.redirect(new URL("/admin/dashboard", request.url));
     if (pathname.startsWith("/admin") || pathname.startsWith("/platform")) {
       const res = NextResponse.next();
       res.headers.set("X-Robots-Tag", "noindex, nofollow");

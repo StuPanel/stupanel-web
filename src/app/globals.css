@@ -783,3 +783,8 @@ html[data-backdrop="teal"] {
   .sp-sx-go:hover > svg, .sp-sx:focus-within .sp-sx-go > svg, .sp-sx:focus-within > .sp-sx-ic { transform: none; }
 }
 @keyframes sp-sx-rot { to { transform: rotate(360deg); } }
+
+/* Music welcome: the record turns slowly */
+@keyframes sp-spin { to { transform: rotate(360deg) } }
+.sp-spin-slow { animation: sp-spin 14s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sp-spin-slow { animation: none; } }

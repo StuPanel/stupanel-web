@@ -27,10 +27,12 @@ export function StudioMark({ name, logo, size, ring }: { name: string; logo?: st
 
 type Focus = Parameters<typeof coverPos>[0];
 
-export function ClientWelcome({ studio, logo, pic, picSmall, focus, label, title, chips, hello, button, onStart, leaving, onClose, closeLabel = "Close", fixed }: {
+export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, title, chips, hello, button, onStart, leaving, onClose, closeLabel = "Close", fixed }: {
   studio: string; logo?: string | null;
   /** The photo, big (fades in over the small one once loaded) */
   pic?: string; picSmall?: string; focus?: Focus;
+  /** Shown in the photo's place when there is no photo */
+  art?: React.ReactNode;
   label: string; title: string;
   chips: { icon: React.ElementType; text: string; strong?: boolean }[];
   /** "Hi Ayesha, your photos are ready." */
@@ -65,7 +67,7 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, label, title
 
         {/* The photo as album prints: two behind fan out, the photo itself on top */}
         {pic || small ? (
-          <div className="relative flex-1 min-h-[220px] flex items-center justify-center px-14 pt-7 pb-5">
+          <div className="relative flex-1 min-h-[220px] flex items-center justify-center px-14 pt-7 pb-9">
             <div className="relative h-full max-h-[330px] aspect-[292/392]">
               {[0, 1].map(i => (
                 <span key={i} aria-hidden="true" className={cn("absolute inset-0 rounded-[20px] overflow-hidden border-[5px] border-[#efe8e2] bg-[#2c211d] shadow-[0_20px_40px_-20px_rgba(0,0,0,.8)]", i ? "sp-print-r" : "sp-print-l")}>
@@ -87,7 +89,7 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, label, title
               </div>
             </div>
           </div>
-        ) : <div className="flex-1" />}
+        ) : <div className="relative flex-1 min-h-[220px] flex items-center justify-center px-10 pt-7 pb-9">{art}</div>}
 
         <div className="px-6 flex-shrink-0 text-center">
           <p className="sp-rise text-[14px] font-medium text-white/70" style={{ animationDelay: "380ms" }}>{label}</p>
@@ -107,6 +109,22 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, label, title
             {button}<ArrowRight className="w-[18px] h-[18px] transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** For a welcome without a photo (music): a record that turns slowly, the studio's logo in its middle. */
+export function RecordArt({ studio, logo }: { studio: string; logo?: string | null }) {
+  return (
+    <div className="sp-print-in relative aspect-square h-full max-h-[300px] max-w-full">
+      <span aria-hidden className="absolute -inset-6 rounded-full bg-[#1FAE7E]/25 blur-3xl" />
+      <div className="sp-spin-slow relative w-full h-full rounded-full shadow-[0_30px_60px_-24px_rgba(0,0,0,.9)]"
+        style={{ background: "repeating-radial-gradient(circle at 50% 50%, #161212 0 2px, #221b1a 2px 4px), radial-gradient(circle at 30% 25%, rgba(255,255,255,.18), transparent 45%)" }}>
+        <span aria-hidden className="absolute inset-0 rounded-full bg-[conic-gradient(from_200deg,transparent_0_20%,rgba(255,255,255,.14)_28%,transparent_36%_70%,rgba(255,255,255,.08)_78%,transparent_86%)]" />
+        <span className="absolute inset-[31%] rounded-full bg-gradient-to-br from-[#0B7F60] to-[#14A37C] ring-[6px] ring-[#0d0908] flex items-center justify-center overflow-hidden">
+          <StudioMark name={studio} logo={logo} size={64} />
+        </span>
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/p
 import { StudioLinks } from "@/components/public/studio-links";
 import type { ClientGalleryCard } from "@/lib/photos";
 import { PortalPhotos } from "./_components/portal-photos";
+import { PortalMusic } from "./_components/portal-music";
 import type { ClientMusic } from "@/lib/music";
 import { portalHeaders, clearPortalSession, waLink } from "@/lib/portal-session";
 import { setStudioCountry } from "@/lib/phone";
@@ -118,6 +119,8 @@ function Portal({ token }: { token: string }) {
     if (t.bookingId) { openProgram(t.bookingId, t.part === "photos" && t.galleryId ? `photos:${t.galleryId}` : t.part); return; }
     // A photo selection with no program (client only): it opens right on Home
     if (t.part === "photos" && t.galleryId) go(`open=${encodeURIComponent(`photos:${t.galleryId}`)}`);
+    // Client-only music, the same way
+    if (t.part === "music" && t.musicId) go(`open=${encodeURIComponent(`music:${t.musicId}`)}`);
   }
 
   const todos = useMemo(() => (data ? todosOf(data, photos, music) : []), [data, photos, music]);
@@ -134,6 +137,8 @@ function Portal({ token }: { token: string }) {
   // Photo selections made with just the client, no program (Faisal 6-DEC-2026): shown on Home
   const loosePhotos = photos.filter(g => !g.bookingId);
   const looseOpen = !pid && openPart?.startsWith("photos:") ? openPart.slice(7) : undefined;
+  const looseMusic = music.filter(m => m.clientOnly);
+  const musicOpen = !pid && openPart?.startsWith("music:") ? openPart.slice(6) : undefined;
 
   return (
     <PublicShell studio={data.company} sub="Client portal" className="pb-28 sm:pb-8" width="max-w-[1180px]"
@@ -168,6 +173,16 @@ function Portal({ token }: { token: string }) {
           <h2 className="px-1 mb-2 text-[17px] font-extrabold text-[#17151F]">Album photos</h2>
           <div className={cn("bg-white rounded-[22px] pt-4 pb-0.5", CARD_SHADOW)}>
             <PortalPhotos key={looseOpen ?? "list"} token={token} galleries={loosePhotos} brand={brand} onChanged={afterChange} autoOpen={looseOpen} />
+          </div>
+        </section>
+      )}
+      {view === "home" && looseMusic.length > 0 && (
+        <section className="mt-6 max-w-[820px]">
+          <h2 className="px-1 mb-2 text-[17px] font-extrabold text-[#17151F]">Music</h2>
+          <div className={cn("bg-white rounded-[22px] py-1.5", CARD_SHADOW)}>
+            {looseMusic.map(m => (
+              <PortalMusic key={`${m.bookingId}-${musicOpen === m.bookingId ? "open" : ""}`} token={token} music={m} brand={brand} onChanged={afterChange} autoOpen={musicOpen === m.bookingId} />
+            ))}
           </div>
         </section>
       )}

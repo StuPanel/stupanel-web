@@ -53,7 +53,7 @@ const DEFAULT_COLS = 5;
 const XL = "(min-width: 1280px)";
 const subscribeXl = (cb: () => void) => { const m = window.matchMedia(XL); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
 
-export function MusicLibrary({ member = false }: { member?: boolean }) {
+export function MusicLibrary({ member = false, afterHeader }: { member?: boolean; /** Shown under the page title (the studio's client-only music) */ afterHeader?: React.ReactNode }) {
   const [songs, setSongs] = useState<LibrarySong[]>([]);
   const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
   const [loading, setLoading] = useState(true);
@@ -267,6 +267,8 @@ export function MusicLibrary({ member = false }: { member?: boolean }) {
           <Plus className="w-4 h-4" />Add song
         </button>
       </PageHeader>
+
+      {afterHeader}
 
       {enabled === false && !member && (
         <div className="mb-5 rounded-[18px] bg-[#FBF2FA] p-4 flex items-center gap-3">

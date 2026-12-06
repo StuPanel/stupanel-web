@@ -171,6 +171,8 @@ export type Todo = {
   key: string; kind: TodoKind; title: string; sub: string;
   /** Open this program (and this part of it), or go to a link. */
   bookingId?: string; part?: "photos" | "music" | "money"; galleryId?: string; href?: string;
+  /** Client-only music (no program): its own id */
+  musicId?: string;
   /** Or a whole view (several quotes → Money). */
   view?: "money";
   soon?: boolean;
@@ -196,7 +198,7 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
     if (m.status !== "open") continue;
     out.push({
       key: `m${m.bookingId}`, kind: "music", title: m.counts.total ? "Finish choosing your songs" : "Choose your songs",
-      sub: name.get(m.bookingId) ?? m.program, bookingId: m.bookingId, part: "music",
+      sub: name.get(m.bookingId) ?? m.program, part: "music", ...(m.clientOnly ? { musicId: m.bookingId } : { bookingId: m.bookingId }),
     });
   }
   const quotes = d.quotes.filter(quoteOpen);

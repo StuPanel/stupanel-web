@@ -41,7 +41,7 @@ type Profile = Client & {
   quotes: { id: string; quoteNumber: string; status: string; eventType?: string | null; eventDate?: string | null; grandTotal: number | string; currency: string; viewCount: number; createdAt: string }[];
   contracts: { id: string; contractNumber: string; title: string; status: string; sentAt?: string | null; signedAt?: string | null; eventName?: string | null; createdAt: string }[];
   galleries: { id: string; title: string; status: string; picked: number; eventName?: string | null; createdAt: string }[];
-  music: { id: string; bookingId: string; status: string; eventName?: string | null; submittedAt?: string | null }[];
+  music: { id: string; bookingId: string; status: string; eventName?: string | null; submittedAt?: string | null; clientOnly?: boolean }[];
 };
 type Tab = "overview" | "programs" | "money" | "documents" | "about";
 
@@ -375,7 +375,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
               {c.music.length > 0 && (
                 <Section title="Songs">
                   <List>{c.music.map(m => (
-                    <Row key={m.id} href={`/programs/${m.bookingId}?tab=editing`} icon={Music2} color="orchid" title={m.eventName || "Program"}
+                    <Row key={m.id} href={m.clientOnly ? `/music/c/${m.bookingId}` : `/programs/${m.bookingId}?tab=editing`} icon={Music2} color="orchid" title={m.eventName || (m.clientOnly ? "Music" : "Program")}
                       sub={m.submittedAt ? `Sent ${fmtDate(m.submittedAt)}` : "Songs for the videos"}
                       right={<Chip tone={MUSIC[m.status]?.tone ?? "grey"}>{MUSIC[m.status]?.label ?? m.status}</Chip>} />
                   ))}</List>

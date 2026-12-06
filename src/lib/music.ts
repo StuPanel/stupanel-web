@@ -183,7 +183,8 @@ export function markMatch(title: string, query: string): { text: string; hit: bo
 
 /** What the client portal gets for one program. */
 export type ClientMusic = Omit<MusicSelection, "suggestions"> & {
-  bookingId: string; program: string; eventDate: string | null;
+  /** The key: the program's id, or a client-only selection's own id (then `clientOnly`; Faisal 6-DEC-2026) */
+  bookingId: string; program: string; eventDate: string | null; clientOnly?: boolean;
   /** `src`: where a suggestion comes from when it is not the studio's own — StuPanel picks, other studios, other clients. */
   ideas: Record<string, (MusicSong & { pick: boolean; src?: "picks" | "community" | "clients" })[]>;
   /** Per part: hand-picked groups, then one per tag (servers from 5-DEC-2026). */

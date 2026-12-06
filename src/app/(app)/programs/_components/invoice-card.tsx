@@ -2,7 +2,8 @@
 
 import { askEmail } from "@/lib/ask-email";
 import { useCallback, useEffect, useState } from "react";
-import { Copy, ExternalLink, FileText, History, Loader2, Receipt } from "lucide-react";
+import { Copy, Eye, FileText, History, Loader2, Receipt } from "lucide-react";
+import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
@@ -15,7 +16,7 @@ export interface ProgramInvoice {
   grandTotal: number; paidAmount: number; balanceDue: number; currency: string;
   dueDate?: string | null; dueDateManual: boolean; sentAt?: string | null; viewedAt?: string | null;
   changeLog?: { at: string; changes: string[] }[];
-  client?: { firstName?: string | null; lastName?: string | null; email?: string | null } | null;
+  client?: { firstName?: string | null; lastName?: string | null; email?: string | null; phone?: string | null } | null;
   payments: { id: string; amount: number; paymentDate: string; paymentStatus?: string; receiptNumber?: string | null; receiptToken?: string | null; wallet?: { name: string } | null }[];
 }
 
@@ -31,6 +32,7 @@ export const STATE_LABEL: Record<string, { label: string; cls: string }> = {
 export function InvoiceCard({ bookingId, version }: { bookingId: string; version: string }) {
   const [inv, setInv] = useState<ProgramInvoice | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState<{ kind: "invoice" | "receipt"; token: string } | null>(null);
   const [editDue, setEditDue] = useState(false);
   const [due, setDue] = useState("");
 
@@ -138,7 +140,7 @@ export function InvoiceCard({ bookingId, version }: { bookingId: string; version
             {received.map(p => (
               <div key={p.id} className="flex items-center gap-2 text-[13px]">
                 <Receipt className="w-3.5 h-3.5 text-[#6B6680]" />
-                {p.receiptToken ? <a href={`/r/${p.receiptToken}`} target="_blank" rel="noreferrer" className="font-semibold text-[#5B3FD0] hover:underline">{p.receiptNumber}</a> : <span className="font-semibold">{p.receiptNumber ?? "—"}</span>}
+                {p.receiptToken ? <button type="button" onClick={() => setSheet({ kind: "receipt", token: p.receiptToken! })} className="font-semibold text-[#5B3FD0] hover:underline">{p.receiptNumber}</button> : <span className="font-semibold">{p.receiptNumber ?? "—"}</span>}
                 <span className="text-[#6B6680] truncate flex-1">{fmtDate(p.paymentDate)}{p.wallet ? ` · ${p.wallet.name}` : ""}</span>
                 <span className="font-semibold tabular-nums text-[#1F8A5B]">{formatCurrency(Number(p.amount), inv.currency)}</span>
               </div>
@@ -155,8 +157,9 @@ export function InvoiceCard({ bookingId, version }: { bookingId: string; version
         )}
         <div className="flex gap-2">
           <button type="button" onClick={copyLink} className="flex-1 h-10 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><Copy className="w-3.5 h-3.5" />Copy client link</button>
-          <a href={`/inv/${inv.publicToken}`} target="_blank" rel="noreferrer" className="flex-1 h-10 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><ExternalLink className="w-3.5 h-3.5" />Open</a>
+          <button type="button" onClick={() => setSheet({ kind: "invoice", token: inv.publicToken })} className="flex-1 h-10 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><Eye className="w-3.5 h-3.5" />Preview</button>
         </div>
+        {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={inv.client?.phone} onClose={() => setSheet(null)} />}
       </div>
     </Group>
   );

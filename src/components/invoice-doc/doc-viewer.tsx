@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { Download, Loader2, MessageCircle, Printer } from "lucide-react";
 import { PAPER, type InvoiceDesign } from "./design";
 import { InvoiceDocument, type DocData } from "./invoice-document";
+import { saveDocPdf } from "./pdf";
 import { DesignFonts, ScaledBox } from "./scaled";
 
 export function DocViewer({ data, design, fileName, shareText, extra, doc, top, noBrand, backdrop }: {
@@ -32,26 +33,7 @@ export function DocViewer({ data, design, fileName, shareText, extra, doc, top, 
     const el = printRef.current?.firstElementChild as HTMLElement | null;
     if (!el) return;
     setBusy(true);
-    try {
-      await document.fonts?.ready;
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas-pro"), import("jspdf")]);
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: null });
-      const wPt = paper.w * 0.75; // px → pt
-      const fullH = canvas.height / 2 * 0.75;
-      const pageH = paper.h ? paper.h * 0.75 : fullH;
-      const pdf = new jsPDF({ unit: "pt", format: [wPt, Math.max(pageH, 10)], orientation: "portrait" });
-      const img = canvas.toDataURL("image/jpeg", 0.92);
-      // Long documents continue on more pages.
-      let y = 0;
-      for (let page = 0; y < fullH - 1; page++) {
-        if (page > 0) pdf.addPage([wPt, pageH], "portrait");
-        pdf.addImage(img, "JPEG", 0, -y, wPt, fullH);
-        y += pageH;
-      }
-      pdf.save(`${fileName}.pdf`);
-    } catch {
-      window.print();
-    } finally { setBusy(false); }
+    try { if (!(await saveDocPdf(el, design, fileName))) window.print(); } finally { setBusy(false); }
   }
 
   function whatsapp() {

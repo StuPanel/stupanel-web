@@ -11,15 +11,18 @@ import {
   BookOpen, Bell, Receipt, Wallet, CalendarDays,
 } from "lucide-react";
 import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { CURRENCY_OPTIONS, currencyPad, currencySymbol, getStudioCurrency, fmtDate, formatCurrency, localDateStr } from "@/lib/format";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { DocCard, DocDrawer, DocLine, PillButton, StatusChip } from "@/components/ui/doc-drawer";
-import { InvoicePreview, type InvoicePreviewData } from "@/components/invoice-preview";
+import { DocSheet } from "@/components/invoice-doc/doc-sheet";
+import { InvoiceDocument, type DocData } from "@/components/invoice-doc/invoice-document";
+import { PAPER, withDefaults } from "@/components/invoice-doc/design";
+import { DesignFonts, ScaledBox } from "@/components/invoice-doc/scaled";
+import { ClientPicker, saveNewClient } from "../programs/_components/program-drawer";
+import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
+import { useBackClose } from "@/lib/back-stack";
 import { askConfirm } from "@/components/feedback";
 import { loadDraft, useFormDraft } from "@/lib/form-draft";
 import { UnfinishedCard, useUnfinished } from "@/components/ui/unfinished-card";
@@ -187,93 +190,80 @@ function CatalogModal({ onSelect, onClose, currency }: {
 }
 
 // ─── Item Row ─────────────────────────────────────────────────────────────────
-function ItemRow({ item, onChange, onRemove, canRemove, currency }: {
-  item: InvoiceItem; onChange: (i: InvoiceItem) => void; onRemove: () => void; canRemove: boolean; currency: string;
+function ItemRow({ item, onChange, onRemove, canRemove, currency, index }: {
+  item: InvoiceItem; onChange: (i: InvoiceItem) => void; onRemove: () => void; canRemove: boolean; currency: string; index: number;
 }) {
   const s = sym(currency);
   const discType = item.discountType ?? "none";
+  // Description, category, unit and a discount are tucked away until needed (open when the item has them).
+  const [more, setMore] = useState(!!(item.description || item.category || item.discountType));
 
   function recalc(updates: Partial<InvoiceItem>) {
     const merged = { ...item, ...updates };
     const total = calcItemTotal(merged.quantity, merged.unitPrice, merged.discountType, merged.discountValue);
     onChange({ ...merged, total });
   }
+  const box = "w-full h-11 px-3 rounded-[12px] bg-[#F5F3FA] text-[15px] text-[#17151F] placeholder:text-[#A29DB3] border border-transparent outline-none transition-colors focus:bg-white focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/12";
+  const small = "text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block";
 
   return (
-    <div className="p-3 bg-[#F7F5FB] rounded-[16px] space-y-2">
-      {/* Row 1: Name + Description */}
-      <div className="flex items-start gap-2">
-        <div className="flex-1 min-w-0 space-y-2">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input value={item.name} onChange={e => onChange({ ...item, name: e.target.value })}
-              placeholder="Item name *" className="flex-1 h-9 px-3 rounded-lg border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-            <input value={item.description ?? ""} onChange={e => onChange({ ...item, description: e.target.value })}
-              placeholder="Description" className="flex-1 h-9 px-3 rounded-lg border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-          </div>
-          {/* Row 2: Category + Unit */}
-          <div className="flex gap-2">
-            <div className="flex-1 min-w-0 relative">
-              <input value={item.category ?? ""} onChange={e => onChange({ ...item, category: e.target.value })}
-                list={`cat-list-${item.id}`} placeholder="Category"
-                className="w-full h-8 px-3 rounded-lg border border-[#E4E0EC] text-xs focus:outline-none focus:border-indigo-400 bg-white" />
-              <datalist id={`cat-list-${item.id}`}>
-                {CATEGORIES.map(c => <option key={c} value={c} />)}
-              </datalist>
-            </div>
-            <select value={item.unit ?? "service"} onChange={e => onChange({ ...item, unit: e.target.value })}
-              className="h-8 px-2 rounded-lg border border-[#E4E0EC] bg-white text-xs focus:outline-none focus:border-indigo-400">
-              {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-            </select>
-          </div>
-          {/* Row 3: Qty + Price + Discount */}
-          <div className="flex gap-2 items-center flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-[#6B6680]">Qty</span>
-              <input type="number" min="0.01" step="0.01" value={item.quantity}
-                onChange={e => recalc({ quantity: Number(e.target.value) || 0 })}
-                className="w-16 h-8 px-2 text-center rounded-lg border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-            </div>
-            <div className="flex items-center gap-1.5 flex-1 min-w-24">
-              <span className="text-xs text-[#6B6680]">Price</span>
-              <input type="number" min="0" value={item.unitPrice}
-                onChange={e => recalc({ unitPrice: Number(e.target.value) || 0 })}
-                className="flex-1 h-8 px-2 rounded-lg border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-            </div>
-            {/* Discount toggle */}
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-[#6B6680]">Disc</span>
-              <select value={discType} onChange={e => recalc({ discountType: e.target.value === "none" ? undefined : e.target.value, discountValue: undefined })}
-                className="h-8 px-1.5 rounded-lg border border-[#E4E0EC] bg-white text-xs focus:outline-none focus:border-indigo-400">
-                <option value="none">—</option>
-                <option value="percent">%</option>
-                <option value="fixed">{s}</option>
-              </select>
-              {discType !== "none" && (
-                <input type="number" min="0" value={item.discountValue ?? ""}
-                  onChange={e => recalc({ discountValue: Number(e.target.value) || 0 })}
-                  placeholder={discType === "percent" ? "%" : s}
-                  className="w-16 h-8 px-2 rounded-lg border border-[#F3C979] text-sm focus:outline-none focus:border-[#E9A63A] bg-white" />
-              )}
-            </div>
-          </div>
-        </div>
+    <div className="p-3.5 sm:p-4 animate-in fade-in slide-in-from-top-1 duration-300">
+      <div className="flex items-center gap-2">
+        <span className="w-6 h-6 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11.5px] font-bold flex items-center justify-center flex-shrink-0">{index + 1}</span>
+        <input value={item.name} onChange={e => onChange({ ...item, name: e.target.value })} aria-label={`Item ${index + 1} name`}
+          placeholder="What is it? e.g. Extra album" className={cn(box, "flex-1 min-w-0 font-semibold")} />
         {canRemove && (
-          <button onClick={onRemove} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-[#FEF5F7] text-[#8A8599] hover:text-[#C2304F] mt-1 flex-shrink-0">
-            <X className="w-3.5 h-3.5" />
+          <button type="button" onClick={onRemove} aria-label={`Remove item ${index + 1}`} className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-[#FDECEF] text-[#8A8599] hover:text-[#C2304F] flex-shrink-0 transition-colors">
+            <Trash2 className="w-4 h-4" />
           </button>
         )}
       </div>
-      {/* Item total */}
-      <div className="flex items-center justify-between pt-1 border-t border-[#E4E0EC]">
-        <div className="flex gap-2 text-xs text-[#8A8599]">
-          <span>{item.quantity} {item.unit || "service"} × {s}{Number(item.unitPrice).toLocaleString()}</span>
-          {discType !== "none" && item.discountValue && (
-            <span className="text-[#D88A12]">
-              − {discType === "percent" ? `${item.discountValue}%` : `${s}${item.discountValue.toLocaleString()}`}
-            </span>
-          )}
+      <div className="grid grid-cols-[72px_1fr_auto] gap-2 mt-2.5 pl-8 items-end">
+        <label className="min-w-0"><span className={small}>Qty</span>
+          <input type="number" inputMode="decimal" min="0.01" step="1" value={item.quantity} onChange={e => recalc({ quantity: Number(e.target.value) || 0 })}
+            className={cn(box, "text-center tabular-nums px-2")} />
+        </label>
+        <label className="min-w-0"><span className={small}>Price ({s})</span>
+          <input type="number" inputMode="numeric" min="0" value={item.unitPrice || ""} placeholder="0" onChange={e => recalc({ unitPrice: Number(e.target.value) || 0 })}
+            className={cn(box, "tabular-nums")} />
+        </label>
+        <div className="text-right pb-2.5 min-w-[76px]">
+          <span className={small}>Total</span>
+          <span className="text-[15px] font-extrabold text-[#17151F] tabular-nums">{s}{item.total.toLocaleString()}</span>
         </div>
-        <span className="font-bold text-sm text-[#17151F]">{s}{item.total.toLocaleString()}</span>
+      </div>
+      <div className="pl-8 mt-2">
+        {!more ? (
+          <button type="button" onClick={() => setMore(true)} className="text-[12.5px] font-semibold text-[#5B3FD0] hover:text-[#3F2A9E] inline-flex items-center gap-1 py-1">
+            <Plus className="w-3.5 h-3.5" />Description, unit or discount
+          </button>
+        ) : (
+          <div className="space-y-2 animate-in fade-in slide-in-from-top-1 duration-200">
+            <input value={item.description ?? ""} onChange={e => onChange({ ...item, description: e.target.value })}
+              placeholder="Description (shows under the name)" aria-label="Description" className={box} />
+            <div className="grid grid-cols-2 gap-2">
+              <input value={item.category ?? ""} onChange={e => onChange({ ...item, category: e.target.value })}
+                list={`cat-list-${item.id}`} placeholder="Category" aria-label="Category" className={box} />
+              <datalist id={`cat-list-${item.id}`}>{CATEGORIES.map(c => <option key={c} value={c} />)}</datalist>
+              <select value={item.unit ?? "service"} onChange={e => onChange({ ...item, unit: e.target.value })} aria-label="Unit" className={box}>
+                {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+            <div className="flex gap-2">
+              <select value={discType} aria-label="Discount on this item" onChange={e => recalc({ discountType: e.target.value === "none" ? undefined : e.target.value, discountValue: undefined })}
+                className={cn(box, "w-auto flex-shrink-0")}>
+                <option value="none">No discount</option>
+                <option value="percent">Discount %</option>
+                <option value="fixed">Discount {s}</option>
+              </select>
+              {discType !== "none" && (
+                <input type="number" inputMode="numeric" min="0" value={item.discountValue ?? ""} aria-label="Discount amount"
+                  onChange={e => recalc({ discountValue: Number(e.target.value) || 0 })}
+                  placeholder={discType === "percent" ? "%" : s} className={cn(box, "flex-1 min-w-0")} />
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -362,12 +352,17 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
 }
 
 // ─── Create Drawer ─────────────────────────────────────────────────────────────
+/**
+ * New invoice (Faisal 6-DEC-2026: "unorganized on the phone; a new client can't be added here").
+ * In the order the studio thinks: who → what → discount & VAT → dates → note. The client can be picked
+ * or added right here. On a computer the real invoice (the studio's own design) updates on the right;
+ * on a phone "Preview" shows it full screen.
+ */
 function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSaved: (inv: Invoice) => void; resume?: boolean }) {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [clientSearch, setClientSearch] = useState("");
-  const [clientDropdown, setClientDropdown] = useState(false);
+  const [bookings, setBookings] = useState<(Booking & { clientId?: string })[]>([]);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  const [clientMode, setClientMode] = useState<"search" | "new">("search");
+  const [newClient, setNewClient] = useState<ClientFormData>(blankClientForm);
   const [selectedBookingId, setSelectedBookingId] = useState("");
   const [currency, setCurrency] = useState(getStudioCurrency());
   const [issueDate, setIssueDate] = useState(localDateStr());
@@ -378,16 +373,20 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   const [discountAmount, setDiscountAmount] = useState(0);
   const [notes, setNotes] = useState("");
   const [terms, setTerms] = useState("");
+  const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [companyData, setCompanyData] = useState<any>({});
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the studio as /companies/me sends it
+  const [companyData, setCompanyData] = useState<any>(null);
   const [nextNumber, setNextNumber] = useState("");
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [phonePreview, setPhonePreview] = useState(false);
+  useBackClose(phonePreview, () => setPhonePreview(false));
 
   // ── Unfinished invoice: kept on the server while it is typed ──
   const snapshot = useMemo(
-    () => JSON.stringify({ selectedClient, selectedBookingId, currency, issueDate, dueDate, items, taxLabel, taxPercent, discountAmount, notes, terms }),
-    [selectedClient, selectedBookingId, currency, issueDate, dueDate, items, taxLabel, taxPercent, discountAmount, notes, terms],
+    () => JSON.stringify({ selectedClient, clientMode, newClient, selectedBookingId, currency, issueDate, dueDate, items, taxLabel, taxPercent, discountAmount, notes, terms }),
+    [selectedClient, clientMode, newClient, selectedBookingId, currency, issueDate, dueDate, items, taxLabel, taxPercent, discountAmount, notes, terms],
   );
   const draft = useFormDraft("invoice", snapshot, { enabled: true, what: "invoice" });
   const close = () => draft.requestClose(onClose, saving);
@@ -397,19 +396,20 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
     let alive = true;
     loadDraft<Record<string, unknown>>("invoice").then(async d => {
       if (!alive || !d) return;
-      const o = d.data as Partial<{ selectedClient: Client | null; selectedBookingId: string; currency: string; issueDate: string; dueDate: string; items: InvoiceItem[]; taxLabel: string; taxPercent: number; discountAmount: number; notes: string; terms: string }>;
-      const name = o.selectedClient ? `${o.selectedClient.firstName} ${o.selectedClient.lastName ?? ""}`.trim() : "No client yet";
+      const o = d.data as Partial<{ selectedClient: Client | null; clientMode: "search" | "new"; newClient: ClientFormData; selectedBookingId: string; currency: string; issueDate: string; dueDate: string; items: InvoiceItem[]; taxLabel: string; taxPercent: number; discountAmount: number; notes: string; terms: string }>;
+      const name = o.selectedClient ? `${o.selectedClient.firstName} ${o.selectedClient.lastName ?? ""}`.trim() : o.newClient?.firstName?.trim() || "No client yet";
       if (!resume && !(await askConfirm({ title: "Continue your unfinished invoice?", message: `${name}${d.when ? ` — saved ${d.when}` : ""}.\nStarting a new one replaces it once you begin typing.`, confirmLabel: "Continue", cancelLabel: "Start new" }))) return;
       if (!alive) return;
       fromDraft.current = true;
       setSelectedClient(o.selectedClient ?? null); setSelectedBookingId(o.selectedBookingId ?? "");
+      setClientMode(o.clientMode === "new" ? "new" : "search"); setNewClient({ ...blankClientForm, ...(o.newClient ?? {}) });
       if (o.currency) setCurrency(o.currency);
       if (o.issueDate) setIssueDate(o.issueDate);
       setDueDate(o.dueDate ?? "");
       if (Array.isArray(o.items) && o.items.length) setItems(o.items);
       if (o.taxLabel) setTaxLabel(o.taxLabel);
       setTaxPercent(Number(o.taxPercent) || 0); setDiscountAmount(Number(o.discountAmount) || 0);
-      setNotes(o.notes ?? ""); setTerms(o.terms ?? "");
+      setNotes(o.notes ?? ""); setTerms(o.terms ?? ""); if (o.notes) setShowNotes(true);
       draft.reset();
     }).catch(() => {});
     return () => { alive = false; };
@@ -422,8 +422,7 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   const s = sym(currency);
 
   useEffect(() => {
-    apiFetch(`${API}/clients?limit=200`).then(r => r.json()).then(d => setClients(d.data ?? []));
-    apiFetch(`${API}/bookings?limit=200`).then(r => r.json()).then(d => setBookings(d.data ?? []));
+    apiFetch(`${API}/bookings?limit=200`).then(r => r.json()).then(d => setBookings(d.data ?? [])).catch(() => {});
     apiFetch(`${API}/companies/me`).then(r => r.json()).then(d => {
       setCompanyData(d);
       if (fromDraft.current) return;
@@ -442,10 +441,7 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
     apiFetch(`${API}/numbering`).then(r => (r.ok ? r.json() : null)).then(n => { if (n?.next?.invoice) setNextNumber(n.next.invoice); }).catch(() => {});
   }, []);
 
-  const filteredClients = clients.filter(c =>
-    `${c.firstName} ${c.lastName ?? ""} ${c.phone ?? ""}`.toLowerCase().includes(clientSearch.toLowerCase())
-  );
-  const clientBookings = bookings.filter(b => selectedClient && (b as any).clientId === selectedClient.id);
+  const clientBookings = bookings.filter(b => selectedClient && b.clientId === selectedClient.id);
 
   function addFromCatalog(cat: ServiceCatalogItem) {
     const newItem: InvoiceItem = {
@@ -455,19 +451,30 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
       quantity: 1, unitPrice: cat.defaultPrice,
       total: cat.defaultPrice,
     };
-    setItems(its => [...its, newItem]);
+    // An empty first row is replaced, not left above it.
+    setItems(its => (its.length === 1 && !its[0].name.trim() && !its[0].unitPrice ? [newItem] : [...its, newItem]));
     setCatalogOpen(false);
   }
 
   async function save() {
-    if (!selectedClient) { setError("Select a client."); jumpToField("client"); return; }
+    const typedNew = clientMode === "new" && !selectedClient;
+    if (!selectedClient && !typedNew) { setError("Pick the client, or add a new one."); jumpToField("client"); return; }
+    if (typedNew && (!newClient.firstName.trim() || !newClient.phone.trim())) { setError("Write the new client's name and phone."); jumpToField("client"); return; }
     if (items.every(i => !i.name.trim())) { setError("Add at least one item."); jumpToField("items"); return; }
     setSaving(true); setError("");
     try {
+      let clientId = selectedClient?.id;
+      if (!clientId) {
+        const made = await saveNewClient(newClient);
+        if ("error" in made) { setError(made.error); jumpToField("client"); return; }
+        clientId = made.id;
+        setSelectedClient({ id: made.id, firstName: newClient.firstName.trim(), lastName: newClient.lastName.trim() || undefined, phone: newClient.phone.trim(), email: newClient.email.trim() || undefined });
+        setClientMode("search");
+      }
       const r = await apiFetch(`${API}/studio-invoices`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          clientId: selectedClient.id, bookingId: selectedBookingId || undefined,
+          clientId, bookingId: selectedBookingId || undefined,
           currency, issueDate, dueDate: dueDate || undefined,
           taxLabel, taxPercent, discountAmount,
           notes: notes || undefined, termsConditions: terms || undefined,
@@ -481,216 +488,185 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
         }),
       });
       const d = await r.json();
-      if (!r.ok) { setError(d.message || "Failed."); return; }
+      if (!r.ok) { setError((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't create the invoice."); return; }
       await draft.drop(); // it is a real invoice now
       onSaved(d);
     } catch { setError("Something went wrong."); }
     finally { setSaving(false); }
   }
 
-  const linkedBooking = bookings.find(b => b.id === selectedBookingId) as any;
-  const previewData: InvoicePreviewData = {
-    company: {
-      name: companyData?.name || "Your Studio",
-      email: companyData?.email, phone: companyData?.phone,
-      address: companyData?.address, city: companyData?.city,
-      logoUrl: companyData?.logoUrl, primaryColor: companyData?.primaryColor,
-      invoiceHeaderStyle: companyData?.invoiceHeaderStyle,
-      invoiceShowPayment: companyData?.invoiceShowPayment,
-      invoiceShowLogo: companyData?.invoiceShowLogo,
-      invoiceShowSignature: companyData?.invoiceShowSignature,
-      invoiceSignatureText: companyData?.invoiceSignatureText,
-      invoiceFooter: companyData?.invoiceFooter,
-      bankName: companyData?.bankName, bankBranch: companyData?.bankBranch, bankRoutingNumber: companyData?.bankRoutingNumber,
-      bankAccountName: companyData?.bankAccountName,
-      bankAccountNumber: companyData?.bankAccountNumber,
-      bkashNumber: companyData?.bkashNumber, nagadNumber: companyData?.nagadNumber,
-    },
-    invoiceNumber: nextNumber || `${companyData?.invoicePrefix || "INV"}-…`,
-    issueDate, dueDate: dueDate || undefined, currency,
-    clientName: selectedClient ? `${selectedClient.firstName} ${selectedClient.lastName ?? ""}`.trim() : "Client Name",
-    clientPhone: selectedClient?.phone, clientEmail: selectedClient?.email,
-    bookingName: linkedBooking?.eventName, bookingRef: linkedBooking?.bookingNumber,
-    items: items.filter(i => i.name.trim()).length
-      ? items.filter(i => i.name.trim()).map(i => ({ name: i.name, description: i.description, quantity: i.quantity, unitPrice: i.unitPrice, total: i.total }))
-      : [{ name: "Photography Service", quantity: 1, unitPrice: 0, total: 0 }],
-    subtotal, discountAmount, taxLabel, taxPercent,
-    taxAmount: Math.round(taxAmt * 100) / 100,
-    grandTotal: Math.round(grand * 100) / 100,
-    paidAmount: 0, balanceDue: Math.round(grand * 100) / 100,
-    notes: notes || undefined, termsConditions: terms || undefined,
+  // ── The real invoice, in the studio's own design, as the client will see it ──
+  const linkedBooking = bookings.find(b => b.id === selectedBookingId);
+  const shownName = selectedClient ? `${selectedClient.firstName} ${selectedClient.lastName ?? ""}`.trim()
+    : clientMode === "new" && newClient.firstName.trim() ? `${newClient.firstName} ${newClient.lastName}`.trim() : "Client name";
+  const filled = items.filter(i => i.name.trim());
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const design = withDefaults(companyData?.invoiceDesign);
+  const docData: DocData = {
+    kind: "invoice", number: nextNumber || "INV-…", issueDate, dueDate: dueDate || null, currency,
+    studio: companyData ?? { name: "Your studio" },
+    client: { name: shownName, phone: selectedClient?.phone ?? (newClient.phone || null), email: selectedClient?.email ?? (newClient.email || null) },
+    programName: linkedBooking?.eventName ?? null, programRef: linkedBooking?.bookingNumber ?? null,
+    items: (filled.length ? filled : [{ name: "Your first item", quantity: 1, unitPrice: 0, total: 0 } as InvoiceItem])
+      .map(i => ({ name: i.name, description: i.description, qty: i.quantity, rate: i.unitPrice, total: i.total })),
+    subtotal: r2(subtotal), discount: discountAmount, taxLabel, taxPercent, taxAmount: r2(taxAmt),
+    total: r2(grand), paid: 0, due: r2(grand), terms: terms || null, note: notes || null,
   };
 
+  const box = inputCls;
   return (
     <>
       {catalogOpen && <CatalogModal currency={currency} onSelect={addFromCatalog} onClose={() => setCatalogOpen(false)} />}
+      <DesignFonts fonts={[design.font]} />
       <div className="sp-backdrop z-40" onClick={close} />
       <div className="fixed inset-0 z-50 flex items-stretch justify-end" {...draft.guard}>
-        <div className="w-full max-w-[1160px] bg-white shadow-[-16px_0_48px_rgba(22,18,40,.22)] flex sm:rounded-l-[24px] overflow-hidden">
+        <div className="w-full max-w-[1180px] bg-[#F5F3FA] shadow-[-16px_0_48px_rgba(22,18,40,.22)] flex sm:rounded-l-[24px] overflow-hidden animate-in slide-in-from-right-8 fade-in duration-300">
 
-          {/* ── LEFT: Form panel ── */}
-          <div className="sp-form w-full lg:w-[460px] flex-shrink-0 flex flex-col border-r border-[#EEEBF4] overflow-hidden">
-            <div className="flex items-center gap-3 px-5 pt-5 pb-4 border-b border-[#EEEBF4] flex-shrink-0">
+          {/* ── LEFT: the form ── */}
+          <div className="sp-form w-full lg:w-[480px] flex-shrink-0 flex flex-col overflow-hidden lg:border-r lg:border-[#E4E0EC]">
+            <div className="flex items-center gap-3 px-4 sm:px-5 pt-4 pb-3.5 bg-white border-b border-[#EEEBF4] flex-shrink-0">
               <Tile icon={Receipt} color="orchid" size={40} />
               <div className="flex-1 min-w-0">
-                <h2 className="text-[20px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">New invoice</h2>
-                <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">The preview on the right updates as you type</p>
+                <h2 className="text-[19px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">New invoice</h2>
+                <p className="text-[12.5px] text-[#6B6680] mt-0.5 truncate">{nextNumber ? `${nextNumber} · ` : ""}for work without a program</p>
               </div>
-              <button type="button" onClick={close} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#6B6680]"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={close} aria-label="Close" className="w-10 h-10 flex items-center justify-center rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#6B6680]"><X className="w-4 h-4" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              {error && <p role="alert" className="text-xs text-[#C2304F] bg-[#FEF5F7] border border-[#FDECEF] px-3 py-2 rounded-lg">{error}</p>}
 
-              {/* Client */}
-              <div data-field="client" className="space-y-1.5 relative">
-                <Label className="text-[13px] font-semibold text-[#4A4658]">Client *</Label>
-                {selectedClient ? (
-                  <div className="flex items-center gap-3 px-3 py-2.5 bg-[#F7F4FE] border border-indigo-200 rounded-xl">
-                    <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-[#5B3FD0] font-bold text-sm">{selectedClient.firstName[0]}</div>
-                    <div className="flex-1"><p className="font-semibold text-[#17151F] text-sm">{selectedClient.firstName} {selectedClient.lastName ?? ""}</p><p className="text-xs text-[#8A8599]">{selectedClient.phone}</p></div>
-                    <button onClick={() => { setSelectedClient(null); setSelectedBookingId(""); }} className="text-[#8A8599] hover:text-[#C2304F]"><X className="w-4 h-4" /></button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A8599]" />
-                    <input value={clientSearch} onChange={e => { setClientSearch(e.target.value); setClientDropdown(true); }}
-                      onFocus={() => setClientDropdown(true)}
-                      placeholder="Search client…"
-                      className="w-full h-11 pl-9 pr-3 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400" />
-                    {clientDropdown && filteredClients.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-[#E4E0EC] rounded-xl shadow-lg z-10 max-h-48 overflow-y-auto">
-                        {filteredClients.slice(0,8).map(c => (
-                          <button key={c.id} onClick={() => { setSelectedClient(c); setClientSearch(""); setClientDropdown(false); }}
-                            className="w-full px-4 py-2.5 text-left hover:bg-[#F7F4FE] text-sm flex items-center gap-3">
-                            <div className="w-7 h-7 rounded-full bg-[#E4E0EC] flex items-center justify-center text-xs font-bold">{c.firstName[0]}</div>
-                            <div><p className="font-medium text-[#17151F]">{c.firstName} {c.lastName ?? ""}</p><p className="text-xs text-[#8A8599]">{c.phone}</p></div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-4 pb-6">
+              {error && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#9C2340] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px] animate-in fade-in slide-in-from-top-1 duration-200">{error}</p>}
+
+              {/* 1 · Who */}
+              <section data-field="client" className="mb-5">
+                <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Who is it for?</h3>
+                <ClientPicker client={selectedClient as never} onPick={c => { setSelectedClient(c as Client | null); setSelectedBookingId(""); }}
+                  mode={clientMode} setMode={setClientMode} newClient={newClient} setNewClient={setNewClient} />
+                {selectedClient && clientBookings.length > 0 && (
+                  <div className="mt-2.5 bg-white rounded-[16px] px-3.5 py-3 shadow-[0_1px_2px_rgba(22,18,40,.05)] animate-in fade-in duration-300">
+                    <label className="text-[12.5px] font-semibold text-[#6B6680] block mb-1.5" htmlFor="inv-program">About one of their programs? <span className="font-normal">(optional)</span></label>
+                    <select id="inv-program" value={selectedBookingId} onChange={e => setSelectedBookingId(e.target.value)} className={box}>
+                      <option value="">No — a separate sale</option>
+                      {clientBookings.map(b => <option key={b.id} value={b.id}>{b.bookingNumber} — {b.eventName || "Untitled"}</option>)}
+                    </select>
                   </div>
                 )}
-              </div>
+              </section>
 
-              {/* Booking link */}
-              {selectedClient && clientBookings.length > 0 && (
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Link to Booking <span className="text-[#8A8599] font-normal normal-case">(optional)</span></Label>
-                  <select value={selectedBookingId} onChange={e => setSelectedBookingId(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-[#E4E0EC] bg-white text-sm focus:outline-none focus:border-indigo-400">
-                    <option value="">No booking linked</option>
-                    {clientBookings.map(b => <option key={b.id} value={b.id}>{b.bookingNumber} — {b.eventName || "Untitled"}</option>)}
-                  </select>
+              {/* 2 · What */}
+              <section data-field="items" className="mb-5">
+                <div className="flex items-center justify-between px-1 mb-2">
+                  <h3 className="text-[13px] font-bold text-[#4A4658]">What are you charging for?</h3>
+                  <button type="button" onClick={() => setCatalogOpen(true)} className="h-8 px-3 rounded-full bg-white text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#EEE8FD] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+                    <BookOpen className="w-3.5 h-3.5" />From your services
+                  </button>
                 </div>
+                <div className="bg-white rounded-[20px] divide-y divide-[#EEEBF4] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
+                  {items.map((item, i) => (
+                    <ItemRow key={item.id} index={i} item={item} currency={currency}
+                      onChange={upd => setItems(its => its.map((x, j) => j === i ? upd : x))}
+                      onRemove={() => setItems(its => its.filter((_, j) => j !== i))}
+                      canRemove={items.length > 1} />
+                  ))}
+                  <button type="button" onClick={() => setItems(its => [...its, { id: crypto.randomUUID(), name: "", quantity: 1, unitPrice: 0, total: 0 }])}
+                    className="w-full h-12 text-[13.5px] font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5 rounded-b-[20px] transition-colors">
+                    <Plus className="w-4 h-4" />Add another item
+                  </button>
+                </div>
+              </section>
+
+              {/* 3 · Discount & VAT */}
+              <FormGroup title="Discount & VAT">
+                <div className="grid grid-cols-[1fr_1fr_86px] gap-2 px-3.5 py-3">
+                  <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Discount ({s})</span>
+                    <input type="number" inputMode="numeric" min="0" value={discountAmount || ""} placeholder="0" onChange={e => setDiscountAmount(Number(e.target.value) || 0)} className={cn(box, "tabular-nums")} />
+                  </label>
+                  <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Tax name</span>
+                    <input value={taxLabel} onChange={e => setTaxLabel(e.target.value)} maxLength={10} className={box} />
+                  </label>
+                  <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">%</span>
+                    <input type="number" inputMode="decimal" min="0" max="30" step="0.5" value={taxPercent || ""} placeholder="0" onChange={e => setTaxPercent(Number(e.target.value) || 0)} className={cn(box, "tabular-nums")} />
+                  </label>
+                </div>
+              </FormGroup>
+
+              {/* 4 · Dates */}
+              <FormGroup title="Dates">
+                <div className="grid grid-cols-2 gap-2 px-3.5 py-3">
+                  <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Invoice date</span>
+                    <input type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} className={box} />
+                  </label>
+                  <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Pay by</span>
+                    <input type="date" value={dueDate} min={issueDate} onChange={e => setDueDate(e.target.value)} className={box} />
+                  </label>
+                </div>
+                {(
+                  <div className="flex items-center gap-3 px-3.5 py-2.5">
+                    <span className="text-[13px] text-[#6B6680] flex-1">Currency</span>
+                    <select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Currency" className="h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] outline-none">
+                      {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.value}</option>)}
+                    </select>
+                  </div>
+                )}
+              </FormGroup>
+
+              {/* 5 · Note & terms */}
+              {!showNotes ? (
+                <button type="button" onClick={() => setShowNotes(true)} className="w-full h-12 rounded-[16px] bg-white text-[13.5px] font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.05)]">
+                  <Plus className="w-4 h-4" />Note to the client{terms ? "" : " & terms"}
+                </button>
+              ) : (
+                <FormGroup title="Note & terms" className="animate-in fade-in slide-in-from-top-1 duration-300">
+                  <div className="px-3.5 py-3 space-y-2">
+                    <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="A note the client sees (optional)" aria-label="Note to the client" className={cn(box, "h-auto py-2.5 resize-none")} />
+                    <textarea value={terms} onChange={e => setTerms(e.target.value)} rows={3} placeholder="Payment terms" aria-label="Terms" className={cn(box, "h-auto py-2.5 resize-none")} />
+                  </div>
+                </FormGroup>
               )}
-
-              {/* Dates + Currency */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Issue Date</Label>
-                  <Input type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} className="h-10 border-[#E4E0EC] text-sm" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Due Date</Label>
-                  <Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="h-10 border-[#E4E0EC] text-sm" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Currency</Label>
-                  <select value={currency} onChange={e => setCurrency(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#E4E0EC] bg-white text-sm focus:outline-none focus:border-indigo-400">
-                    {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.value}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              {/* Items */}
-              <div data-field="items" className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Line Items *</Label>
-                  <div className="flex gap-2">
-                    <button onClick={() => setCatalogOpen(true)}
-                      className="text-xs text-[#7D5CEF] hover:text-[#5B3FD0] font-semibold flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[#F7F4FE]">
-                      <BookOpen className="w-3.5 h-3.5" />Catalog
-                    </button>
-                    <button onClick={() => setItems(its => [...its, { id: crypto.randomUUID(), name: "", quantity: 1, unitPrice: 0, total: 0 }])}
-                      className="text-xs text-[#7D5CEF] hover:text-[#5B3FD0] font-semibold flex items-center gap-1">
-                      <Plus className="w-3.5 h-3.5" />Add Item
-                    </button>
-                  </div>
-                </div>
-                {items.map((item, i) => (
-                  <ItemRow key={item.id} item={item} currency={currency}
-                    onChange={upd => setItems(its => its.map((x, j) => j === i ? upd : x))}
-                    onRemove={() => setItems(its => its.filter((_, j) => j !== i))}
-                    canRemove={items.length > 1} />
-                ))}
-              </div>
-
-              {/* Pricing */}
-              <div className="bg-[#F7F5FB] border border-[#E4E0EC] rounded-2xl p-4 space-y-3">
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-[#6B6680]">Discount ({s})</Label>
-                    <input type="number" min="0" value={discountAmount} onChange={e => setDiscountAmount(Number(e.target.value))}
-                      className="w-full h-10 px-3 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-[#6B6680]">Tax Label</Label>
-                    <input value={taxLabel} onChange={e => setTaxLabel(e.target.value)} maxLength={10}
-                      className="w-full h-10 px-3 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-[#6B6680]">Tax %</Label>
-                    <input type="number" min="0" max="30" step="0.5" value={taxPercent} onChange={e => setTaxPercent(Number(e.target.value))}
-                      className="w-full h-10 px-3 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 bg-white" />
-                  </div>
-                </div>
-                <div className="border-t border-[#E4E0EC] pt-3 space-y-1.5 text-sm">
-                  <div className="flex justify-between text-[#6B6680]"><span>Subtotal</span><span>{s}{subtotal.toLocaleString()}</span></div>
-                  {discountAmount > 0 && <div className="flex justify-between text-[#1F8A5B]"><span>Discount</span><span>−{s}{discountAmount.toLocaleString()}</span></div>}
-                  {taxAmt > 0 && <div className="flex justify-between text-[#6B6680]"><span>{taxLabel} ({taxPercent}%)</span><span>+{s}{Math.round(taxAmt).toLocaleString()}</span></div>}
-                  <div className="flex justify-between font-bold text-[#17151F] text-base border-t border-[#E4E0EC] pt-2"><span>Grand Total</span><span>{s}{Math.round(grand).toLocaleString()}</span></div>
-                </div>
-              </div>
-
-              {/* Notes + Terms */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Notes</Label>
-                  <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Any notes for the client…"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 resize-none" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-[13px] font-semibold text-[#4A4658]">Terms & Conditions</Label>
-                  <textarea value={terms} onChange={e => setTerms(e.target.value)} rows={3} placeholder="Payment terms…"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400 resize-none" />
-                </div>
-              </div>
             </div>
 
-            {/* Footer buttons */}
-            <div className="px-6 py-4 border-t border-[#E4E0EC] flex gap-3 flex-shrink-0">
-              <Button variant="outline" onClick={close} className="flex-1 h-11 border-[#E4E0EC] text-[#4A4658]">Cancel</Button>
-              <Button disabled={saving} onClick={save} className="flex-1 h-11 bg-[#7D5CEF] hover:bg-[#5B3FD0] text-white gap-2">
-                {saving ? <><Loader2 className="w-4 h-4 animate-spin" />Creating…</> : <><FileText className="w-4 h-4" />Create Invoice</>}
-              </Button>
-            </div>
-          </div>
-
-          {/* ── RIGHT: Live preview ── */}
-          <div className="hidden lg:flex flex-1 flex-col bg-[#F1EFF6] overflow-hidden">
-            <div className="px-5 pt-4 pb-2 flex-shrink-0 border-b border-[#E4E0EC] bg-white">
-              <p className="text-xs font-semibold text-[#8A8599] uppercase tracking-widest">Live Preview</p>
-            </div>
-            <div className="flex-1 overflow-y-auto py-6 px-4">
-              <div className="max-w-[680px] mx-auto rounded-xl overflow-hidden shadow-lg">
-                <InvoicePreview data={previewData} />
+            {/* Total + actions, always in sight */}
+            <div className="px-4 sm:px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] bg-white border-t border-[#EEEBF4] flex-shrink-0">
+              <div className="flex items-baseline justify-between mb-2.5">
+                <span className="text-[13px] text-[#6B6680]">{discountAmount > 0 || taxAmt > 0 ? `${s}${Math.round(subtotal).toLocaleString()}${discountAmount > 0 ? ` − ${s}${discountAmount.toLocaleString()}` : ""}${taxAmt > 0 ? ` + ${taxLabel} ${s}${Math.round(taxAmt).toLocaleString()}` : ""}` : "Total"}</span>
+                <span key={Math.round(grand)} className="text-[22px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums sp-fade-in">{s}{Math.round(grand).toLocaleString()}</span>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setPhonePreview(true)} className="lg:hidden h-12 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-1.5"><Eye className="w-4 h-4" />Preview</button>
+                <button type="button" disabled={saving} onClick={save} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors">
+                  {saving ? <><Loader2 className="w-4 h-4 animate-spin" />Creating…</> : <><FileText className="w-4 h-4" />Create invoice</>}
+                </button>
               </div>
             </div>
           </div>
 
+          {/* ── RIGHT: the real invoice, live (computer) ── */}
+          <div className="hidden lg:flex flex-1 flex-col overflow-hidden bg-[#EFEDF4]">
+            <div className="px-6 h-12 flex items-center flex-shrink-0 border-b border-[#E4E0EC] bg-white/70 backdrop-blur">
+              <p className="text-[12.5px] font-semibold text-[#6B6680] flex items-center gap-1.5"><Eye className="w-3.5 h-3.5" />What the client will see · your invoice design</p>
+            </div>
+            <div className="flex-1 overflow-y-auto py-6 px-6">
+              <div className="mx-auto rounded-[6px] overflow-hidden shadow-[0_1px_2px_rgba(22,18,40,.06),0_24px_60px_-24px_rgba(40,28,96,.35)]" style={{ maxWidth: Math.min(PAPER[design.paper].w, 720) }}>
+                <ScaledBox width={PAPER[design.paper].w}><InvoiceDocument data={docData} design={design} /></ScaledBox>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Phone: the same preview, full screen */}
+      {phonePreview && (
+        <div role="dialog" aria-modal="true" aria-label="Invoice preview" className="fixed inset-0 z-[70] bg-[#EFEDF4] flex flex-col sp-fade-in lg:hidden">
+          <div className="h-14 px-4 flex items-center gap-3 bg-white border-b border-[#E4E0EC] flex-shrink-0">
+            <p className="flex-1 text-[15px] font-bold text-[#17151F]">Preview</p>
+            <button type="button" onClick={() => setPhonePreview(false)} aria-label="Close preview" className="w-10 h-10 rounded-full bg-[#F1EFF6] flex items-center justify-center"><X className="w-5 h-5 text-[#4A4658]" /></button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3">
+            <div className="rounded-[6px] overflow-hidden shadow-[0_12px_40px_-16px_rgba(40,28,96,.35)] animate-in fade-in slide-in-from-bottom-3 duration-400">
+              <ScaledBox width={PAPER[design.paper].w}><InvoiceDocument data={docData} design={design} /></ScaledBox>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -701,6 +677,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
   const [toast, setToast] = useState<{ msg: string; type: "success"|"error" } | null>(null);
   const [acting, setActing] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [payments, setPayments] = useState<InvoicePayment[]>(initialInv.payments ?? []);
   const [payLoading, setPayLoading] = useState(false);
   const s = STATUS[inv.status] ?? STATUS.draft;
@@ -821,7 +798,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
           {["sent","viewed","partially_paid","overdue"].includes(inv.status) && inv.client.email && (
             <PillButton icon={Bell} onClick={() => doAction("reminder", "Reminder sent", "POST")} disabled={acting}>Send reminder</PillButton>
           )}
-          <PillButton icon={Eye} href={url} external>Preview</PillButton>
+          <PillButton icon={Eye} onClick={() => setViewing(true)}>Preview</PillButton>
           {/* Sent by mistake: cancel it (keeps its number, no longer due). Only while no money was taken. */}
           {!inv.booking && !isQuote && !["draft","void"].includes(inv.status) && paid <= 0 && (
             <PillButton tone="danger" icon={XCircle} onClick={doCancel} disabled={acting}>Cancel invoice</PillButton>
@@ -927,6 +904,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         )}
       </DocDrawer>
 
+      {viewing && <DocSheet token={inv.publicToken} url={url} clientPhone={inv.client.phone} onClose={() => setViewing(false)} />}
       {recordingPayment && <RecordPaymentForm inv={inv} onDone={onPaymentDone} onClose={() => setRecordingPayment(false)} />}
     </>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { SideBadge } from "@/lib/coverage-side";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   MoreHorizontal, Eye, Edit3, Trash2, AlertTriangle, Loader2, MapPin, Check,
 } from "lucide-react";
@@ -77,32 +77,85 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
   );
 }
 
+type DeleteCheck = {
+  currency: string;
+  payments: { count: number; amount: number }; teamPayments: { count: number; amount: number };
+  refunds: number; photoSelections: number; faceGalleries: number; contracts: number; signedContracts: number;
+  albums: number; deliveryFiles: number; editingWork: number; music: number; chatMessages: number;
+};
+
+/**
+ * Delete a program (Faisal 6-DEC-2026): everything under it goes with it, so the studio sees exactly what
+ * before pressing Delete.
+ */
 export function DeleteDialog({ booking, onClose, onDeleted }: {
   booking: Booking | null;
   onClose: () => void;
   onDeleted: () => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const [check, setCheck] = useState<DeleteCheck | null>(null);
+  const [err, setErr] = useState("");
+  const id = booking?.id;
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    apiFetch(`${API}/bookings/${id}/delete-check`).then(r => (r.ok ? r.json() : null)).then(d => { if (live) setCheck(d); }).catch(() => {});
+    return () => { live = false; setCheck(null); setErr(""); };
+  }, [id]);
   if (!booking) return null;
   async function doDelete() {
-    setLoading(true);
-    await apiFetch(`${API}/bookings/${booking!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => {});
-    onDeleted(); onClose(); setLoading(false);
+    setLoading(true); setErr("");
+    try {
+      const r = await apiFetch(`${API}/bookings/${booking!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); setErr((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't delete it. Try again."); return; }
+      onDeleted(); onClose();
+    } catch { setErr("Couldn't delete it. Check your internet and try again."); }
+    finally { setLoading(false); }
   }
+  const money = (n: number) => formatCurrency(n, check?.currency);
+  const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+  const items = check ? [
+    check.payments.count > 0 && { text: `${n(check.payments.count, "client payment")} (${money(check.payments.amount)}) and their receipts`, strong: true },
+    check.teamPayments.count > 0 && { text: `${n(check.teamPayments.count, "team payment")} (${money(check.teamPayments.amount)}) from your accounts`, strong: true },
+    check.refunds > 0 && { text: n(check.refunds, "refund") },
+    check.contracts > 0 && { text: `${n(check.contracts, "contract")}${check.signedContracts ? ` (${check.signedContracts} signed)` : ""}`, strong: check.signedContracts > 0 },
+    check.photoSelections > 0 && { text: `${n(check.photoSelections, "photo selection")} — the client's link stops working` },
+    check.faceGalleries > 0 && { text: `${n(check.faceGalleries, "AI Face Search gallery", "AI Face Search galleries")} — guests can't open it any more` },
+    check.albums > 0 && { text: n(check.albums, "album design") },
+    check.deliveryFiles > 0 && { text: `${n(check.deliveryFiles, "delivery file")} kept in StuPanel` },
+    check.editingWork > 0 && { text: `${n(check.editingWork, "editing job")} given to editors` },
+    check.music > 0 && { text: "The client's music choice" },
+    check.chatMessages > 0 && { text: n(check.chatMessages, "chat message") },
+  ].filter(Boolean) as { text: string; strong?: boolean }[] : [];
   return (
     <>
       <div className="sp-backdrop z-40" onClick={onClose} />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="sp-modal w-full max-w-sm p-6 text-center">
+        <div role="alertdialog" aria-modal="true" aria-labelledby="del-title" className="sp-modal w-full max-w-sm p-6 sp-pop-in max-h-[90dvh] overflow-y-auto">
           <div className="w-14 h-14 rounded-full bg-[#FDECEF] flex items-center justify-center mx-auto mb-4">
             <AlertTriangle className="w-7 h-7 text-[#C2304F]" />
           </div>
-          <h3 className="font-bold text-[#17151F] text-lg">Delete Program?</h3>
-          <p className="text-[#6B6680] text-sm mt-2"><span className="font-semibold text-[#33303F]">{booking.eventName ?? booking.bookingNumber}</span> will be permanently deleted.</p>
-          <div className="flex gap-3 mt-6">
-            <Button variant="outline" onClick={onClose} className="flex-1 h-11 border-[#E4E0EC]">Cancel</Button>
-            <Button onClick={doDelete} disabled={loading} className="flex-1 h-11 bg-[#C2304F] hover:bg-[#C2304F] text-white gap-2">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Delete
+          <h3 id="del-title" className="font-bold text-[#17151F] text-lg text-center">Delete this program?</h3>
+          <p className="text-[#6B6680] text-sm mt-2 text-center"><span className="font-semibold text-[#33303F]">{booking.eventName ?? booking.bookingNumber}</span> and everything under it will be deleted. This can&apos;t be undone.</p>
+          <div className="mt-4 rounded-[16px] bg-[#FEF5F7] px-4 py-3 text-left">
+            {!check ? <p className="text-[13px] text-[#6B6680] inline-flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking what goes with it…</p>
+              : items.length === 0 ? <p className="text-[13px] text-[#6B6680]">Nothing else is attached to it.</p>
+              : (
+                <>
+                  <p className="text-[12.5px] font-bold text-[#9C2340] mb-1.5">Also deleted:</p>
+                  <ul className="space-y-1">
+                    {items.map(i => <li key={i.text} className={cn("text-[13px] leading-snug flex gap-2", i.strong ? "font-semibold text-[#17151F]" : "text-[#4A4658]")}><span aria-hidden className="mt-[7px] w-1.5 h-1.5 rounded-full bg-[#C2304F] flex-shrink-0" />{i.text}</li>)}
+                  </ul>
+                  {(check.payments.count > 0 || check.teamPayments.count > 0) && <p className="mt-2 text-[12px] text-[#6B6680]">Your income, accounts and reports will no longer count this money. If the program was only called off, use Cancel instead — it keeps the money record.</p>}
+                </>
+              )}
+          </div>
+          {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-[#9C2340]">{err}</p>}
+          <div className="flex gap-3 mt-5">
+            <Button variant="outline" onClick={onClose} className="flex-1 h-11 border-[#E4E0EC]">Keep it</Button>
+            <Button onClick={doDelete} disabled={loading || !check} className="flex-1 h-11 bg-[#C2304F] hover:bg-[#A82642] text-white gap-2">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Delete all
             </Button>
           </div>
         </div>

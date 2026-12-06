@@ -55,6 +55,8 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
           ? <p className="text-xs font-semibold text-[#8A8599]">{moneyState(b, n => formatCurrency(n, b.currency))?.label ?? "Nothing due"}</p>
           : b.status === "inquiry" || b.status === "quote_sent"
           ? <p className="text-xs font-semibold text-[#8A8599]">Not booked yet</p>
+          : Number(b.grandTotal) <= 0.009
+          ? <p className="text-xs font-semibold text-[#8A8599]">No price yet</p>
           : due > 0 && Number(b.paidAmount) <= 0.009
           ? <p className="text-xs font-semibold text-[#B42347] tabular-nums">No advance</p>
           : due > 0

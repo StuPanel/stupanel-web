@@ -23,12 +23,14 @@ export function saveChecked(s: Set<string>) {
 
 const clock = (n: number) => { const s = Math.max(0, Math.floor(n)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side }: {
+export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side, keepLabel = "Keep" }: {
   songs: ReviewSong[]; current: string; onPick: (id: string) => void; onClose: () => void;
   onKeep: (id: string) => void; onRemove?: (id: string) => Promise<void>; removeLabel: string;
   undo: string | null; onUndo: () => void; checked: Set<string>;
   /** Shown beside the controls: the playing song's tags, to change them while listening. */
   side?: React.ReactNode;
+  /** The green button's name ("Keep"; the AI audit uses it to go to the next song). */
+  keepLabel?: string;
 }) {
   const i = Math.max(0, songs.findIndex(s => s.youtubeId === current));
   const song = songs[i] ?? null;
@@ -141,7 +143,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
           {/* Phones: four big buttons in one row for the thumb. */}
           <div className="grid grid-cols-[56px_1fr_1fr_56px] gap-2 lg:flex lg:items-center lg:flex-wrap">
             <button type="button" onClick={() => prev && onPick(prev)} disabled={!prev} title="Previous (P)" aria-label="Previous song" className={cn(btn, "h-12 lg:h-9 lg:w-9 px-0 bg-slate-700 hover:bg-slate-600 text-slate-200")}><SkipBack className="w-5 h-5 lg:w-4 lg:h-4" /></button>
-            <button type="button" onClick={() => onKeep(song.youtubeId)} title="Keep it and play the next (K)" className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-emerald-600 hover:bg-emerald-500 text-white")}><Check className="w-5 h-5 lg:w-4 lg:h-4" />Keep</button>
+            <button type="button" onClick={() => onKeep(song.youtubeId)} title={`${keepLabel} and play the next (K)`} className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-emerald-600 hover:bg-emerald-500 text-white")}><Check className="w-5 h-5 lg:w-4 lg:h-4" />{keepLabel}</button>
             {onRemove ? <button type="button" onClick={() => void remove()} disabled={busy} title={`${removeLabel} and play the next (R)`} className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-rose-600/90 hover:bg-rose-500 text-white")}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Trash2 className="w-5 h-5 lg:w-4 lg:h-4" />}{removeLabel}</button> : <span />}
             <button type="button" onClick={() => next && onPick(next)} disabled={!next} title="Next without deciding (N)" aria-label="Next song" className={cn(btn, "h-12 lg:h-9 lg:w-9 px-0 bg-slate-700 hover:bg-slate-600 text-slate-200")}><SkipForward className="w-5 h-5 lg:w-4 lg:h-4" /></button>
             <div className="col-span-4 flex items-center gap-3 lg:contents">
@@ -157,7 +159,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
               <button type="button" onClick={onUndo} className="text-indigo-300 hover:text-white font-semibold inline-flex items-center gap-1 flex-shrink-0 min-h-[40px] lg:min-h-0"><Undo2 className="w-3.5 h-3.5" />Undo</button>
             </p>
           )}
-          <p className="hidden lg:block text-[11px] text-slate-500">Keys: K keep · R {removeLabel.toLowerCase()} · N next · P previous</p>
+          <p className="hidden lg:block text-[11px] text-slate-500">Keys: K {keepLabel.toLowerCase()}{onRemove ? ` · R ${removeLabel.toLowerCase()}` : ""} · N next · P previous</p>
         </div>
         </div>
         {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[52%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 pt-3 lg:pt-0 lg:pl-4 overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]">{side}</div>}

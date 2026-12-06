@@ -1,0 +1,406 @@
+"use client";
+
+/**
+ * AI audit of StuPanel's picks (Faisal 6-DEC-2026). Gemini listens to each pick and suggests tags from our own lists;
+ * nothing changes on a pick until the team presses Take AI's / Add AI's / Keep ours here.
+ * The top card shows how the line is going and holds the Gemini key (only its last 4 characters are ever shown).
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Bot, Check, CheckCheck, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { API_URL as API } from "@/lib/api";
+import { askConfirm, notify } from "@/components/feedback";
+import { ReviewPlayer, type ReviewSong } from "./review-player";
+
+const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
+type Tag = { id: string; name: string };
+type Scored = { id: string; c: number };
+export type AiStatus = {
+  key: { set: boolean; last4?: string; since?: string };
+  paused: boolean; dailyLimit: number; usedToday: number;
+  waiting: number; working: number; toCheck: number; failed: number; decided: number; olderPicks: number;
+  accepted: { take: number; merge: number; keep: number; rate: number | null };
+  lastRunAt: string | null; lastOkAt: string | null;
+  problem: { kind: "key" | "quota" | "other"; text: string; at: string } | null;
+  quotaUntil: string | null; model: string;
+};
+type Suggestion = {
+  youtubeId: string; title: string; channel: string | null; url: string; thumb: string;
+  now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
+  ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null };
+  confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
+  note: string | null; error: string | null; status: string; decision: "take" | "merge" | "keep" | null;
+};
+type Lists = { EVENTS: Tag[]; VIDEOS: Tag[]; MOODS: Tag[]; LANGS: Tag[] };
+type Show = "check" | "failed" | "decided";
+const SURE = 50; // the AI's tags at or above this are the ones "Take" and "Add" use (same as the API)
+
+const msg = (d: { message?: string | string[] }, fallback: string) => (Array.isArray(d.message) ? d.message[0] : d.message) || fallback;
+const ago = (iso: string | null) => {
+  if (!iso) return "never";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60); return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+};
+
+export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTagsChanged: () => Promise<void>; onCount: (n: number) => void }) {
+  const [st, setSt] = useState<AiStatus | null>(null);
+  const [show, setShow] = useState<Show>("check");
+  const [rows, setRows] = useState<Suggestion[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    const r = await fetch(`${API}/admin/music/ai`, { headers: authH() });
+    if (r.ok) { const d: AiStatus = await r.json(); setSt(d); onCount(d.toCheck); }
+  }, [onCount]);
+  const loadRows = useCallback(async (s: Show) => {
+    const r = await fetch(`${API}/admin/music/ai/suggestions?show=${s}`, { headers: authH() });
+    if (r.ok) setRows(await r.json());
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void loadStatus(); }, [loadStatus]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setRows(null); void loadRows(show); }, [show, loadRows]);
+  // While the page is open the card keeps itself fresh (new suggestions arrive every few minutes).
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === "visible") void loadStatus(); }, 30_000);
+    return () => clearInterval(id);
+  }, [loadStatus]);
+
+  async function call(path: string, body: Record<string, unknown> = {}, method = "POST") {
+    const r = await fetch(`${API}/admin/music/ai/${path}`, { method, headers: authH(), body: method === "DELETE" ? undefined : JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { notify(msg(d, "Couldn't do that"), { error: true }); return null; }
+    return d;
+  }
+
+  async function decide(s: Suggestion, decision: "take" | "merge" | "keep") {
+    setBusy(s.youtubeId + decision);
+    const ok = await call(`${s.youtubeId}/decide`, { decision });
+    setBusy(null);
+    if (!ok) return;
+    notify(decision === "take" ? "AI's tags are on the pick now" : decision === "merge" ? "AI's tags added to ours" : "Kept our tags");
+    // Take it off the list at once; while listening, the next one plays.
+    if (playing === s.youtubeId) setPlaying(nextAfter(s.youtubeId));
+    setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l);
+    void loadStatus();
+  }
+
+  const list = useMemo(() => rows ?? [], [rows]);
+  const sureCount = useMemo(() => (show === "check" ? list.filter(r => (r.confidence ?? 0) >= 80).length : 0), [list, show]);
+  const songs: ReviewSong[] = list.map(r => ({ youtubeId: r.youtubeId, title: r.title, channel: r.channel, url: r.url, tags: [] }));
+  const nextAfter = (id: string) => { const i = list.findIndex(r => r.youtubeId === id); return list[i + 1]?.youtubeId ?? null; };
+  const playingRow = playing ? list.find(r => r.youtubeId === playing) : undefined;
+
+  if (!st) return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>;
+
+  return (
+    <div className="space-y-4">
+      <StatusCard st={st} busy={busy} onAct={async (what) => {
+        setBusy(what);
+        let d: AiStatus | null = null;
+        if (what === "run") { d = await call("run"); if (d) notify("Started — suggestions appear here in a minute or two"); }
+        if (what === "pause") { d = await call("pause", { paused: !st.paused }); if (d) notify(st.paused ? "Running again" : "Paused"); }
+        if (what === "older") {
+          const r = await call("queue-older");
+          if (r) { notify(r.added ? `${r.added} older pick${r.added === 1 ? "" : "s"} added to the line` : "Every pick is already in the line"); d = r; }
+        }
+        setBusy(null);
+        if (d) { setSt(d); onCount(d.toCheck); }
+      }} onLimit={async (n) => { const d = await call("limit", { limit: n }); if (d) { setSt(d); notify("Daily limit saved"); } }}
+        onKey={async (key) => { const d = await call("key", { key }); if (d) { setSt(d); notify("Key works and is saved"); return true; } return false; }}
+        onRemoveKey={async () => {
+          if (!(await askConfirm({ title: "Remove the Gemini key?", message: "The AI stops listening until a new key is put in. Songs in the line and suggestions stay.", confirmLabel: "Remove key", danger: true }))) return;
+          const d = await call("key", {}, "DELETE"); if (d) { setSt(d); notify("Key removed"); }
+        }} />
+
+      {/* What to look at */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="inline-flex p-1 rounded-xl bg-slate-800 border border-slate-700">
+          {([["check", "To check", st.toCheck], ["failed", "Couldn't listen", st.failed], ["decided", "Done", st.decided]] as const).map(([id, label, n]) => (
+            <button key={id} type="button" onClick={() => { setShow(id); setPlaying(null); }}
+              className={cn("h-8 px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5", show === id ? "bg-slate-600 text-white" : "text-slate-400 hover:text-white")}>
+              {label}<span className={cn("tabular-nums text-[11px] px-1.5 rounded", show === id ? "bg-slate-500/60" : "bg-slate-700")}>{n}</span>
+            </button>
+          ))}
+        </div>
+        {show === "check" && list.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap sm:ml-auto w-full sm:w-auto">
+            <button type="button" onClick={() => { setPlaying(list[0].youtubeId); }}
+              className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center"><Headphones className="w-4 h-4" />Listen one by one</button>
+            {sureCount > 0 && (
+              <button type="button" disabled={busy === "bulk"} onClick={async () => {
+                if (!(await askConfirm({ title: `Take AI's tags on ${sureCount} song${sureCount === 1 ? "" : "s"}?`, message: "Only songs the AI is at least 80% sure of. Their tags are replaced by the AI's sure tags. You can still change any pick's tags afterwards.", confirmLabel: "Take AI's tags" }))) return;
+                setBusy("bulk"); const r = await call("take-sure", { min: 80 }); setBusy(null);
+                if (r) { notify(`AI's tags taken on ${r.done} song${r.done === 1 ? "" : "s"}`); void loadRows("check"); void loadStatus(); }
+              }} className="h-9 px-3.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center disabled:opacity-50">
+                {busy === "bulk" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}Take all 80%+ ({sureCount})
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!rows ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
+        : list.length === 0 ? (
+          <div className="text-center py-14 px-6 bg-slate-800 border border-slate-700 rounded-xl">
+            <Bot className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+            <p className="text-slate-300 text-sm font-medium">{show === "check" ? "Nothing to check right now" : show === "failed" ? "Every song could be listened to" : "No decisions yet"}</p>
+            <p className="text-slate-500 text-xs mt-1 max-w-md mx-auto">{show === "check" ? (st.waiting ? `${st.waiting} song${st.waiting === 1 ? " is" : "s are"} waiting for the AI. Suggestions show up here as they come.` : !st.key.set ? "Put a Gemini key in above to start." : st.olderPicks ? "Add the older picks to the line above, and new picks go in by themselves." : "New picks go in the line by themselves.") : show === "failed" ? "Private, removed or region-locked videos end up here." : "Songs you take, add or keep move here."}</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {list.map(s => (
+              <SuggestionCard key={s.youtubeId} s={s} lists={lists} busy={busy} playing={playing === s.youtubeId}
+                onPlay={() => setPlaying(s.youtubeId)} onDecide={d => void decide(s, d)}
+                onRetry={async () => { const ok = await call(`${s.youtubeId}/retry`); if (ok) { notify("Back in the line"); setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l); void loadStatus(); } }}
+                onAddTag={async (t) => {
+                  const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: t.kind, name: t.name, also: [], countries: [], hidden: false }) });
+                  const d = await r.json().catch(() => ({}));
+                  if (!r.ok) { notify(msg(d, "Couldn't add the tag"), { error: true }); return; }
+                  notify(`“${t.name}” is now a tag for every studio`); await onTagsChanged();
+                }} />
+            ))}
+          </div>
+        )}
+
+      {playing && playingRow && show === "check" && (
+        <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
+          keepLabel="Next" onKeep={id => setPlaying(nextAfter(id))} removeLabel="" undo={null} onUndo={() => undefined}
+          side={<Compare s={playingRow} lists={lists} busy={busy} onDecide={d => void decide(playingRow, d)} compact />} />
+      )}
+    </div>
+  );
+}
+
+/* ── The card at the top: how the line is going, and the key ─────────────────── */
+function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
+  st: AiStatus; busy: string | null; onAct: (what: "run" | "pause" | "older") => void; onLimit: (n: number) => void;
+  onKey: (key: string) => Promise<boolean>; onRemoveKey: () => void;
+}) {
+  const [keyOpen, setKeyOpen] = useState(false);
+  const keyBad = st.problem?.kind === "key";
+  const state = !st.key.set ? { text: "No key yet", cls: "bg-slate-700 text-slate-300" }
+    : keyBad ? { text: "Key not working", cls: "bg-rose-500/20 text-rose-200" }
+    : st.paused ? { text: "Paused", cls: "bg-amber-500/20 text-amber-200" }
+    : st.quotaUntil || st.usedToday >= st.dailyLimit ? { text: "Done for today", cls: "bg-sky-500/20 text-sky-200" }
+    : st.waiting ? { text: "Listening", cls: "bg-emerald-500/20 text-emerald-200" }
+    : { text: "Up to date", cls: "bg-emerald-500/20 text-emerald-200" };
+  const stats: [string, string, string?][] = [
+    ["Waiting", String(st.waiting), st.working ? `${st.working} now` : undefined],
+    ["To check", String(st.toCheck)],
+    ["Today", `${st.usedToday}/${st.dailyLimit}`],
+    ["Couldn't listen", String(st.failed)],
+    ["Accepted", st.accepted.rate === null ? "—" : `${st.accepted.rate}%`, st.decided ? `of ${st.decided}` : undefined],
+  ];
+
+  return (
+    <div className={cn("bg-slate-800 border rounded-xl overflow-hidden", keyBad ? "border-rose-500/60" : "border-slate-700")}>
+      <div className="p-4 flex items-start gap-3 flex-wrap">
+        <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-300 flex items-center justify-center flex-shrink-0"><Bot className="w-5 h-5" /></div>
+        <div className="min-w-0 flex-1 basis-56">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-base font-semibold text-white">AI audit</p>
+            <span className={cn("h-6 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1.5", state.cls)}>
+              {state.text === "Listening" && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />}{state.text}
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 mt-1">Gemini listens to StuPanel picks and suggests tags from your lists. Nothing changes on a pick until you accept. Last run {ago(st.lastRunAt)}.</p>
+        </div>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button type="button" disabled={!st.key.set || keyBad || busy === "run"} onClick={() => onAct("run")}
+            className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-40">
+            {busy === "run" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}Run now
+          </button>
+          <button type="button" disabled={busy === "pause"} onClick={() => onAct("pause")}
+            className="h-9 px-3.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-40">
+            {st.paused ? <><Play className="w-4 h-4" />Resume</> : <><Pause className="w-4 h-4" />Pause</>}
+          </button>
+        </div>
+      </div>
+
+      {st.problem && (
+        <div className={cn("mx-4 mb-3 rounded-lg px-3 py-2.5 text-sm flex items-start gap-2", keyBad ? "bg-rose-500/15 text-rose-100" : st.problem.kind === "quota" ? "bg-sky-500/10 text-sky-100" : "bg-amber-500/10 text-amber-100")}>
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span className="min-w-0">{st.problem.text}{keyBad && " Put a new key in below — songs wait in the line and nothing is lost."} <span className="opacity-60">({ago(st.problem.at)})</span></span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-slate-700/70 border-t border-slate-700/70">
+        {stats.map(([label, value, sub], i) => (
+          <div key={label} className={cn("px-4 py-3 bg-slate-800", i === 4 && "col-span-2 sm:col-span-1")}>
+            <p className="text-[11px] text-slate-400">{label}</p>
+            <p className="text-lg font-semibold text-white tabular-nums leading-tight mt-0.5">{value}{sub && <span className="text-xs font-normal text-slate-500 ml-1.5">{sub}</span>}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="border-t border-slate-700/70 px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap text-sm">
+        <div className="flex items-center gap-2 min-w-0">
+          <KeyRound className={cn("w-4 h-4 flex-shrink-0", keyBad ? "text-rose-300" : st.key.set ? "text-emerald-300" : "text-slate-500")} />
+          {st.key.set
+            ? <span className="text-slate-300">Gemini key <span className="font-mono text-slate-100">••••{st.key.last4}</span></span>
+            : <span className="text-slate-400">No Gemini key</span>}
+          <button type="button" onClick={() => setKeyOpen(v => !v)} className="text-indigo-300 hover:text-white font-semibold">{st.key.set ? "Replace" : "Add key"}</button>
+          {st.key.set && <button type="button" onClick={onRemoveKey} className="text-slate-500 hover:text-rose-300">Remove</button>}
+        </div>
+        <label className="flex items-center gap-2 text-slate-400">
+          Songs a day
+          <select value={st.dailyLimit} onChange={e => onLimit(Number(e.target.value))} aria-label="Songs a day"
+            className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none focus:border-indigo-500">
+            {[...new Set([25, 50, 100, 150, 200, st.dailyLimit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        {st.olderPicks > 0 && (
+          <button type="button" disabled={busy === "older"} onClick={() => onAct("older")} className="sm:ml-auto h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+            {busy === "older" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListPlus className="w-3.5 h-3.5" />}Add {st.olderPicks} older pick{st.olderPicks === 1 ? "" : "s"} to the line
+          </button>
+        )}
+      </div>
+      {keyOpen && <KeyForm hasKey={st.key.set} onClose={() => setKeyOpen(false)} onSave={async k => { if (await onKey(k)) setKeyOpen(false); }} />}
+    </div>
+  );
+}
+
+function KeyForm({ hasKey, onClose, onSave }: { hasKey: boolean; onClose: () => void; onSave: (key: string) => Promise<void> }) {
+  const [v, setV] = useState("");
+  const [shown, setShown] = useState(false);
+  const [saving, setSaving] = useState(false);
+  return (
+    <form className="border-t border-slate-700/70 px-4 py-3 bg-slate-900/40 space-y-2" onSubmit={async e => { e.preventDefault(); if (!v.trim()) return; setSaving(true); await onSave(v.trim()); setSaving(false); }}>
+      <label htmlFor="gemini-key" className="text-xs font-semibold text-slate-300">{hasKey ? "New Gemini key" : "Gemini key"}</label>
+      <div className="flex gap-2 flex-wrap sm:flex-nowrap">
+        <div className="relative flex-1 min-w-0 basis-full sm:basis-auto">
+          <input id="gemini-key" type={shown ? "text" : "password"} value={v} onChange={e => setV(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the key from Google AI Studio"
+            className="h-10 w-full pl-3 pr-10 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white font-mono placeholder:font-sans placeholder:text-slate-500 outline-none focus:border-indigo-500" />
+          <button type="button" onClick={() => setShown(x => !x)} aria-label={shown ? "Hide key" : "Show key"} className="absolute right-1 top-1 h-8 w-8 rounded-md text-slate-400 hover:text-white inline-flex items-center justify-center">{shown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
+        </div>
+        <button type="submit" disabled={saving || !v.trim()} className="h-10 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-40">
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Test and save
+        </button>
+        <button type="button" onClick={onClose} className="h-10 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold">Cancel</button>
+      </div>
+      <p className="text-[11px] text-slate-500">The key is checked with Google first, then saved encrypted. Only its last 4 characters are shown again. Get one at aistudio.google.com/apikey.</p>
+    </form>
+  );
+}
+
+/* ── One song's suggestion ──────────────────────────────────────────────────── */
+function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRetry, onAddTag }: {
+  s: Suggestion; lists: Lists; busy: string | null; playing: boolean; onPlay: () => void;
+  onDecide: (d: "take" | "merge" | "keep") => void; onRetry: () => void; onAddTag: (t: Suggestion["newTags"][number]) => Promise<void>;
+}) {
+  const conf = s.confidence ?? 0;
+  return (
+    <div className={cn("bg-slate-800 border rounded-xl overflow-hidden", playing ? "border-indigo-500" : "border-slate-700")}>
+      <div className="p-3 sm:p-4 flex gap-3">
+        <button type="button" onClick={s.status === "done" ? onPlay : () => window.open(s.url, "_blank", "noopener")} aria-label={`Play ${s.title}`}
+          className="relative w-24 sm:w-32 aspect-video rounded-lg overflow-hidden bg-slate-900 flex-shrink-0 group">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={s.thumb} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <span className="absolute inset-0 bg-black/30 group-hover:bg-black/50 flex items-center justify-center"><Play className="w-6 h-6 text-white" /></span>
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-white truncate" title={s.title}>{s.title}</p>
+              {s.channel && <p className="text-xs text-slate-400 truncate">{s.channel}</p>}
+            </div>
+            {s.status === "done" && <SureBadge c={conf} />}
+            {s.status === "decided" && s.decision && <span className="h-6 px-2 rounded-md bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center flex-shrink-0">{s.decision === "take" ? "Took AI's" : s.decision === "merge" ? "Added AI's" : "Kept ours"}</span>}
+          </div>
+          {s.note && <p className="text-xs text-slate-300 mt-1.5 line-clamp-2">“{s.note}”</p>}
+          {s.status === "failed" && <p className="text-xs text-rose-300 mt-1.5">{s.error || "Gemini could not listen to it."}</p>}
+        </div>
+      </div>
+
+      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare s={s} lists={lists} busy={busy} onDecide={onDecide} /></div>}
+
+      {s.newTags.length > 0 && s.status === "done" && (
+        <div className="mx-3 sm:mx-4 mb-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
+          <p className="text-[11px] font-semibold text-amber-200 mb-1.5">AI thinks these tags are missing from your lists</p>
+          <div className="space-y-1.5">
+            {s.newTags.map(t => (
+              <div key={t.kind + t.name} className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm text-white font-medium">{t.name}</span>
+                <span className="text-[11px] text-amber-200/70">{t.kind === "event" ? "Event" : t.kind === "video" ? "Kind of video" : "Mood"}</span>
+                {t.why && <span className="text-xs text-slate-400 basis-full sm:basis-auto sm:flex-1 min-w-0">{t.why}</span>}
+                <button type="button" onClick={async () => { if (await askConfirm({ title: `Add “${t.name}” as a tag?`, message: "It becomes a tag for every studio. It is not put on this song by itself — use Edit on the pick for that.", confirmLabel: "Add tag" })) await onAddTag(t); }}
+                  className="h-7 px-2.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 text-xs font-semibold inline-flex items-center gap-1 ml-auto"><Plus className="w-3 h-3" />Add tag</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {s.status !== "done" && (
+        <div className="border-t border-slate-700/70 px-3 sm:px-4 py-2.5 flex justify-end">
+          <button type="button" onClick={onRetry} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5">
+            {s.status === "failed" ? <><RefreshCw className="w-3.5 h-3.5" />Try again</> : <><RotateCcw className="w-3.5 h-3.5" />Ask the AI again</>}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SureBadge({ c }: { c: number }) {
+  const cls = c >= 80 ? "bg-emerald-500/20 text-emerald-200" : c >= 50 ? "bg-sky-500/20 text-sky-200" : "bg-amber-500/20 text-amber-200";
+  return <span className={cn("h-6 px-2 rounded-md text-xs font-semibold inline-flex items-center flex-shrink-0 tabular-nums", cls)} title="How sure the AI is overall">{c}% sure</span>;
+}
+
+/** Our tags now next to the AI's, kind by kind, and the three choices. */
+function Compare({ s, lists, busy, onDecide, compact }: { s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: "take" | "merge" | "keep") => void; compact?: boolean }) {
+  const name = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
+  const rowsOf: { label: string; l: Tag[]; now: string[]; ai: Scored[] }[] = [
+    { label: "Events", l: lists.EVENTS, now: s.now.events, ai: s.ai.events },
+    { label: "Video", l: lists.VIDEOS, now: s.now.videos, ai: s.ai.videos },
+    { label: "Mood", l: lists.MOODS, now: s.now.moods, ai: s.ai.moods },
+    { label: "Language", l: lists.LANGS, now: s.now.language ? [s.now.language] : [], ai: s.ai.language ? [{ id: s.ai.language, c: s.ai.languageC ?? 0 }] : [] },
+  ];
+  const done = s.status === "done";
+  return (
+    <div className={cn(compact ? "space-y-3" : "rounded-lg border border-slate-700/70 overflow-hidden")}>
+      {compact && <p className="text-sm font-semibold text-white truncate">{s.title} {s.confidence !== null && <span className="ml-1 align-middle"><SureBadge c={s.confidence} /></span>}</p>}
+      <div className={cn(!compact && "divide-y divide-slate-700/70")}>
+        <div className={cn("grid grid-cols-2 sm:grid-cols-[5.5rem_1fr_1fr] gap-3 px-3 py-1.5 text-[11px] font-semibold text-slate-500", compact ? "sm:grid-cols-[4.5rem_1fr_1fr] px-0" : "bg-slate-900/40")}>
+          <span className="hidden sm:block" /><span>Now</span><span>AI suggests</span>
+        </div>
+        {rowsOf.map(r => (
+          <div key={r.label} className={cn("grid grid-cols-2 sm:grid-cols-[5.5rem_1fr_1fr] gap-x-3 gap-y-1 px-3 py-2", compact && "sm:grid-cols-[4.5rem_1fr_1fr] px-0 py-1.5")}>
+            <span className="col-span-2 sm:col-span-1 text-[11px] font-semibold text-slate-400 sm:pt-1">{r.label}</span>
+            <div className="flex flex-wrap gap-1 items-center">
+              {r.now.length ? r.now.map(id => {
+                const kept = r.ai.some(x => x.id === id && x.c >= SURE);
+                return <span key={id} className={cn("h-6 px-2 rounded-md text-xs inline-flex items-center", kept ? "bg-slate-700 text-slate-200" : "bg-slate-900 text-slate-400 border border-slate-700")}>{name(r.l, id)}</span>;
+              }) : <span className="text-xs text-slate-600">none</span>}
+            </div>
+            <div className="flex flex-wrap gap-1 items-center">
+              {r.ai.length ? r.ai.map(x => {
+                const fresh = !r.now.includes(x.id);
+                const weak = x.c < SURE;
+                return (
+                  <span key={x.id} title={weak ? "Below 50% — not used when you take or add" : fresh ? "Not on the pick yet" : "Same as now"}
+                    className={cn("h-6 px-2 rounded-md text-xs inline-flex items-center gap-1", weak ? "border border-dashed border-slate-600 text-slate-500" : fresh ? "bg-emerald-500/15 text-emerald-200 border border-emerald-500/30" : "bg-slate-700 text-slate-200")}>
+                    {fresh && !weak && <Plus className="w-3 h-3" />}{name(r.l, x.id)}<span className="tabular-nums opacity-60">{x.c}%</span>
+                  </span>
+                );
+              }) : <span className="text-xs text-slate-600">none</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {done && (
+        <div className={cn("grid grid-cols-3 gap-2", compact ? "pt-1" : "px-3 py-2.5 bg-slate-900/40")}>
+          {([["take", "Take AI's", "Use the AI's sure tags instead of ours", "bg-indigo-600 hover:bg-indigo-700 text-white"], ["merge", "Add AI's", "Keep ours and add the AI's sure tags", "bg-slate-700 hover:bg-slate-600 text-slate-100"], ["keep", "Keep ours", "Leave the pick as it is", "bg-slate-700 hover:bg-slate-600 text-slate-100"]] as const).map(([d, label, title, cls]) => (
+            <button key={d} type="button" title={title} disabled={!!busy} onClick={() => onDecide(d)}
+              className={cn("h-10 sm:h-9 px-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50", cls)}>
+              {busy === s.youtubeId + d ? <Loader2 className="w-4 h-4 animate-spin" /> : d === "take" ? <Check className="w-4 h-4" /> : d === "merge" ? <Plus className="w-4 h-4 hidden min-[400px]:block" /> : <X className="w-4 h-4 hidden min-[400px]:block" />}{label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

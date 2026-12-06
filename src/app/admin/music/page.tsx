@@ -9,13 +9,14 @@
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Building2, Check, CheckCircle2, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
+import { Ban, Bot, Building2, Check, CheckCircle2, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
 import { SongOrder } from "./song-order";
 import { ReviewPlayer, loadChecked, saveChecked, type ReviewSong } from "./review-player";
 import { SongTags, type SongTagValues } from "./song-tags";
+import { AiAudit } from "./ai-audit";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
 type Tag = { id: string; name: string };
@@ -40,13 +41,14 @@ const nameOf = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
 export default function AdminMusicPage() {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<"picks" | "community" | "removed" | "tags">("picks");
+  const [tab, setTab] = useState<"picks" | "community" | "removed" | "tags" | "ai">("picks");
+  const [aiCount, setAiCount] = useState(0);
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "picks", () => setTab("picks"));
   // A link like /admin/music?tab=tags (Settings → Music tags) opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t !== "picks" && t !== "community" && t !== "removed" && t !== "tags") return;
+    if (t !== "picks" && t !== "community" && t !== "removed" && t !== "tags" && t !== "ai") return;
     const id = setTimeout(() => setTab(t), 0);
     return () => clearTimeout(id);
   }, []);
@@ -168,10 +170,10 @@ export default function AdminMusicPage() {
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
-        {([["picks", `Picks (${picks.length})`, Sparkles], ["community", `Shared by studios (${data?.community.length ?? 0})`, Building2], ["removed", `Removed & merged (${removed.length})`, Ban], ["tags", `Tags${tags?.suggested.length ? ` (${tags.suggested.length} new)` : ""}`, Tags]] as const).map(([id, label, Icon]) => (
+        {([["picks", `Picks (${picks.length})`, Sparkles], ["community", `Shared by studios (${data?.community.length ?? 0})`, Building2], ["removed", `Removed & merged (${removed.length})`, Ban], ["tags", `Tags${tags?.suggested.length ? ` (${tags.suggested.length} new)` : ""}`, Tags], ["ai", `AI audit${aiCount ? ` (${aiCount})` : ""}`, Bot]] as const).map(([id, label, Icon]) => (
           <button key={id} type="button" onClick={() => { setTab(id); setPlaying(null); setEventFilter(""); setUndo(null); }} className={cn("h-9 px-3.5 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5", tab === id ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}><Icon className="w-4 h-4" />{label}</button>
         ))}
-        <div className={cn("relative w-full sm:w-auto sm:ml-auto", tab === "tags" && "hidden")}>
+        <div className={cn("relative w-full sm:w-auto sm:ml-auto", (tab === "tags" || tab === "ai") && "hidden")}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or channel" className="h-9 w-full sm:w-64 pl-9 pr-3 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500" />
         </div>
@@ -196,7 +198,9 @@ export default function AdminMusicPage() {
         </div>
       )}
 
-      {tab === "tags" ? (
+      {tab === "ai" ? (
+        <AiAudit lists={{ EVENTS, VIDEOS, MOODS, LANGS }} onCount={setAiCount} onTagsChanged={async () => { const t = await fetch(`${API}/admin/music/tags`, { headers: authH() }); if (t.ok) setTags(await t.json()); }} />
+      ) : tab === "tags" ? (
         !tags ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div> : (
           <div className="space-y-4">
             <SongOrder />
@@ -205,7 +209,7 @@ export default function AdminMusicPage() {
               <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 flex items-start gap-4">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-white">Instrumental music</p>
-                  <p className="text-xs text-slate-400 mt-1">On: studios see the Sound filter (With singing / Instrumental), the "Is there singing in it?" question when adding a song, and links are marked Instrumental by themselves. Off: all of that is hidden for every studio. Songs already marked keep their mark and it shows again when this is turned back on.</p>
+                  <p className="text-xs text-slate-400 mt-1">On: studios see the Sound filter (With singing / Instrumental), the &ldquo;Is there singing in it?&rdquo; question when adding a song, and links are marked Instrumental by themselves. Off: all of that is hidden for every studio. Songs already marked keep their mark and it shows again when this is turned back on.</p>
                 </div>
                 <button type="button" role="switch" aria-checked={on} aria-label="Instrumental music"
                   onClick={() => void tagCall("tags", { kind: "language", id: t.id, name: t.name, also: t.also, countries: t.countries, hidden: on }, on ? "Instrumental music is off for every studio" : "Instrumental music is on")}

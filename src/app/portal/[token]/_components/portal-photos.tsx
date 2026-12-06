@@ -781,7 +781,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               : g.status === "taken" ? t.coverTaken(totalPicked)
               : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? new Date(g.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "")
               : t.coverOver}</>}
-            button={locked ? t.look : totalPicked ? t.goOn : t.start} onStart={go} leaving={intro === "leaving"} />
+            button={locked ? t.look : totalPicked ? t.goOn : t.start} onStart={go} leaving={intro === "leaving"} showBrand={!g.noBrand} />
         );
       })()}
 

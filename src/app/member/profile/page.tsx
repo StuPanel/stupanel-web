@@ -198,7 +198,7 @@ export default function MemberProfilePage() {
 
       {prefs && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-5 [&>*]:min-w-0">
-          <DaysOffSection prefs={prefs} onChange={setPrefs} />
+          <div id="days-off" className="scroll-mt-24"><DaysOffSection prefs={prefs} onChange={setPrefs} /></div>
           <PayoutSection prefs={prefs} onChange={setPrefs} />
         </div>
       )}

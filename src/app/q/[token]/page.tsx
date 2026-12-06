@@ -51,12 +51,14 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   const [submitting, setSubmitting] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
 
+  // The studio's own Preview (?viewer=studio): not counted as the client opening it, and no Accept / Reject.
+  const [studio] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("viewer") === "studio");
   useEffect(() => {
-    fetch(`${API}/public/quotes/${token}`)
+    fetch(`${API}/public/quotes/${token}${studio ? "?viewer=studio" : ""}`)
       .then(r => { if (!r.ok) { setNotFound(true); return null; } return r.json(); })
       .then(d => { if (d) setQuote(d); })
       .finally(() => setLoading(false));
-  }, [token]);
+  }, [token, studio]);
 
   async function accept() {
     // One tap on a phone is easy to do by mistake: ask once.
@@ -85,7 +87,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   const money = (n: number | string) => `${sym}${Number(n).toLocaleString(quote.currency === "BDT" || quote.currency === "INR" ? "en-IN" : "en-US")}`;
   const sc = STATUS_CFG[quote.status] ?? STATUS_CFG.sent;
   const isExpired = quote.status === "expired";
-  const canAct = ["sent", "viewed"].includes(quote.status) && !done;
+  const canAct = !studio && ["sent", "viewed"].includes(quote.status) && !done;
   const clientName = `${quote.client.firstName} ${quote.client.lastName ?? ""}`.trim();
   const contact = [quote.company.phone, quote.company.email].filter(Boolean).join(" · ");
   const qDays = quote.eventDays ?? [];
@@ -146,6 +148,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
             <div><p className="text-[15px] font-bold">{banner.title}</p><p className="text-[13px] opacity-85 mt-0.5">{banner.text}</p></div>
           </div>
         )}
+        {studio && <p className="no-print mb-4 px-3.5 py-2.5 rounded-[12px] bg-[#EEE8FD] text-[13px] font-semibold text-[#5B3FD0]">Your preview — this is what the client sees. Opening it here doesn&apos;t count as the client seeing it.</p>}
         {canAct && <p className="no-print mb-4 px-1 text-[13.5px] text-[#6B6680]">Please look over your quote, then accept it or tell the studio it&apos;s not right.</p>}
 
         <article className="sp-paper bg-white rounded-[22px] print:rounded-none">

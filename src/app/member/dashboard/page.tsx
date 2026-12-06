@@ -3,8 +3,8 @@
 import { SideBadge, sideLabel } from "@/lib/coverage-side";
 import { useState, useEffect } from "react";
 import {
-  AlertTriangle, ArrowRight, BadgeDollarSign, Camera, CalendarDays, CheckCircle2, Clock, HardDrive, Hourglass,
-  LayoutDashboard, MapPin, MessageCircle, Package, Play, ReceiptText, TrendingUp, Video, Wallet,
+  AlertTriangle, ArrowRight, Camera, CalendarDays, CheckCircle2, Clock, HardDrive, Hourglass,
+  LayoutDashboard, MapPin, MessageCircle, Play, ReceiptText, TrendingUp, Video, Wallet,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { formatCurrency, fmtDate } from "@/lib/format";
@@ -12,7 +12,8 @@ import { DateBox, EmptyState, Group, ListRow, PageHeader, StatCard, type TileCol
 import { Chip, List, Row, Section, card, linkBtn } from "@/components/ui/profile-page";
 import { cn } from "@/lib/utils";
 import { NextUp, Spinner, StatusBadge, daysUntil } from "../_components/kit";
-import { GearRow, RatePrice, rateSub, roleInfo, type MyRates } from "../_components/rates";
+import { TodayCard, WeekStrip, type Week } from "./my-week";
+import type { MemberPrefs } from "@/lib/member-prefs";
 import Link from "next/link";
 
 interface DashData {
@@ -57,20 +58,22 @@ export default function MemberDashboardPage() {
   const [data, setData] = useState<DashData | null>(null);
   const [earnings, setEarnings] = useState<EarningStats | null>(null);
   const [home, setHome] = useState<Home | null>(null);
-  const [rates, setRates] = useState<MyRates | null>(null);
+  const [week, setWeek] = useState<Week | null>(null);
+  const [prefs, setPrefs] = useState<MemberPrefs | null>(null);
   const [rawTodos, setRawTodos] = useState<RawTodo[]>([]);
   const [costTodos, setCostTodos] = useState<CostTodo[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const get = (path: string) => apiFetch(`${API}${path}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    Promise.all([get("/member/dashboard"), get("/member/earnings"), get("/member/home"), get("/member/rates")])
-      .then(([dash, earn, hm, rt]) => {
+    Promise.all([get("/member/dashboard"), get("/member/earnings"), get("/member/home"), get("/member/week")])
+      .then(([dash, earn, hm, wk]) => {
         if (dash) setData(dash);
         if (earn?.stats) setEarnings(earn.stats);
         if (hm?.editing) setHome(hm);
-        if (rt?.rates) setRates(rt);
+        if (Array.isArray(wk?.days)) setWeek(wk);
       }).finally(() => setLoading(false));
+    get("/member/prefs").then(d => { if (Array.isArray(d?.daysOff)) setPrefs(d); });
     // Asks Google Drive, so it comes on its own and never holds the page back.
     get("/member/home/raw").then(d => { if (Array.isArray(d?.todos)) setRawTodos(d.todos); });
     // A cost the studio declined — fix it and send again.
@@ -87,14 +90,14 @@ export default function MemberDashboardPage() {
   const todoCount = todos.length + rawTodos.length + costTodos.length;
   const ed = home?.editing;
   const msg = home?.messages;
-  const prices = rates?.rates ?? [];
-  const gear = rates?.setup ?? [];
+  // Today's work, else tomorrow's, gets the big card.
+  const bigDay = week?.days[0]?.items.length ? { day: week.days[0], today: true } : week?.days[1]?.items.length ? { day: week.days[1], today: false } : null;
 
   return (
     <div>
       <PageHeader icon={LayoutDashboard} color="violet" title="My dashboard" sub="What to do now, your programs and your pay" />
 
-      {next && nextDays !== null && nextDays >= 0 && (
+      {bigDay ? <TodayCard day={bigDay.day} isToday={bigDay.today} /> : next && nextDays !== null && nextDays >= 0 && (
         <NextUp days={nextDays} title={next.eventName || "Program"} href={`/member/programs/${next.id}`}
           sub={`${sideLabel(next.coverageSide) ? `${sideLabel(next.coverageSide)} · ` : ""}${next.client.firstName} ${next.client.lastName ?? ""} · ${fmtDate(next.eventDate)}${next.eventLocation ? ` · ${next.eventLocation}` : ""}`} />
       )}
@@ -113,6 +116,13 @@ export default function MemberDashboardPage() {
             ))}
           </List>
         </Section>
+      )}
+
+      {week && (
+        <WeekStrip week={week} prefs={prefs} onPrefs={p => {
+          setPrefs(p);
+          setWeek(w => (w ? { ...w, days: w.days.map(d => ({ ...d, off: p.daysOff.find(o => d.date >= o.from && d.date <= o.to) ?? null })) } : w));
+        }} />
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
@@ -161,33 +171,6 @@ export default function MemberDashboardPage() {
               </List>
             </Section>
           )}
-        </div>
-      )}
-
-      {rates && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-5 [&>*]:min-w-0">
-          <Section title="My rates" action={<Link href="/member/rates" className={linkBtn}>{prices.length > 4 ? `See all ${prices.length}` : "Open"} <ArrowRight className="w-3.5 h-3.5" /></Link>}>
-            {!rates.monthly && prices.length === 0 ? (
-              <div className={cn(card, "px-4 py-4 text-[13.5px] text-[#6B6680]")}>The studio hasn&apos;t set your prices yet.</div>
-            ) : (
-              <List>
-                {rates.monthly > 0 && <Row icon={Wallet} color="green" title="Monthly salary" sub="Every month" right={<span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(rates.monthly)}</span>} />}
-                {prices.slice(0, 4).map((r, i) => { const rc = roleInfo(r.roleId); return <Row key={`${r.roleId}-${r.rateType}-${r.workType ?? ""}-${i}`} icon={rc.icon} color={rc.tile as TileColor} title={rc.label} sub={rateSub(r, rates.workTypes)} right={<RatePrice r={r} />} />; })}
-              </List>
-            )}
-          </Section>
-          <Section title={`My gear${gear.length ? ` · ${gear.length}` : ""}`} action={<Link href="/member/rates" className={linkBtn}>{gear.length ? "Edit" : "Add my gear"} <ArrowRight className="w-3.5 h-3.5" /></Link>}>
-            {gear.length === 0 ? (
-              <Link href="/member/rates" className={cn(card, "flex items-center gap-3 px-4 py-4 text-[13.5px] text-[#6B6680] hover:bg-[#FBFAFE]")}>
-                <Package className="w-5 h-5 text-[#8A8599] flex-shrink-0" />Add your own camera, lens or drone, so the studio knows what you can bring.
-              </Link>
-            ) : (
-              <List>
-                {gear.slice(0, 4).map(g => <GearRow key={g.id} g={g} />)}
-                {gear.length > 4 && <Row href="/member/rates" icon={BadgeDollarSign} color="ink" title={`${gear.length - 4} more`} sub="See all your gear" />}
-              </List>
-            )}
-          </Section>
         </div>
       )}
 

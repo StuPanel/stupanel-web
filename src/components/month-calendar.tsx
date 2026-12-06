@@ -165,7 +165,7 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
                   className={cn("min-h-[64px] sm:min-h-[104px] p-1.5 sm:p-2 text-left border-b border-r border-[#EEEBF4] transition-colors flex flex-col",
                     inMonth ? "hover:bg-[#F7F5FB]" : "bg-[#FBFAFD]", open === k && "bg-[#EEE8FD] hover:bg-[#EEE8FD]", i % 7 === 6 && "border-r-0")}>
                   <span className={cn("w-7 h-7 flex items-center justify-center rounded-full text-[13px] font-semibold mx-auto sm:mx-0 sm:ml-auto tabular-nums",
-                    !inMonth && "text-[#CFC8DC]", inMonth && !isToday && "text-[#17151F]", isToday && "bg-[#C2304F] text-white")}>{d.getDate()}</span>
+                    !inMonth && "text-[#CFC8DC]", inMonth && !isToday && "text-[#17151F]", isToday && "bg-[#126B66] text-white")}>{d.getDate()}</span>
                   {list.length > 0 && (
                     <span className={cn("flex flex-wrap gap-0.5 justify-center mt-1 sm:hidden", !inMonth && "opacity-40")}>
                       {list.slice(0, 3).map(e => <span key={e.key} className={cn("w-2 h-2 rounded-full", e.dot)} />)}

@@ -7,7 +7,12 @@
  */
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, LayoutGrid, Link2Off, Music2, Phone } from "lucide-react";
+import { CalendarDays, Check, LayoutGrid, Link2Off, Music2, Phone } from "lucide-react";
+import { ClientWelcome } from "@/components/public/client-welcome";
+import { useBackClose } from "@/lib/back-stack";
+import { API_URL } from "@/lib/api";
+import { drivePhoto } from "@/lib/photos";
+import type { CoverFocus } from "@/lib/cover-focus";
 import { StudioLogo } from "@/components/studio-logo";
 import { useBrandColor } from "@/lib/use-studio-look";
 import { fmtDate } from "@/lib/format";
@@ -22,7 +27,13 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const { token } = use(params);
   const accent = useBrandColor();
   const api = useMemo(() => linkMusicApi(token), [token]);
-  const [data, setData] = useState<{ music: ClientMusic; brand: LinkBrand } | null>(null);
+  /** The program's photo (from its photo selection), for the welcome screen */
+  type Cover = { url?: string; drive?: string; path?: string; focus?: CoverFocus } | null;
+  const [data, setData] = useState<{ music: ClientMusic; brand: LinkBrand; cover?: Cover } | null>(null);
+  // Welcome screen first (Faisal's mock-up, same as photo choosing); Start opens the songs
+  const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
+  // Phone Back from the songs goes back to the welcome screen (like photo choosing)
+  useBackClose(intro === "gone", () => setIntro("show"));
   const [failed, setFailed] = useState(false);
   const [first, setFirst] = useState(true);
 
@@ -39,6 +50,23 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const { music, brand } = data;
   // One number for every video: say it; different numbers: each video shows its own
   const caps = [...new Set(music.parts.filter(p => !p.off).map(p => limitOf(p, music.perPart)))];
+  if (intro !== "gone") {
+    const c = data.cover;
+    const at = (w: number) => (c?.url ? c.url : c?.drive ? drivePhoto(c.drive, w) : c?.path ? `${API_URL}${c.path.replace("{size}", String(w))}` : "");
+    const sent = music.status === "submitted";
+    const { parts, total } = music.counts;
+    return (
+      <ClientWelcome fixed studio={brand.studio} logo={brand.logoUrl} pic={at(1600)} picSmall={at(480)} focus={c?.focus}
+        label="Choose your music" title={music.program}
+        chips={[
+          { icon: Music2, text: `${parts} video${parts === 1 ? "" : "s"}` },
+          ...(caps.length === 1 && caps[0] ? [{ icon: Check, text: `Pick ${caps[0]} each` }] : []),
+        ]}
+        hello={<><span className="font-bold">{brand.firstName ? `Hi ${brand.firstName},` : "Hello,"}</span> {sent ? "your songs are with the studio." : "pick the songs for your videos."}</>}
+        button={sent ? "See your songs" : total ? "Continue choosing" : "Start choosing"}
+        leaving={intro === "leaving"} onStart={() => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); }} />
+    );
+  }
   const steps = ["Listen to the songs", caps.length === 1 && caps[0] ? `Pick up to ${caps[0]} for each video` : "Pick songs for each video (each shows how many)", "Send them to the studio"];
   return (
     <PublicShell bare studio={{ name: brand.studio, logoUrl: brand.logoUrl, noBrand: brand.noBrand, backdrop: brand.backdrop }} width="max-w-[560px]">

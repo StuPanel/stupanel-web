@@ -5,7 +5,7 @@ import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
-  Plus, X, Loader2, Search, Eye, Trash2, Send, CheckCircle2,
+  Plus, X, XCircle, Loader2, Search, Eye, Trash2, Send, CheckCircle2,
   FileText, Link2, Copy, AlertCircle,
   DollarSign, Clock, TrendingUp, ChevronRight,
   BookOpen, Bell, Receipt, Wallet, CalendarDays,
@@ -744,6 +744,18 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
     finally { setActing(false); }
   }
 
+  async function doCancel() {
+    if (!(await askConfirm({ message: `Cancel invoice ${inv.invoiceNumber}? It keeps its number, shows as Cancelled and is no longer counted as due.`, confirmLabel: "Cancel invoice", cancelLabel: "Keep it", danger: true }))) return;
+    setActing(true);
+    try {
+      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/cancel`, { method: "PATCH" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setToast({ msg: (Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't cancel it.", type: "error" }); return; }
+      setInv(d); setToast({ msg: "Invoice cancelled", type: "success" }); onRefresh();
+    } catch { setToast({ msg: "Couldn't cancel it.", type: "error" }); }
+    finally { setActing(false); }
+  }
+
   async function onPaymentDone() {
     setRecordingPayment(false);
     setToast({ msg: "Payment recorded!", type: "success" });
@@ -806,13 +818,14 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         <div className="flex flex-wrap gap-2">
           {canPay && <PillButton tone="green" icon={Wallet} onClick={() => setRecordingPayment(true)} disabled={acting}>Record payment</PillButton>}
           {inv.status === "draft" && <PillButton tone="primary" icon={Send} onClick={() => doAction("send", "Marked as sent")} disabled={acting}>Mark as sent</PillButton>}
-          {!inv.booking && ["sent","viewed","partially_paid"].includes(inv.status) && (
-            <PillButton icon={CheckCircle2} onClick={() => doAction("paid", "Marked as paid")} disabled={acting}>Mark paid</PillButton>
-          )}
           {["sent","viewed","partially_paid","overdue"].includes(inv.status) && inv.client.email && (
             <PillButton icon={Bell} onClick={() => doAction("reminder", "Reminder sent", "POST")} disabled={acting}>Send reminder</PillButton>
           )}
           <PillButton icon={Eye} href={url} external>Preview</PillButton>
+          {/* Sent by mistake: cancel it (keeps its number, no longer due). Only while no money was taken. */}
+          {!inv.booking && !isQuote && !["draft","void"].includes(inv.status) && paid <= 0 && (
+            <PillButton tone="danger" icon={XCircle} onClick={doCancel} disabled={acting}>Cancel invoice</PillButton>
+          )}
           {!inv.booking && ["draft","void"].includes(inv.status) && (
             <PillButton tone="danger" icon={Trash2} onClick={doDelete} disabled={acting}>Delete</PillButton>
           )}

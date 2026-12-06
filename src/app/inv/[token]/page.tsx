@@ -30,7 +30,7 @@ function toDoc(d: any): DocData {
     items: (d.items ?? []).map((i: any) => ({ name: i.name, description: i.description, qty: Number(i.quantity), rate: Number(i.unitPrice), total: Number(i.total) })),
     subtotal: Number(d.subtotal), discount: Number(d.discountAmount ?? 0),
     taxLabel: d.taxLabel, taxPercent: Number(d.taxPercent ?? 0), taxAmount: Number(d.taxAmount ?? 0),
-    total: Number(d.grandTotal), paid: Number(d.paidAmount ?? 0), due: Number(d.balanceDue ?? 0),
+    total: Number(d.grandTotal), paid: Number(d.paidAmount ?? 0), due: d.state === "cancelled" ? 0 : Number(d.balanceDue ?? 0), // a cancelled invoice asks for nothing
     payments: (d.payments ?? []).map((p: any) => ({ date: p.paymentDate, amount: Number(p.amount), method: p.paymentMethod, receiptNumber: p.receiptNumber })),
     terms: d.termsConditions, note: d.notes,
   };

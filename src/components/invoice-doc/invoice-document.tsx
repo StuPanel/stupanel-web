@@ -273,7 +273,8 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
     s.rocketNumber && `Rocket: ${s.rocketNumber}`,
     s.bankAccountNumber && `${s.bankName ?? "Bank"}${s.bankBranch ? `, ${s.bankBranch}` : ""} — A/C ${s.bankAccountNumber}${s.bankAccountName ? ` (${s.bankAccountName})` : ""}${s.bankRoutingNumber ? ` · Routing ${s.bankRoutingNumber}` : ""}`,
   ].filter(Boolean) as string[];
-  const paymentInfo = !isReceipt && payLines.length > 0 && box("How to pay", <div style={{ fontSize: fs, lineHeight: 1.6 }}>{payLines.map((l, i) => <div key={i}>{l}</div>)}</div>);
+  // Nothing to pay on a cancelled or fully paid invoice: no "How to pay".
+  const paymentInfo = !isReceipt && data.state !== "cancelled" && !(data.state === "paid" && data.due <= 0) && payLines.length > 0 && box("How to pay", <div style={{ fontSize: fs, lineHeight: 1.6 }}>{payLines.map((l, i) => <div key={i}>{l}</div>)}</div>);
   const terms = data.terms && box("Terms & conditions", <div style={{ fontSize: fs - 1, color: soft, whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{data.terms}</div>);
   const note = data.note && box("Note", <div style={{ fontSize: fs, whiteSpace: "pre-wrap" }}>{data.note}</div>);
 

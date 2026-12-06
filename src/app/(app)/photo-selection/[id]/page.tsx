@@ -592,7 +592,7 @@ export default function GalleryPage() {
         <div className={cn("bg-white rounded-[22px] p-10 text-center", CARD_SHADOW)}>
           <span className="w-16 h-16 mx-auto rounded-[20px] bg-[#FDECEF] text-[#C2304F] flex items-center justify-center"><Images className="w-7 h-7" /></span>
           <p className="text-[17px] font-bold text-[#17151F] mt-4">Add the photos</p>
-          <p className="text-[14px] text-[#6B6680] mt-1 max-w-md mx-auto">From the program&apos;s raw files or delivery on Google Drive, or from your phone or computer. Folders like Holud, Wedding and Reception all go into one album.</p>
+          <p className="text-[14px] text-[#6B6680] mt-1 max-w-md mx-auto">{g.program ? <>From the program&apos;s raw files or delivery on Google Drive, or from your phone or computer.</> : <>From your phone or computer — they are saved on your Google Drive.</>} Folders like Holud, Wedding and Reception all go into one album.</p>
           <button type="button" onClick={() => setAdding(true)} className="mt-5 h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />Add photos</button>
         </div>
       ) : shown.length === 0 ? (

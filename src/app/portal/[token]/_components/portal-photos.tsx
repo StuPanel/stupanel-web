@@ -37,7 +37,7 @@ const T = {
     resume: "Continue where you left off", resumeSub: (i: number, n: number, a: string) => `Photo ${i} of ${n}${a ? ` · ${a}` : ""}`, resumeGo: "Continue", dismiss: "Dismiss",
     folders: "Folders", allFolders: "All", otherPhotos: "Other photos",
     hi: (n: string) => (n ? `Hi ${n},` : "Hello,"), coverLabel: "Choose your album photos", start: "Start choosing", goOn: "Continue choosing", look: "See your photos",
-    coverPhotos: (n: number) => `${n} photos`, coverPick: (l: string) => `Choose ${l}`, coverSoFar: (n: number, of: number) => `${n} chosen so far · ${of} photos`, coverChosen: (n: number) => `${n} chosen`, chosenWord: "chosen", sentWord: "sent", moreToGo: (n: number) => `${n} more`,
+    coverPhotos: (n: number) => `${n} photo${n === 1 ? "" : "s"}`, coverPick: (l: string) => `Choose ${l}`, coverSoFar: (n: number, of: number) => `${n} chosen so far · ${of} photo${of === 1 ? "" : "s"}`, coverChosen: (n: number) => `${n} chosen`, chosenWord: "chosen", sentWord: "sent", moreToGo: (n: number) => `${n} more`,
     save: "Save this photo",
     coverSaved: "Your choices save by themselves. Come back any time, on any phone.",
     coverLabelDone: "Your album photos",
@@ -53,7 +53,7 @@ const T = {
     compare: "Compare", cmpHint: "Tap 2 to 4 photos to see them side by side", cmpCount: (n: number) => `${n} of 4 picked`, cmpGo: "Compare", cmpCancel: "Cancel", cmpDone: "Done", cmpMax: "You can compare up to 4 photos at a time.",
     cmpTitle: (n: number) => `Comparing ${n} photos`, cmpTake: "Remove from compare", cmpTip: "Choose the one you like — or more than one.", photoNo: (n: number | undefined) => (n ? `#${n}` : ""),
     side: "Your choice", sideTotal: (n: number) => `${n} photo${n === 1 ? "" : "s"} chosen`, sideLoved: (n: number) => `${n} loved most`, sideRecent: "Chosen so far", sideAll: "See all chosen", sideNone: "Nothing chosen yet. Tap ✓ on a photo to choose it.",
-    left: (s: string) => s, tapHint: "Double-tap a photo (or tap ✓) to choose it. Tap once to see it big.", viewHint: "Double-tap to choose · swipe for the next photo", none: "No photos here.", photos: (n: number) => `${n} photos`, of: "of",
+    left: (s: string) => s, tapHint: "Double-tap a photo (or tap ✓) to choose it. Tap once to see it big.", viewHint: "Double-tap to choose · swipe for the next photo", none: "No photos here.", photos: (n: number) => `${n} photo${n === 1 ? "" : "s"}`, of: "of",
 } as const;
 
 type Filter = "all" | "new" | "unseen" | "picked" | "important" | "rejected";

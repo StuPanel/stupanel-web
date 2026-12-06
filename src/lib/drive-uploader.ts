@@ -38,7 +38,7 @@ export type DriveFileResult = {
 export type UploadPlan = { name?: string; replaceFileId?: string };
 
 /** "delivery" = StuPanel Deliveries (client can open); "raw" = private StuPanel Raw. */
-export type DriveKind = "delivery" | "raw" | "raw-member" | "edited" | "edited-link";
+export type DriveKind = "delivery" | "raw" | "raw-member" | "edited" | "edited-link" | "selection";
 
 const ENDPOINTS = {
   delivery: (id: string) => ({ session: `/google-drive/upload-session/${id}`, complete: `/google-drive/upload-complete/${id}`, check: `/google-drive/upload-check/${id}`, status: "/google-drive/upload-status" }),
@@ -49,6 +49,8 @@ const ENDPOINTS = {
   // The same from an editor's private work link, no login (id = the link's token).
   "edited-link": (id: string) => ({ session: `/public/work/${id}/files/session`, complete: `/public/work/${id}/files/complete`, check: `/public/work/${id}/files/check`, status: `/public/work/${id}/files/upload-status` }),
   "raw-member": (id: string) => ({ session: `/member/programs/${id}/raw/session`, complete: `/member/programs/${id}/raw/complete`, check: `/member/programs/${id}/raw/check`, status: "/member/raw/upload-status" }),
+  // A client-only photo selection's own Drive folder (id = the selection's id; no program)
+  selection: (id: string) => ({ session: `/photo-selection/${id}/files/session`, complete: `/photo-selection/${id}/files/complete`, check: `/photo-selection/${id}/files/check`, status: "/google-drive/upload-status" }),
 };
 
 export type PendingUpload = {

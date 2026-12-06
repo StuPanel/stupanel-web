@@ -102,7 +102,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
 
   const d = h?.drive;
   const none = picked.length === 0;
-  const wa = h?.share ? `https://wa.me/?text=${encodeURIComponent(`Here are the photos from ${g.program.name}: ${h.share.url}`)}` : null;
+  const wa = h?.share ? `https://wa.me/?text=${encodeURIComponent(`Here are the photos from ${g.program?.name ?? g.title}: ${h.share.url}`)}` : null;
 
   return (
     <section className="mb-5" aria-label="After the client has chosen">
@@ -176,8 +176,8 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
           )}
         </Card>
 
-        {/* Designer */}
-        <Card icon={BookOpen} color="orchid" title="Album designer" dim={none}
+        {/* Designer — only with a program: it gives the member paid work (a client-only selection has no money; Faisal 6-DEC-2026) */}
+        {g.program && <Card icon={BookOpen} color="orchid" title="Album designer" dim={none}
           sub="A team member gets the album as work in their app, with the chosen photos and your note.">
           {h?.designer ? (
             <>
@@ -194,7 +194,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
             <button type="button" onClick={() => setDesigner(true)} disabled={none} className={cn(btn, "bg-[#9E3A8C] hover:bg-[#86307A] text-white")}><BookOpen className="w-4 h-4" />Give to a designer</button>
           )}
           {h?.designer && !d && onDrive > 0 && <p className="text-[12px] text-[#6B6680]">Tip: copy to Drive first — the designer can then open the folder.</p>}
-        </Card>
+        </Card>}
 
         {/* Family */}
         <Card icon={Users} color="blue" title="Family link"

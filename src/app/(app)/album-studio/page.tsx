@@ -55,7 +55,7 @@ export default function AlbumStudioPage() {
           <div className="flex flex-wrap gap-2">
             {ready.slice(0, 4).map(g => (
               <Link key={g.id} href={`/album-studio/new?gallery=${g.id}`} className="h-10 px-3.5 rounded-full border border-[#E7DCC8] bg-white text-[13px] font-semibold inline-flex items-center hover:bg-[#FFFBF3]">
-                {g.program.name} · {g.picked} picks
+                {g.program?.name ?? g.title} · {g.picked} picks
               </Link>
             ))}
           </div>

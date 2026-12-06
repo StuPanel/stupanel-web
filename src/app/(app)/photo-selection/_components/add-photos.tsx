@@ -58,7 +58,8 @@ export async function syncUploads(galleryId: string): Promise<number> {
  * The upload goes on in the corner of the screen (it can be paused and continues after a break).
  */
 export async function uploadToSelection(opts: {
-  galleryId: string; programId: string; programName?: string;
+  /** null = a client-only selection: the photos go to its own Drive folder */
+  galleryId: string; programId: string | null; programName?: string;
   groups: { folder: string; files: File[] }[]; onAdded: () => void;
 }) {
   let started = 0;
@@ -78,11 +79,13 @@ export async function uploadToSelection(opts: {
     if (!files.length) continue;
     const path = folder ? `${UPLOAD_PATH}/${folder}` : UPLOAD_PATH;
     // A photo that is already in the Drive folder is not sent again — the catch-up adds it.
-    const check = await checkDuplicates({ files, bookingId: opts.programId, folderFor: () => path, kind: "raw" }).catch(() => null);
+    // A program's photos go into its raw folder; a client-only selection's into its own folder
+    const where = opts.programId ? { kind: "raw" as const, id: opts.programId } : { kind: "selection" as const, id: opts.galleryId };
+    const check = await checkDuplicates({ files, bookingId: where.id, folderFor: () => path, kind: where.kind }).catch(() => null);
     const plan = check ? applyDuplicateChoice(check, "skip") : { files, plans: undefined };
     started += plan.files.length;
     uploadToDrive({
-      kind: "raw", files: plan.files, bookingId: opts.programId, bookingName: opts.programName,
+      kind: where.kind, files: plan.files, bookingId: where.id, bookingName: opts.programName,
       folderFor: () => path, plans: plan.plans, onDone: soon,
       // Kept with the unfinished list, so an upload continued after a closed tab still lands in this selection.
       syncPath: `/photo-selection/${opts.galleryId}/uploads/sync`,
@@ -93,7 +96,8 @@ export async function uploadToSelection(opts: {
 }
 
 export function AddPhotos({ galleryId, programId, programName, albums, onClose, onAdded, initialFiles }: {
-  galleryId: string; programId: string; programName?: string; albums: Album[];
+  /** null = a client-only selection: only "Phone or computer" (there are no program folders) */
+  galleryId: string; programId: string | null; programName?: string; albums: Album[];
   onClose: () => void; onAdded: () => void;
   /** Photos already picked on this phone/computer (the page's own "Add photos" button): opens on that tab with them ready. */
   initialFiles?: File[];
@@ -112,6 +116,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!programId) return;
     apiFetch(`${API}/photo-selection/sources/${programId}`).then(async r => {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(r.status === 404 ? "This program was deleted, so its Drive folders can't be read." : d.message || "Couldn't read the program's Drive folders.");
@@ -177,11 +182,11 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
     } finally { setBusy(false); }
   }
 
-  const tabs: { id: Tab; label: string; icon: React.ElementType; n?: number }[] = [
+  const tabs: { id: Tab; label: string; icon: React.ElementType; n?: number }[] = programId ? [
     { id: "raw", label: "Raw files", icon: HardDrive, n: src?.raw.reduce((n, f) => n + f.photos, 0) },
     { id: "delivery", label: "Delivery", icon: PackageCheck, n: src?.delivery.reduce((n, f) => n + f.photos, 0) },
     { id: "computer", label: "Phone or computer", icon: MonitorUp },
-  ];
+  ] : [{ id: "computer", label: "Phone or computer", icon: MonitorUp }];
 
   /** RAW files can't go up from here: say where they go instead, with the way there. */
   const rawHelp = (n: number) => (
@@ -221,7 +226,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
           )}
         </>
       }>
-      <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-[18px] bg-white mb-4 shadow-[0_1px_2px_rgba(22,18,40,.05)]" role="tablist" aria-label="Where from">
+      {tabs.length > 1 && <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-[18px] bg-white mb-4 shadow-[0_1px_2px_rgba(22,18,40,.05)]" role="tablist" aria-label="Where from">
         {tabs.map(t => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
             className={cn("rounded-[14px] py-2.5 px-2 flex flex-col items-center gap-1 transition-all",
@@ -231,7 +236,7 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
             {t.n !== undefined && <span className={cn("text-[12px]", tab === t.id ? "text-white/80" : "text-[#6B6680]")}>{src ? ph(t.n) : "…"}</span>}
           </button>
         ))}
-      </div>
+      </div>}
 
 
       {/* One album for everything that is added now */}
@@ -299,8 +304,8 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
             onDrop={e => { e.preventDefault(); const list = [...e.dataTransfer.files]; if (list.length) setFiles(list); }}>
             <span className="w-14 h-14 mx-auto rounded-[18px] bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center"><MonitorUp className="w-6 h-6" /></span>
             <p className="text-[15px] font-bold text-[#17151F] mt-3">Choose photos from this phone or computer</p>
-            <p className="text-[13px] text-[#6B6680] mt-1">JPG, PNG or HEIC. They are saved in this program&apos;s folder on your Google Drive (Album selection → Photos to choose).</p>
-            <p className="text-[12.5px] text-[#6B6680] mt-2">RAW files (ARW, CR3, NEF…)? <button type="button" onClick={() => setTab("raw")} className="font-semibold text-[#5B3FD0] underline underline-offset-2">Use Raw files</button> — they get a preview there.</p>
+            <p className="text-[13px] text-[#6B6680] mt-1">JPG, PNG or HEIC. {programId ? <>They are saved in this program&apos;s folder on your Google Drive (Album selection → Photos to choose).</> : <>They are saved on your Google Drive in StuPanel Raw → Clients → {programName || "this client"}.</>}</p>
+            {programId && <p className="text-[12.5px] text-[#6B6680] mt-2">RAW files (ARW, CR3, NEF…)? <button type="button" onClick={() => setTab("raw")} className="font-semibold text-[#5B3FD0] underline underline-offset-2">Use Raw files</button> — they get a preview there.</p>}
             <div className="flex flex-wrap justify-center gap-2 mt-4">
               <button type="button" onClick={() => folderInput.current?.click()} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><FolderOpen className="w-4 h-4" />Choose folders</button>
               <button type="button" onClick={() => fileInput.current?.click()} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[#4A4658] text-[13px] font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />Choose photos</button>
@@ -314,7 +319,8 @@ export function AddPhotos({ galleryId, programId, programName, albums, onClose, 
             <div className={cn("bg-white rounded-[20px] p-4 mt-4 sp-fade-in", CARD_SHADOW)}>
               <p className="text-[14px] font-bold text-[#17151F] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{ph(uploadable)} ready</p>
               {files.length > uploadable && !files.some(f => isRawName(f.name)) && <p className="text-[12.5px] text-[#C2304F] mt-1">{files.length - uploadable} file{files.length - uploadable > 1 ? "s" : ""} will be left out (not JPG/PNG).</p>}
-              {files.some(f => isRawName(f.name)) && rawHelp(files.filter(f => isRawName(f.name)).length)}
+              {files.some(f => isRawName(f.name)) && (programId ? rawHelp(files.filter(f => isRawName(f.name)).length)
+                : <p className="text-[12.5px] text-[#C2304F] mt-1">RAW files (ARW, CR3, NEF…) can&apos;t be added here — export them as JPG first.</p>)}
               <div className="mt-3 space-y-2">
                 {[...groups].map(([folder, list]) => (
                   <div key={folder || "-"} className="flex flex-wrap items-center gap-2">

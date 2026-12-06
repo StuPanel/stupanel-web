@@ -97,9 +97,11 @@ export default function GalleryPage() {
   }, [id, load]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void sync(); }, [sync]);
-  const programId = g?.program.id;
+  const programId = g?.program?.id;
   const [uploading, setUploading] = useState(false);
-  useEffect(() => uploadStore.subscribe(list => setUploading(!!programId && list.some(u => u.bookingId === programId && !u.done && !u.error && !u.cancelled))), [programId]);
+  // Uploads of a program go under its id; a client-only selection's under its own id
+  const uploadKey = programId ?? g?.id;
+  useEffect(() => uploadStore.subscribe(list => setUploading(!!uploadKey && list.some(u => u.bookingId === uploadKey && !u.done && !u.error && !u.cancelled))), [uploadKey]);
   useEffect(() => {
     if (!uploading) return;
     const t = setInterval(() => void sync(), 20000);
@@ -339,7 +341,7 @@ export default function GalleryPage() {
               <span className={cn("h-7 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", STATUS_STYLE[g.status])}>{STATUS_LABEL[g.status]}</span>
             </div>
             <p className="text-[13px] text-[#6B6680] truncate">
-              <Link href={`/clients/${g.client.id}`} className="hover:text-[#5B3FD0]">{g.client.name}</Link> · <Link href={`/programs?view=${g.program.id}`} className="hover:text-[#5B3FD0]">{g.program.number} {g.program.name !== g.program.number ? `· ${g.program.name}` : ""}</Link>
+              <Link href={`/clients/${g.client.id}`} className="hover:text-[#5B3FD0]">{g.client.name}</Link> · {g.program ? <Link href={`/programs?view=${g.program.id}`} className="hover:text-[#5B3FD0]">{g.program.number} {g.program.name !== g.program.number ? `· ${g.program.name}` : ""}</Link> : <span>Client only</span>}
             </p>
           </div>
         </div>
@@ -708,7 +710,7 @@ export default function GalleryPage() {
           notify("Cover saved");
           return true;
         }} />}
-      {adding && <AddPhotos galleryId={g.id} programId={g.program.id} programName={g.program.name} albums={g.albums} initialFiles={picked} onClose={() => { setAdding(false); setPicked(undefined); }} onAdded={load} />}
+      {adding && <AddPhotos galleryId={g.id} programId={g.program?.id ?? null} programName={g.program?.name ?? g.client.name} albums={g.albums} initialFiles={picked} onClose={() => { setAdding(false); setPicked(undefined); }} onAdded={load} />}
       {settings && <GallerySettings g={g} onClose={() => setSettings(false)} onSaved={load} />}
       {sharing && (
         <SelectLinkModal title={shareWhy === "reopen" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link}

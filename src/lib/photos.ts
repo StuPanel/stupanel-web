@@ -33,7 +33,8 @@ export type GalleryStatus = "preparing" | "open" | "submitted" | "taken" | "clos
 export type GalleryCard = {
   id: string; title: string; status: GalleryStatus; deadline: string | null; submittedAt: string | null; takenAt: string | null;
   reopenRequestedAt: string | null; changedAfterSubmitAt: string | null; createdAt: string; updatedAt: string;
-  program: { id: string; name: string; number: string; date: string | null };
+  /** null = a client-only selection (no program) */
+  program: { id: string; name: string; number: string; date: string | null } | null;
   client: { id: string; name: string };
   albums: { id: string; name: string; minPicks: number | null; maxPicks: number | null; limit: string; picked: number; total: number }[];
   counts: Counts; covers: string[];
@@ -45,7 +46,8 @@ export type GalleryDetail = {
   id: string; title: string; status: GalleryStatus; deadline: string | null; remindBefore?: number | null; remindedAt?: string | null; allowNotes: boolean; allowLove?: boolean; welcome: string | null;
   clientNote: string | null; submittedAt: string | null; changedAfterSubmitAt: string | null; takenAt: string | null;
   reopenRequestedAt: string | null; reopenReason: string | null; createdAt: string; updatedAt: string;
-  program: { id: string; name: string; number: string; date: string | null };
+  /** null = a client-only selection (no program) */
+  program: { id: string; name: string; number: string; date: string | null } | null;
   client: { id: string; name: string; firstName: string; lastName: string | null; phone: string | null; email: string | null };
   albums: Album[]; counts: Counts; photos: GPhoto[];
   /** What the client has done so far, also before sending */
@@ -61,7 +63,8 @@ export type GalleryDetail = {
 };
 
 export type ClientGalleryCard = {
-  id: string; title: string; status: GalleryStatus; deadline: string | null; bookingId: string; program: string; submittedAt: string | null;
+  /** null = a client-only selection (no program) */
+  id: string; title: string; status: GalleryStatus; deadline: string | null; bookingId: string | null; program: string | null; submittedAt: string | null;
   photos: number; picked: number; albums: { id: string; name: string; minPicks: number | null; maxPicks: number | null; limit: string; picked: number }[];
   covers: string[];
   /** Protected selections: photo ids for the covers, and the key for their links (see protectedPhoto) */

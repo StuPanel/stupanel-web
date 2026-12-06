@@ -188,8 +188,8 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
     const left = g.deadline ? Math.ceil((new Date(g.deadline).getTime() - Date.now()) / 86400000) : null;
     out.push({
       key: `p${g.id}`, kind: "photos", title: g.picked ? "Finish choosing your album photos" : "Choose your album photos",
-      sub: [name.get(g.bookingId) ?? g.program, left !== null && left >= 0 ? (left === 0 ? "last day today" : `${left} day${left > 1 ? "s" : ""} left`) : null].filter(Boolean).join(" · "),
-      bookingId: g.bookingId, part: "photos", galleryId: g.id, soon: left !== null && left <= 2,
+      sub: [(g.bookingId ? name.get(g.bookingId) : null) ?? g.program, left !== null && left >= 0 ? (left === 0 ? "last day today" : `${left} day${left > 1 ? "s" : ""} left`) : null].filter(Boolean).join(" · "),
+      bookingId: g.bookingId ?? undefined, part: "photos", galleryId: g.id, soon: left !== null && left <= 2,
     });
   }
   for (const m of music) {

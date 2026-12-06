@@ -170,7 +170,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
             {["draft","rejected","expired"].includes(q.status) && <PillButton icon={Edit2} onClick={onEdit}>Edit</PillButton>}
             {q.status !== "draft" && <PillButton icon={MessageCircle} onClick={shareWA}>WhatsApp</PillButton>}
             {q.convertedBookingId && <PillButton tone="primary" icon={ArrowRight} href={`/programs?view=${q.convertedBookingId}`}>{q.convertedBookingNumber ? `Open ${q.convertedBookingNumber}` : "Open program"}</PillButton>}
-            <PillButton icon={Eye} href={publicUrl} external>Preview</PillButton>
+            <PillButton icon={Eye} href={`${publicUrl}?viewer=studio`} external>Preview</PillButton>
           </div>
 
           {/* Status notes */}

@@ -6,25 +6,9 @@ import { API_URL as API } from "@/lib/api";
 import { PublicLoading, PublicMessage } from "@/components/public/public-shell";
 import { withDefaults } from "@/components/invoice-doc/design";
 import { DocViewer } from "@/components/invoice-doc/doc-viewer";
-import type { DocData } from "@/components/invoice-doc/invoice-document";
+import { receiptToDoc as toDoc } from "@/components/invoice-doc/to-doc";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function toDoc(r: any): DocData {
-  const name = `${r.client?.firstName ?? ""} ${r.client?.lastName ?? ""}`.trim();
-  return {
-    kind: "receipt", number: r.receiptNumber ?? "—", issueDate: r.paymentDate,
-    currency: r.currency ?? "BDT", studio: r.company ?? { name: "" },
-    client: { name: name || "Client", phone: r.client?.phone, email: r.client?.email },
-    programName: r.program?.name ?? null, programRef: r.program?.number ?? r.invoice?.number ?? null,
-    items: [], subtotal: r.total, discount: 0, taxAmount: 0, total: r.total, paid: r.paidSoFar, due: r.dueAfter,
-    receipt: {
-      amount: r.amount, method: r.paymentMethod, trxId: r.transactionId, account: r.account,
-      paidSoFar: r.paidSoFar, dueAfter: r.dueAfter,
-      forText: r.program ? `${r.program.name ?? "Program"} (${r.program.number})` : r.invoice ? `Invoice ${r.invoice.number}` : null,
-    },
-  };
-}
-
 export default function PublicReceiptPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const [raw, setRaw] = useState<any>(null);

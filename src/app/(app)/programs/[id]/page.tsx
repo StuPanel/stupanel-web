@@ -5,6 +5,7 @@
  * Left: what it is + quick actions, where it stands (status), and the money at a glance.
  * Right: what to do next, then tabs — Overview, Money, Team, Editing, Delivery, Documents.
  */
+import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { askStatusEmail, emailAsks } from "@/lib/ask-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
@@ -93,6 +94,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
+  /** Invoice or receipt shown in the in-app viewer */
+  const [sheet, setSheet] = useState<{ kind: "invoice" | "receipt"; token: string } | null>(null);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/bookings/${id}`).catch(() => null);
@@ -237,7 +240,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     try {
       const r = await apiFetch(`${API}/studio-invoices/generate/${id}`, { method: "POST" });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.publicToken) window.open(`/inv/${d.publicToken}`, "_blank", "noopener");
+      if (r.ok && d.publicToken) setSheet({ kind: "invoice", token: d.publicToken });
       else if (!r.ok) router.push("/invoices");
     } catch { /* silent */ } finally { setInvoicing(false); }
   }
@@ -321,7 +324,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     );
   };
   const payRow = (p: Pay) => (
-    <Row key={p.id} href={p.receiptToken ? `/r/${p.receiptToken}` : undefined} external
+    <Row key={p.id} onClick={p.receiptToken ? () => setSheet({ kind: "receipt", token: p.receiptToken! }) : undefined}
       lead={<span className="w-[38px] h-[38px] rounded-full bg-[#E7F5EE] text-[#1F8A5B] flex items-center justify-center flex-shrink-0"><ArrowDownLeft className="w-[18px] h-[18px]" /></span>}
       title={p.paymentDate ? fmtDate(p.paymentDate) : "Payment"}
       sub={[METHOD[p.paymentMethod ?? ""] ?? p.paymentMethod?.replace(/_/g, " "), p.receiptNumber ? `Receipt ${p.receiptNumber}` : null, p.notes].filter(Boolean).join(" · ") || "Payment"}
@@ -642,6 +645,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         onClose={() => setDeliveryOpen(false)} onSaved={() => { load(); setDeliveryOpen(false); }} />
       <ProgramDrawer open={editing} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} packages={packages} teamMembers={team} initialBooking={editing ? b : null} />
       <DeleteDialog booking={deleting ? b : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace("/programs")} />
+      {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={b.client.phone} onClose={() => setSheet(null)} />}
     </div>
   );
 }

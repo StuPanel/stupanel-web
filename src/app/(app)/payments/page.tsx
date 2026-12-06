@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/auth-context";
+import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { DuesView, type DueProgram } from "./_components/dues";
 import { AccountPicker } from "@/components/account-picker";
 import { ProgramPicker, toPickProgram, type PickProgram } from "@/components/program-picker";
@@ -364,7 +365,8 @@ function DeleteDialog({
 
 function PaymentListRow({
   payment, onEdit, onDelete,
-}: { payment: Payment; onEdit: (p: Payment) => void; onDelete: (p: Payment) => void; }) {
+  onReceipt,
+}: { payment: Payment; onEdit: (p: Payment) => void; onDelete: (p: Payment) => void; onReceipt: (p: Payment) => void }) {
   const M = METHOD_CONFIG[payment.paymentMethod] ?? METHOD_CONFIG.other;
   const S = STATUS_CONFIG[payment.paymentStatus] ?? STATUS_CONFIG.completed;
   const dateStr = fmtDate(payment.paymentDate);
@@ -401,7 +403,7 @@ function PaymentListRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40 rounded-[16px] p-1">
-            {payment.receiptToken && <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => window.open(`/r/${payment.receiptToken}`, "_blank")}><ReceiptIcon className="w-4 h-4" /> Money receipt</DropdownMenuItem>}
+            {payment.receiptToken && <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => onReceipt(payment)}><ReceiptIcon className="w-4 h-4" /> Money receipt</DropdownMenuItem>}
             {canEdit && <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => onEdit(payment)}><Edit3 className="w-4 h-4" /> Edit</DropdownMenuItem>}
             <DropdownMenuSeparator />
             <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px] text-[#C2304F]" onClick={() => onDelete(payment)}><Trash2 className="w-4 h-4" /> Delete</DropdownMenuItem>
@@ -446,6 +448,7 @@ function Payments() {
 
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Payment | null>(null);
+  const [receipt, setReceipt] = useState<Payment | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null);
   // Received (payments in) or Due (who still owes). Kept in the address: /payments?view=due
   const params = useSearchParams();
@@ -538,7 +541,8 @@ function Payments() {
         )
       ) : (
         <Group>
-          {payments.map(p => <PaymentListRow key={p.id} payment={p} onEdit={openEdit} onDelete={p => setDeleteTarget(p)} />)}
+          {payments.map(p => <PaymentListRow key={p.id} payment={p} onEdit={openEdit} onDelete={p => setDeleteTarget(p)} onReceipt={p => setReceipt(p)} />)}
+          {receipt?.receiptToken && <DocSheet kind="receipt" token={receipt.receiptToken} clientPhone={receipt.client?.phone} onClose={() => setReceipt(null)} />}
         </Group>
       )}
 

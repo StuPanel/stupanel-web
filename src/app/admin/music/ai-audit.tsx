@@ -209,7 +209,7 @@ function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
           <p className="text-xs text-slate-400 mt-1">Gemini listens to StuPanel picks and suggests tags from your lists. Nothing changes on a pick until you accept. Last run {ago(st.lastRunAt)}.</p>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button type="button" disabled={!st.key.set || keyBad || busy === "run"} onClick={() => onAct("run")}
+          <button type="button" disabled={!st.key.set || busy === "run"} onClick={() => onAct("run")}
             className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-40">
             {busy === "run" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}Run now
           </button>
@@ -223,7 +223,7 @@ function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
       {st.problem && (
         <div className={cn("mx-4 mb-3 rounded-lg px-3 py-2.5 text-sm flex items-start gap-2", keyBad ? "bg-rose-500/15 text-rose-100" : st.problem.kind === "quota" ? "bg-sky-500/10 text-sky-100" : "bg-amber-500/10 text-amber-100")}>
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-          <span className="min-w-0">{st.problem.text}{keyBad && " Put a new key in below — songs wait in the line and nothing is lost."} <span className="opacity-60">({ago(st.problem.at)})</span></span>
+          <span className="min-w-0">{st.problem.text}{keyBad && " Press Run now to check the key again, or put a new key in below — songs wait in the line and nothing is lost."} <span className="opacity-60">({ago(st.problem.at)})</span></span>
         </div>
       )}
 

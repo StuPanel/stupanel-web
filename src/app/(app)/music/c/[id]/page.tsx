@@ -42,7 +42,7 @@ export default function ClientOnlyMusicPage({ params }: { params: Promise<{ id: 
         sub={<>{row.client ? <Link href={`/clients/${row.client.id}`} className="hover:text-[#5B3FD0]">{row.client.name}</Link> : "Client"} · Client only</>}>
         <button type="button" onClick={remove} className="h-11 px-4 rounded-full bg-white text-[#C2304F] text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.08)] hover:bg-[#FDECEF] transition-colors"><Trash2 className="w-4 h-4" />Delete</button>
       </PageHeader>
-      <div className="max-w-[860px]"><MusicSection booking={stand} /></div>
+      <MusicSection booking={stand} />
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function StudioMark({ name, logo, size, ring }: { name: string; logo?: st
 
 type Focus = Parameters<typeof coverPos>[0];
 
-export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, title, chips, hello, button, onStart, leaving, onClose, closeLabel = "Close", fixed }: {
+export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, title, chips, hello, button, onStart, leaving, onClose, closeLabel = "Close", fixed, showBrand }: {
   studio: string; logo?: string | null;
   /** The photo, big (fades in over the small one once loaded) */
   pic?: string; picSmall?: string; focus?: Focus;
@@ -43,6 +43,8 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
   onClose?: () => void; closeLabel?: string;
   /** Cover the whole window (a page of its own) instead of its box */
   fixed?: boolean;
+  /** "Sent with StuPanel" under the button (Free trial and plans without hide_branding) */
+  showBrand?: boolean;
 }) {
   const small = picSmall || pic || "";
   return (
@@ -108,6 +110,7 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
             className="sp-rise mt-6 w-full h-[50px] rounded-full bg-white text-[#0F2E2A] text-[16px] font-bold inline-flex items-center justify-center gap-2 shadow-[0_16px_34px_-16px_rgba(0,0,0,.6)] active:scale-[.97] transition-transform duration-150 group" style={{ animationDelay: "600ms" }}>
             {button}<ArrowRight className="w-[18px] h-[18px] transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
+          {showBrand && <p className="sp-rise mt-3 text-[12px] text-white/45" style={{ animationDelay: "650ms" }}>Sent with <b className="font-bold text-white/65">StuPanel</b></p>}
         </div>
       </div>
     </div>

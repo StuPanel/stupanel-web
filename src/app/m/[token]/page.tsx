@@ -8,7 +8,7 @@
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, LayoutGrid, Link2Off, Music2, Phone } from "lucide-react";
-import { ClientWelcome } from "@/components/public/client-welcome";
+import { ClientWelcome, RecordArt } from "@/components/public/client-welcome";
 import { useBackClose } from "@/lib/back-stack";
 import { API_URL } from "@/lib/api";
 import { drivePhoto } from "@/lib/photos";
@@ -56,7 +56,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
     const sent = music.status === "submitted";
     const { parts, total } = music.counts;
     return (
-      <ClientWelcome fixed studio={brand.studio} logo={brand.logoUrl} pic={at(1600)} picSmall={at(480)} focus={c?.focus}
+      <ClientWelcome fixed studio={brand.studio} logo={brand.logoUrl} pic={at(1600)} picSmall={at(480)} focus={c?.focus} art={<RecordArt studio={brand.studio} logo={brand.logoUrl} />}
         label="Choose your music" title={music.program}
         chips={[
           { icon: Music2, text: `${parts} video${parts === 1 ? "" : "s"}` },

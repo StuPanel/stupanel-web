@@ -105,7 +105,7 @@ export default function ReportsPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <PageHeader icon={HeaderIcon} color="blue" title="Reports" sub={<>Money, programs, clients and team for the year</>}>
+      <PageHeader icon={HeaderIcon} color="blue" title="Reports" sub={<>Money, programs, clients and team for the year. Each program counts in the month it happens.</>}>
         <PillSelect label="Year" value={String(year)} onChange={v => setYear(Number(v))}
           options={[currentYear, currentYear - 1, currentYear - 2].map(y => ({ value: String(y), label: String(y) }))} />
       </PageHeader>

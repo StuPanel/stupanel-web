@@ -40,7 +40,9 @@ interface Payment {
   referenceNumber?: string;
   transactionId?: string;
   notes?: string;
-  booking: Booking;
+  /** null for a payment on an invoice made without a program */
+  booking: Booking | null;
+  studioInvoice?: { id: string; invoiceNumber: string } | null;
   client: Client;
   wallet?: { id: string; name: string; type: string } | null;
   receiptNumber?: string | null;
@@ -76,13 +78,17 @@ const STATUS_CONFIG: Record<PaymentStatus, { label: string; bg: string; text: st
   partially_refunded: { label: "Part. refunded", bg: "var(--tx-FBF2FA, #FBF2FA)", text: "var(--tx-9E3A8C, #9E3A8C)" },
 };
 
+// "" = StuPanel sets it: the first money is the advance (or full payment), the one that clears the due is the final.
+// Money given back is a Refund on the program, never a payment type.
 const PAYMENT_TYPES = [
+  { value: "",         label: "Set by itself" },
   { value: "advance",  label: "Advance" },
-  { value: "partial",  label: "Partial Payment" },
-  { value: "full",     label: "Full Payment" },
-  { value: "final",    label: "Final Payment" },
-  { value: "refund",   label: "Refund" },
+  { value: "partial",  label: "Part payment" },
+  { value: "full",     label: "Full payment" },
+  { value: "final",    label: "Final payment" },
 ];
+/** What a payment is for: its program, or the invoice made without a program. */
+const paidFor = (p: Payment) => p.booking ? (p.booking.eventName || p.booking.bookingNumber) : p.studioInvoice ? `Invoice ${p.studioInvoice.invoiceNumber}` : "Payment";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -113,7 +119,7 @@ function PaymentDrawer({
     paymentMethod: "cash" as PaymentMethod,
     paymentStatus: "completed" as PaymentStatus,
     paymentDate: today(),
-    paymentType: "advance",
+    paymentType: "",
     referenceNumber: "", transactionId: "", notes: "", walletId: "",
   };
 
@@ -128,7 +134,7 @@ function PaymentDrawer({
       setError("");
       if (editing) {
         setForm({
-          bookingId: editing.booking.id,
+          bookingId: editing.booking?.id ?? "",
           amount: String(editing.amount),
           currency: editing.currency,
           paymentMethod: editing.paymentMethod,
@@ -184,7 +190,7 @@ function PaymentDrawer({
       paymentMethod: form.paymentMethod,
       paymentStatus: form.paymentStatus,
       paymentDate: form.paymentDate,
-      paymentType: form.paymentType,
+      paymentType: form.paymentType || undefined,
       referenceNumber: form.referenceNumber || undefined,
       transactionId: form.transactionId || undefined,
       notes: form.notes || undefined,
@@ -338,7 +344,7 @@ function DeleteDialog({
           <h3 className="font-extrabold text-[#17151F] text-lg">Delete this payment?</h3>
           <p className="text-[#6B6680] text-sm mt-2">
             {fmt(payment.amount, payment.currency)} payment for{" "}
-            <span className="font-semibold text-[#33303F]">{payment.booking.bookingNumber}</span> will be removed.
+            <span className="font-semibold text-[#33303F]">{payment.booking?.bookingNumber ?? paidFor(payment)}</span> will be removed.
           </p>
           <div className="flex gap-3 mt-6">
             <button type="button" onClick={onClose} className="flex-1 h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Cancel</button>
@@ -362,13 +368,16 @@ function PaymentListRow({
   const M = METHOD_CONFIG[payment.paymentMethod] ?? METHOD_CONFIG.other;
   const S = STATUS_CONFIG[payment.paymentStatus] ?? STATUS_CONFIG.completed;
   const dateStr = fmtDate(payment.paymentDate);
-  const type = payment.paymentType.replace("_", " ");
+  const type = (payment.paymentType || "").replace("_", " ");
+  // A payment on an invoice without a program is changed on that invoice, not here.
+  const canEdit = !!payment.booking;
+  const open = () => { if (canEdit) onEdit(payment); else window.location.href = `/invoices?open=${payment.studioInvoice?.id ?? ""}`; };
   return (
-    <div role="button" tabIndex={0} onClick={() => onEdit(payment)} onKeyDown={e => { if (e.key === "Enter") onEdit(payment); }}
+    <div role="button" tabIndex={0} onClick={open} onKeyDown={e => { if (e.key === "Enter") open(); }}
       className="flex items-center gap-3 px-4 sm:px-5 py-3 min-h-[68px] cursor-pointer hover:bg-[#F7F5FB] transition-colors focus:outline-none focus-visible:bg-[#F7F5FB]">
       <Tile icon={M.icon} color={M.tile} size={36} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#17151F] truncate">{payment.booking.eventName || payment.booking.bookingNumber}</p>
+        <p className="text-sm font-semibold text-[#17151F] truncate">{paidFor(payment)}</p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {payment.receiptNumber && <span className="font-semibold text-[#4A4658]">{payment.receiptNumber} · </span>}
           {clientName(payment.client)} · {payment.wallet ? payment.wallet.name : M.label} · <span className="capitalize">{type}</span>
@@ -393,7 +402,7 @@ function PaymentListRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40 rounded-[16px] p-1">
             {payment.receiptToken && <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => window.open(`/r/${payment.receiptToken}`, "_blank")}><ReceiptIcon className="w-4 h-4" /> Money receipt</DropdownMenuItem>}
-            <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => onEdit(payment)}><Edit3 className="w-4 h-4" /> Edit</DropdownMenuItem>
+            {canEdit && <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px]" onClick={() => onEdit(payment)}><Edit3 className="w-4 h-4" /> Edit</DropdownMenuItem>}
             <DropdownMenuSeparator />
             <DropdownMenuItem className="gap-2 text-sm h-10 rounded-[12px] text-[#C2304F]" onClick={() => onDelete(payment)}><Trash2 className="w-4 h-4" /> Delete</DropdownMenuItem>
           </DropdownMenuContent>

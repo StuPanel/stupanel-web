@@ -2,7 +2,9 @@
 
 /**
  * New photo selection — three numbered steps, each ticks itself when done:
- * 1 Program (the client comes with it), 2 Albums and how many photos each, 3 Time to choose.
+ * 1 Whose photos: a program (the client comes with it) or just a client (Faisal 6-DEC-2026: "client → program →
+ *   project is too much hassle"; a client-only selection has nothing to do with money, shifts or crew),
+ * 2 Albums and how many photos each, 3 Time to choose.
  * The footer says exactly what is missing.
  */
 import { localDateStr } from "@/lib/format";
@@ -13,6 +15,10 @@ import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { CARD_SHADOW, SearchInline } from "@/components/ui/apple";
+import { ClientPicker, saveNewClient } from "../../programs/_components/program-drawer";
+import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
+
+type PickedClient = { id: string; firstName: string; lastName: string | null };
 
 type Program = {
   id: string; bookingNumber: string; eventName: string | null; eventDate: string | null; status: string;
@@ -47,6 +53,11 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
   const [q, setQ] = useState("");
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [program, setProgram] = useState<Program | null>(null);
+  // "program" = from a program (the default); "client" = just a client, no program
+  const [from, setFrom] = useState<"program" | "client">("program");
+  const [client, setClient] = useState<PickedClient | null>(null);
+  const [clientMode, setClientMode] = useState<"search" | "new">("search");
+  const [newClient, setNewClient] = useState<ClientFormData>(blankClientForm);
   const [albums, setAlbums] = useState<AlbumRow[]>([{ key: key(), name: "Album", min: "", max: "", allowExtra: false }]);
   const [deadline, setDeadline] = useState("");
   const [date, setDate] = useState("");
@@ -80,7 +91,9 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
   const dupName = albums.find((a, i) => albums.findIndex(x => x.name.trim().toLowerCase() === a.name.trim().toLowerCase()) !== i);
   const albumsOk = albums.length > 0 && !badAlbum && !dupName;
   const deadlineOk = deadline !== "date" || !!date;
-  const missing = !program ? "Choose the program" : !albumsOk ? (dupName ? `"${dupName.name}" is listed twice` : badAlbum && !badAlbum.name.trim() ? "Give every album a name" : "Fewest can't be more than most") : !deadlineOk ? "Pick the last date" : "";
+  const typedNew = from === "client" && !client && clientMode === "new";
+  const whoOk = from === "program" ? !!program : !!client || (typedNew && !!newClient.firstName.trim() && !!newClient.phone.trim());
+  const missing = !whoOk ? (from === "program" ? "Choose the program" : typedNew ? "Write the new client's name and phone" : "Choose the client") : !albumsOk ? (dupName ? `"${dupName.name}" is listed twice` : badAlbum && !badAlbum.name.trim() ? "Give every album a name" : "Fewest can't be more than most") : !deadlineOk ? "Pick the last date" : "";
 
   const deadlineIso = useMemo(() => {
     if (!deadline) return null;
@@ -90,13 +103,20 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
   }, [deadline, date]);
 
   async function create() {
-    if (missing || !program) return;
+    if (missing) return;
     setSaving(true);
     try {
+      // A new client is saved first, then the selection is made for them
+      let clientId = client?.id;
+      if (from === "client" && !clientId) {
+        const made = await saveNewClient(newClient);
+        if ("error" in made) { notify(made.error, { error: true }); return; }
+        clientId = made.id;
+      }
       const r = await apiFetch(`${API}/photo-selection`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          bookingId: program.id, title: title.trim() || undefined, deadline: deadlineIso,
+          ...(from === "program" ? { bookingId: program!.id } : { clientId }), title: title.trim() || undefined, deadline: deadlineIso,
           albums: albums.map(a => ({ name: a.name.trim(), minPicks: a.min ? Number(a.min) : null, maxPicks: a.max ? Number(a.max) : null, allowExtra: a.allowExtra })),
         }),
       });
@@ -121,8 +141,21 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
           </button>
         </>
       }>
-      <Step n={1} title="Program" sub="Whose photos? The client comes with it." done={!!program}>
-        {program ? (
+      <Step n={1} title="Whose photos?" sub={from === "program" ? "Pick the program — the client comes with it." : "Just a client — no program, nothing to do with money or shifts."} done={whoOk}>
+        {!programId && (
+          <div className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-full bg-[#F5F3FA]" role="radiogroup" aria-label="Whose photos">
+            {([["program", "From a program"], ["client", "Client only"]] as const).map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={from === v} onClick={() => setFrom(v)}
+                className={cn("h-9 rounded-full text-[13px] font-semibold transition-all duration-200", from === v ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>{l}</button>
+            ))}
+          </div>
+        )}
+        {from === "client" ? (
+          <div className="animate-in fade-in duration-200">
+            <ClientPicker client={client as never} onPick={c => setClient(c as PickedClient | null)}
+              mode={clientMode} setMode={setClientMode} newClient={newClient} setNewClient={setNewClient} />
+          </div>
+        ) : program ? (
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
               <p className="text-[15px] font-semibold text-[#17151F] truncate">{program.eventName || program.bookingNumber}</p>
@@ -150,7 +183,7 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
         )}
       </Step>
 
-      <Step n={2} title="Albums" sub="Usually one album: Holud, Wedding and Reception go inside it as folders when you add the photos. How many photos should it have? Leave empty for no limit." done={!!program && albumsOk}>
+      <Step n={2} title="Albums" sub="Usually one album: Holud, Wedding and Reception go inside it as folders when you add the photos. How many photos should it have? Leave empty for no limit." done={whoOk && albumsOk}>
         <div className="grid grid-cols-[minmax(0,1fr)_64px_64px_32px] gap-2 px-1 mb-1.5 text-[12px] font-semibold text-[#6B6680]">
           <span>Album</span><span className="text-center">Fewest</span><span className="text-center">Most</span><span />
         </div>
@@ -182,7 +215,7 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
         )}
       </Step>
 
-      <Step n={3} title="Time to choose" sub="The client sees a countdown. You can give more time later." done={!!program && albumsOk && deadlineOk}>
+      <Step n={3} title="Time to choose" sub="The client sees a countdown. You can give more time later." done={whoOk && albumsOk && deadlineOk}>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Time to choose">
           {DEADLINES.map(d => (
             <button key={d.v} type="button" role="radio" aria-checked={deadline === d.v} onClick={() => setDeadline(d.v)}
@@ -195,7 +228,7 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
         {deadlineIso && <p className="text-[12.5px] text-[#6B6680] mt-2">Until {fmtDate(deadlineIso)}, end of the day.</p>}
         <details className="mt-4 group">
           <summary className="text-[13px] font-semibold text-[#5B3FD0] cursor-pointer list-none">Name (optional)</summary>
-          <input value={title} maxLength={150} onChange={e => setTitle(e.target.value)} placeholder={program ? `${program.eventName || program.bookingNumber} — album photos` : "e.g. Wedding album photos"}
+          <input value={title} maxLength={150} onChange={e => setTitle(e.target.value)} placeholder={from === "program" && program ? `${program.eventName || program.bookingNumber} — album photos` : from === "client" && client ? `${client.firstName}'s album photos` : "e.g. Wedding album photos"}
             className={cn(inputCls, "mt-2")} aria-label="Name" />
         </details>
       </Step>

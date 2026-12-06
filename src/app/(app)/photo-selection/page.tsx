@@ -46,7 +46,7 @@ export default function PhotoSelectionPage() {
     const k = q.trim().toLowerCase();
     return (list ?? []).filter(g =>
       (filter === "all" ? g.status !== "closed" : g.status === filter) &&
-      (!k || `${g.title} ${g.client.name} ${g.program.name} ${g.program.number}`.toLowerCase().includes(k)))
+      (!k || `${g.title} ${g.client.name} ${g.program?.name ?? ""} ${g.program?.number ?? ""}`.toLowerCase().includes(k)))
       .sort((a, b) => rank(a) - rank(b) || soonest(a) - soonest(b) || +new Date(b.updatedAt) - +new Date(a.updatedAt));
   }, [list, q, filter]);
 
@@ -90,7 +90,7 @@ export default function PhotoSelectionPage() {
         <RowsSkeleton n={5} />
       ) : list.length === 0 ? (
         <EmptyState icon={Images} title="No photo selections yet"
-          text="Make one for a program: add its photos from Drive or your computer, set how many go in each album, and send it to the client."
+          text="Make one for a program or just a client: add the photos from Drive or your computer, set how many go in each album, and send it to the client."
           action={<MainButton icon={Plus} onClick={() => setCreating(true)}>New photo selection</MainButton>} />
       ) : shown.length === 0 ? (
         <p className="text-center text-sm text-[#6B6680] py-12">Nothing here.</p>
@@ -150,7 +150,7 @@ function Row({ g }: { g: GalleryCard }) {
           <span className="truncate">{g.title}</span>
           {attention && <span className="hidden sm:inline-flex h-5 px-2 rounded-full bg-[#C2304F] text-white text-[11px] font-bold items-center gap-1 flex-shrink-0"><Sparkles className="w-3 h-3" />{attention}</span>}
         </p>
-        <p className="text-xs text-[#6B6680] truncate mt-0.5">{g.client.name} · {g.program.number} · {photos}</p>
+        <p className="text-xs text-[#6B6680] truncate mt-0.5">{g.client.name} · {g.program?.number ?? "Client only"} · {photos}</p>
         {/* Phone: the albums and time left on a third line */}
         <p className="text-xs mt-0.5 truncate md:hidden">
           {attention && <span className="font-semibold text-[#C2304F]">{attention} · </span>}

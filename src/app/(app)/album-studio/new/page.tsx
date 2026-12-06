@@ -49,9 +49,9 @@ function NewAlbum() {
     albumApi.source(gallery).then(s => {
       if (!live) return;
       setSrc(s);
-      setTitle(t => t || s.program.name);
+      setTitle(t => t || s.program?.name || s.gallery.title);
       setNames(n => (n.bride || n.groom ? n : { ...n, bride: s.client.firstName }));
-      if (s.program.date) setNames(n => ({ ...n, date: n.date ?? fmtDate(s.program.date) }));
+      if (s.program?.date) { const d = s.program.date; setNames(n => ({ ...n, date: n.date ?? fmtDate(d) })); }
     }).catch(e => notify(e.message, { error: true })).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [gallery]);
@@ -97,7 +97,7 @@ function NewAlbum() {
     <div className="-mx-4 sm:mx-0">
       <header className="flex flex-wrap items-center gap-3 sm:gap-6 mb-5 px-4 sm:px-0">
         <Link href="/album-studio" className="inline-flex items-center gap-1 text-[14px] font-semibold text-[#33303F]"><ChevronLeft className="w-4 h-4" />Albums</Link>
-        <h1 className="text-[18px] font-bold">New album{src ? ` · ${src.program.name}` : ""}</h1>
+        <h1 className="text-[18px] font-bold">New album{src ? ` · ${src.program?.name ?? src.gallery.title}` : ""}</h1>
         <ol className="ml-auto flex items-center gap-2 sm:gap-4" aria-label="Steps">
           {STEPS.map((s, i) => (
             <li key={s} className={cn("flex items-center gap-2 text-[13px] sm:text-[14px] font-semibold", i === step ? "text-[#17151F]" : "text-[#6B6680]")}>
@@ -118,12 +118,12 @@ function NewAlbum() {
                   <div className="flex flex-col gap-2">
                     {ready.map(g => (
                       <button key={g.id} onClick={() => { if (g.id !== gallery) { setGallery(g.id); setSrc(null); setLoading(true); } }} className={cn("text-left rounded-2xl border p-3 flex items-center gap-3", gallery === g.id ? "border-[#7D5CEF] bg-[#F7F4FF]" : "border-[#ECE8F2] hover:bg-[#FAF9FC]")}>
-                        <span className="flex-1 min-w-0"><b className="block text-[14px] truncate">{g.program.name}</b><span className="text-[12.5px] text-[#6B6680]">{g.client} · {g.picked} picks{g.submittedAt ? ` · sent ${fmtDate(g.submittedAt)}` : ""}</span></span>
+                        <span className="flex-1 min-w-0"><b className="block text-[14px] truncate">{g.program?.name ?? g.title}</b><span className="text-[12.5px] text-[#6B6680]">{g.client} · {g.picked} picks{g.submittedAt ? ` · sent ${fmtDate(g.submittedAt)}` : ""}</span></span>
                         <span className={cn("w-5 h-5 rounded-full border-2", gallery === g.id ? "border-[#7D5CEF] bg-[#7D5CEF] shadow-[inset_0_0_0_3px_#fff]" : "border-[#CFC8DD]")} />
                       </button>
                     ))}
                     {gallery && !ready.some(g => g.id === gallery) && src && (
-                      <div className="rounded-2xl border border-[#7D5CEF] bg-[#F7F4FF] p-3 text-[14px]"><b>{src.program.name}</b> · {src.gallery.title}</div>
+                      <div className="rounded-2xl border border-[#7D5CEF] bg-[#F7F4FF] p-3 text-[14px]"><b>{src.program?.name ?? src.gallery.title}</b>{src.program ? ` · ${src.gallery.title}` : ""}</div>
                     )}
                     {!ready.length && !gallery && <p className="text-[14px] text-[#5B5670]">No client has sent their picks yet. Open <Link href="/photo-selection" className="font-semibold">Photo Selection</Link> to send photos to a client first.</p>}
                   </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import type { AlbumDetail, AlbumListRow, AlbumNote, Item, ProofView, SavedLayout, Source, Spread } from "./types";
 
-export type ReadySel = { id: string; title: string; status: string; submittedAt: string | null; picked: number; program: { id: string; name: string; number: string; date: string | null }; client: string };
+export type ReadySel = { id: string; title: string; status: string; submittedAt: string | null; picked: number; program: { id: string; name: string; number: string; date: string | null } | null; client: string };
 
 async function json<T>(r: Response | null): Promise<T> {
   if (!r) throw new Error("No connection. Check the internet and try again.");

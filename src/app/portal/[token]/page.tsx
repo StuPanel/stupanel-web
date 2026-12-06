@@ -20,6 +20,7 @@ import { CARD_SHADOW } from "@/components/ui/apple";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { StudioLinks } from "@/components/public/studio-links";
 import type { ClientGalleryCard } from "@/lib/photos";
+import { PortalPhotos } from "./_components/portal-photos";
 import type { ClientMusic } from "@/lib/music";
 import { portalHeaders, clearPortalSession, waLink } from "@/lib/portal-session";
 import { setStudioCountry } from "@/lib/phone";
@@ -114,7 +115,9 @@ function Portal({ token }: { token: string }) {
     if (t.view) { goView(t.view); return; }
     // Paying unlocks the files, so "pay to get your files" opens the Files tab (the lock shows how to pay).
     if (t.bookingId && t.kind === "pay") { go(`p=${t.bookingId}&t=files`); return; }
-    if (t.bookingId) openProgram(t.bookingId, t.part === "photos" && t.galleryId ? `photos:${t.galleryId}` : t.part);
+    if (t.bookingId) { openProgram(t.bookingId, t.part === "photos" && t.galleryId ? `photos:${t.galleryId}` : t.part); return; }
+    // A photo selection with no program (client only): it opens right on Home
+    if (t.part === "photos" && t.galleryId) go(`open=${encodeURIComponent(`photos:${t.galleryId}`)}`);
   }
 
   const todos = useMemo(() => (data ? todosOf(data, photos, music) : []), [data, photos, music]);
@@ -127,7 +130,10 @@ function Portal({ token }: { token: string }) {
   const chat = data.company.portalShowMessages !== false;
   const wa = data.company.phone ? waLink(data.company.phone, `Hi ${data.company.name}, `) : null;
   const program = pid ? data.bookings.find(b => b.id === pid) : undefined;
-  const afterChange = () => { loadExtras(); if (openPart && pid) window.history.replaceState(null, "", `?p=${pid}`); };
+  const afterChange = () => { loadExtras(); if (openPart) window.history.replaceState(null, "", pid ? `?p=${pid}` : window.location.pathname); };
+  // Photo selections made with just the client, no program (Faisal 6-DEC-2026): shown on Home
+  const loosePhotos = photos.filter(g => !g.bookingId);
+  const looseOpen = !pid && openPart?.startsWith("photos:") ? openPart.slice(7) : undefined;
 
   return (
     <PublicShell studio={data.company} sub="Client portal" className="pb-28 sm:pb-8" width="max-w-[1180px]"
@@ -157,6 +163,14 @@ function Portal({ token }: { token: string }) {
       <PortalNav view={view ?? "programs"} onView={goView} chat={chat} badge={todos.length} />
 
       {view === "home" && <HomeView data={data} todos={todos} onTodo={onTodo} onOpen={id => openProgram(id)} onView={goView} />}
+      {view === "home" && loosePhotos.length > 0 && (
+        <section className="mt-6 max-w-[820px]">
+          <h2 className="px-1 mb-2 text-[17px] font-extrabold text-[#17151F]">Album photos</h2>
+          <div className={cn("bg-white rounded-[22px] pt-4 pb-0.5", CARD_SHADOW)}>
+            <PortalPhotos key={looseOpen ?? "list"} token={token} galleries={loosePhotos} brand={brand} onChanged={afterChange} autoOpen={looseOpen} />
+          </div>
+        </section>
+      )}
       {view === "programs" && <ProgramsView data={data} todos={todos} onOpen={id => openProgram(id)} />}
       {view === "money" && <MoneyView data={data} onOpen={openProgram} />}
       {view === "chat" && <div className="max-w-[820px]"><PortalChat token={token} brand={brand} companyName={data.company.name} /></div>}

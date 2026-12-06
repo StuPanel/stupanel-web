@@ -84,7 +84,7 @@ export type AlbumListRow = AlbumRow & { pages: number; cover: Spread | null; cov
 export type AlbumNote = { id: string; spread: string; text: string; by: "client" | "studio"; at: string; done?: boolean };
 export type Source = {
   gallery: { id: string; title: string; status: string; albums: { id: string; name: string }[] };
-  program: { id: string; name: string; number: string; date: string | null };
+  program: { id: string; name: string; number: string; date: string | null } | null;
   client: { firstName: string; lastName: string | null };
   photos: APhoto[];
 };

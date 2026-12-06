@@ -72,6 +72,8 @@ export type FaceGallery = {
   links?: { full: string | null; vip: string | null };
   publishedAt: string | null; closedAt: string | null; createdAt: string;
   program: { id?: string; number: string; eventName: string | null; eventDate: string | null; client: string } | null;
+  /** A client-only gallery's client (no program; Faisal 6-DEC-2026) */
+  client?: { id: string; name: string } | null;
   counts: FaceCounts; cover: Cover;
   /** The cover the studio chose (null = StuPanel picks the first highlight, else the first photo). */
   coverPhotoId?: string | null;

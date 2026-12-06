@@ -124,7 +124,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
               <h1 className="text-[20px] sm:text-[24px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">{g.title}</h1>
               <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap", st.badge)}>{st.label}</span>
             </div>
-            <p className="text-xs text-[#6B6680] mt-0.5 truncate">{[g.program?.client, g.program?.number, day(g.program?.eventDate)].filter(Boolean).join(" · ")}</p>
+            <p className="text-xs text-[#6B6680] mt-0.5 truncate">{(g.program ? [g.program.client, g.program.number, day(g.program.eventDate)] : [g.client?.name, "Client only"]).filter(Boolean).join(" · ")}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -563,8 +563,10 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
   }
 
   async function upload() {
+    // A program's photos go into its raw files; a client-only gallery's into its own folder (id = the gallery)
     const programId = g.program?.id;
-    if (!good.length || saving || !programId) return;
+    const where = programId ? { kind: "raw" as const, id: programId } : { kind: "selection" as const, id };
+    if (!good.length || saving) return;
     setSaving(true);
     // Catch up a few seconds after files arrive (and at least every 20 s while they keep coming).
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -580,11 +582,11 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
       const folder = cleanFolder(name || folderName);
       const path = folder ? `${FACE_UPLOAD_PATH}/${folder}` : FACE_UPLOAD_PATH;
       // A photo that is already in the Drive folder is not sent again; the catch-up adds it.
-      const check = await checkDuplicates({ files: list, bookingId: programId, folderFor: () => path, kind: "raw" }).catch(() => null);
+      const check = await checkDuplicates({ files: list, bookingId: where.id, folderFor: () => path, kind: where.kind }).catch(() => null);
       const plan = check ? applyDuplicateChoice(check, "skip") : { files: list, plans: undefined };
       started += plan.files.length;
       uploadToDrive({
-        kind: "raw", files: plan.files, bookingId: programId, bookingName: g.program?.eventName || g.title,
+        kind: where.kind, files: plan.files, bookingId: where.id, bookingName: g.program?.eventName || g.title,
         folderFor: () => path, plans: plan.plans, onDone: soon,
         // Kept with the unfinished list, so an upload continued after a closed tab still lands in this gallery.
         syncPath: `/face-search/${id}/uploads/sync`,
@@ -607,7 +609,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
   const pick = (list: FileList | null) => { setFiles([...(list ?? [])]); };
 
   return (
-    <FormDrawer open onClose={onClose} icon={ImagePlus} color="violet" title="Add photos" sub={`Only photos of ${g.program?.number ?? "this program"}. They stay in your Google Drive.`}
+    <FormDrawer open onClose={onClose} icon={ImagePlus} color="violet" title="Add photos" sub={g.program ? `Only photos of ${g.program.number}. They stay in your Google Drive.` : `Photos for ${g.client?.name || "this client"}. They are saved on your Google Drive.`}
       footer={<>
         <button type="button" onClick={onClose} className="h-12 px-5 rounded-full bg-[#F5F3FA] text-[15px] font-semibold text-[#17151F]">Cancel</button>
         <button type="button" onClick={way === "upload" ? upload : addFromDrive} disabled={!toAdd || saving || short}
@@ -616,7 +618,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
           {way === "upload" ? (toAdd ? `Upload ${num(toAdd)} photo${toAdd === 1 ? "" : "s"}` : "Choose photos first") : toAdd ? `Add ${num(toAdd)} photos` : "Choose folders"}
         </button>
       </>}>
-      <div role="radiogroup" aria-label="Where are the photos?" className="grid grid-cols-3 gap-2 mb-4">
+      {g.program && <div role="radiogroup" aria-label="Where are the photos?" className="grid grid-cols-3 gap-2 mb-4">
         {([
           { v: "upload", label: "Upload", hint: "Best: only good photos", icon: MonitorUp },
           { v: "raw", label: "Raw files", hint: raw ? `${raw.folders.length} folder${raw.folders.length === 1 ? "" : "s"}` : "On Drive", icon: HardDrive },
@@ -633,7 +635,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {driveOk === false ? <p className={cn("bg-white rounded-[20px] p-4 text-sm text-[#4A4658]", CARD_SHADOW)}>Google Drive is not connected. Connect it in <Link href="/settings?pane=integrations" className="font-semibold text-[#5B3FD0]">Settings</Link> first.</p>
         : way === "upload" ? (

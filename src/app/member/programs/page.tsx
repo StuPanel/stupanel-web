@@ -58,7 +58,7 @@ export default function MemberProgramsPage() {
 
   return (
     <div>
-      <PageHeader icon={Camera} color="deep" title="My programs" sub="Every program you work on" />
+      <PageHeader icon={Camera} color="deep" title="My programs" sub="Every program you shoot" />
       <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : f.value.split(",").reduce((a, s) => a + (counts[s] ?? 0), 0) }))} />
 
       {loading ? <RowsSkeleton /> : bookings.length === 0 ? (

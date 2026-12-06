@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { ChevronRight, Loader2, Music2, Plus, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -69,7 +70,8 @@ export function ClientOnlyMusic() {
           })}
         </div>
       )}
-      {creating && <NewClientMusic onClose={() => setCreating(false)} onCreated={id => router.push(`/music/c/${id}`)} />}
+      {/* On the page itself: the Music Library around this card makes a "fixed" drawer sit inside the card */}
+      {creating && createPortal(<NewClientMusic onClose={() => setCreating(false)} onCreated={id => router.push(`/music/c/${id}`)} />, document.body)}
     </section>
   );
 }

@@ -219,7 +219,7 @@ export default function ReportsPage() {
               </div>
               <div>
                 <p className="text-xs text-[#8A8599]">Net Profit</p>
-                <p className={cn("font-bold", summary.netProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>
+                <p className={cn("font-bold", monthly.reduce((s, m) => s + m.profit, 0) >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>
                   {fmtFull(monthly.reduce((s, m) => s + m.profit, 0))}
                 </p>
               </div>
@@ -236,7 +236,7 @@ export default function ReportsPage() {
             <p className="text-sm text-[#8A8599] text-center py-8">No data</p>
           ) : (
             <div className="space-y-2.5">
-              {statusBreakdown.sort((a, b) => b.count - a.count).map(item => {
+              {[...statusBreakdown].sort((a, b) => b.count - a.count).map(item => {
                 const pct = totalStatusCount > 0 ? (item.count / totalStatusCount) * 100 : 0;
                 return (
                   <div key={item.status}>
@@ -308,7 +308,7 @@ export default function ReportsPage() {
               const maxEarned = teamEarnings[0]?.totalEarned ?? 1;
               const pct = maxEarned > 0 ? (te.totalEarned / maxEarned) * 100 : 0;
               return (
-                <div key={i} className="flex items-center gap-3">
+                <div key={te.memberName + i} className="flex items-center gap-3">
                   <div className="w-7 h-7 rounded-full bg-[#F1EFF6] flex items-center justify-center text-xs font-bold text-[#4A4658] flex-shrink-0">
                     {te.memberName[0]?.toUpperCase()}
                   </div>

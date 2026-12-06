@@ -72,6 +72,8 @@ export function formatCurrencyCompact(amount: number | string | null | undefined
   const num = Number(amount);
   if (isNaN(num)) return "—";
   const symbol = CURRENCY_SYMBOLS[currency] ?? currency + " ";
+  // A loss reads "−৳25.0K", not "৳-25000"
+  if (num < 0) return "−" + formatCurrencyCompact(-num, currency);
   if (num >= 1_000_000) return symbol + (num / 1_000_000).toFixed(1) + "M";
   if (num >= 1_000) return symbol + (num / 1_000).toFixed(1) + "K";
   return symbol + num.toLocaleString("en-US");

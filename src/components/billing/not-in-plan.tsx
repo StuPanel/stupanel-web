@@ -18,6 +18,7 @@ const PAGES: Record<string, { name: string; does: string; icon: React.ComponentT
   "/photo-selection": { name: "Photo Selection", does: "Your client opens a link and chooses the photos for the album. No more lists of photo numbers.", icon: Images },
   "/album-studio": { name: "Album Studio", does: "Design the album from the photos your client chose, and send it to them to approve.", icon: BookImage },
   "/face-search": { name: "AI Face Search", does: "Guests take a selfie and get their own photos from the program in seconds.", icon: ScanFace },
+  "/music-selection": { name: "Music Selection", does: "Your client chooses the songs for each video from the songs you allow.", icon: Music },
   "/music": { name: "Music Library", does: "Your client chooses the songs for their video from your library.", icon: Music },
   "/website": { name: "Studio website", does: "Your own website with your work, your packages and a booking form.", icon: Globe },
 };

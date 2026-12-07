@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft, ArrowLeft, ArrowUpRight, ArrowRight, BellRing, CalendarDays, CalendarX, Camera, Check, ChevronRight, Clock, Edit3, FileText, HardDrive, Loader2, MapPin,
-  Lock, LockOpen, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, User, Users, Wallet, XCircle,
+  ListMusic, Lock, LockOpen, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, User, Users, Wallet, XCircle,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -34,7 +34,6 @@ import { TeamPaySection } from "../_components/team-pay-section";
 import { InvoiceCard } from "../_components/invoice-card";
 import { ContractCard } from "../_components/contract-card";
 import { RawDriveSection } from "../_components/raw-drive-section";
-import { MusicSection } from "../_components/music-section";
 import { ClientChanges } from "../_components/client-changes";
 import { CreativeBriefSection, DeliveryOverview, EditorsSection, PrivateNotes, ROLE_LABEL, SETUP_LABEL } from "../_components/sections";
 import { DeliveryModal } from "../../delivery/_components/delivery-modal";
@@ -584,7 +583,16 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   </span>
                   <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
                 </button>
-                {musicOn && <MusicSection booking={b} />}
+                {musicOn && (
+                  <Link href={`/music-selection/${b.id}`} className="w-full rounded-2xl border border-[#E6E2EE] p-3 flex items-center gap-3 text-left hover:border-[#CFC8DD] transition-colors">
+                    <Tile icon={ListMusic} color="orchid" size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-bold text-[#17151F]">Music selection</span>
+                      <span className="block text-[12px] text-[#6B6680] truncate">Choose the songs the client may pick for each video, and see what they chose</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
+                  </Link>
+                )}
                 <CreativeBriefSection booking={b} onSaved={load} />
               </div>
             </Section>

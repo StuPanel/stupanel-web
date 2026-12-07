@@ -72,7 +72,7 @@ export function settingsPanesFor(user: Who): Set<string> | null {
 const ROUTE_AREA: Record<string, AreaKey | "any" | "owner"> = {
   "/dashboard": "dashboard", "/reports": "reports",
   "/programs": "programs", "/calendar": "calendar", "/checklist": "programs", "/delivery": "delivery",
-  "/music": "music", "/photo-selection": "photo-selection", "/album-studio": "photo-selection", "/face-search": "face-search", "/contracts": "contracts",
+  "/music": "music", "/music-selection": "music", "/photo-selection": "photo-selection", "/album-studio": "photo-selection", "/face-search": "face-search", "/contracts": "contracts",
   "/clients": "clients", "/leads": "leads", "/referrals": "referrals",
   "/payments": "payments", "/invoices": "invoices", "/quotes": "quotes", "/expenses": "accounts", "/accounts": "accounts",
   "/team": "team", "/salary": "salary", "/team-pay": "team-pay",
@@ -98,7 +98,7 @@ export function canOpen(user: Who, href: string): boolean {
 
 /** Where a manager lands: the first page they can open. */
 export function homeFor(user: Who): string {
-  for (const h of ["/dashboard", "/programs", "/calendar", "/clients", "/leads", "/payments", "/invoices", "/quotes", "/accounts", "/team", "/team-pay", "/salary", "/delivery", "/music", "/photo-selection", "/face-search", "/contracts", "/referrals", "/reports", "/packages", "/equipment", "/chat", "/whatsapp", "/website"]) {
+  for (const h of ["/dashboard", "/programs", "/calendar", "/clients", "/leads", "/payments", "/invoices", "/quotes", "/accounts", "/team", "/team-pay", "/salary", "/delivery", "/music", "/music-selection", "/photo-selection", "/face-search", "/contracts", "/referrals", "/reports", "/packages", "/equipment", "/chat", "/whatsapp", "/website"]) {
     if (canOpen(user, h)) return h;
   }
   return "/account";

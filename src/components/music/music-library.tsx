@@ -335,7 +335,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         const head = eventHead(t) !== eventHead(folderEvents[i - 1]?.t) ? eventHead(t) : "";
         return (
           <div key={t.id}>
-            {head && <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">{head}</p>}
+            {/* A section label, not a folder: small, with a line running to the edge, so nobody tries to open it */}
+            {head && <p className="flex items-center gap-2.5 pl-3 pr-1 pt-4 pb-1.5 text-[11.5px] font-semibold text-[#6B6680] select-none cursor-default"><span>{head}</span><span className="h-px flex-1 bg-[#E6E1F0]" aria-hidden /></p>}
             <button type="button" aria-expanded={on} onClick={() => { setEvent(on ? "" : t.id); setShots([]); }} className={row(on, !n)}>
               <span className="flex-1 min-w-0 truncate">{t.name}</span>
               <span className="text-[13px] font-semibold tabular-nums">{n}</span>

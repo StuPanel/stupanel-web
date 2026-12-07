@@ -216,6 +216,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
     setSongs(p => p.filter(x => x.id !== s.id)); notify("Removed");
   }
 
+  /** Event types in the list: the ones with shots first (Holud, the weddings), then the rest, fullest first. */
+  const folderEvents = usedEvents.map((t, i) => ({ t, i, n: evCount(t.id), ch: kids(t.id) })).sort((a, b) => Number(b.ch.length > 0) - Number(a.ch.length > 0) || (a.ch.length ? a.i - b.i : b.n - a.n || a.i - b.i));
   const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
   const row = (on: boolean, dim: boolean) => cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
@@ -227,8 +229,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         <span className="flex-1">All songs</span><span className="text-[13px] tabular-nums">{found.length}</span>
       </button>
       <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">Event type</p>
-      {usedEvents.map(t => {
-        const on = event === t.id, n = evCount(t.id), ch = kids(t.id);
+      {folderEvents.map(({ t, n, ch }) => {
+        const on = event === t.id;
         if (!n && !on && !ch.length) return null;
         return (
           <div key={t.id}>
@@ -477,10 +479,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                       </div>
                     </div>
                     <div className={cn("flex items-center gap-1 px-0.5 pt-2.5 mt-2.5 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>
-                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press flex-1 min-w-0 h-9 px-3 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1.5"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Show again</span></button>
-                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press flex-1 min-w-0 h-9 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1.5"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Edit tags</span></button>
-                        : o!.mine ? <span className="flex-1 min-w-0 h-9 px-3 rounded-full text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1.5" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="truncate">Added</span></span>
-                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press flex-1 min-w-0 h-9 px-3 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1.5"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Add</span></button>}
+                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Show again</span></button>
+                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Edit tags</span></button>
+                        : o!.mine ? <span className="flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="truncate">Added</span></span>
+                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span>Add</span></button>}
                       <button type="button" onClick={() => toggleFav(s)} aria-pressed={fav} aria-label={fav ? `Take ${s.title} out of Favourites` : `Add ${s.title} to Favourites`} title={fav ? "In Favourites" : "Add to Favourites"}
                         className={cn("sp-press w-9 h-9 rounded-full flex items-center justify-center transition-colors flex-shrink-0", fav ? "text-[#C2304F] bg-[#FDECEF]" : "text-[#6B6680] hover:bg-[#F5F3FA]")}><Heart key={String(fav)} className={cn("w-4 h-4", fav && "sp-heart")} fill={fav ? "currentColor" : "none"} /></button>
                       <div className="relative flex-shrink-0">

@@ -55,7 +55,7 @@ function SeekBar({ p }: { p: PlayerApi }) {
   const commit = () => { if (drag !== null) { p.seek(drag); setDrag(null); } };
   if (p.broken) return <p className="px-1.5 pt-2 text-[12.5px] text-[#4A4658]">This song can&apos;t play here. <a href={p.song?.url} target="_blank" rel="noreferrer" className="font-semibold text-[#5B3FD0] underline">Open it on YouTube</a></p>;
   return (
-    <div className="sp-reveal flex items-center gap-1.5 px-0.5 pt-2" role="group" aria-label="Player">
+    <div className="sp-reveal flex items-center gap-1.5 px-0.5 pt-2 flex-wrap" role="group" aria-label="Player">
       <button type="button" onClick={p.toggle} aria-label={p.state === "playing" ? "Pause" : "Play"} className="sp-press w-9 h-9 rounded-full bg-[#7D5CEF] text-white flex items-center justify-center flex-shrink-0">
         {p.state === "playing" ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
       </button>
@@ -63,7 +63,7 @@ function SeekBar({ p }: { p: PlayerApi }) {
         onChange={e => setDrag(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
         className="sp-seek flex-1 min-w-0 h-9 cursor-pointer touch-none"
         style={{ background: `linear-gradient(to right, #0B7F60 ${pct}%, #D5E3DE ${pct}%) center / 100% 4px no-repeat` }} />
-      <span className="text-[11.5px] tabular-nums text-[#4A4658] flex-shrink-0">{clock(shown)} / {clock(p.dur)}</span>
+      <span className="w-full @[230px]:w-auto -mt-1.5 @[230px]:mt-0 text-right text-[11.5px] tabular-nums text-[#4A4658] flex-shrink-0">{clock(shown)} / {clock(p.dur)}</span>
     </div>
   );
 }
@@ -379,11 +379,11 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
           {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}
           <section aria-label="Find songs" className="bg-white rounded-[22px] p-3 sm:p-4 mb-4 flex flex-col gap-3 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
             <div className="flex items-center gap-2 flex-wrap">
-              <SearchField className="flex-1 min-w-[220px]" value={q} onChange={setQ} label="Search songs"
+              <SearchField className="flex-1 min-w-[200px]" value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
               {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
               {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
-              {hasInst && pick("Singing or music only", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
+              {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
               {/* How many songs sit in one row (wide screens). The usual is five. */}
               <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-11 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
                 <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-8 h-8 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>

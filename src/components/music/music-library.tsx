@@ -385,6 +385,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
     </>
   );
   const menusOn = [video, mood, sound, tempo, voice, era].filter(Boolean).length;
+  /** Many filters get a row of their own under the search box; one or two sit beside it. */
+  const filterRow = [usedVideos.length > 0, usedMoods.length > 0, hasInst, hasTempo || !!tempo, hasVoice || !!voice, (hasEra || !!era) && eras.length > 0].filter(Boolean).length > 2;
   /** Where a song is filed, in a few words: "Holud › Bride single". */
   const folderOf = (s: { events: string[] }) => {
     const names = s.events.map(id => { const t = cat.events.find(x => x.id === id); return t?.parent ? `${tagName(cat.events, t.parent)} › ${t.name}` : null; }).filter(Boolean) as string[];
@@ -467,7 +469,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             <div className={cn("items-center gap-2 flex-wrap sm:flex", searchOpen || q ? "flex" : "hidden")}>
               <SearchField className="flex-1 min-w-[200px] [&_.sp-sx]:h-10" autoFocus={searchOpen} value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
-              <div className="hidden sm:contents">{menus}</div>
+              {!filterRow && <div className="hidden sm:contents">{menus}</div>}
               {/* How many songs sit in one row (wide screens). The usual is five. */}
               <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-10 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
                 <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
@@ -475,6 +477,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
               </div>
             </div>
+            {filterRow && <div className="hidden sm:flex items-center gap-2 flex-wrap" role="group" aria-label="Filters">{menus}</div>}
 
             {/* Phones and small laptops: the folders open as a sheet */}
             <div className="flex items-center gap-2 xl:hidden">

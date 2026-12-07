@@ -16,13 +16,14 @@ import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-play
 const FIRST = 3;
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
-import { EMPTY_CATALOG, searchSongs, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf } from "@/lib/music";
+import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, toggleNoteTag, youtubeIdOf, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf } from "@/lib/music";
 
 const T = {
     card: "Choose your music", cardSub: "Tell us the songs you want in your videos", open: "Choose songs", see: "See your songs", change: "Change songs",
     done: (a: number, b: number) => `${a} of ${b} parts done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
-    note: "Note for the editor (optional) — e.g. start from 1:20", own: "Add your own song", ownHint: "Open the song on YouTube → Share → Copy link → paste here",
+    note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
+    own: "Add your own song", ownHint: "Not in the list? Paste the song's YouTube link.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownName: (n: string) => `To add “${n}”, we need its YouTube link.`, ownFind: "Find it on YouTube", ownThen: "Then tap Share → Copy link, and paste the link here.",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next part", back: "Back", review: "Review & send",
@@ -138,6 +139,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   /** The song group open in this part (hand-picked first). */
   const [opened, setOpened] = useState<string[]>([]);
   const [link, setLink] = useState("");
+  /** The chosen song whose ready notes are open. */
+  const [noteOpen, setNoteOpen] = useState("");
   /** Search inside the suggestions of the part that is open. */
   const [find, setFind] = useState("");
   /** Sound filter: every song, only songs with singing, or music only. */
@@ -230,6 +233,7 @@ function MusicSheet({ api, music, brand, onClose }: {
     change([...list, { youtubeId: s.youtubeId, title: s.title, channel: s.channel, thumb: s.thumb, url: s.url, from }]);
     return true;
   }
+  function setNoteAt(i: number, v: string) { change(list.map((x, j) => (j === i ? { ...x, note: v } : x))); }
   function move(i: number, d: -1 | 1) {
     const j = i + d; if (j < 0 || j >= list.length) return;
     const next = [...list]; [next[i], next[j]] = [next[j], next[i]]; change(next);
@@ -321,7 +325,10 @@ function MusicSheet({ api, music, brand, onClose }: {
   };
 
   // a plain function (not a component) so typing a note never loses focus
-  const songRow = (s: MusicPick, i: number) => (
+  const songRow = (s: MusicPick, i: number) => {
+    const { tags, text } = splitNote(s.note);
+    const open = noteOpen === s.youtubeId;
+    return (
     <li key={s.youtubeId} className="rounded-2xl bg-white border border-[#F1EFF6] p-2.5">
       <div className="flex items-center gap-2.5">
         <span className="w-6 h-6 rounded-full text-white text-[12px] font-bold flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}>{i + 1}</span>
@@ -339,12 +346,41 @@ function MusicSheet({ api, music, brand, onClose }: {
         )}
       </div>
       {locked ? (s.note && <p className="mt-2 text-[13px] text-[#4A4658] pl-8">“{s.note}”</p>) : (
-        <input value={s.note ?? ""} maxLength={200} placeholder={t.note} aria-label={t.note}
-          onChange={e => change(list.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))}
-          className="mt-2 w-full h-9 px-3 rounded-xl bg-[#F7F5FB] text-[13px] text-[#17151F] placeholder:text-[#8A8599] outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
+          <>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {tags.map(tg => (
+                <button key={tg} type="button" onClick={() => setNoteAt(i, toggleNoteTag(s.note, tg))} aria-label={t.removeNote(tg)}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] pl-3 pr-2 rounded-full text-white text-[12.5px] font-bold active:scale-[.97] transition" style={{ backgroundColor: brand }}>{tg}<X className="w-3.5 h-3.5" aria-hidden /></button>
+              ))}
+              {text && !open && <span className="inline-flex items-center min-h-[36px] max-w-full px-3 rounded-full bg-[#F7F5FB] text-[12.5px] text-[#4A4658]"><span className="truncate">“{text}”</span></span>}
+              <button type="button" aria-expanded={open} onClick={() => setNoteOpen(open ? "" : s.youtubeId)}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full bg-white border text-[12.5px] font-bold active:scale-[.97] transition" style={{ borderColor: `${brand}66`, color: brand }}>
+                {open ? t.closeNote : <><Plus className="w-3.5 h-3.5" aria-hidden />{tags.length || text ? t.moreNote : t.addNote}</>}
+              </button>
+            </div>
+            {open && (
+              <div className="mt-2 rounded-xl bg-[#F7F5FB] p-2.5 sp-fade-in">
+                <p className="text-[12.5px] font-semibold text-[#6B6680] mb-2">{t.noteHelp}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {NOTE_TAGS.map(n => {
+                    const on = tags.includes(n.text);
+                    return (
+                      <button key={n.text} type="button" aria-pressed={on} onClick={() => setNoteAt(i, toggleNoteTag(s.note, n.text))}
+                        className={cn("min-h-[40px] px-3 rounded-full text-[13px] font-semibold border transition-colors active:scale-[.97]", on ? "text-white border-transparent" : "bg-white border-[#E4E0EC] text-[#33303F]")}
+                        style={on ? { backgroundColor: brand } : undefined}>{n.text}</button>
+                    );
+                  })}
+                </div>
+                <input value={text} maxLength={Math.max(0, NOTE_MAX - joinNote(tags, "").length - 3)} placeholder={t.note} aria-label={t.note}
+                  onChange={e => setNoteAt(i, joinNote(tags, e.target.value))}
+                  className="mt-2 w-full h-11 px-3 rounded-xl bg-white text-[14px] text-[#17151F] placeholder:text-[#8A8599] outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
+              </div>
+            )}
+          </>
       )}
     </li>
-  );
+    );
+  };
 
   // Every video with its songs — the review before sending, and what the client sees once it is sent.
   const done = parts.length - emptyParts.length;
@@ -481,6 +517,31 @@ function MusicSheet({ api, music, brand, onClose }: {
 
               {!locked && (
                 <>
+                  <div className="mt-4 rounded-2xl border-[1.5px] border-dashed p-3.5" style={{ borderColor: `${brand}80`, backgroundColor: `${brand}0D` }}>
+                    <div className="flex items-center gap-3 mb-2.5">
+                      <span className="w-10 h-10 rounded-full text-white flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}><Plus className="w-5 h-5" aria-hidden /></span>
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-extrabold leading-tight" style={{ color: brand }}>{t.own}</p>
+                        <p className="text-[13px] text-[#4A4658]">{t.ownHint}</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && youtubeIdOf(link)) addOwn(); }} placeholder={t.paste} aria-label={t.paste}
+                        className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white text-[16px] sm:text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
+                      <button type="button" onClick={addOwn} disabled={adding || !youtubeIdOf(link)} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
+                        {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{t.add}
+                      </button>
+                    </div>
+                    {link.trim() && !youtubeIdOf(link) ? (
+                      <div className="mt-2.5 rounded-xl bg-white p-3 text-[13px] text-[#4A4658]">
+                        <p className="font-semibold text-[#17151F] [overflow-wrap:anywhere]">{t.ownName(link.trim().slice(0, 60))}</p>
+                        <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(link.trim())}`} target="_blank" rel="noreferrer"
+                          className="mt-2 inline-flex items-center h-10 px-4 rounded-full text-white text-[13px] font-bold" style={{ backgroundColor: brand }}>{t.ownFind}</a>
+                        <p className="mt-2">{t.ownThen}</p>
+                      </div>
+                    ) : <p className="mt-2 text-xs text-[#6B6680]">{t.ownHow}</p>}
+                  </div>
+
                   {groups.length > 0 && (
                     <section className="mt-5" aria-label={t.ideas}>
                       <div className="flex items-baseline justify-between gap-2 mb-2.5">
@@ -514,7 +575,8 @@ function MusicSheet({ api, music, brand, onClose }: {
                         <div className="space-y-3">
                           {/* One section per folder: hand-picked first, each showing a few songs until "See all". */}
                           {sections.map(g => {
-                            const all = keep(g.songs);
+                            // A song the client chose moves up to their choices; it comes back here when they remove it.
+                            const all = keep(g.songs).filter(x => pickedAt(x.youtubeId) < 0);
                             if (!all.length) return null;
                             // Next plays on through the whole folder; a song past the first few opens it so its row is seen.
                             const open = opened.includes(g.id) || (player.place === g.id && all.findIndex(x => x.youtubeId === player.song?.youtubeId) >= FIRST);
@@ -552,17 +614,6 @@ function MusicSheet({ api, music, brand, onClose }: {
                   )}
 
 
-                  <div className="mt-4 rounded-2xl bg-white border border-[#F1EFF6] p-3.5">
-                    <p className="text-sm font-bold text-[#17151F]">{t.own}</p>
-                    <p className="text-xs text-[#6B6680] mb-2">{t.ownHint}</p>
-                    <div className="flex gap-2">
-                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addOwn(); }} inputMode="url" placeholder={t.paste} aria-label={t.paste}
-                        className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-[#F7F5FB] text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
-                      <button type="button" onClick={addOwn} disabled={adding || !link.trim()} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
-                        {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{t.add}
-                      </button>
-                    </div>
-                  </div>
                 </>
               )}
             </div>

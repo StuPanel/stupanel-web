@@ -208,3 +208,34 @@ export function musicAsText(program: string, parts: MusicPart[], picks: Record<s
 
 /** How many songs the client may choose for a video: its own number, else the selection's (0 = no limit). */
 export const limitOf = (part: { max?: number } | undefined, perPart: number) => (part?.max === undefined ? perPart : part.max);
+
+// ─── Ready notes for a chosen song (Faisal 7-DEC-2026) ───────────────────────
+
+/** Notes a client can put on a song with one tap. The first four say how much they want it: only one of them at a time. */
+export const NOTE_TAGS: { text: string; one?: boolean }[] = [
+  { text: "Must use this song", one: true }, { text: "My first choice", one: true }, { text: "Use if it fits", one: true }, { text: "Backup song", one: true },
+  { text: "Use the best part only" }, { text: "Only the music, no singing" }, { text: "Use at the start of the video" }, { text: "Use at the end of the video" },
+];
+const NOTE_SEP = " · ";
+export const NOTE_MAX = 200;
+/** A song's note split into the ready notes ticked and the client's own words. */
+export function splitNote(note: string | undefined | null): { tags: string[]; text: string } {
+  const bits = (note ?? "").split(NOTE_SEP);
+  const tags: string[] = [];
+  while (bits.length && NOTE_TAGS.some(t => t.text === bits[0].trim()) && !tags.includes(bits[0].trim())) tags.push((bits.shift() as string).trim());
+  return { tags, text: bits.join(NOTE_SEP) };
+}
+/** The ready notes first, then the client's own words; never longer than a note may be. */
+export function joinNote(tags: string[], text: string): string {
+  const head = NOTE_TAGS.map(t => t.text).filter(t => tags.includes(t)).join(NOTE_SEP);
+  const own = text.replace(/\s+/g, " ").trimStart();
+  return [head, own].filter(Boolean).join(NOTE_SEP).slice(0, NOTE_MAX);
+}
+/** Tick or untick a ready note. A "how much I want it" note takes the place of the other one. */
+export function toggleNoteTag(note: string | undefined | null, tag: string): string {
+  const { tags, text } = splitNote(note);
+  const def = NOTE_TAGS.find(t => t.text === tag);
+  if (!def) return note ?? "";
+  const next = tags.includes(tag) ? tags.filter(t => t !== tag) : [...tags.filter(t => !(def.one && NOTE_TAGS.find(x => x.text === t)?.one)), tag];
+  return joinNote(next, text);
+}

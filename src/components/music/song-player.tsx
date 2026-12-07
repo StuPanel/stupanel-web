@@ -94,13 +94,15 @@ export function usePlayer(opts?: { bare?: boolean }) {
       if (yt.current || !host.current) return;
       const el = document.createElement("div");
       host.current.appendChild(el);
+      const first = pending.current ?? id;
       yt.current = new Y.Player(el, {
         host: "https://www.youtube-nocookie.com",
-        videoId: pending.current ?? id,
+        videoId: first,
         width: "100%", height: "100%",
         playerVars: { autoplay: 1, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, ...(bare ? { controls: 0, disablekb: 1, fs: 0 } : {}) },
         events: {
-          onReady: () => { ready.current = true; const p = pending.current; pending.current = null; if (p) yt.current?.loadVideoById(p); },
+          // The player was made with the song already in it: load again only if another song was asked for meanwhile.
+          onReady: () => { ready.current = true; const p = pending.current; pending.current = null; if (p && p !== first) yt.current?.loadVideoById(p); else yt.current?.playVideo(); },
           onStateChange: (e: { data: number }) => {
             if (e.data === Y.PlayerState.PLAYING) { setState("playing"); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: me })); }
             else if (e.data === Y.PlayerState.PAUSED) setState("paused");

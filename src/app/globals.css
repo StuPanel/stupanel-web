@@ -349,6 +349,8 @@ html.sp-locked { overflow: hidden; }
 @keyframes sp-heart { 0% { transform: scale(1) } 45% { transform: scale(1.35) } 100% { transform: scale(1) } }
 .sp-heart { animation: sp-heart .36s var(--sp-ease); }
 .sp-sheet-in { animation: sp-sheet-up .34s var(--sp-ease) both; }
+/* The "show big" button on the playing video: seen when the mouse is on the video (always on touch screens). */
+@media (hover: hover) { .sp-vid .sp-vid-btn { opacity: 0; } .sp-vid:hover .sp-vid-btn, .sp-vid .sp-vid-btn:focus-visible { opacity: 1; } }
 @keyframes sp-player-in { from { opacity: 0; transform: translate(-50%, 20px) } to { opacity: 1; transform: translate(-50%, 0) } }
 .sp-player-in { transform: translateX(-50%); animation: sp-player-in .3s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-player-in { animation: none; } }

@@ -445,7 +445,6 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
         ) : (
           <>
             <div><label className={label}>Event (none = any)</label><Chips list={pick(tags.EVENTS, events)} value={events} onChange={setEvents} /></div>
-            <div><label className={label}>Kind of video (none = any)</label><Chips list={pick(tags.VIDEOS, videos)} value={videos} onChange={setVideos} /></div>
             <div><label className={label}>Mood</label><Chips list={pick(tags.MOODS, moods)} value={moods} onChange={setMoods} /></div>
             <div><label className={label}>Language</label><Chips list={pick(tags.LANGS, language)} value={language} onChange={setLanguage} single /></div>
             <div className="grid sm:grid-cols-2 gap-3">

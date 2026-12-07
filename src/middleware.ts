@@ -8,6 +8,7 @@ const PROTECTED_PREFIXES = [
   "/clients",
   "/leads",
   "/music",
+  "/music-selection",
   "/photo-selection",
   "/face-search",
   "/bookings",

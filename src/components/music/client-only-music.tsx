@@ -73,7 +73,7 @@ export function ClientOnlyMusic() {
                 {rows.map(m => {
                   const st = m.reopenRequestedAt ? { label: "Wants a change", cls: "bg-[#FFF3DC] text-[#8A5A00]" } : STATE[m.status] ?? STATE.open;
                   return (
-                    <Link key={m.id} href={`/music/c/${m.id}`} onClick={() => setPanel(false)} className="flex items-center gap-3 py-3 px-2 rounded-[14px] hover:bg-[#F7F5FB] transition-colors">
+                    <Link key={m.id} href={`/music-selection/${m.id}`} onClick={() => setPanel(false)} className="flex items-center gap-3 py-3 px-2 rounded-[14px] hover:bg-[#F7F5FB] transition-colors">
                       <span className="w-9 h-9 rounded-full bg-[#F7E6F3] text-[#9E3A8C] text-[14px] font-bold flex items-center justify-center flex-shrink-0">{(m.client?.name ?? "C").trim()[0]?.toUpperCase()}</span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-[14px] font-semibold text-[#17151F] truncate">{m.title || "Music"}</span>
@@ -88,12 +88,12 @@ export function ClientOnlyMusic() {
             )}
         </FormDrawer>, document.body)}
 
-      {creating && createPortal(<NewClientMusic onClose={() => setCreating(false)} onCreated={id => router.push(`/music/c/${id}`)} />, document.body)}
+      {creating && createPortal(<NewClientMusic onClose={() => setCreating(false)} onCreated={id => router.push(`/music-selection/${id}`)} />, document.body)}
     </>
   );
 }
 
-function NewClientMusic({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+export function NewClientMusic({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const [client, setClient] = useState<{ id: string; firstName: string; lastName: string | null } | null>(null);
   const [mode, setMode] = useState<"search" | "new">("search");
   const [newClient, setNewClient] = useState<ClientFormData>(blankClientForm);

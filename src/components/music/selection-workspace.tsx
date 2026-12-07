@@ -1,0 +1,646 @@
+"use client";
+
+/**
+ * Music Selection — one program's (or one client's) music, video by video (Faisal 7-DEC-2026).
+ * Left: the videos. Middle: for the open video, how many songs the client picks, the lists its songs come from,
+ * the song folders (event type → shots; several event types allowed) and the songs the client will see.
+ * Right: a summary, sharing and what the client chose. Changes are saved as you go.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Lock, LockOpen, Minus, Pause, Play, Plus, Send, Trash2, TriangleAlert, X,
+} from "lucide-react";
+import { apiFetch, API_URL as API } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { askConfirm, notify } from "@/components/feedback";
+import { CARD_SHADOW } from "@/components/ui/apple";
+import { FormDrawer, inputCls } from "@/components/ui/form-kit";
+import { SelectLinkModal } from "@/components/select-link-modal";
+import { PortalAccessModal } from "@/components/portal-access-modal";
+import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
+
+type Source = "mine" | "picks" | "community" | "clients";
+const SOURCE_NAME: Record<Source, string> = { mine: "My songs", picks: "StuPanel picks", community: "Popular in studios", clients: "From my clients" };
+const SOURCE_ORDER: Source[] = ["picks", "mine", "community", "clients"];
+type PreviewSong = { youtubeId: string; title: string; channel?: string; thumb: string; url: string; src: Source; left?: boolean };
+type Preview = {
+  folders: { id: string; name: string; event: string | null; video: string | null; songs: PreviewSong[] }[];
+  counts: Record<string, number>;
+  sources: { allowed: Source[]; usual: Source[]; on: Source[]; counts: Partial<Record<Source, number>> };
+  total: number;
+};
+type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
+type Part = MusicPart & { src?: Source[] };
+const SHOT_BLOCKS: [string, string][] = [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]];
+const QUICK = ["Holud Trailer", "Holud Full video", "Wedding Trailer", "Wedding Full video", "Reception Highlight", "Mehendi Highlight", "Reel"];
+const json = { "Content-Type": "application/json" };
+const err = async (r: Response) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong — try again"; };
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const sameTag = (a: PartTag, b: PartTag) => (a.event ?? "") === (b.event ?? "") && (a.video ?? "") === (b.video ?? "");
+/** What a preview depends on: the folders, the lists and the kind of wedding — not the songs left out. */
+const previewKey = (p: Part | undefined) => (p ? JSON.stringify([p.key, p.label, p.tags ?? null, p.src ?? null, p.scope ?? null, p.event ?? null, p.video ?? null]) : "");
+
+export function SelectionWorkspace({ id }: { id: string }) {
+  const [state, setState] = useState<"loading" | "missing" | "off" | "ready">("loading");
+  const [sel, setSel] = useState<MusicSelection | null>(null);
+  const [parts, setParts] = useState<Part[]>([]);
+  const [rev, setRev] = useState(0);
+  const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
+  const [title, setTitle] = useState("");
+  const [clientOnly, setClientOnly] = useState(false);
+  const [client, setClient] = useState<Client | null>(null);
+  const [link, setLink] = useState<{ url: string } | null | undefined>(undefined);
+  const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
+  const [cur, setCur] = useState("");
+  const [phoneView, setPhoneView] = useState<"list" | "video">("list");
+  const [preview, setPreview] = useState<{ key: string; data: Preview } | null>(null);
+  const [totals, setTotals] = useState<Record<string, number>>({});
+  const [openEv, setOpenEv] = useState<string | null>(null);
+  const [allEvents, setAllEvents] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [playing, setPlaying] = useState("");
+  const [byHand, setByHand] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [portal, setPortal] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [shown, setShown] = useState(12);
+
+  const load = useCallback(async () => {
+    const r = await apiFetch(`${API}/music/booking/${id}`).catch(() => null);
+    if (!r || !r.ok) { setState("missing"); return; }
+    const d = await r.json();
+    setLink(d.link ?? null);
+    setClientOnly(!!d.clientOnly);
+    if (d.clientOnly?.title) setTitle(d.clientOnly.title);
+    if (!d.selection) { setSel(null); setParts(d.defaultParts ?? []); setState("off"); return; }
+    setSel(d.selection); setParts(d.selection.parts ?? []); setState("ready");
+    setCur(c => (c && (d.selection.parts as Part[]).some(p => p.key === c) ? c : (d.selection.parts as Part[]).find(p => !p.off)?.key ?? ""));
+    // How many songs each video gives right now (for the ticks in the list)
+    for (const p of (d.selection.parts as Part[]).filter(x => !x.off)) {
+      apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) })
+        .then(x => (x.ok ? x.json() : null)).then((v: Preview | null) => { if (v) setTotals(t => ({ ...t, [p.key]: v.total })); }).catch(() => {});
+    }
+  }, [id]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void load(); }, [load]);
+
+  // The program's (or the client-only selection's) name and client — for the header and for sharing.
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      const pr = await apiFetch(`${API}/music/programs`).then(r => (r.ok ? r.json() : [])).catch(() => []);
+      const p = (pr as { id: string; eventName: string | null; bookingNumber: string; client?: Client | null }[]).find(x => x.id === id);
+      if (off) return;
+      if (p) { setTitle(p.eventName || p.bookingNumber); if (p.client) setClient(p.client); return; }
+      const co = await apiFetch(`${API}/music/client-only`).then(r => (r.ok ? r.json() : [])).catch(() => []);
+      const row = (co as { id: string; title: string | null; client: { id: string; name: string } | null }[]).find(x => x.id === id);
+      if (off || !row) return;
+      if (row.title) setTitle(row.title);
+      if (row.client) {
+        const c = await apiFetch(`${API}/clients/${row.client.id}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+        if (!off && c?.id) setClient({ id: c.id, firstName: c.firstName, lastName: c.lastName ?? null, phone: c.phone ?? null, email: c.email ?? null });
+      }
+    })();
+    return () => { off = true; };
+  }, [id]);
+  useEffect(() => {
+    apiFetch(`${API}/music/tags`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setCat({ ...EMPTY_CATALOG, ...d }); }).catch(() => {});
+  }, []);
+
+  const perPart = sel?.perPart ?? 3;
+  const live = useMemo(() => parts.filter(p => !p.off), [parts]);
+  const part = live.find(p => p.key === cur) ?? live[0];
+  const pKey = previewKey(part);
+
+  /** Change the videos; the change is saved a moment later. */
+  const edit = (fn: (list: Part[]) => Part[]) => { setParts(fn); setRev(r => r + 1); };
+  const patch = (key: string, change: Partial<Part>) => edit(list => list.map(p => (p.key === key ? { ...p, ...change } : p)));
+
+  // Save as you go
+  useEffect(() => {
+    if (!rev || state !== "ready") return;
+    const t = setTimeout(async () => {
+      setSaving("saving");
+      const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({ parts, perPart }) }).catch(() => null);
+      if (!r || !r.ok) { setSaving("failed"); notify(r ? await err(r) : "Couldn't save — check the internet", { error: true }); return; }
+      const v: MusicSelection = await r.json();
+      setSel(v); setSaving("saved");
+      // A new video gets its first folders from its name on the server: take them, so they can be changed here.
+      setParts(list => list.map(p => (Array.isArray(p.tags) ? p : { ...p, tags: (v.parts as Part[]).find(x => x.key === p.key)?.tags ?? [] })));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [rev, parts, perPart, id, state]);
+
+  // What the open video gives the client right now
+  const partRef = useRef<Part | undefined>(undefined);
+  useEffect(() => { partRef.current = part; });
+  useEffect(() => {
+    if (!pKey || state !== "ready") return;
+    let off = false;
+    const t = setTimeout(async () => {
+      const p = partRef.current;
+      if (!p) return;
+      const r = await apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) }).catch(() => null);
+      if (off || !r || !r.ok) return;
+      setPreview({ key: pKey, data: await r.json() });
+    }, 250);
+    return () => { off = true; clearTimeout(t); };
+  }, [pKey, id, state]);
+
+  const pv = preview && preview.key === pKey ? preview.data : null;
+  const skip = useMemo(() => new Set(part?.skip ?? []), [part]);
+  const hand = useMemo(() => (part?.groups ?? []).flatMap(g => g.songs), [part]);
+  const folderSongs = useMemo(() => (pv ? pv.folders.flatMap(f => f.songs.map(s => ({ ...s, folder: f.name }))) : []), [pv]);
+  const seenCount = hand.length + folderSongs.filter(s => !skip.has(s.youtubeId)).length;
+  /** Songs a video gives now: the open one from what is on screen, the others from their last count. */
+  const totalOf = (p: Part) => (pv && part && p.key === part.key ? seenCount : totals[p.key]);
+
+  const need = part ? limitOf(part, perPart) : 0;
+  const tags = useMemo(() => part?.tags ?? [], [part]);
+  const sources = pv?.sources.on ?? part?.src ?? [];
+  const top = useMemo(() => cat.events.filter(e => !e.parent), [cat.events]);
+  const shotsOf = useCallback((ev: string) => cat.events.filter(e => e.parent === ev), [cat.events]);
+  const isWhole = (ev: string) => tags.some(t => t.event === ev && !t.video);
+  const shotsOn = (ev: string) => shotsOf(ev).filter(s => tags.some(t => t.event === s.id && !t.video));
+  const used = (ev: string) => isWhole(ev) || shotsOn(ev).length > 0;
+  const otherTags = tags.filter(t => t.video || !t.event || !cat.events.some(e => e.id === t.event));
+  const nameOf = (list: MusicTag[], tid?: string) => (tid ? list.find(x => x.id === tid)?.name ?? tid.replace(/_/g, " ") : "");
+  const tagText = (t: PartTag) => [nameOf(cat.events, t.event), nameOf(cat.videos, t.video)].filter(Boolean).join(" · ");
+  const folderText = (p: Part | undefined) => {
+    const list = p?.tags ?? [];
+    if (!p || !Array.isArray(p.tags)) return "Folders from its name";
+    if (!list.length) return "No folder ticked";
+    const out: string[] = [];
+    for (const e of top) {
+      const whole = list.some(t => t.event === e.id && !t.video);
+      const sh = shotsOf(e.id).filter(s => list.some(t => t.event === s.id && !t.video));
+      if (whole) out.push(`${e.name} (all)`); else if (sh.length) out.push(`${e.name} › ${sh.map(s => s.name).join(", ")}`);
+    }
+    for (const t of list) if (t.video || !t.event || !cat.events.some(e => e.id === t.event)) out.push(tagText(t));
+    return out.join("  +  ") || "No folder ticked";
+  };
+
+  function tickEvent(ev: string) {
+    if (!part) return;
+    const shots = new Set(shotsOf(ev).map(s => s.id));
+    if (used(ev)) patch(part.key, { tags: tags.filter(t => t.video || (t.event !== ev && !shots.has(t.event ?? ""))) });
+    else { patch(part.key, { tags: [...tags, { event: ev }] }); setOpenEv(ev); }
+  }
+  function tickShot(ev: string, shot: string) {
+    if (!part) return;
+    const on = tags.some(t => t.event === shot && !t.video);
+    if (on) {
+      const rest = tags.filter(t => !(t.event === shot && !t.video));
+      // The last shot taken off: the whole event type is used again
+      const left = shotsOf(ev).some(s => rest.some(t => t.event === s.id && !t.video));
+      patch(part.key, { tags: left ? rest : [...rest, { event: ev }] });
+    } else patch(part.key, { tags: [...tags.filter(t => !(t.event === ev && !t.video)), { event: shot }] });
+  }
+  function toggleSource(s: Source) {
+    if (!part || !pv) return;
+    const now = new Set<Source>(sources);
+    if (now.has(s)) now.delete(s); else now.add(s);
+    patch(part.key, { src: SOURCE_ORDER.filter(x => now.has(x)) });
+  }
+  async function setNeed(n: number) {
+    if (!part || !sel) return;
+    const have = sel.picks[part.key]?.length ?? 0;
+    if (n > 0 && have > n && !(await askConfirm({ title: `Keep only ${plural(n, "song")}?`, message: `The client already chose ${have} for ${part.label}. Their last ${plural(have - n, "song")} will be taken off.`, confirmLabel: "Yes, keep fewer", danger: true }))) return;
+    patch(part.key, { max: n });
+  }
+  function leaveOut(ytId: string) {
+    if (!part) return;
+    const list = part.skip ?? [];
+    patch(part.key, { skip: list.includes(ytId) ? list.filter(x => x !== ytId) : [...list, ytId] });
+  }
+  function addVideo(label: string) {
+    const l = label.trim().slice(0, 60);
+    if (!l) return;
+    if (parts.some(p => !p.off && p.label.toLowerCase() === l.toLowerCase())) { notify("That video is already in the list", { error: true }); return; }
+    const key = `custom-${Date.now()}`;
+    edit(list => [...list, { key, label: l, kind: "custom" }]);
+    setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
+  }
+  async function removeVideo() {
+    if (!part || !sel) return;
+    const have = sel.picks[part.key]?.length ?? 0;
+    if (!(await askConfirm({ title: `Take ${part.label} off?`, message: have ? `The client chose ${plural(have, "song")} for it. They will be removed.` : "The client will no longer be asked for its songs.", confirmLabel: "Take off", danger: true }))) return;
+    const key = part.key;
+    edit(list => (part.vkey ? list.map(p => (p.key === key ? { ...p, off: true } : p)) : list.filter(p => p.key !== key)));
+    setCur(live.find(p => p.key !== key)?.key ?? ""); setPhoneView("list");
+  }
+  function addByHand(s: { youtubeId: string; title: string; channel?: string }) {
+    if (!part) return;
+    if (hand.some(x => x.youtubeId === s.youtubeId)) { notify("That song is already added", { error: true }); return; }
+    const groups = part.groups ?? [];
+    const g = groups.find(x => x.id === "studio");
+    const song = { youtubeId: s.youtubeId, title: s.title, ...(s.channel ? { channel: s.channel } : {}) };
+    patch(part.key, { groups: g ? groups.map(x => (x.id === "studio" ? { ...x, songs: [...x.songs, song] } : x)) : [{ id: "studio", name: "Studio's favourites", songs: [song] }, ...groups] });
+    notify("Added — the client sees it first");
+  }
+  function removeHand(ytId: string) {
+    if (!part) return;
+    patch(part.key, { groups: (part.groups ?? []).map(g => ({ ...g, songs: g.songs.filter(s => s.youtubeId !== ytId) })).filter(g => g.songs.length) });
+  }
+
+  async function start() {
+    setBusy("start");
+    const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({}) }).catch(() => null);
+    setBusy("");
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't start — try again", { error: true }); return; }
+    notify("Music selection is on"); setState("loading"); void load();
+  }
+  async function setLinkOn(on: boolean, reset?: boolean) {
+    const r = await apiFetch(`${API}/music/booking/${id}/link`, { method: "POST", headers: json, body: JSON.stringify({ on, reset: !!reset }) }).catch(() => null);
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't change the link", { error: true }); return false; }
+    const d = await r.json(); setLink(d.link ?? null);
+    return true;
+  }
+  async function setStatus(status: "open" | "submitted" | "off") {
+    if (status === "off" && !(await askConfirm({ title: "Turn music selection off?", message: "The client will no longer see it. Their songs are kept if you turn it on again.", confirmLabel: "Turn off", danger: true }))) return;
+    setBusy(status);
+    const r = await apiFetch(`${API}/music/booking/${id}/status`, { method: "POST", headers: json, body: JSON.stringify({ status }) }).catch(() => null);
+    setBusy("");
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't change it", { error: true }); return; }
+    const v: MusicSelection = await r.json();
+    notify(status === "open" ? "Opened — the client can change the songs" : status === "submitted" ? "Locked" : "Music selection turned off");
+    if (v.status === "off") { setSel(null); setState("off"); } else setSel(v);
+  }
+  async function seeAsClient() {
+    let url = link?.url;
+    if (!url) {
+      if (!(await askConfirm({ title: "Turn the client's link on?", message: "To see it as the client, this music needs its link. Nothing is sent to the client.", confirmLabel: "Turn on and open" }))) return;
+      const r = await apiFetch(`${API}/music/booking/${id}/link`, { method: "POST", headers: json, body: JSON.stringify({ on: true }) }).catch(() => null);
+      if (!r || !r.ok) { notify("Couldn't make the link", { error: true }); return; }
+      const d = await r.json(); setLink(d.link ?? null); url = d.link?.url;
+    }
+    if (url) window.open(url, "_blank", "noopener");
+  }
+  function copyList() {
+    if (!sel) return;
+    navigator.clipboard.writeText(musicAsText(title || "Music", sel.parts, sel.picks, sel.clientNote)).then(() => notify("Song list copied"), () => notify("Couldn't copy", { error: true }));
+  }
+
+  if (state === "loading") return <div className="space-y-3"><div className="sp-skel h-14 rounded-[22px]" /><div className="sp-skel h-96 rounded-[22px]" /></div>;
+  if (state === "missing") return (
+    <div className="text-center py-16">
+      <p className="text-[17px] font-bold text-[#17151F]">This music selection was not found</p>
+      <Link href="/music-selection" className="mt-3 inline-flex h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold items-center">Back to Music Selection</Link>
+    </div>
+  );
+
+  const back = <Link href="/music-selection" aria-label="Back to all music selections" className="w-11 h-11 rounded-full bg-white text-[#4A4658] flex items-center justify-center shadow-[0_1px_2px_rgba(22,18,40,.08)] hover:bg-[#F5F3FA] flex-shrink-0"><ArrowLeft className="w-5 h-5" /></Link>;
+  const heading = (
+    <div className="min-w-0 flex-1 basis-[240px]">
+      <p className="text-[13px] font-semibold text-[#6B6680]">Music Selection · {clientOnly ? "Client only" : "Program"}</p>
+      <h1 className="text-[22px] sm:text-[24px] leading-tight font-extrabold text-[#17151F] truncate">{title || "Music"}</h1>
+    </div>
+  );
+
+  if (state === "off") return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 mb-5">{back}{heading}</div>
+      <div className={cn("bg-white rounded-[22px] p-6 sm:p-8 text-center", CARD_SHADOW)}>
+        <span className="mx-auto w-14 h-14 rounded-2xl bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center"><ListMusic className="w-7 h-7" /></span>
+        <h2 className="mt-4 text-[19px] font-extrabold text-[#17151F]">Music selection is off for this program</h2>
+        <p className="mt-1 text-[14px] text-[#6B6680] max-w-[460px] mx-auto">Start it to choose the songs your client may pick from, video by video. {parts.length ? `It starts with ${plural(parts.length, "video")}: ${parts.slice(0, 4).map(p => p.label).join(", ")}${parts.length > 4 ? "…" : ""}.` : ""}</p>
+        <button type="button" onClick={start} disabled={!!busy} className="mt-5 h-12 px-6 rounded-full bg-[#7D5CEF] text-white text-[15px] font-bold inline-flex items-center gap-2 disabled:opacity-50">
+          {busy === "start" && <Loader2 className="w-4 h-4 animate-spin" />}Start music selection
+        </button>
+      </div>
+    </div>
+  );
+  if (!sel) return null;
+
+  const ready = live.filter(p => (totalOf(p) ?? 0) >= Math.max(1, limitOf(p, perPart))).length;
+  const sent = sel.status === "submitted";
+  const wantsChange = sent && !!sel.reopenRequestedAt;
+  const chosen = part ? sel.picks[part.key] ?? [] : [];
+  const hidden = parts.filter(p => p.off);
+  const noSongs = !!pv && seenCount === 0;
+
+  const videoList = (
+    <nav aria-label="Videos" className={cn("bg-white rounded-[22px] p-2.5 flex flex-col gap-1", CARD_SHADOW)}>
+      <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-bold text-[#6B6680]">Videos for this client</p>
+      {live.map(p => {
+        const n = totalOf(p), cap = limitOf(p, perPart), ok = (n ?? 0) >= Math.max(1, cap), on = p.key === part?.key, picked = sel.picks[p.key]?.length ?? 0;
+        return (
+          <button key={p.key} type="button" aria-current={on} onClick={() => { setCur(p.key); setPhoneView("video"); setShown(12); setPlaying(""); setOpenEv(null); }}
+            className={cn("flex items-center gap-2.5 min-h-[58px] px-2.5 py-2 rounded-2xl text-left transition-colors active:scale-[.99]", on ? "bg-[#EEE8FD]" : "hover:bg-[#F5F3FA]")}>
+            <span className={cn("w-[26px] h-[26px] rounded-full flex items-center justify-center flex-shrink-0", n === undefined ? "bg-[#F5F3FA] text-[#A29DB3]" : ok ? "bg-[#7D5CEF] text-white" : "bg-[#FFF1D6] text-[#8A5A00]")}>
+              {n === undefined ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : ok ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <TriangleAlert className="w-3.5 h-3.5" />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={cn("block text-[14.5px] text-[#17151F] truncate", on ? "font-extrabold" : "font-semibold")}>{p.label}</span>
+              <span className={cn("block text-[12.5px] truncate", n !== undefined && !ok ? "text-[#8A5A00]" : "text-[#6B6680]")}>
+                {picked ? `Client chose ${picked}${cap ? ` of ${cap}` : ""}` : n === undefined ? "Counting songs…" : n ? `Client picks ${cap || "any"} · ${plural(n, "song")}` : "No songs yet"}
+              </span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0 lg:hidden" />
+          </button>
+        );
+      })}
+      {adding ? (
+        <div className="mt-1 p-2 rounded-2xl bg-[#F5F3FA] sp-reveal">
+          <div className="flex gap-2">
+            <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} maxLength={60} placeholder="Video name, e.g. Holud Trailer" aria-label="New video name"
+              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); addVideo(newName); } }} className={cn(inputCls, "flex-1 min-w-0 bg-white")} />
+            <button type="button" onClick={() => addVideo(newName)} disabled={!newName.trim()} className="h-11 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-bold disabled:opacity-45">Add</button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {QUICK.filter(q => !live.some(p => p.label.toLowerCase() === q.toLowerCase())).map(q => (
+              <button key={q} type="button" onClick={() => addVideo(q)} className="h-9 px-3 rounded-full bg-white text-[13px] font-semibold text-[#4A4658] hover:bg-[#EEE8FD] active:scale-[.97] transition">{q}</button>
+            ))}
+            <button type="button" onClick={() => { setAdding(false); setNewName(""); }} className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#6B6680]">Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="mt-1 h-[46px] rounded-2xl border-[1.5px] border-dashed border-[#B9B2CC] text-[#5B3FD0] text-[14px] font-bold inline-flex items-center justify-center gap-2 hover:bg-[#F5F3FA] active:scale-[.99] transition"><Plus className="w-4 h-4" strokeWidth={2.6} />Add a video</button>
+      )}
+      {hidden.length > 0 && (
+        <div className="mt-1 px-2.5 py-2 text-[12.5px] text-[#6B6680]">
+          Taken off:{" "}
+          {hidden.map(p => <button key={p.key} type="button" onClick={() => patch(p.key, { off: false })} className="mr-1.5 mt-1 inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-[#F5F3FA] font-semibold text-[#4A4658] hover:bg-[#EEE8FD]"><Plus className="w-3 h-3" />{p.label}</button>)}
+        </div>
+      )}
+    </nav>
+  );
+
+  const summary = (
+    <aside aria-label="Summary" className="bg-[#17151F] text-white rounded-[22px] p-[18px] flex flex-col gap-3.5">
+      {wantsChange && <p className="rounded-2xl bg-[#FDECEF] text-[#8F1F3A] px-3 py-2.5 text-[13px] font-semibold">The client wants to change the songs{sel.reopenReason ? ` — “${sel.reopenReason}”` : ""}. Open it again to let them.</p>}
+      {part && <>
+        <p className="text-[12px] font-bold text-[#B9A8F5]">For {part.label}</p>
+        <dl className="flex flex-col gap-2.5 text-[14px] leading-5">
+          {([["Client picks", need ? plural(need, "song") : "As many as they like"], ["From", sources.map(s => SOURCE_NAME[s]).join(", ") || "No list ticked"], ["Folders", folderText(part)], ["To choose", pv ? plural(seenCount, "song") : "…"]] as const).map(([k, v]) => (
+            <div key={k} className="flex gap-2.5"><dt className="w-[78px] flex-shrink-0 text-[#C9C3D9]">{k}</dt><dd className="font-bold min-w-0 break-words">{v}</dd></div>
+          ))}
+        </dl>
+        <div className="h-px bg-white/15" />
+      </>}
+      <p className="text-[12px] font-bold text-[#B9A8F5]">All videos</p>
+      <ul className="flex flex-col gap-2">
+        {live.map(p => { const n = totalOf(p); const ok = (n ?? 0) >= Math.max(1, limitOf(p, perPart)); return (
+          <li key={p.key} className="flex items-center gap-2.5 text-[13.5px]"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", ok ? "bg-[#9B82F3]" : "bg-[#F0B44C]")} /><span className="flex-1 min-w-0 truncate">{p.label}</span><span className="text-[#C9C3D9] tabular-nums">{n ?? "…"}</span></li>
+        ); })}
+      </ul>
+      <button type="button" onClick={() => setSharing(true)} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+      <div className="flex flex-wrap gap-2">
+        {sent
+          ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><LockOpen className="w-3.5 h-3.5" />Open again</button>
+          : <button type="button" onClick={() => setStatus("submitted")} disabled={!!busy || !sel.counts.total} title={sel.counts.total ? "Stop changes and keep these songs" : "You can lock once the client has chosen a song"} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><Lock className="w-3.5 h-3.5" />Lock</button>}
+        <button type="button" onClick={copyList} disabled={!sel.counts.total} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><ClipboardCopy className="w-3.5 h-3.5" />Copy song list</button>
+        <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] disabled:opacity-50">Turn off</button>
+      </div>
+      {sel.clientNote && <p className="rounded-2xl bg-white/10 px-3 py-2.5 text-[13px] leading-5"><span className="font-bold">Client&apos;s own note:</span> {sel.clientNote}</p>}
+      <p className="text-[12.5px] leading-[18px] text-[#C9C3D9]">{saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved — check the internet and change something again." : "Saved as you go. The client's link shows your changes at once."}</p>
+    </aside>
+  );
+
+  const editor = part ? (
+    <section aria-label={part.label} className={cn("bg-white rounded-[22px] p-4 sm:p-[18px] flex flex-col gap-4 min-w-0", CARD_SHADOW)}>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => setPhoneView("list")} aria-label="Back to the videos" className="lg:hidden w-11 h-11 rounded-full bg-[#F5F3FA] text-[#4A4658] flex items-center justify-center flex-shrink-0"><ChevronLeft className="w-5 h-5" /></button>
+        <h2 className="text-[19px] sm:text-[20px] leading-tight font-extrabold text-[#17151F] flex-1 basis-[150px] min-w-0 truncate">{part.label}</h2>
+        <button type="button" onClick={removeVideo} aria-label={`Take ${part.label} off`} title="Take this video off" className="w-11 h-11 rounded-full text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F] flex items-center justify-center transition-colors"><Trash2 className="w-[18px] h-[18px]" /></button>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <span className="text-[13.5px] font-semibold text-[#6B6680] flex-1 sm:flex-none">Client picks</span>
+          <div className="inline-flex items-center gap-0.5 h-11 px-1 rounded-full border border-[#E6E2EE]">
+            <button type="button" onClick={() => setNeed(Math.max(1, (need || 1) - 1))} disabled={need === 1} aria-label="One song fewer" className="w-9 h-9 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center disabled:opacity-40 active:scale-[.94] transition"><Minus className="w-4 h-4" /></button>
+            <span className="min-w-[68px] text-center text-[14px] font-extrabold tabular-nums text-[#17151F]">{need ? plural(need, "song") : "No limit"}</span>
+            <button type="button" onClick={() => setNeed(Math.min(50, (need || 0) + 1))} disabled={need >= 50} aria-label="One song more" className="w-9 h-9 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center disabled:opacity-40 active:scale-[.94] transition"><Plus className="w-4 h-4" /></button>
+          </div>
+        </div>
+      </div>
+
+      {chosen.length > 0 && (
+        <div className="rounded-2xl bg-[#E9F7F0] p-3">
+          <p className="text-[13px] font-bold text-[#17603F] inline-flex items-center gap-1.5"><Check className="w-4 h-4" />The client chose {plural(chosen.length, "song")}{sent ? " and sent them" : " so far"}</p>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {chosen.map((s, i) => (
+              <li key={s.youtubeId} className="flex items-start gap-2.5 rounded-xl bg-white px-2.5 py-2">
+                <span className="w-6 h-6 rounded-full bg-[#E9F7F0] text-[#17603F] text-[12px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <a href={s.url} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#17151F] hover:text-[#5B3FD0] break-words">{s.title}</a>
+                  {s.from === "client" && <span className="ml-1.5 align-middle inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">Client&apos;s own song</span>}
+                  {s.note && <span className="block text-[13px] text-[#4A4658] mt-0.5">{s.note}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <h3 className="text-[13px] font-bold text-[#4A4658]">1 · Suggest songs from</h3>
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+          {(pv?.sources.allowed ?? SOURCE_ORDER).slice().sort((a, b) => SOURCE_ORDER.indexOf(a) - SOURCE_ORDER.indexOf(b)).map(s => {
+            const on = sources.includes(s);
+            return (
+              <button key={s} type="button" aria-pressed={on} disabled={!pv} onClick={() => toggleSource(s)}
+                className={cn("inline-flex items-center gap-2 min-h-[44px] pl-2.5 pr-3.5 rounded-full border-[1.5px] text-[13.5px] sm:text-[14px] font-bold text-left transition-colors active:scale-[.98] disabled:opacity-60",
+                  on ? "bg-[#EEE8FD] border-[#7D5CEF] text-[#5B3FD0]" : "bg-white border-[#E6E2EE] text-[#4A4658] hover:bg-[#F5F3FA]")}>
+                <span className={cn("w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center flex-shrink-0", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3 h-3" strokeWidth={4} /></span>
+                <span className="min-w-0 flex-1">{SOURCE_NAME[s]}</span>
+                {pv && <span className="text-[12.5px] font-semibold opacity-75 tabular-nums">{pv.sources.counts[s] ?? 0}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-4 items-start">
+        <div className="w-full lg:w-[252px] flex-shrink-0 flex flex-col gap-0.5">
+          <h3 className="pb-1.5 text-[13px] font-bold text-[#4A4658]">2 · Song folders <span className="font-medium text-[#6B6680]">· tick one or more</span></h3>
+          {otherTags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pb-1.5">
+              {otherTags.map(t => (
+                <button key={`${t.event}-${t.video}`} type="button" onClick={() => patch(part.key, { tags: tags.filter(x => !sameTag(x, t)) })} aria-label={`Take the folder ${tagText(t)} off`}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] pl-3 pr-2 rounded-full bg-[#7D5CEF] text-white text-[12.5px] font-bold active:scale-[.97] transition">{tagText(t)}<X className="w-3.5 h-3.5" /></button>
+              ))}
+            </div>
+          )}
+          {top.filter(e => allEvents || !e.more || used(e.id) || (pv?.counts[e.id] ?? 0) > 0).map(e => {
+            const on = used(e.id), open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
+            return (
+              <div key={e.id} className="flex flex-col">
+                <div className={cn("flex items-center rounded-[14px] transition-colors", on ? "bg-[#EEE8FD] text-[#5B3FD0]" : cnt ? "text-[#17151F]" : "text-[#6B6680]")}>
+                  <button type="button" onClick={() => tickEvent(e.id)} aria-pressed={on} aria-label={`${on ? "Stop using" : "Use"} ${e.name}`} className="w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-[14px]">
+                    <span className={cn("w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3.5 h-3.5" strokeWidth={3.5} /></span>
+                  </button>
+                  <button type="button" onClick={() => setOpenEv(open ? "" : e.id)} aria-expanded={open} className={cn("flex-1 min-w-0 flex items-center gap-2 min-h-[44px] pr-3 text-left text-[14px]", on ? "font-extrabold" : "font-semibold")}>
+                    <span className="flex-1 min-w-0">{e.name}{on && <span className="ml-1.5 text-[12px] font-semibold opacity-80 whitespace-nowrap">{onShots.length ? plural(onShots.length, "shot") : "all"}</span>}</span>
+                    <span className="text-[13px] font-semibold tabular-nums">{cnt ?? ""}</span>
+                    <ChevronRight className={cn("w-4 h-4 transition-transform duration-200", open && "rotate-90")} />
+                  </button>
+                </div>
+                {open && (
+                  <div className="ml-[21px] mt-0.5 mb-2 pl-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5 sp-reveal">
+                    <p className="px-2 pt-1.5 pb-0.5 text-[12.5px] leading-[18px] text-[#6B6680]">
+                      {!shots.length ? (on ? "No shots yet. The client sees every song of this event type." : "No shots yet. Tick the event type to use all its songs.")
+                        : !on ? "Tick a shot, or tick the event type to use all of it." : onShots.length ? "Only the ticked shots are used." : "The whole event type is used. Tick shots to narrow it."}
+                    </p>
+                    {SHOT_BLOCKS.map(([g, label]) => {
+                      const list = shots.filter(s => (s.group ?? "rituals") === g);
+                      if (!list.length) return null;
+                      return (
+                        <div key={g} className="flex flex-col gap-0.5">
+                          <p className="px-2 pt-2 pb-0.5 text-[12px] font-bold text-[#6B6680]">{label}</p>
+                          {list.map(s => {
+                            const t = tags.some(x => x.event === s.id && !x.video), k = pv?.counts[s.id];
+                            return (
+                              <button key={s.id} type="button" aria-pressed={t} onClick={() => tickShot(e.id, s.id)}
+                                className={cn("flex items-center gap-2.5 min-h-[40px] px-2 rounded-[10px] text-left text-[13.5px] transition-colors", t ? "bg-[#F5F3FA] font-bold text-[#17151F]" : cn("font-medium hover:bg-[#F5F3FA]", k ? "text-[#17151F]" : "text-[#6B6680]"))}>
+                                <span className={cn("w-[18px] h-[18px] rounded-md border-[1.5px] flex items-center justify-center flex-shrink-0", t ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3 h-3" strokeWidth={3.5} /></span>
+                                <span className="flex-1 min-w-0">{s.name}</span>
+                                <span className="text-[12px] text-[#6B6680] tabular-nums">{k ?? ""}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {!allEvents && top.some(e => e.more && !used(e.id) && !(pv?.counts[e.id] ?? 0)) && (
+            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show every event type</button>
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[13px] font-bold text-[#4A4658] flex-1 basis-[180px]">3 · The client will see <span className="text-[#5B3FD0]">{pv ? plural(seenCount, "song") : "…"}</span></h3>
+            <button type="button" onClick={() => setByHand(true)} className="h-10 px-3.5 rounded-full border border-[#E6E2EE] bg-white text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.97] transition"><Plus className="w-3.5 h-3.5" strokeWidth={2.6} />Add one song by hand</button>
+          </div>
+          {!pv && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-36 rounded-2xl" />)}</div>}
+          {noSongs && hand.length === 0 && (
+            <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] p-4 text-[14px] leading-[21px]"><b>No songs for this video yet.</b> Tick another list above, or choose a folder that has songs.</div>
+          )}
+          {pv && need > 0 && seenCount > 0 && seenCount < need && (
+            <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 text-[13.5px] leading-5">The client picks {need}, but only {plural(seenCount, "song")} {seenCount === 1 ? "is" : "are"} here. Add folders or lists, or ask for fewer songs.</div>
+          )}
+          {pv && (hand.length > 0 || folderSongs.length > 0) && (
+            <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-3">
+              {[...hand.map(s => ({ ...s, thumb: `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`, hand: true as const, folder: "Added by hand", src: "mine" as Source })),
+                ...folderSongs.filter(s => !hand.some(h => h.youtubeId === s.youtubeId)).map(s => ({ ...s, hand: false as const }))].slice(0, shown).map(s => {
+                const out = !s.hand && skip.has(s.youtubeId), on = playing === s.youtubeId;
+                return (
+                  <li key={s.youtubeId} className={cn("rounded-2xl bg-[#F5F3FA] p-1.5 pb-2 flex flex-col gap-1.5 transition-opacity", out && "opacity-50")}>
+                    <div className="relative aspect-video rounded-[11px] overflow-hidden bg-[#E6E2EE]">
+                      {on ? <iframe src={embedUrl(s.youtubeId)} title={s.title} allow="autoplay; encrypted-media" className="absolute inset-0 w-full h-full" />
+                        : <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={s.thumb} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+                          <button type="button" onClick={() => setPlaying(s.youtubeId)} aria-label={`Play ${s.title}`} className="absolute inset-0 flex items-center justify-center group">
+                            <span className="w-9 h-9 rounded-full bg-white/95 text-[#17151F] flex items-center justify-center shadow group-hover:scale-110 transition-transform"><Play className="w-4 h-4 fill-current ml-0.5" /></span>
+                          </button>
+                        </>}
+                      {!on && <span className="pointer-events-none absolute left-1.5 top-1.5 h-5 px-1.5 rounded-full bg-[#17151F]/80 text-white text-[11px] font-semibold flex items-center">{s.hand ? "By hand" : SOURCE_NAME[s.src]}</span>}
+                      {on && <button type="button" onClick={() => setPlaying("")} aria-label="Stop" className="absolute right-1 top-1 w-8 h-8 rounded-full bg-[#17151F]/80 text-white flex items-center justify-center"><Pause className="w-3.5 h-3.5" /></button>}
+                    </div>
+                    <div className="px-1 min-w-0">
+                      <p className="text-[13.5px] font-bold text-[#17151F] truncate" title={s.title}>{s.title}</p>
+                      <p className="text-[12px] font-semibold text-[#5B3FD0] truncate">{s.folder}</p>
+                    </div>
+                    {s.hand
+                      ? <button type="button" onClick={() => removeHand(s.youtubeId)} className="h-10 rounded-full bg-white text-[#4A4658] text-[12.5px] font-bold hover:bg-[#FDECEF] hover:text-[#C2304F] active:scale-[.97] transition">Remove</button>
+                      : <button type="button" onClick={() => leaveOut(s.youtubeId)} aria-pressed={out} className={cn("h-10 rounded-full text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[.97] transition", out ? "bg-[#7D5CEF] text-white" : "bg-white text-[#4A4658] hover:bg-[#EEE8FD]")}>
+                        {out ? <><Eye className="w-3.5 h-3.5" />Put back</> : <><EyeOff className="w-3.5 h-3.5" />Leave out</>}
+                      </button>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {pv && hand.length + folderSongs.length > shown && (
+            <button type="button" onClick={() => setShown(n => n + 24)} className="h-11 rounded-full bg-[#F5F3FA] text-[#5B3FD0] text-[13.5px] font-bold hover:bg-[#EEE8FD] active:scale-[.99] transition">Show more songs ({hand.length + folderSongs.length - shown} left)</button>
+          )}
+        </div>
+      </div>
+    </section>
+  ) : (
+    <section className={cn("bg-white rounded-[22px] p-8 text-center text-[14px] text-[#6B6680]", CARD_SHADOW)}>Add a video to choose its songs.</section>
+  );
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        {back}{heading}
+        <span className="text-[13px] font-semibold text-[#6B6680]">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
+        <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
+        <button type="button" onClick={() => setSharing(true)} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+      </div>
+
+      <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_290px] gap-4 items-start">
+        <div className={cn("flex flex-col gap-4 lg:sticky lg:top-[76px]", phoneView === "video" && "hidden lg:flex")}>
+          {videoList}
+          <div className="2xl:hidden">{summary}</div>
+        </div>
+        <div className={cn(phoneView === "list" && "hidden lg:block")}>{editor}</div>
+        <div className="hidden 2xl:block 2xl:sticky 2xl:top-[76px]">{summary}</div>
+      </div>
+
+      {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} />}
+      {sharing && client && (
+        <SelectLinkModal title="Send to client" what={clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}
+          message={url => `Hi ${client.firstName}, please choose the songs for ${title || "your videos"} here — no code needed:\n${url}`}
+          onPortal={() => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
+      )}
+      {sharing && !client && (
+        <FormDrawer open onClose={() => setSharing(false)} icon={Send} color="orchid" title="Send to client" footer={<button type="button" onClick={() => setSharing(false)} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold">Close</button>}>
+          <p className="text-[14px] text-[#4A4658]">The client&apos;s details are still loading. Close this and try again in a moment.</p>
+        </FormDrawer>
+      )}
+      {portal && client && <PortalAccessModal client={client} onClose={() => setPortal(false)} />}
+    </div>
+  );
+}
+
+/** Add one song to a video by hand: paste a YouTube link, or find it in the studio's own songs. */
+function AddByHand({ onClose, onAdd, cat, video }: { onClose: () => void; onAdd: (s: { youtubeId: string; title: string; channel?: string }) => void; cat: TagCatalog; video: string }) {
+  const [q, setQ] = useState("");
+  const [library, setLibrary] = useState<LibrarySong[] | null>(null);
+  const [found, setFound] = useState<{ youtubeId: string; title: string; channel?: string } | null>(null);
+  const [looking, setLooking] = useState(false);
+  useEffect(() => { apiFetch(`${API}/music/songs`).then(r => (r.ok ? r.json() : [])).then(l => setLibrary(Array.isArray(l) ? l : [])).catch(() => setLibrary([])); }, []);
+  const linkId = youtubeIdOf(q);
+  useEffect(() => {
+    if (!linkId) return;
+    let off = false;
+    const t = setTimeout(async () => {
+      setLooking(true);
+      const r = await apiFetch(`${API}/music/lookup?url=${encodeURIComponent(q.trim())}`).catch(() => null);
+      const d = r && r.ok ? await r.json().catch(() => null) : null;
+      if (!off) { setFound(d?.youtubeId ? d : null); setLooking(false); }
+    }, 350);
+    return () => { off = true; clearTimeout(t); };
+  }, [linkId, q]);
+  const hits = useMemo(() => (library && !linkId ? searchSongs(library, q, cat).slice(0, 30).map(h => h.song) : []), [library, q, cat, linkId]);
+  const row = (s: { youtubeId: string; title: string; channel?: string }) => (
+    <li key={s.youtubeId} className="flex items-center gap-3 p-2 rounded-2xl bg-white">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`} alt="" className="w-16 h-10 rounded-lg object-cover flex-shrink-0" />
+      <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold text-[#17151F] truncate">{s.title}</span>{s.channel && <span className="block text-[12.5px] text-[#6B6680] truncate">{s.channel}</span>}</span>
+      <button type="button" onClick={() => onAdd(s)} className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold hover:bg-[#E4DEF8] active:scale-[.97] transition flex-shrink-0">Add</button>
+    </li>
+  );
+  return (
+    <FormDrawer open onClose={onClose} icon={ListMusic} color="orchid" title="Add one song by hand" sub={`For ${video}. The client sees it first.`}
+      footer={<button type="button" onClick={onClose} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold ml-auto">Done</button>}>
+      <label className="block px-1 mb-1.5 text-[13px] font-bold text-[#4A4658]" htmlFor="ms-hand">Paste a YouTube link, or type a song&apos;s name</label>
+      <input id="ms-hand" autoFocus value={q} onChange={e => { setQ(e.target.value); setFound(null); }} placeholder="https://youtu.be/…  or  a song in My songs" className={cn(inputCls, "bg-white w-full")} />
+      <ul className="mt-3 flex flex-col gap-2">
+        {linkId ? (looking ? <li className="text-[13px] text-[#6B6680] px-1 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Looking for the song…</li>
+          : found ? row(found) : <li className="text-[13px] text-[#6B6680] px-1">Couldn&apos;t find that video. Check the link.</li>)
+          : library === null ? <li className="sp-skel h-14 rounded-2xl" />
+            : hits.length ? hits.map(row)
+              : <li className="text-[13px] text-[#6B6680] px-1">{q.trim() ? "No song in My songs has that name. Paste its YouTube link instead." : "My songs is empty. Paste a YouTube link."}</li>}
+      </ul>
+    </FormDrawer>
+  );
+}

@@ -9,9 +9,9 @@
  * each can be turned off in Settings → Music. A song from outside is added to My songs with one press.
  * Search finds a song by its name, artist, any tag or other name of a tag (haldi → Holud), or a pasted YouTube link.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
+import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SearchField } from "@/components/ui/apple";
@@ -52,7 +52,7 @@ function BackToTop() {
  * The player bar at the bottom of the page while a song is on: back / pause / next, the song's name, and a bar to drag
  * to any moment. The video itself stays in the song's card, so no card changes its size.
  */
-function PlayerBar({ p }: { p: PlayerApi }) {
+function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
   const [drag, setDrag] = useState<number | null>(null);
   if (!p.song) return null;
   const shown = drag ?? p.time, max = Math.max(p.dur, 1), pct = Math.min(100, (shown / max) * 100);
@@ -113,7 +113,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** Long lists come a page at a time. */
   const [pg, setPg] = useState({ k: "", n: 1 });
   /** Phones: the filters wait behind one button, and open as a sheet. */
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState<false | "folders" | "filters">(false);
+  /** Phones: the search box stays folded until its button is pressed (or something is typed in it). */
+  const [searchOpen, setSearchOpen] = useState(false);
   /** Phones: one song in a row (the usual) or two small ones; kept on this device. */
   const [mcols, setMcols] = useState<1 | 2>(() => { try { return localStorage.getItem("sp-music-cols-m") === "2" ? 2 : 1; } catch { return 1; } });
   const pickMcols = (n: 1 | 2) => { setMcols(n); try { if (n === 2) localStorage.setItem("sp-music-cols-m", "2"); else localStorage.removeItem("sp-music-cols-m"); } catch { /* private window */ } };
@@ -124,7 +126,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const xl = useSyncExternalStore(subscribeXl, () => window.matchMedia(XL).matches, () => true);
   const pickCols = (n: number) => { const v = n === (xl ? DEFAULT_COLS : 3) ? 0 : n; setCols(v); try { if (v) localStorage.setItem("sp-music-cols2", String(v)); else localStorage.removeItem("sp-music-cols2"); } catch { /* private window */ } };
   /** One YouTube player for the page; it sits in the card of the song that plays, with our own bar to drag. */
-  const player = usePlayer({ bare: true });
+  const { host: playerHost, ...player } = usePlayer({ bare: true });
   /** The add / edit drawer: a song to edit, or a link to start a new one with. */
   const [form, setForm] = useState<{ song?: LibrarySong; url?: string; from?: OutsideSong } | null>(null);
   /** Songs from outside the studio's library (StuPanel picks, other studios, its clients). */
@@ -198,6 +200,37 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   // A new list or filter starts from the first page again.
   const pageKey = [tab, event, shots.join(","), video, sound, mood, q, world].join("|");
   const pages = pg.k === pageKey ? pg.n : 1;
+  /** The video shown big, over the page. */
+  const [big, setBig] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const onId = player.song?.youtubeId ?? "";
+  // One video for the whole page: it is laid over the picture of the song that plays, so a new song starts in the
+  // same player at once (no new player each time). Big view is the same video, over the page.
+  const placeRef = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = layer.current, box = root.current;
+      if (!el || !box) return;
+      if (big && onId) { el.style.cssText = ""; return; }
+      // No song on (or its card is not on the page): the player waits off the screen, ready for the next tap.
+      const pic = onId ? box.querySelector<HTMLElement>(`[data-song-pic="${onId}"]`) : null;
+      if (!pic) { el.style.cssText = "left:-9999px;top:0;width:320px;height:180px;"; return; }
+      const a = pic.getBoundingClientRect(), b = box.getBoundingClientRect();
+      el.style.cssText = `left:${a.left - b.left}px;top:${a.top - b.top}px;width:${a.width}px;height:${a.height}px;`;
+    };
+    placeRef.current = place;
+    place();
+  });
+  useEffect(() => {
+    const box = root.current; if (!box) return;
+    const again = () => placeRef.current();
+    const ro = new ResizeObserver(again); ro.observe(box);
+    // Cards rise into place when a list opens: measure once more after that.
+    const t = setTimeout(again, 480);
+    return () => { ro.disconnect(); clearTimeout(t); };
+  }, [pageKey, pages, onId]);
+  useEffect(() => { if (!big) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setBig(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [big]);
   const usedVideos = cat.videos.filter(t => source.some(s => s.videos.includes(t.id)));
   /** Songs (after the search) that fit an event: its own tag or one of its rituals. A chip with none is not shown (the chosen one always is). */
   const evCount = (id: string) => found.filter(s => inEvent(s, id)).length;
@@ -316,6 +349,14 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const asSong = (s: LibrarySong | OutsideSong) => ({ youtubeId: s.youtubeId, title: s.title, channel: s.channel ?? undefined, thumb: s.thumb, url: s.url });
   /** The songs on the page, in order: when one ends the next plays. */
   const queue = shown.slice(0, pages * PAGE).map(asSong);
+  const menus = (
+    <>
+      {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
+      {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
+      {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
+    </>
+  );
+  const menusOn = [video, mood, sound].filter(Boolean).length;
   /** Where a song is filed, in a few words: "Holud › Bride single". */
   const folderOf = (s: { events: string[] }) => {
     const names = s.events.map(id => { const t = cat.events.find(x => x.id === id); return t?.parent ? `${tagName(cat.events, t.parent)} › ${t.name}` : null; }).filter(Boolean) as string[];
@@ -332,7 +373,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const small = perRow >= 5;
 
   return (
-    <div>
+    <div ref={root} className="relative">
       <BackToTop />
       <PageHeader icon={Music2} color="orchid" title="Music Library" sub={`${songs.length} song${songs.length === 1 ? "" : "s"} — suggested to clients when they choose music`}>
         {headerExtra}
@@ -395,12 +436,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         <div className="flex-1 min-w-0">
           {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}
           <section aria-label="Find songs" className="bg-white rounded-[20px] p-2.5 mb-3 flex flex-col gap-2 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
-            <div className="flex items-center gap-2 flex-wrap">
-              <SearchField className="flex-1 min-w-[200px] [&_.sp-sx]:h-10" value={q} onChange={setQ} label="Search songs"
+            <div className={cn("items-center gap-2 flex-wrap sm:flex", searchOpen || q ? "flex" : "hidden")}>
+              <SearchField className="flex-1 min-w-[200px] [&_.sp-sx]:h-10" autoFocus={searchOpen} value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
-              {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
-              {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
-              {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
+              <div className="hidden sm:contents">{menus}</div>
               {/* How many songs sit in one row (wide screens). The usual is five. */}
               <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-10 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
                 <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
@@ -411,15 +450,16 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
             {/* Phones and small laptops: the folders open as a sheet */}
             <div className="flex items-center gap-2 xl:hidden">
-              <button type="button" onClick={() => setSheet(true)} aria-haspopup="dialog" className={cn("sp-press flex-1 min-w-0 h-12 pl-4 pr-3 rounded-full border text-left inline-flex items-center gap-2.5", event ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+              <button type="button" onClick={() => setSheet("folders")} aria-haspopup="dialog" className={cn("sp-press flex-1 min-w-0 h-12 pl-4 pr-3 rounded-full border text-left inline-flex items-center gap-2.5", event ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
                 <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden />
                 <span className="flex-1 min-w-0 truncate text-[14px] font-bold">{event ? eventName + (shots.length ? ` › ${shots.map(id => tagName(cat.events, id)).join(", ")}` : "") : "All songs"}</span>
                 <span className="text-[13px] font-semibold flex-shrink-0">Change</span>
               </button>
-              <div role="group" aria-label="Songs in a row" className="flex sm:hidden items-center gap-0.5 h-12 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
-                <button type="button" aria-pressed={!m2} aria-label="One song in a row" onClick={() => pickMcols(1)} className={cn("w-10 h-10 rounded-full flex items-center justify-center", !m2 ? "bg-[#7D5CEF] text-white" : "text-[#4A4658]")}><Square className="w-4 h-4" /></button>
-                <button type="button" aria-pressed={m2} aria-label="Two songs in a row" onClick={() => pickMcols(2)} className={cn("w-10 h-10 rounded-full flex items-center justify-center", m2 ? "bg-[#7D5CEF] text-white" : "text-[#4A4658]")}><Grid2x2 className="w-4 h-4" /></button>
-              </div>
+              <button type="button" onClick={() => setSheet("filters")} aria-haspopup="dialog" aria-label={menusOn ? `Filters, ${menusOn} on` : "Filters"} className={cn("sp-press sm:hidden relative w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", menusOn ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+                <SlidersHorizontal className="w-[18px] h-[18px]" aria-hidden />
+                {menusOn > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#7D5CEF] text-white text-[11.5px] font-bold inline-flex items-center justify-center">{menusOn}</span>}
+              </button>
+              <button type="button" onClick={() => setSearchOpen(v => !v)} aria-expanded={searchOpen || !!q} aria-label="Search songs" className={cn("sp-press sm:hidden w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", searchOpen || q ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}><Search className="w-[18px] h-[18px]" aria-hidden /></button>
             </div>
 
             {!loading && (
@@ -469,18 +509,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 const fav = favIds.has(s.youtubeId);
                 const on = player.isOn(s.youtubeId);
                 return (
-                  <li key={key} className="@container min-w-0 flex sp-pop-in" style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
-                  <div className={cn("sp-lift bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
-                    <div className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
-                      {on ? (
-                        <>
-                          <div ref={player.host} className="absolute inset-0 [&>iframe]:absolute [&>iframe]:left-0 [&>iframe]:top-[-100%] [&>iframe]:w-full [&>iframe]:h-[300%]" />
-                          {/* A tap on the video pauses or goes on (the buttons and the bar are in the player bar below) */}
-                          <button type="button" onClick={player.toggle} aria-label={player.state === "playing" ? `Pause ${s.title}` : `Play ${s.title}`} className="absolute inset-0" />
-                          {player.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
-                          <button type="button" onClick={() => player.stop()} aria-label="Close player" className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center"><X className="w-4 h-4" /></button>
-                        </>
-                      ) : (
+                  <li key={key} className="@container relative hover:z-20 focus-within:z-20 min-w-0 flex sp-pop-in" style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
+                  <div className={cn("bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full", !on && "sp-lift", on && "ring-2 ring-[#7D5CEF]", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
+                    <div data-song-pic={s.youtubeId} className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
+                      {on ? null : (
                         <button type="button" onClick={() => player.play(asSong(s), queue)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={s.thumb} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
@@ -517,12 +549,17 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                       {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Show again</span></button>
                         : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Edit tags</span></button>
                         : o!.mine ? <span className="h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="hidden @[200px]:inline">Added</span></span>
-                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Add</span></button>}
+                        : (
+                          <span className="group/add relative flex-shrink-0">
+                            <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} aria-describedby={`add-tip-${key}`} className="sp-press h-8 w-8 @[236px]:w-auto @[236px]:px-2.5 rounded-full text-[12px] font-bold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1 whitespace-nowrap"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[236px]:inline">My songs</span></button>
+                            <span id={`add-tip-${key}`} role="tooltip" className="pointer-events-none absolute z-30 left-0 bottom-full mb-2 w-[210px] rounded-[12px] bg-[#17151F] text-white text-[12.5px] leading-snug font-medium px-3 py-2 opacity-0 translate-y-1 transition-all duration-150 group-hover/add:opacity-100 group-hover/add:translate-y-0 group-focus-within/add:opacity-100 group-focus-within/add:translate-y-0 shadow-[0_14px_30px_-14px_rgba(22,18,40,.6)]">Add to My songs. It then shows in your own list, and clients see it as your suggestion.</span>
+                          </span>
+                        )}
                       <span className="flex-1" />
                       <button type="button" onClick={() => copyLink(s)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className="sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]"><Copy className="w-[15px] h-[15px]" /></button>
-                      <a href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.title} on YouTube`} title="Open on YouTube" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]", m2 && "max-sm:hidden")}><ExternalLink className="w-[15px] h-[15px]" /></a>
-                      {lib ? <button type="button" onClick={() => remove(lib)} aria-label={`Remove ${s.title}`} title="Remove" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#C2304F] hover:bg-[#FDECEF]", m2 && "max-sm:hidden")}><Trash2 className="w-[15px] h-[15px]" /></button>
-                        : tab === "hidden" ? null : <button type="button" onClick={() => hide(o!)} aria-label={`Hide ${s.title}`} title="Don't show me this song" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]", m2 && "max-sm:hidden")}><EyeOff className="w-[15px] h-[15px]" /></button>}
+                      <a href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.title} on YouTube`} title="Open on YouTube" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]")}><ExternalLink className="w-[15px] h-[15px]" /></a>
+                      {lib ? <button type="button" onClick={() => remove(lib)} aria-label={`Remove ${s.title}`} title="Remove" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#C2304F] hover:bg-[#FDECEF]")}><Trash2 className="w-[15px] h-[15px]" /></button>
+                        : tab === "hidden" ? null : <button type="button" onClick={() => hide(o!)} aria-label={`Hide ${s.title}`} title="Don't show me this song" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]")}><EyeOff className="w-[15px] h-[15px]" /></button>}
                       <button type="button" onClick={() => toggleFav(s)} aria-pressed={fav} aria-label={fav ? `Take ${s.title} out of Favourites` : `Add ${s.title} to Favourites`} title={fav ? "In Favourites" : "Add to Favourites"}
                         className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 transition-colors", fav ? "text-[#C2304F] bg-[#FDECEF]" : "text-[#6B6680] hover:bg-[#F5F3FA]")}><Heart key={String(fav)} className={cn("w-[15px] h-[15px]", fav && "sp-heart")} fill={fav ? "currentColor" : "none"} /></button>
                     </div>
@@ -544,24 +581,49 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
       {/* Phones and small laptops: the folders as a sheet from the bottom */}
       {sheet && (
-        <div className="fixed inset-0 z-[1000] xl:hidden" role="dialog" aria-modal="true" aria-label="Song folders">
+        <div className="fixed inset-0 z-[1000] xl:hidden" role="dialog" aria-modal="true" aria-label={sheet === "folders" ? "Song folders" : "Filters"}>
           <button type="button" aria-label="Close" onClick={() => setSheet(false)} className="absolute inset-0 bg-[#17151F]/45 sp-fade-in" />
           <div className="absolute inset-x-0 bottom-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[440px] max-h-[86dvh] flex flex-col bg-white rounded-t-[26px] shadow-[0_-18px_50px_-20px_rgba(23,21,31,.55)] sp-sheet-in">
             <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-[#F1EFF6]">
               <div>
-                <p className="text-[17px] font-bold text-[#17151F]">Song folders</p>
-                <p className="text-[13px] text-[#6B6680]">Choose an event type, then tick its shots</p>
+                <p className="text-[17px] font-bold text-[#17151F]">{sheet === "folders" ? "Song folders" : "Filters"}</p>
+                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Kind of video, mood and sound"}</p>
               </div>
               <button type="button" onClick={() => setSheet(false)} aria-label="Close" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-3">{folders}</div>
+            {sheet === "folders" ? <div className="flex-1 overflow-y-auto px-3 py-3">{folders}</div> : (
+              <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3 [&_select]:h-12 [&_select]:w-full [&_select]:text-[15px]">
+                {menus}
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <span className="text-[14px] font-semibold text-[#17151F]">Songs in a row</span>
+                  <div role="group" aria-label="Songs in a row" className="flex items-center gap-0.5 h-12 px-1 rounded-full bg-white border border-[#DDD8E8]">
+                    <button type="button" aria-pressed={!m2} aria-label="One song in a row" onClick={() => pickMcols(1)} className={cn("w-10 h-10 rounded-full flex items-center justify-center", !m2 ? "bg-[#7D5CEF] text-white" : "text-[#4A4658]")}><Square className="w-4 h-4" /></button>
+                    <button type="button" aria-pressed={m2} aria-label="Two songs in a row" onClick={() => pickMcols(2)} className={cn("w-10 h-10 rounded-full flex items-center justify-center", m2 ? "bg-[#7D5CEF] text-white" : "text-[#4A4658]")}><Grid2x2 className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2 px-5 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] border-t border-[#F1EFF6]">
-              {(event || shots.length > 0) && <button type="button" onClick={() => { setEvent(""); setShots([]); }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
+              {(sheet === "folders" ? !!event || shots.length > 0 : menusOn > 0) && <button type="button" onClick={() => { if (sheet === "folders") { setEvent(""); setShots([]); } else { setVideo(""); setMood(""); setSound(""); } }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
               <button type="button" onClick={() => setSheet(false)} className="sp-press flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold">Show {shown.length} song{shown.length === 1 ? "" : "s"}</button>
             </div>
           </div>
         </div>
       )}
+
+      {/* The one video of the page: over the playing song's picture, or big over the page */}
+      <div ref={layer} inert={!player.song} className={cn(big && player.song ? "fixed inset-0 z-[54] flex items-center justify-center bg-[#0B1F1B]/85 sp-fade-in p-4 pb-32 lg:pb-28" : "absolute z-10 rounded-[16px] overflow-hidden bg-black")}>
+        {big && player.song && <button type="button" aria-label="Close the big view" onClick={() => setBig(false)} className="absolute inset-0 cursor-default" />}
+        <div className={cn("sp-vid relative overflow-hidden bg-black", big && player.song ? "w-[min(100%,1100px,calc((100dvh-240px)*16/9))] aspect-video rounded-[18px] shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)]" : "w-full h-full")}>
+          <div ref={playerHost} className="absolute inset-0 [&>iframe]:absolute [&>iframe]:left-0 [&>iframe]:top-[-100%] [&>iframe]:w-full [&>iframe]:h-[300%]" />
+          {/* A tap on the video pauses or goes on (the buttons and the bar are in the player bar below) */}
+          <button type="button" onClick={player.toggle} aria-label={player.state === "playing" ? "Pause" : "Play"} className="absolute inset-0" />
+          {player.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
+          <button type="button" onClick={() => setBig(v => !v)} aria-label={big ? "Make the video small again" : "Show the video big"} title={big ? "Small again" : "Show big"}
+            className={cn("absolute top-2 left-2 rounded-full bg-black/65 text-white flex items-center justify-center sp-vid-btn transition-opacity", big ? "w-10 h-10" : "w-8 h-8")}>{big ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}</button>
+          <button type="button" onClick={() => { setBig(false); player.stop(); }} aria-label="Close player" className={cn("absolute top-2 right-2 rounded-full bg-black/65 text-white flex items-center justify-center", big ? "w-10 h-10" : "w-8 h-8")}><X className="w-4 h-4" /></button>
+        </div>
+      </div>
 
       <PlayerBar p={player} />
 

@@ -677,7 +677,22 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
                   </ul>
                 ) : good.length > 0 && (
                   <div className="mt-3">
-                    <label htmlFor="fs-up-folder" className="block text-xs font-semibold text-[#6B6680] mb-1.5">Folder name (optional)</label>
+                    {/* Folders this gallery already has: one tap puts the new photos in the same folder */}
+                    {g.folders.some(f => f.name) && (
+                      <div className="mb-3">
+                        <p className="text-xs font-semibold text-[#6B6680] mb-1.5">Add to a folder you already have</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {g.folders.filter(f => f.name).map(f => { const on = folderName.trim().toLowerCase() === f.name.toLowerCase(); return (
+                            <button key={f.name} type="button" aria-pressed={on} onClick={() => setFolderName(on ? "" : f.name)}
+                              className={cn("sp-press min-h-10 max-w-full pl-3 pr-3.5 rounded-full border text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", on ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F] hover:bg-[#F5F3FA]")}>
+                              {on ? <Check className="w-4 h-4 flex-shrink-0" strokeWidth={3} aria-hidden /> : <FolderOpen className="w-4 h-4 flex-shrink-0 text-[#9A5B00]" aria-hidden />}
+                              <span className="truncate">{f.name}</span><span className="tabular-nums text-[12.5px] font-medium text-[#6B6680]">{num(f.photos)}</span>
+                            </button>
+                          ); })}
+                        </div>
+                      </div>
+                    )}
+                    <label htmlFor="fs-up-folder" className="block text-xs font-semibold text-[#6B6680] mb-1.5">{g.folders.some(f => f.name) ? "Or a new folder name (optional)" : "Folder name (optional)"}</label>
                     <input id="fs-up-folder" className={inputCls} value={folderName} maxLength={120} placeholder="Holud, Wedding, Reception" onChange={e => setFolderName(e.target.value)} />
                   </div>
                 )}

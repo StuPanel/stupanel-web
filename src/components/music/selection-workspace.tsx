@@ -35,7 +35,8 @@ type Preview = {
 type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
 type Part = MusicPart & { src?: Source[] };
 const SHOT_BLOCKS: [string, string][] = [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]];
-const QUICK = ["Holud Trailer", "Holud Full video", "Wedding Trailer", "Wedding Full video", "Reception Highlight", "Mehendi Highlight", "Reel"];
+/** The ready video names Faisal chose (7-DEC-2026). None is ticked by itself. */
+const QUICK = ["Holud Trailer", "Holud Full film", "Wedding Trailer", "Wedding Full film", "Reception Trailer", "Reception Full film", "Engagement Full film", "Pre-wedding", "Post-wedding"];
 const json = { "Content-Type": "application/json" };
 const err = async (r: Response) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong — try again"; };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

@@ -24,7 +24,8 @@ export type ClientOnlyMusicRow = {
 };
 
 /** Parts a studio usually needs — one tap adds one (it can still write its own). */
-const QUICK = ["Highlight", "Trailer", "Full film", "Holud", "Wedding", "Reception", "Entry", "Reel"];
+/** The ready video names Faisal chose (7-DEC-2026). None is ticked by itself. */
+const QUICK = ["Holud Trailer", "Holud Full film", "Wedding Trailer", "Wedding Full film", "Reception Trailer", "Reception Full film", "Engagement Full film", "Pre-wedding", "Post-wedding"];
 
 const STATE: Record<string, { label: string; cls: string }> = {
   open: { label: "Choosing", cls: "bg-[#EEE8FD] text-[#5B3FD0]" },

@@ -509,7 +509,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 const fav = favIds.has(s.youtubeId);
                 const on = player.isOn(s.youtubeId);
                 return (
-                  <li key={key} className="@container relative hover:z-20 focus-within:z-20 min-w-0 flex sp-pop-in" style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
+                  <li key={key} className={cn("@container relative min-w-0 flex sp-pop-in", !on && "hover:z-20 focus-within:z-20")} style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
                   <div className={cn("bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full", !on && "sp-lift", on && "ring-2 ring-[#7D5CEF]", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
                     <div data-song-pic={s.youtubeId} className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
                       {on ? null : (

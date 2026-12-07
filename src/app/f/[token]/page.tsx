@@ -1,5 +1,5 @@
 "use client";
-import { coverPos, coverZoom, type CoverFocus } from "@/lib/cover-focus";
+import { type CoverFocus } from "@/lib/cover-focus";
 
 /**
  * AI Face Search — the guest page behind the QR. Landing → (code) → selfie scan → searching → your photos.
@@ -7,6 +7,7 @@ import { coverPos, coverZoom, type CoverFocus } from "@/lib/cover-focus";
  * in this browser, so coming back shows the photos again (and any new ones) without another selfie.
  */
 import { StudioLogo } from "@/components/studio-logo";
+import { ClientWelcome } from "@/components/public/client-welcome";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
@@ -512,35 +513,15 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
   const body = live ? (g.welcome || (all ? T("Open every photo. You can also take a selfie to find the ones you are in.") : T("Take one selfie. We show you every photo you are in.")))
     : early ? T("Take one selfie now and say where to send them. {studio} sends your photos to you when they are ready.", { studio: g.studio.name })
     : g.status === "closed" ? T("Please ask {studio} if you still need your photos.", { studio: g.studio.name }) : T("{studio} is still adding the photos. Please scan again a little later.", { studio: g.studio.name });
+  // The same welcome as the album and music links (Faisal 8-DEC-2026): the cover as album prints on a dark screen.
+  // The "Find my photos" button, the code link and the line about the selfie stay as they were.
   return (
-    <div className="gf-step">
-      <div style={{ position: "relative", flex: "1 1 54%", minHeight: 300, overflow: "hidden", borderRadius: "0 0 40px 40px", background: "var(--tx-2A2140, #2A2140)" }}>
-        {g.cover && (
-          <div style={{ position: "absolute", inset: 0, ...coverZoom(g.coverFocus) }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="gf-kb" src={cover} alt="" referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", ...coverPos(g.coverFocus, "50% 25%") }} />
-          </div>
-        )}
-        <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(23,21,31,.28) 0%, rgba(23,21,31,0) 30%, rgba(23,21,31,.86) 100%)" }} />
-        <div className="gf-drop gf-glass" style={{ position: "absolute", top: 18, left: 18, display: "flex", alignItems: "center", gap: 10, padding: "7px 14px 7px 7px", borderRadius: 18, animationDelay: ".15s" }}>
-          {g.studio.logoUrl
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <StudioLogo url={g.studio.logoUrl} name={g.studio.name} size={34} tone="onDark" />
-            : <span style={{ width: 34, height: 34, borderRadius: 12, background: "var(--tx-17151F, #17151F)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>{initials(g.studio.name)}</span>}
-          <span style={{ fontWeight: 700, fontSize: 14 }}>{g.studio.name}</span>
-        </div>
-        <div style={{ position: "absolute", left: 22, right: 22, bottom: 26, color: "#fff", display: "flex", flexDirection: "column", gap: 8 }}>
-          {g.eventDate && <span className="gf-rise" style={{ fontSize: 14, fontWeight: 600, opacity: .9, animationDelay: ".3s" }}>{longDate(g.eventDate)}</span>}
-          <h1 className="gf-rise" style={{ fontSize: 36, lineHeight: 1.04, fontWeight: 800, letterSpacing: "-.035em", animationDelay: ".4s", overflowWrap: "anywhere" }}>{g.title}</h1>
-        </div>
-      </div>
-      <div style={{ flex: "1 1 46%", padding: "24px 22px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
-        <div className="gf-rise" style={{ display: "flex", flexDirection: "column", gap: 6, animationDelay: ".6s" }}>
-          <h2 style={{ fontSize: 23, fontWeight: 800, letterSpacing: "-.02em" }}>{title}</h2>
-          <p style={{ fontSize: 16, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)" }}>{body}</p>
-          {note && <p role="alert" style={{ fontSize: 14, fontWeight: 600, color: "#C2304F" }}>{note}</p>}
-        </div>
-        <div className="gf-rise" style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10, animationDelay: ".75s" }}>
+    <ClientWelcome fixed studio={g.studio.name} logo={g.studio.logoUrl} pic={cover} picSmall={g.cover && !g.cover.url && !g.watermark ? facePhotoUrl(g.cover, 480) : cover} focus={g.coverFocus}
+      art={<span aria-hidden="true" style={{ width: 132, height: 132, borderRadius: 40, background: "rgba(255,255,255,.08)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.18)", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic size={64} d={<><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /><circle cx="12" cy="10.5" r="3" /><path d="M7.5 17c1-2 2.600-3 4.500-3s3.500 1 4.500 3" /></>} /></span>}
+      label={g.eventDate ? longDate(g.eventDate) : undefined} title={g.title} chips={[]}
+      hello={<><b className="font-bold">{title}{/[.!?]$/.test(title) ? "" : "."}</b> {body}{note && <span role="alert" style={{ display: "block", marginTop: 8, fontSize: 14, fontWeight: 700, color: "#FFB4C0" }}>{note}</span>}</>}
+      cta={(
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {open && (
             <button type="button" className="gf-cta gf-pulse" onClick={onStart}>
               <Ic size={22} d={<><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /><circle cx="12" cy="10.5" r="3" /><path d="M7.5 17c1-2 2.600-3 4.500-3s3.500 1 4.500 3" /></>} />
@@ -549,12 +530,11 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
           )}
           {/* The couple and family may have a code that opens every photo; other guests just start */}
           {live && !g.needsPin && g.hasFullCode && (
-            <button type="button" onClick={onCode} style={{ height: 44, border: 0, background: "transparent", fontSize: 14, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{T("I have a code for all photos")}</button>
+            <button type="button" onClick={onCode} style={{ height: 44, border: 0, background: "transparent", fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,.82)" }}>{T("I have a code for all photos")}</button>
           )}
-          <p style={{ fontSize: 12, color: "var(--tx-6B6680, #6B6680)", textAlign: "center" }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>
+          {open && <p style={{ fontSize: 12, lineHeight: 1.45, color: "rgba(255,255,255,.55)", textAlign: "center" }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>}
         </div>
-      </div>
-    </div>
+      )} />
   );
 }
 

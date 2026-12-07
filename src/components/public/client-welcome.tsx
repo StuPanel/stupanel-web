@@ -27,17 +27,19 @@ export function StudioMark({ name, logo, size, ring }: { name: string; logo?: st
 
 type Focus = Parameters<typeof coverPos>[0];
 
-export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, title, chips, hello, button, onStart, leaving, onClose, closeLabel = "Close", fixed, showBrand }: {
+export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, title, chips, hello, button, onStart, cta, leaving, onClose, closeLabel = "Close", fixed, showBrand }: {
   studio: string; logo?: string | null;
   /** The photo, big (fades in over the small one once loaded) */
   pic?: string; picSmall?: string; focus?: Focus;
   /** Shown in the photo's place when there is no photo */
   art?: React.ReactNode;
-  label: string; title: string;
+  label?: string; title: string;
   chips: { icon: React.ElementType; text: string; strong?: boolean }[];
   /** "Hi Ayesha, your photos are ready." */
   hello: React.ReactNode;
-  button: string; onStart: () => void;
+  button?: string; onStart?: () => void;
+  /** The page's own button(s) in place of the usual one (Face Search keeps its "Find my photos" button) */
+  cta?: React.ReactNode;
   /** Sliding away after Start */
   leaving?: boolean;
   onClose?: () => void; closeLabel?: string;
@@ -94,7 +96,7 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
         ) : <div className="relative flex-1 min-h-[220px] flex items-center justify-center px-10 pt-7 pb-9">{art}</div>}
 
         <div className="px-6 flex-shrink-0 text-center">
-          <p className="sp-rise text-[14px] font-medium text-white/70" style={{ animationDelay: "380ms" }}>{label}</p>
+          {label && <p className="sp-rise text-[14px] font-medium text-white/70" style={{ animationDelay: "380ms" }}>{label}</p>}
           <h1 className="sp-rise mt-1.5 text-[34px] leading-[1.04] font-extrabold tracking-[-0.03em] line-clamp-2 [text-wrap:balance]" style={{ animationDelay: "420ms" }}>{title}</h1>
           {chips.length > 0 && (
             <div className="sp-rise mt-4 flex flex-wrap justify-center gap-2" style={{ animationDelay: "480ms" }}>
@@ -106,10 +108,10 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
             </div>
           )}
           <p className="sp-rise mt-4 text-[15px] leading-[1.45] text-white/88 line-clamp-3" style={{ animationDelay: "530ms" }}>{hello}</p>
-          <button type="button" onClick={onStart}
+          {cta ? <div className="sp-rise mt-6" style={{ animationDelay: "600ms" }}>{cta}</div> : <button type="button" onClick={onStart}
             className="sp-rise mt-6 w-full h-[50px] rounded-full bg-white text-[#0F2E2A] text-[16px] font-bold inline-flex items-center justify-center gap-2 shadow-[0_16px_34px_-16px_rgba(0,0,0,.6)] active:scale-[.97] transition-transform duration-150 group" style={{ animationDelay: "600ms" }}>
             {button}<ArrowRight className="w-[18px] h-[18px] transition-transform duration-200 group-hover:translate-x-0.5" />
-          </button>
+          </button>}
           {showBrand && <p className="sp-rise mt-3 text-[12px] text-white/45" style={{ animationDelay: "650ms" }}>Sent with <b className="font-bold text-white/65">StuPanel</b></p>}
         </div>
       </div>

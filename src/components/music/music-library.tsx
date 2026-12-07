@@ -377,7 +377,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const gridCls = cn("grid sm:grid-cols-2 gap-4", m2 ? "grid-cols-2 max-sm:gap-2.5" : "grid-cols-1", cols ? "lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : "lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5", perRow >= 5 && "xl:gap-3");
   const gridStyle = cols ? ({ ["--cols" as string]: cols } as React.CSSProperties) : undefined;
   /** Many small cards: the tags are left out so the title and the buttons still fit. */
-  const small = perRow >= 5;
+  const small = perRow >= 4;
 
   return (
     <div ref={root} className="relative">

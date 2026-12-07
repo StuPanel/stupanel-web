@@ -39,7 +39,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
   const shotsOf = (id: string) => tags.events.filter(t => t.parent === id);
   const blockOf = (t: OrgTag) => (t.group && blocks.some(b => b.id === t.group) ? t.group : "rituals");
   const live = { types: top.filter(t => !t.hidden).length, shots: tags.events.filter(t => t.parent && !t.hidden && !top.find(p => p.id === t.parent)?.hidden).length };
-  const out = tags.events.filter(t => t.hidden).length + tags.videos.filter(t => t.hidden).length + tags.moods.filter(t => t.hidden).length + tags.languages.filter(t => t.hidden).length;
+  const out = tags.events.filter(t => t.hidden).length + tags.moods.filter(t => t.hidden).length + tags.languages.filter(t => t.hidden).length;
 
   const shownTop = top.filter(t => (showOut || !t.hidden) && (hit(t) || shotsOf(t.id).some(hit)));
   const allOpen = shownTop.length > 0 && shownTop.every(t => open.has(t.id));
@@ -174,8 +174,8 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
         })}
       </section>
 
-      <div className="grid lg:grid-cols-3 gap-4 items-start">
-        {flat("video", "Kinds of video", tags.videos)}
+      {/* Kinds of video are shots of every event type now ("Whole video"), so they have no list of their own here. */}
+      <div className="grid lg:grid-cols-2 gap-4 items-start">
         {flat("mood", "Moods", tags.moods)}
         {flat("language", "Languages", tags.languages)}
       </div>

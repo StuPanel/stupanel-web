@@ -153,7 +153,6 @@ export function SongTags({ value, lists, onChange, busy, onCreate }: {
   // Searching: every matching tag in one row, with its wedding's name.
   const found = k ? [
     ...events.filter(t => `${t.name} ${parentName(t.parent)}`.toLowerCase().includes(k)).map(t => ({ key: "events" as const, t })),
-    ...lists.VIDEOS.filter(t => !t.hidden && t.name.toLowerCase().includes(k)).map(t => ({ key: "videos" as const, t })),
     ...lists.MOODS.filter(t => !t.hidden && t.name.toLowerCase().includes(k)).map(t => ({ key: "moods" as const, t })),
   ] : [];
 
@@ -212,12 +211,6 @@ export function SongTags({ value, lists, onChange, busy, onCreate }: {
               </div>
             </div>
           ))}
-          <Row title="Video">
-            {lists.VIDEOS.filter(t => !t.hidden).map(t => {
-              const on = has("videos", t.id);
-              return <button key={t.id} type="button" disabled={busy} onClick={() => toggle("videos", t.id)} aria-pressed={on} className={chip(on)}>{on && <Check className="w-3.5 h-3.5" />}{t.name}</button>;
-            })}
-          </Row>
           <Row title="Mood">
             {lists.MOODS.filter(t => !t.hidden).sort(byName).map(t => {
               const on = has("moods", t.id);

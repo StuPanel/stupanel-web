@@ -652,7 +652,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 }
 
 /** Chips to pick tags from one list; tags that are not usual in the studio's country sit behind "More". */
-function TagPicker({ list, value, onChange, single, label }: { list: MusicTag[]; value: string[]; onChange: (v: string[]) => void; single?: boolean; label: string }) {
+function TagPicker({ list, value, onChange, single, label, blocks }: { list: MusicTag[]; value: string[]; onChange: (v: string[]) => void; single?: boolean; label: string; /** The blocks an event type's shots are listed in (Whole video, Portraits…) */ blocks?: [string, string][] }) {
   const [more, setMore] = useState(false);
   // Tags that sit under another one (the rituals of a Sanatani wedding) are shown under it, once it is chosen.
   const top = list.filter(t => !t.parent);
@@ -682,7 +682,15 @@ function TagPicker({ list, value, onChange, single, label }: { list: MusicTag[];
       {open.map(p => (
         <div key={p.id} className="rounded-[14px] bg-[#F6F2FF] p-2.5" role="group" aria-label={`Parts of ${p.name}`}>
           <p className="text-xs font-bold text-[#4B32B8] px-1 mb-1.5">{p.name}: which parts? (none = the whole wedding)</p>
-          <div className="flex flex-wrap gap-1.5">{kidsOf(p.id).map(t => pill(t, value.includes(t.id), true))}</div>
+          {blocks?.length ? blocks.map(([g, name]) => {
+            const inBlock = kidsOf(p.id).filter(t => blockOf(blocks, t) === g);
+            return inBlock.length ? (
+              <div key={g} className="mb-2 last:mb-0">
+                <p className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1">{name}</p>
+                <div className="flex flex-wrap gap-1.5">{inBlock.map(t => pill(t, value.includes(t.id), true))}</div>
+              </div>
+            ) : null;
+          }) : <div className="flex flex-wrap gap-1.5">{kidsOf(p.id).map(t => pill(t, value.includes(t.id), true))}</div>}
         </div>
       ))}
     </div>
@@ -715,7 +723,7 @@ function SuggestTag({ onOwn }: { onOwn: (name: string) => void }) {
     <div className="rounded-2xl bg-[#F8F6FC] p-3 space-y-2.5">
       <p className="text-[13px] font-semibold text-[#17151F]">Suggest a tag for every studio</p>
       <div className="inline-flex p-1 rounded-full bg-white" role="group" aria-label="Kind of tag">
-        {([["event", "Event"], ["video", "Kind of video"]] as const).map(([id, label]) => (
+        {([["event", "Event"]] as const).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)} className={cn("h-8 px-3.5 rounded-full text-[13px] font-semibold", kind === id ? "bg-[#17151F] text-white" : "text-[#4A4658]")}>{label}</button>
         ))}
       </div>
@@ -876,11 +884,9 @@ function SongDrawer({ cat, songs, song, url: startUrl, from, onClose, onSaved }:
           ); })}
         </div>
       </FormGroup>}
-      <FormGroup title="Which event?" note="Leave empty if it fits any event">
-        <TagPicker list={cat.events} value={events} onChange={setEvents} label="Event" />
-      </FormGroup>
-      <FormGroup title="Which kind of video?" note="Leave empty if it fits any video">
-        <TagPicker list={cat.videos} value={videos} onChange={setVideos} label="Kind of video" />
+      {/* The kind of video is chosen inside the event type now ("Whole video": Trailer, Teaser…), not in a list of its own (8-DEC-2026) */}
+      <FormGroup title="Which event?" note="Leave empty if it fits any event. Open an event type to say which shot or which video (Trailer, Reel…) it is for.">
+        <TagPicker list={cat.events} value={events} onChange={setEvents} label="Event" blocks={shotBlocks(cat)} />
       </FormGroup>
       {/* Mood, language and own tags: filled in by themselves where possible, and folded away so the form is short */}
       {!moreOpen && (

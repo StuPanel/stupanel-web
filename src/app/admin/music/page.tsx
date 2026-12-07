@@ -17,6 +17,7 @@ import { SongOrder } from "./song-order";
 import { ReviewPlayer, loadChecked, saveChecked, type ReviewSong } from "./review-player";
 import { SongTags, type SongTagValues } from "./song-tags";
 import { AiAudit } from "./ai-audit";
+import { TagOrganizer } from "./tag-organizer";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
 type Tag = { id: string; name: string };
@@ -28,10 +29,10 @@ type Row = {
 };
 type Data = { catalog: Row[]; community: Row[]; studiosSharing: number };
 
-type FullTag = Tag & { also: string[]; countries: string[]; hidden: boolean; added: boolean; parent?: string | null };
+type FullTag = Tag & { also: string[]; countries: string[]; hidden: boolean; added: boolean; parent?: string | null; group?: string | null; section?: "wedding" | "other" };
 type TagKind = "event" | "video" | "mood" | "language";
 type Suggested = { kind: TagKind; id: string; name: string; studios: number; at: string };
-type TagData = { events: FullTag[]; videos: FullTag[]; moods: FullTag[]; languages: FullTag[]; suggested: Suggested[] };
+type TagData = { events: FullTag[]; videos: FullTag[]; moods: FullTag[]; languages: FullTag[]; suggested: Suggested[]; groups?: { id: string; name: string }[] };
 const KINDS: { kind: TagKind; key: "events" | "videos" | "moods" | "languages"; title: string }[] = [
   { kind: "event", key: "events", title: "Events" }, { kind: "video", key: "videos", title: "Kinds of video" },
   { kind: "mood", key: "moods", title: "Moods" }, { kind: "language", key: "languages", title: "Languages" },
@@ -101,6 +102,18 @@ export default function AdminMusicPage() {
 
   const picks = useMemo(() => (data?.catalog ?? []).filter(c => c.isPick && !c.blocked && !c.mergeInto), [data]);
   const removed = useMemo(() => (data?.catalog ?? []).filter(c => c.blocked || c.mergeInto), [data]);
+  /** How many picks have each tag (for the Tags tab). */
+  const tagCounts = useMemo(() => {
+    const c = { event: {} as Record<string, number>, video: {} as Record<string, number>, mood: {} as Record<string, number>, language: {} as Record<string, number> };
+    for (const r of picks) {
+      for (const e of r.events) c.event[e] = (c.event[e] ?? 0) + 1;
+      for (const v of r.videos) c.video[v] = (c.video[v] ?? 0) + 1;
+      for (const m of r.moods) c.mood[m] = (c.mood[m] ?? 0) + 1;
+      if (r.language) c.language[r.language] = (c.language[r.language] ?? 0) + 1;
+    }
+    return c;
+  }, [picks]);
+  const [tagBusy2, setTagBusy2] = useState(false);
   const listening = tab === "picks" || tab === "community";
   const base = useMemo(() => (tab === "picks" ? picks : tab === "community" ? data?.community ?? [] : removed), [tab, picks, data, removed]);
   const eventsInList = useMemo(() => [...new Set(base.flatMap(r => r.events))], [base]);
@@ -238,23 +251,10 @@ export default function AdminMusicPage() {
                 </div>
               </div>
             )}
-            {KINDS.map(k => (
-              <div key={k.kind} className="bg-slate-800 border border-slate-700 rounded-xl p-4">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <p className="text-sm font-semibold text-white">{k.title} <span className="text-slate-500 font-normal">({tags[k.key].length})</span></p>
-                  <button type="button" onClick={() => setTagForm({ kind: k.kind })} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />Add</button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {tags[k.key].map(t => (
-                    <button key={t.id} type="button" onClick={() => setTagForm({ kind: k.kind, tag: t })} title={[...t.also].join(", ") || "No other names"}
-                      className={cn("h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5", t.hidden ? "bg-slate-900 text-slate-500 line-through" : "bg-slate-700 text-slate-200 hover:bg-slate-600")}>
-                      {t.parent && <span className="text-indigo-300 font-normal no-underline">↳</span>}{t.name}{t.countries.length > 0 && <span className="text-emerald-300 font-normal no-underline">{t.countries.length > 3 ? `${t.countries.length} countries` : t.countries.join(" ")}</span>}{t.added && <span className="text-indigo-300 font-normal">new</span>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-            <p className="text-xs text-slate-500">Press a tag to change its name, other names (what search and old typed tags match), the countries where it is shown first, or to hide it from the pickers. Tags from the first list cannot be deleted, only hidden — songs that have them keep them.</p>
+            <TagOrganizer tags={tags} counts={tagCounts} busy={tagBusy2}
+              onEdit={(kind, tag) => setTagForm({ kind, tag })} onAdd={kind => setTagForm({ kind })}
+              onHide={async (kind, t, hidden) => { setTagBusy2(true); try { return await tagCall("tags/hide", { kind, id: t.id, hidden }, hidden ? `“${t.name}” is taken out` : `“${t.name}” is back`); } finally { setTagBusy2(false); } }}
+              onAddShot={async (parent, name, group) => { setTagBusy2(true); try { return await tagCall("tags", { kind: "event", name, also: [], countries: [], hidden: false, parent: parent.id, group }, `“${name}” added to ${parent.name}`); } finally { setTagBusy2(false); } }} />
           </div>
         )
       ) : !data ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>

@@ -20,7 +20,7 @@ import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
-import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
+import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
 
 type Source = "mine" | "picks" | "community" | "clients";
 const SOURCE_NAME: Record<Source, string> = { mine: "My songs", picks: "StuPanel picks", community: "Popular in studios", clients: "From my clients" };
@@ -34,7 +34,6 @@ type Preview = {
 };
 type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
 type Part = MusicPart & { src?: Source[] };
-const SHOT_BLOCKS: [string, string][] = [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]];
 /** The ready video names Faisal chose (7-DEC-2026). None is ticked by itself. */
 const QUICK = ["Holud Trailer", "Holud Full film", "Wedding Trailer", "Wedding Full film", "Reception Trailer", "Reception Full film", "Engagement Full film", "Pre-wedding", "Post-wedding"];
 const json = { "Content-Type": "application/json" };
@@ -171,14 +170,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const isWhole = (ev: string) => tags.some(t => t.event === ev && !t.video);
   const shotsOn = (ev: string) => shotsOf(ev).filter(s => tags.some(t => t.event === s.id && !t.video));
   const used = (ev: string) => isWhole(ev) || shotsOn(ev).length > 0;
-  // Event types with shots first, then by how many songs they have (ticking one never makes the list jump).
-  const top = [...topAll].sort((a, b) => Number(shotsOf(b.id).length > 0) - Number(shotsOf(a.id).length > 0)
-    || (pv?.counts[b.id] ?? 0) - (pv?.counts[a.id] ?? 0) || a.name.localeCompare(b.name));
-  // Shown at first: the event types in use, the ones with shots, and the six with the most songs. The rest wait behind a button.
-  const shortList = new Set<string>([
-    ...top.filter(e => used(e.id) || shotsOf(e.id).length > 0).map(e => e.id),
-    ...top.filter(e => !shotsOf(e.id).length && (pv?.counts[e.id] ?? 0) > 0).slice(0, 6).map(e => e.id),
-  ]);
+  // In the server's order (Faisal 7-DEC-2026): a wedding's events as they happen, then the other events A to Z.
+  const top = topAll;
+  const blocks = useMemo(() => shotBlocks(cat), [cat]);
+  // Shown at first: a wedding's events usual in the studio's country, and whatever is in use. The rest wait behind a button.
+  const shortList = new Set<string>(top.filter(e => used(e.id) || (e.section !== "other" && !e.more)).map(e => e.id));
   /** A folder shows the client 40 songs at most: 40 here means "40 or more". */
   const many = (n: number | undefined) => (n === undefined ? "" : n >= 40 ? "40+" : String(n));
   const otherTags = tags.filter(t => t.video || !t.event || !cat.events.some(e => e.id === t.event));
@@ -496,10 +492,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {top.filter(e => allEvents || shortList.has(e.id)).map(e => {
-            const on = used(e.id), open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
+          {top.filter(e => allEvents || shortList.has(e.id)).map((e, i, list) => {
+            const on = used(e.id), head = e.section && e.section !== list[i - 1]?.section ? (e.section === "wedding" ? "Wedding" : "Other events") : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
               <div key={e.id} className="flex flex-col">
+                {head && <p className={cn("px-1 pb-1 text-[12px] font-bold text-[#6B6680]", i > 0 ? "pt-3" : "pt-1")}>{head}</p>}
                 <div className={cn("flex items-center rounded-[14px] transition-colors", on ? "bg-[#EEE8FD] text-[#5B3FD0]" : cnt ? "text-[#17151F]" : "text-[#6B6680]")}>
                   <button type="button" onClick={() => tickEvent(e.id)} aria-pressed={on} aria-label={`${on ? "Stop using" : "Use"} ${e.name}`} className="w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-[14px]">
                     <span className={cn("w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3.5 h-3.5" strokeWidth={3.5} /></span>
@@ -516,8 +513,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
                       {!shots.length ? (on ? "No shots yet. The client sees every song of this event type." : "No shots yet. Tick the event type to use all its songs.")
                         : !on ? "Tick a shot, or tick the event type to use all of it." : onShots.length ? "Only the ticked shots are used." : "The whole event type is used. Tick shots to narrow it."}
                     </p>
-                    {SHOT_BLOCKS.map(([g, label]) => {
-                      const list = shots.filter(s => (s.group ?? "rituals") === g);
+                    {blocks.map(([g, label]) => {
+                      const list = shots.filter(s => blockOf(blocks, s) === g);
                       if (!list.length) return null;
                       return (
                         <div key={g} className="flex flex-col gap-0.5">
@@ -542,7 +539,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
             );
           })}
           {!allEvents && top.some(e => !shortList.has(e.id)) && (
-            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show every event type ({top.filter(e => !shortList.has(e.id)).length} more)</button>
+            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show other events ({top.filter(e => !shortList.has(e.id)).length})</button>
           )}
           </div>
         </div>

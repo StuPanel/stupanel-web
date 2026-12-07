@@ -61,8 +61,17 @@ export type OutsideMusic = {
 };
 
 /** One shared tag; `also` = other names for it (any language); `more` = not usual in this studio's country. */
-export type MusicTag = { id: string; name: string; also: string[]; more: boolean; /** Event tags only: the event this one sits under (a ritual of a Sanatani wedding) */ parent?: string; /** A shot only: the block it is listed in (setting, portraits, entries, rituals, moments) */ group?: string };
-export type TagCatalog = { events: MusicTag[]; videos: MusicTag[]; moods: MusicTag[]; languages: MusicTag[]; own: string[] };
+export type MusicTag = { id: string; name: string; also: string[]; more: boolean; /** Event tags only: the event this one sits under (a ritual of a Sanatani wedding) */ parent?: string; /** A shot only: the block it is listed in (setting, portraits, entries, rituals, moments…) */ group?: string;
+  /** An event type only: one of a wedding's events, or any other event */ section?: "wedding" | "other";
+  /** Older tags that are out of the list now; a song that has one of them counts for this tag too ("Wedding" for Muslim wedding) */ takes?: string[] };
+export type TagCatalog = { events: MusicTag[]; videos: MusicTag[]; moods: MusicTag[]; languages: MusicTag[]; own: string[]; /** The blocks an event type's shots are listed in, in order */ groups?: { id: string; name: string }[] };
+/** The blocks of shots, in order: [id, name]. The server sends them; the five below are for an older answer. */
+export const shotBlocks = (cat: TagCatalog): [string, string][] => (cat.groups?.length ? cat.groups.map(g => [g.id, g.name] as [string, string])
+  : [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]]);
+/** A shot's block; one the page does not know is listed with the rituals. */
+export const blockOf = (blocks: [string, string][], t: MusicTag) => (t.group && blocks.some(b => b[0] === t.group) ? t.group : "rituals");
+/** The song has this tag, or an older tag that counts for it. */
+export const hasEvent = (events: string[], t: MusicTag | undefined) => !!t && (events.includes(t.id) || (t.takes ?? []).some(x => events.includes(x)));
 /** The same short name the server makes for a day ("Gaye Holud" → "gaye-holud"), used in a part's key. */
 export const partSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 export const EMPTY_CATALOG: TagCatalog = { events: [], videos: [], moods: [], languages: [], own: [] };

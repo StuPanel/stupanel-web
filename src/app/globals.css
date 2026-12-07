@@ -806,3 +806,7 @@ html[data-backdrop="teal"] {
 @keyframes sp-spin { to { transform: rotate(360deg) } }
 .sp-spin-slow { animation: sp-spin 14s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .sp-spin-slow { animation: none; } }
+
+/* A list that scrolls inside the page (the side menu, a folder list, notifications, a sheet, a drawer) keeps the scroll
+   to itself: reaching its end, or wheeling over it, does not move the page behind it (Faisal 7-DEC-2026). */
+[class*="overflow-y-auto"], [class*="overflow-auto"], [class*="overflow-y-scroll"], [class*="overflow-scroll"] { overscroll-behavior: contain; }

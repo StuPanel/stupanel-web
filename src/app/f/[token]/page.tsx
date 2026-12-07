@@ -532,7 +532,7 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
           {live && !g.needsPin && g.hasFullCode && (
             <button type="button" onClick={onCode} style={{ height: 44, border: 0, background: "transparent", fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,.82)" }}>{T("I have a code for all photos")}</button>
           )}
-          {open && <p style={{ fontSize: 12, lineHeight: 1.45, color: "rgba(255,255,255,.55)", textAlign: "center" }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>}
+          {open && <p style={{ fontSize: 12, lineHeight: 1.45, color: "rgba(255,255,255,.6)", textAlign: "center", paddingTop: 6 }}>{T("Your selfie is used only to find your photos. The picture itself is not kept.")}</p>}
         </div>
       )} />
   );

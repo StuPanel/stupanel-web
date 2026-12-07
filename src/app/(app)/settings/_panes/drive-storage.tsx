@@ -71,7 +71,7 @@ export function DriveStorage({ accountId, email, onClose, onChanged }: { account
       const r = await apiFetch(`${API}/google-drive/accounts/${accountId}/storage/remove`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folderId: i.id, permanent }) });
       const d = await r.json().catch(() => null);
       if (!r.ok) { notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't remove the folder", { error: true }); return; }
-      notify(permanent ? `Deleted. ${sizeText(i.bytes)} is free again.` : "Moved to Drive's trash. The space is free when the trash is emptied.");
+      notify(permanent ? (i.bytes > 0 ? `Deleted. ${sizeText(i.bytes)} is free again.` : "Deleted.") : "Moved to Drive's trash. The space is free when the trash is emptied.");
       setAsking(null);
       setData(o => (o ? {
         ...o, items: o.items.filter(x => x.id !== i.id),
@@ -190,7 +190,7 @@ export function DriveStorage({ accountId, email, onClose, onChanged }: { account
                               <span className="block text-[12px] leading-[17px] text-[#6B6680]">Can be brought back in Google Drive for 30 days. The space is free only after that, or when you empty the trash there.</span>
                             </button>
                             <button type="button" disabled={busy === i.id} onClick={() => void remove(i, true)} className="min-h-[44px] px-3.5 py-2 rounded-[14px] bg-white border border-[#F3C2CC] text-left hover:bg-[#FDECEF] disabled:opacity-50">
-                              <span className="block text-[13px] font-bold text-[#C2304F]">Delete forever · frees {sizeText(i.bytes)} now</span>
+                              <span className="block text-[13px] font-bold text-[#C2304F]">Delete forever{i.bytes > 0 && <> · frees {sizeText(i.bytes)} now</>}</span>
                               <span className="block text-[12px] leading-[17px] text-[#6B6680]">Cannot be undone. You are asked once more before it happens.</span>
                             </button>
                             <button type="button" disabled={busy === i.id} onClick={() => setAsking(null)} className="h-10 rounded-full text-[13px] font-semibold text-[#4A4658] hover:bg-[#EEEBF4] inline-flex items-center justify-center gap-1.5">{busy === i.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Keep it</button>

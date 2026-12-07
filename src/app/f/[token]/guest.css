@@ -267,3 +267,6 @@
 .gf-why summary::-webkit-details-marker{display:none}
 .gf-why p{margin:0;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.08);line-height:1.5;text-align:left;animation:gf-rise .28s var(--out) both}
 @media (prefers-reduced-motion:reduce){.gf-press{transition:none}.gf-why p{animation:none}}
+
+/* The shared welcome screen inside the guest flow: ".gf h1, .gf p { margin: 0 }" above would take its spacing away. */
+.gf .sp-welcome .mt-1\.5{margin-top:6px}.gf .sp-welcome .mt-3{margin-top:12px}.gf .sp-welcome .mt-4{margin-top:16px}.gf .sp-welcome .mt-6{margin-top:24px}

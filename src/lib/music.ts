@@ -21,7 +21,7 @@ export function partTagName(t: PartTag, cat: { events: MusicTag[]; videos: Music
   return [t.event ? tagName(cat.events, t.event) : "", t.video ? tagName(cat.videos, t.video) : ""].filter(Boolean).join(" · ");
 }
 export type MusicSong = { youtubeId: string; title: string; channel?: string; thumb: string; url: string; /** Music only, no singing */ instrumental?: boolean };
-export type MusicPick = MusicSong & { note?: string; from: "studio" | "client" };
+export type MusicPick = MusicSong & { note?: string; from: "studio" | "client"; /** Written by the client as a name only, no link: `youtubeId` is a stand-in, `url` looks for it on YouTube */ byName?: true };
 export type MusicSuggestion = MusicSong & { parts: string[] };
 export type MusicCounts = { total: number; filled: number; parts: number; empty: string[] };
 

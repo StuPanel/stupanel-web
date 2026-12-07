@@ -23,7 +23,7 @@ const T = {
     done: (a: number, b: number) => `${a} of ${b} parts done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
-    own: "Add your own song", ownHint: "Not in the list? Paste the song's YouTube link.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownName: (n: string) => `To add “${n}”, we need its YouTube link.`, ownFind: "Find it on YouTube", ownThen: "Then tap Share → Copy link, and paste the link here.",
+    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next part", back: "Back", review: "Review & send",
@@ -254,6 +254,20 @@ function MusicSheet({ api, music, brand, onClose }: {
     } catch { setMsg(t.notSaved); } finally { setAdding(false); }
   }
 
+  /** The client's own song by its name only (no link): the studio looks for it. */
+  function addByName() {
+    const name = link.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (name.length < 2) return;
+    if (list.some(x => x.byName && x.title.toLowerCase() === name.toLowerCase())) { setMsg(t.dup); return; }
+    if (cap && list.length >= cap) { setMsg(t.full(cap)); return; }
+    // A stand-in id made from the name (the server makes its own when it saves).
+    let h = 5381;
+    for (const ch of name.toLowerCase()) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+    const id = `n_${h.toString(36).padStart(9, "0").slice(0, 9)}`;
+    change([...list, { youtubeId: id, title: name, thumb: "", url: `https://www.youtube.com/results?search_query=${encodeURIComponent(name)}`, from: "client", byName: true }]);
+    setLink("");
+  }
+
   async function send() {
     setSending(true); setMsg("");
     try {
@@ -332,10 +346,12 @@ function MusicSheet({ api, music, brand, onClose }: {
     <li key={s.youtubeId} className="rounded-2xl bg-white border border-[#F1EFF6] p-2.5">
       <div className="flex items-center gap-2.5">
         <span className="w-6 h-6 rounded-full text-white text-[12px] font-bold flex items-center justify-center flex-shrink-0" style={{ backgroundColor: brand }}>{i + 1}</span>
-        <Thumb song={s} label={t.listen} playing={isPlaying(s.youtubeId)} onPlay={() => player.play(s, list)} />
+        {s.byName
+          ? <span className="w-[72px] h-[46px] rounded-[10px] flex items-center justify-center flex-shrink-0 bg-[#EEEBF4] text-[#6B6680]" aria-hidden><Music2 className="w-5 h-5" /></span>
+          : <Thumb song={s} label={t.listen} playing={isPlaying(s.youtubeId)} onPlay={() => player.play(s, list.filter(x => !x.byName))} />}
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-semibold leading-snug line-clamp-2" style={{ color: player.isOn(s.youtubeId) ? brand : "#17151F" }}>{s.title}</p>
-          <p className="text-xs text-[#6B6680]">{i === 0 ? t.first : t.order(i + 1)}{s.from === "studio" ? ` · ${t.studioPick}` : ""}</p>
+          <p className="text-xs text-[#6B6680]">{i === 0 ? t.first : t.order(i + 1)}{s.byName ? ` · ${t.byName}` : s.from === "studio" ? ` · ${t.studioPick}` : ""}</p>
         </div>
         {!locked && (
           <div className="flex items-center flex-shrink-0">
@@ -418,7 +434,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                   <li key={s2.youtubeId} className="flex items-start gap-3 px-3.5 py-2.5">
                     <span className="relative w-[60px] h-[38px] rounded-[8px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={s2.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      {s2.thumb ? <img src={s2.thumb} alt="" className="w-full h-full object-cover" loading="lazy" /> : null}
                       <span className="absolute left-1 top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-black/70 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">{j + 1}</span>
                     </span>
                     <span className="min-w-0 flex-1">
@@ -526,18 +542,20 @@ function MusicSheet({ api, music, brand, onClose }: {
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && youtubeIdOf(link)) addOwn(); }} placeholder={t.paste} aria-label={t.paste}
+                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
                         className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white text-[16px] sm:text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
-                      <button type="button" onClick={addOwn} disabled={adding || !youtubeIdOf(link)} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
+                      <button type="button" onClick={() => (youtubeIdOf(link) ? addOwn() : addByName())} disabled={adding || link.trim().length < 2} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
                         {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{t.add}
                       </button>
                     </div>
-                    {link.trim() && !youtubeIdOf(link) ? (
+                    {link.trim().length >= 2 && !youtubeIdOf(link) ? (
                       <div className="mt-2.5 rounded-xl bg-white p-3 text-[13px] text-[#4A4658]">
-                        <p className="font-semibold text-[#17151F] [overflow-wrap:anywhere]">{t.ownName(link.trim().slice(0, 60))}</p>
-                        <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(link.trim())}`} target="_blank" rel="noreferrer"
-                          className="mt-2 inline-flex items-center h-10 px-4 rounded-full text-white text-[13px] font-bold" style={{ backgroundColor: brand }}>{t.ownFind}</a>
-                        <p className="mt-2">{t.ownThen}</p>
+                        <p>{t.ownNameHelp}</p>
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          <button type="button" onClick={addByName} className="inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-white text-[13.5px] font-bold active:scale-[.98] transition" style={{ backgroundColor: brand }}><Plus className="w-4 h-4" aria-hidden />{t.ownByName}</button>
+                          <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(link.trim())}`} target="_blank" rel="noreferrer"
+                            className="inline-flex items-center h-11 px-4 rounded-full bg-white border text-[13.5px] font-bold" style={{ borderColor: `${brand}66`, color: brand }}>{t.ownFind}</a>
+                        </div>
                       </div>
                     ) : <p className="mt-2 text-xs text-[#6B6680]">{t.ownHow}</p>}
                   </div>
@@ -667,7 +685,11 @@ function MusicSheet({ api, music, brand, onClose }: {
               {/* With a song on, the big button picks it (Next part moves up beside the player). */}
               {player.song ? (
                 list.some(x => x.youtubeId === player.song!.youtubeId)
-                  ? <span className="h-11 px-5 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
+                  ? <>
+                    <span className="h-11 px-4 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
+                    <button type="button" onClick={() => { setNoteOpen(player.song!.youtubeId); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }}
+                      className="h-11 px-4 rounded-full bg-white border text-sm font-bold inline-flex items-center gap-1.5 flex-shrink-0" style={{ borderColor: brand, color: brand }}><Pencil className="w-4 h-4" aria-hidden />{t.noteFor}</button>
+                  </>
                   : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
                       className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[75%]", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
                       style={full ? undefined : { backgroundColor: brand }}>

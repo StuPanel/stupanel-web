@@ -429,7 +429,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                 <span className="w-6 h-6 rounded-full bg-[#E9F7F0] text-[#17603F] text-[12px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
                 <span className="min-w-0 flex-1">
                   <a href={s.url} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#17151F] hover:text-[#5B3FD0] break-words">{s.title}</a>
-                  {s.from === "client" && <span className="ml-1.5 align-middle inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">Client&apos;s own song</span>}
+                  {s.from === "client" && <span className="ml-1.5 align-middle inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">{s.byName ? "Client wrote this name · no link" : "Client\u2019s own song"}</span>}
                   {s.note && <span className="block text-[13px] text-[#4A4658] mt-0.5">{s.note}</span>}
                 </span>
               </li>

@@ -29,7 +29,7 @@ const thumbOf = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
 /** The studio's Music Library. `member`: a video editor in the member panel — same library, no studio settings links. */
 /** After a long scroll down the song list: one tap back to the search and filters at the top. */
-function BackToTop() {
+function BackToTop({ raised }: { raised?: boolean }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
     const on = () => setShow(window.scrollY > 900);
@@ -41,7 +41,7 @@ function BackToTop() {
     <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })}
       aria-label="Back to the top (search and filters)" title="Back to the top"
       className={cn("fixed right-4 lg:right-8 z-40 w-12 h-12 rounded-full bg-[#7D5CEF] text-white shadow-[0_10px_24px_-8px_rgba(91,63,208,.75)] inline-flex items-center justify-center transition-all duration-300 hover:bg-[#6A4BE0] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
-        "bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-8",
+        raised ? "bottom-[calc(env(safe-area-inset-bottom)+204px)] sm:bottom-[calc(env(safe-area-inset-bottom)+172px)] lg:bottom-24" : "bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-8",
         show ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3 pointer-events-none")} tabIndex={show ? 0 : -1}>
       <ArrowUp className="w-5 h-5" />
     </button>
@@ -58,17 +58,7 @@ function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
   const shown = drag ?? p.time, max = Math.max(p.dur, 1), pct = Math.min(100, (shown / max) * 100);
   const commit = () => { if (drag !== null) { p.seek(drag); setDrag(null); } };
   const btn = "sp-press w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/10 disabled:opacity-30 flex-shrink-0";
-  return (
-    <div role="region" aria-label="Player" className="sp-player-in fixed z-[55] left-1/2 bottom-[calc(env(safe-area-inset-bottom)+92px)] lg:bottom-5 w-[min(94vw,760px)] rounded-[22px] bg-[#0F2E2A] text-white px-3 py-2.5 shadow-[0_22px_50px_-18px_rgba(15,46,42,.7)]">
-      <div className="flex items-center gap-1 sm:gap-2">
-        <button type="button" aria-label="Previous song" disabled={!p.hasPrev} onClick={p.prev} className={btn}><SkipBack className="w-4 h-4" fill="currentColor" /></button>
-        <button type="button" aria-label={p.state === "playing" ? "Pause" : "Play"} onClick={p.toggle} className="sp-press w-11 h-11 rounded-full bg-[#3CCB9C] text-[#0F2E2A] flex items-center justify-center flex-shrink-0">
-          {p.state === "loading" ? <Loader2 className="w-5 h-5 animate-spin" /> : p.state === "playing" ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
-        </button>
-        <button type="button" aria-label="Next song" disabled={!p.hasNext} onClick={p.next} className={btn}><SkipForward className="w-4 h-4" fill="currentColor" /></button>
-        <div className="flex-1 min-w-0 px-1.5">
-          <p className="text-[13.5px] font-bold truncate flex items-center gap-2"><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></p>
-          {p.broken ? (
+  const seek = p.broken ? (
             <p className="text-[12.5px] text-[#B9D2CC]">This song can&apos;t play here. <a href={p.song.url} target="_blank" rel="noreferrer" className="font-semibold text-white underline">Open it on YouTube</a></p>
           ) : (
             <div className="flex items-center gap-2">
@@ -79,16 +69,31 @@ function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
                 style={{ ["--sp-seek" as string]: "#3CCB9C", background: `linear-gradient(to right, #3CCB9C ${pct}%, rgba(255,255,255,.22) ${pct}%) center / 100% 4px no-repeat` }} />
               <span className="w-9 text-[11.5px] tabular-nums text-[#B9D2CC]">{clock(p.dur)}</span>
             </div>
-          )}
+          );
+  return (
+    <div role="region" aria-label="Player" className="sp-player-in fixed z-[55] left-1/2 bottom-[calc(env(safe-area-inset-bottom)+92px)] lg:bottom-5 w-[min(94vw,760px)] rounded-[22px] bg-[#0F2E2A] text-white px-3 py-2.5 shadow-[0_22px_50px_-18px_rgba(15,46,42,.7)]">
+      <div className="flex items-center gap-1 sm:gap-2">
+        <button type="button" aria-label="Previous song" disabled={!p.hasPrev} onClick={p.prev} className={btn}><SkipBack className="w-4 h-4" fill="currentColor" /></button>
+        <button type="button" aria-label={p.state === "playing" ? "Pause" : "Play"} onClick={p.toggle} className="sp-press w-11 h-11 rounded-full bg-[#3CCB9C] text-[#0F2E2A] flex items-center justify-center flex-shrink-0">
+          {p.state === "loading" ? <Loader2 className="w-5 h-5 animate-spin" /> : p.state === "playing" ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
+        </button>
+        <button type="button" aria-label="Next song" disabled={!p.hasNext} onClick={p.next} className={btn}><SkipForward className="w-4 h-4" fill="currentColor" /></button>
+        <div className="flex-1 min-w-0 px-1.5">
+          <p className="text-[13.5px] font-bold truncate flex items-center gap-2"><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></p>
+          <div className="hidden sm:block">{seek}</div>
         </div>
         <button type="button" aria-label="Close the player" onClick={p.stop} className={btn}><X className="w-4 h-4" /></button>
       </div>
+      <div className="sm:hidden px-1 pt-1">{seek}</div>
     </div>
   );
 }
 
 /** Songs in a row on a computer screen when the person has not chosen (Faisal 5-DEC-2026). */
 const DEFAULT_COLS = 5;
+/** A big screen (1536 px and up) shows five; a laptop (1280 to 1535) four, so the buttons on a card have room beside the folder list. */
+const XXL = "(min-width: 1536px)";
+const subscribeXxl = (cb: () => void) => { const m = window.matchMedia(XXL); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
 /** The blocks a shot list is shown in, in this order (the server says which block a shot is in). */
 const SHOT_BLOCKS: [string, string][] = [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]];
 /** Songs shown at first, and added by each "Show more". */
@@ -117,14 +122,16 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** Phones: the search box stays folded until its button is pressed (or something is typed in it). */
   const [searchOpen, setSearchOpen] = useState(false);
   /** Phones: one song in a row (the usual) or two small ones; kept on this device. */
-  const [mcols, setMcols] = useState<1 | 2>(() => { try { return localStorage.getItem("sp-music-cols-m") === "2" ? 2 : 1; } catch { return 1; } });
-  const pickMcols = (n: 1 | 2) => { setMcols(n); try { if (n === 2) localStorage.setItem("sp-music-cols-m", "2"); else localStorage.removeItem("sp-music-cols-m"); } catch { /* private window */ } };
+  const [mcols, setMcols] = useState<1 | 2>(() => { try { return localStorage.getItem("sp-music-cols-m2") === "1" ? 1 : 2; } catch { return 2; } });
+  const pickMcols = (n: 1 | 2) => { setMcols(n); try { if (n === 1) localStorage.setItem("sp-music-cols-m2", "1"); else localStorage.removeItem("sp-music-cols-m2"); } catch { /* private window */ } };
   /** Songs in one row on a wide screen: 0 = the usual three; the studio's choice is kept on this device. */
   // Songs in a row on a computer: five unless the person chose otherwise (Faisal 5-DEC-2026; a new key, so
   // everyone starts from five once). 0 = the usual five.
   const [cols, setCols] = useState(() => { try { const n = Number(localStorage.getItem("sp-music-cols2")); return n >= 2 && n <= 6 ? n : 0; } catch { return 0; } });
   const xl = useSyncExternalStore(subscribeXl, () => window.matchMedia(XL).matches, () => true);
-  const pickCols = (n: number) => { const v = n === (xl ? DEFAULT_COLS : 3) ? 0 : n; setCols(v); try { if (v) localStorage.setItem("sp-music-cols2", String(v)); else localStorage.removeItem("sp-music-cols2"); } catch { /* private window */ } };
+  const xxl = useSyncExternalStore(subscribeXxl, () => window.matchMedia(XXL).matches, () => true);
+  const usual = xxl ? DEFAULT_COLS : xl ? 4 : 3;
+  const pickCols = (n: number) => { const v = n === usual ? 0 : n; setCols(v); try { if (v) localStorage.setItem("sp-music-cols2", String(v)); else localStorage.removeItem("sp-music-cols2"); } catch { /* private window */ } };
   /** One YouTube player for the page; it sits in the card of the song that plays, with our own bar to drag. */
   const { host: playerHost, ...player } = usePlayer({ bare: true });
   /** The add / edit drawer: a song to edit, or a link to start a new one with. */
@@ -366,15 +373,15 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   // The studio's own count of songs in a row applies on wide screens; phones and tablets keep one and two.
   const m2 = mcols === 2;
   // Usual: three on a small laptop, five on a computer screen. A chosen count applies from laptop width up.
-  const perRow = cols || (xl ? DEFAULT_COLS : 3);
-  const gridCls = cn("grid sm:grid-cols-2 gap-4", m2 ? "grid-cols-2 max-sm:gap-2.5" : "grid-cols-1", cols ? "lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : "lg:grid-cols-3 xl:grid-cols-5", perRow >= 5 && "xl:gap-3");
+  const perRow = cols || usual;
+  const gridCls = cn("grid sm:grid-cols-2 gap-4", m2 ? "grid-cols-2 max-sm:gap-2.5" : "grid-cols-1", cols ? "lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : "lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5", perRow >= 5 && "xl:gap-3");
   const gridStyle = cols ? ({ ["--cols" as string]: cols } as React.CSSProperties) : undefined;
   /** Many small cards: the tags are left out so the title and the buttons still fit. */
   const small = perRow >= 5;
 
   return (
     <div ref={root} className="relative">
-      <BackToTop />
+      <BackToTop raised={!!player.song} />
       <PageHeader icon={Music2} color="orchid" title="Music Library" sub={`${songs.length} song${songs.length === 1 ? "" : "s"} — suggested to clients when they choose music`}>
         {headerExtra}
         <button type="button" onClick={() => setForm({})} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_10px_24px_-12px_rgba(125,92,239,.9)]">
@@ -459,7 +466,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 <SlidersHorizontal className="w-[18px] h-[18px]" aria-hidden />
                 {menusOn > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#7D5CEF] text-white text-[11.5px] font-bold inline-flex items-center justify-center">{menusOn}</span>}
               </button>
-              <button type="button" onClick={() => setSearchOpen(v => !v)} aria-expanded={searchOpen || !!q} aria-label="Search songs" className={cn("sp-press sm:hidden w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", searchOpen || q ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}><Search className="w-[18px] h-[18px]" aria-hidden /></button>
+              <button type="button" onClick={() => { const open = !searchOpen; setSearchOpen(open); if (open) setTimeout(() => root.current?.querySelector<HTMLInputElement>('section[aria-label="Find songs"] input[type="search"]')?.focus(), 60); }} aria-expanded={searchOpen || !!q} aria-label="Search songs" className={cn("sp-press sm:hidden w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", searchOpen || q ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}><Search className="w-[18px] h-[18px]" aria-hidden /></button>
             </div>
 
             {!loading && (
@@ -587,12 +594,17 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-[#F1EFF6]">
               <div>
                 <p className="text-[17px] font-bold text-[#17151F]">{sheet === "folders" ? "Song folders" : "Filters"}</p>
-                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Kind of video, mood and sound"}</p>
+                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Event type, kind of video, mood and sound"}</p>
               </div>
               <button type="button" onClick={() => setSheet(false)} aria-label="Close" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
             {sheet === "folders" ? <div className="flex-1 overflow-y-auto px-3 py-3">{folders}</div> : (
-              <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3 [&_select]:h-12 [&_select]:w-full [&_select]:text-[15px]">
+              <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3 [&_select]:h-12 [&_select]:flex-none [&_select]:w-full [&_select]:text-[15px]">
+                <button type="button" onClick={() => setSheet("folders")} className={cn("sp-press h-12 flex-none pl-4 pr-3 rounded-full border text-left inline-flex items-center gap-2.5", event ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+                  <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden />
+                  <span className="flex-1 min-w-0 truncate text-[15px] font-semibold">Event type: {event ? eventName : "All songs"}</span>
+                  <span className="text-[13px] font-semibold flex-shrink-0">Change</span>
+                </button>
                 {menus}
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <span className="text-[14px] font-semibold text-[#17151F]">Songs in a row</span>

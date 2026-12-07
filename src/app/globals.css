@@ -349,6 +349,12 @@ html.sp-locked { overflow: hidden; }
 @keyframes sp-heart { 0% { transform: scale(1) } 45% { transform: scale(1.35) } 100% { transform: scale(1) } }
 .sp-heart { animation: sp-heart .36s var(--sp-ease); }
 .sp-sheet-in { animation: sp-sheet-up .34s var(--sp-ease) both; }
+/* A hint over a card's button: not in the page at all until the mouse has rested on the button for a second
+   (so it can never widen a phone's page), then it fades in. Keyboard focus shows it too. */
+.sp-tip { display: none; }
+@keyframes sp-tip-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+@media (hover: hover) { .sp-tip-host:hover .sp-tip, .sp-tip-host:focus-within .sp-tip { display: block; animation: sp-tip-in .15s var(--sp-ease) 1s both; } }
+@media (prefers-reduced-motion: reduce) { .sp-tip-host:hover .sp-tip, .sp-tip-host:focus-within .sp-tip { animation-duration: .01s; } }
 /* The "show big" button on the playing video: seen when the mouse is on the video (always on touch screens). */
 @media (hover: hover) { .sp-vid .sp-vid-btn { opacity: 0; } .sp-vid:hover .sp-vid-btn, .sp-vid .sp-vid-btn:focus-visible { opacity: 1; } }
 @keyframes sp-player-in { from { opacity: 0; transform: translate(-50%, 20px) } to { opacity: 1; transform: translate(-50%, 0) } }

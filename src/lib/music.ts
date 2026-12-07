@@ -47,6 +47,8 @@ export type LibrarySong = MusicSong & {
 /** A song from outside the studio's library: a StuPanel pick, a community song, or one its clients brought. */
 export type OutsideSong = MusicSong & {
   events: string[]; videos: string[]; moods: string[]; language: string | null; altNames?: string | null;
+  /** StuPanel picks: what the song is like — how fast, who sings, the year and its era ("2010s", "classic") */
+  tempo?: string | null; vocals?: string | null; year?: number | null; era?: string | null;
   studios?: number; chosen?: number; times?: number;
   /** already in the studio's own library */
   mine: boolean;
@@ -76,6 +78,18 @@ export const eventHead = (t: MusicTag | undefined) => (!t?.section ? "" : t.more
 export const hasEvent = (events: string[], t: MusicTag | undefined) => !!t && (events.includes(t.id) || (t.takes ?? []).some(x => events.includes(x)));
 /** The same short name the server makes for a day ("Gaye Holud" → "gaye-holud"), used in a part's key. */
 export const partSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+/** What a song is like, apart from where it fits: the library's "tempo", "voice" and "era" filters. */
+export const TEMPOS = [{ id: "slow", name: "Slow" }, { id: "mid", name: "Medium" }, { id: "fast", name: "Fast" }];
+export const VOCALS = [{ id: "female", name: "Female voice" }, { id: "male", name: "Male voice" }, { id: "duet", name: "Duet" }, { id: "group", name: "Group" }];
+export const eraName = (era: string) => (era === "classic" ? "Before 2000" : era);
+/** The eras the songs have, newest first. */
+export function erasOf(songs: { era?: string | null }[]) {
+  const ids = [...new Set(songs.map(s => s.era).filter((e): e is string => !!e))];
+  return ids.sort((a, b) => (a === "classic" ? 1 : b === "classic" ? -1 : b.localeCompare(a))).map(id => ({ id, name: eraName(id) }));
+}
+/** A filter on a song fact is offered only when at least a quarter of the list has that fact: otherwise it would hide most songs for no reason. */
+export const factKnown = <T,>(songs: T[], has: (s: T) => boolean) => songs.length > 0 && songs.filter(has).length * 4 >= songs.length;
+
 export const EMPTY_CATALOG: TagCatalog = { events: [], videos: [], moods: [], languages: [], own: [] };
 /** A tag's name. A tag that is hidden now (so not in the list) is still on old songs: its id is shown as plain words. */
 export const tagName = (list: MusicTag[], id: string) => list.find(t => t.id === id)?.name ?? id.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());

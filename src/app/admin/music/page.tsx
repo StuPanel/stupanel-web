@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, Bot, Building2, Check, CheckCircle2, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TEMPOS, VOCALS } from "@/lib/music";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
 import { SongOrder } from "./song-order";
@@ -24,6 +25,7 @@ type Tag = { id: string; name: string };
 type Row = {
   youtubeId: string; title: string; channel?: string | null; thumb: string; url: string;
   events: string[]; videos: string[]; moods: string[]; language: string | null; altNames?: string | null;
+  tempo?: string | null; vocals?: string | null; year?: number | null;
   isPick: boolean; blocked: boolean; mergeInto?: string | null; countries?: string[];
   studios?: number; chosen?: number; shown?: boolean;
 };
@@ -424,6 +426,9 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
   const [language, setLanguage] = useState(start.language ? [start.language] : []);
   const [countries, setCountries] = useState((start.countries ?? []).join(", "));
   const [altNames, setAltNames] = useState(start.altNames ?? "");
+  const [tempo, setTempo] = useState(start.tempo ?? "");
+  const [vocals, setVocals] = useState(start.vocals ?? "");
+  const [year, setYear] = useState(start.year ? String(start.year) : "");
   const [mergeInto, setMergeInto] = useState("");
   const [busy, setBusy] = useState(false);
   const label = "block text-xs font-semibold text-slate-400 mb-1.5";
@@ -448,6 +453,11 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
             <div><label className={label}>Event (none = any)</label><Chips list={pick(tags.EVENTS, events)} value={events} onChange={setEvents} /></div>
             <div><label className={label}>Mood</label><Chips list={pick(tags.MOODS, moods)} value={moods} onChange={setMoods} /></div>
             <div><label className={label}>Language</label><Chips list={pick(tags.LANGS, language)} value={language} onChange={setLanguage} single /></div>
+            <div className="grid grid-cols-3 gap-3">
+              <div><label className={label}>Tempo</label><select value={tempo} onChange={e => setTempo(e.target.value)} className={input}><option value="">Not set</option>{TEMPOS.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+              <div><label className={label}>Who sings</label><select value={vocals} onChange={e => setVocals(e.target.value)} className={input}><option value="">Not set</option>{VOCALS.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+              <div><label className={label}>Year it came out</label><input value={year} onChange={e => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" placeholder="2019" className={input} /></div>
+            </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div><label className={label}>Countries (empty = every country)</label><input value={countries} onChange={e => setCountries(e.target.value)} placeholder="BD, IN or Bangladesh, India" className={input} /></div>
               <div><label className={label}>Other names (for search)</label><input value={altNames} onChange={e => setAltNames(e.target.value)} placeholder="another spelling, local name" className={input} /></div>
@@ -461,7 +471,7 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
               setBusy(true);
               try {
                 await onSave(merging ? { url, mergeInto, isPick: false }
-                  : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, countries: countries.split(",").map(c => c.trim()).filter(Boolean) });
+                  : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, tempo: tempo || null, vocals: vocals || null, year: year ? Number(year) : null, countries: countries.split(",").map(c => c.trim()).filter(Boolean) });
               } finally { setBusy(false); }
             }}
             className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">

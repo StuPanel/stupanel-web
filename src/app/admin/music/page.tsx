@@ -253,6 +253,7 @@ export default function AdminMusicPage() {
             )}
             <TagOrganizer tags={tags} counts={tagCounts} busy={tagBusy2}
               onEdit={(kind, tag) => setTagForm({ kind, tag })} onAdd={kind => setTagForm({ kind })}
+              onDelete={async (kind, t) => { setTagBusy2(true); try { return await tagCall("tags/delete", { kind, id: t.id }, `“${t.name}” is deleted`); } finally { setTagBusy2(false); } }}
               onHide={async (kind, t, hidden) => { setTagBusy2(true); try { return await tagCall("tags/hide", { kind, id: t.id, hidden }, hidden ? `“${t.name}” is taken out` : `“${t.name}” is back`); } finally { setTagBusy2(false); } }}
               onAddShot={async (parent, name, group) => { setTagBusy2(true); try { return await tagCall("tags", { kind: "event", name, also: [], countries: [], hidden: false, parent: parent.id, group }, `“${name}” added to ${parent.name}`); } finally { setTagBusy2(false); } }} />
           </div>

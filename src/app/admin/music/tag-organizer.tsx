@@ -6,7 +6,7 @@
  * taken out here (it leaves every picker and the AI's list; songs keep it) and can be put back.
  */
 import { useMemo, useState } from "react";
-import { ChevronRight, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { ChevronRight, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { askConfirm } from "@/components/feedback";
 
@@ -17,12 +17,14 @@ type Lists = { events: OrgTag[]; videos: OrgTag[]; moods: OrgTag[]; languages: O
 const FALLBACK_BLOCKS = [{ id: "setting", name: "Setting" }, { id: "portraits", name: "Portraits" }, { id: "entries", name: "Entries" }, { id: "rituals", name: "Rituals" }, { id: "moments", name: "Moments" }];
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddShot }: {
+export function TagOrganizer({ tags, counts, busy, onHide, onDelete, onEdit, onAdd, onAddShot }: {
   tags: Lists;
   /** How many of StuPanel's picks have each tag: { event: { holud: 12 }, video: {…} … } */
   counts: Record<OrgKind, Record<string, number>>;
   busy: boolean;
   onHide: (kind: OrgKind, tag: OrgTag, hidden: boolean) => Promise<boolean>;
+  /** Delete a taken-out tag for good: it leaves this list too. */
+  onDelete: (kind: OrgKind, tag: OrgTag) => Promise<boolean>;
   onEdit: (kind: OrgKind, tag: OrgTag) => void;
   onAdd: (kind: OrgKind) => void;
   onAddShot: (parent: OrgTag, name: string, group: string) => Promise<boolean>;
@@ -53,12 +55,28 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
     await onHide(kind, t, true);
   }
 
+  /** For good: only for a tag that was taken out first, and asked once more with what goes with it. */
+  async function deleteForever(kind: OrgKind, t: OrgTag) {
+    const kids = kind === "event" && !t.parent ? shotsOf(t.id).length : 0;
+    const n = counts[kind]?.[t.id] ?? 0;
+    const up = t.parent ? top.find(p => p.id === t.parent)?.name : "";
+    if (!(await askConfirm({
+      title: `Delete “${up ? `${up} › ` : ""}${t.name}” forever?`,
+      message: `${kids ? `Its ${plural(kids, "shot")} are deleted with it. ` : ""}${n ? `${plural(n, "song")} of StuPanel's picks ${n === 1 ? "has" : "have"} this tag and will stop having it. ` : ""}It leaves this list too and cannot be put back. To get it again you would add it as a new tag.`,
+      confirmLabel: "Delete forever", danger: true,
+    }))) return;
+    await onDelete(kind, t);
+  }
+
   const iconBtn = "w-9 h-9 rounded-lg inline-flex items-center justify-center flex-shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:opacity-50";
   const actions = (kind: OrgKind, t: OrgTag, gone: boolean) => (
     <>
       <button type="button" onClick={() => onEdit(kind, t)} aria-label={`Change ${t.name}`} title="Name, other names, countries" className={cn(iconBtn, "text-slate-400 hover:bg-slate-700 hover:text-white")}><Pencil className="w-4 h-4" /></button>
       {gone
-        ? <button type="button" disabled={busy} onClick={() => void onHide(kind, t, false)} className="h-9 px-3 rounded-lg bg-slate-700 hover:bg-emerald-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" />Put back</button>
+        ? <>
+            <button type="button" disabled={busy} onClick={() => void onHide(kind, t, false)} className="h-9 px-3 rounded-lg bg-slate-700 hover:bg-emerald-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" />Put back</button>
+            <button type="button" disabled={busy} onClick={() => void deleteForever(kind, t)} aria-label={`Delete ${t.name} forever`} title="Delete forever" className={cn(iconBtn, "text-rose-300 hover:bg-rose-600 hover:text-white")}><Trash2 className="w-4 h-4" /></button>
+          </>
         : <button type="button" disabled={busy} onClick={() => void takeOut(kind, t)} aria-label={`Take ${t.name} out`} title="Take out of the list" className={cn(iconBtn, "text-slate-400 hover:bg-rose-600 hover:text-white")}><X className="w-4 h-4" /></button>}
     </>
   );
@@ -92,7 +110,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
       <div className="bg-slate-800 border border-slate-700 rounded-xl p-4 space-y-3">
         <div>
           <h2 className="text-base font-bold text-white">The tag list</h2>
-          <p className="text-sm text-slate-400 mt-1">Everything studios can file a song under, in the order they see it. Take out what is not needed: it leaves every picker and the AI audit, songs that have it keep it, and it can be put back.</p>
+          <p className="text-sm text-slate-400 mt-1">Everything studios can file a song under, in the order they see it. Take out what is not needed (×): it leaves every picker and the AI audit, songs that have it keep it, and it can be put back. A tag that is taken out can then be deleted forever with the bin.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="h-8 px-3 rounded-lg bg-slate-900 text-slate-200 text-xs font-semibold inline-flex items-center">{plural(live.types, "event type")}</span>

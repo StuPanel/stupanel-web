@@ -9,6 +9,7 @@
  * each can be turned off in Settings → Music. A song from outside is added to My songs with one press.
  * Search finds a song by its name, artist, any tag or other name of a tag (haldi → Holud), or a pasted YouTube link.
  */
+import { LoadMore } from "./load-more";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
@@ -575,11 +576,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 );
               })}
             </ul>
-            {shown.length > pages * PAGE && (
-              <div className="flex justify-center mt-5">
-                <button type="button" onClick={() => setPg({ k: pageKey, n: pages + 1 })} className="sp-press h-12 px-6 rounded-full bg-white border border-[#DDD8E8] text-[#5B3FD0] text-[14px] font-bold hover:bg-[#F6F2FF]">Show more songs ({shown.length - pages * PAGE} left)</button>
-              </div>
-            )}
+            {/* More songs come by themselves as the list is scrolled. */}
+            {shown.length > pages * PAGE && <LoadMore key={`${pageKey}-${pages}`} onMore={() => setPg({ k: pageKey, n: pages + 1 })} />}
+            {/* Room under the last row, so the player bar never covers it. */}
+            {player.song && <div className="h-24" aria-hidden />}
           </>
           )}
 

@@ -18,6 +18,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
+import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
 
@@ -172,6 +173,13 @@ export function SelectionWorkspace({ id }: { id: string }) {
   // Event types with shots first, then by how many songs they have (ticking one never makes the list jump).
   const top = [...topAll].sort((a, b) => Number(shotsOf(b.id).length > 0) - Number(shotsOf(a.id).length > 0)
     || (pv?.counts[b.id] ?? 0) - (pv?.counts[a.id] ?? 0) || a.name.localeCompare(b.name));
+  // Shown at first: the event types in use, the ones with shots, and the six with the most songs. The rest wait behind a button.
+  const shortList = new Set<string>([
+    ...top.filter(e => used(e.id) || shotsOf(e.id).length > 0).map(e => e.id),
+    ...top.filter(e => !shotsOf(e.id).length && (pv?.counts[e.id] ?? 0) > 0).slice(0, 6).map(e => e.id),
+  ]);
+  /** A folder shows the client 40 songs at most: 40 here means "40 or more". */
+  const many = (n: number | undefined) => (n === undefined ? "" : n >= 40 ? "40+" : String(n));
   const otherTags = tags.filter(t => t.video || !t.event || !cat.events.some(e => e.id === t.event));
   const nameOf = (list: MusicTag[], tid?: string) => (tid ? list.find(x => x.id === tid)?.name ?? tid.replace(/_/g, " ") : "");
   const tagText = (t: PartTag) => [nameOf(cat.events, t.event), nameOf(cat.videos, t.video)].filter(Boolean).join(" · ");
@@ -413,7 +421,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           : <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] disabled:opacity-50">Turn off</button>}
       </div>
       {sel.clientNote && <p className="rounded-2xl bg-white/10 px-3 py-2.5 text-[13px] leading-5"><span className="font-bold">Client&apos;s own note:</span> {sel.clientNote}</p>}
-      <p className="text-[12.5px] leading-[18px] text-[#C9C3D9]">{saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved — check the internet and change something again." : "Saved as you go. The client's link shows your changes at once."}</p>
+      <p className="min-h-[36px] text-[12.5px] leading-[18px] text-[#C9C3D9]">{saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved — check the internet and change something again." : "Saved as you go. The client's link shows your changes at once."}</p>
     </aside>
   );
 
@@ -462,7 +470,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                   on ? "bg-[#EEE8FD] border-[#7D5CEF] text-[#5B3FD0]" : "bg-white border-[#E6E2EE] text-[#4A4658] hover:bg-[#F5F3FA]")}>
                 <span className={cn("w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center flex-shrink-0", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3 h-3" strokeWidth={4} /></span>
                 <span className="min-w-0 flex-1">{SOURCE_NAME[s]}</span>
-                {pv && <span className="text-[12.5px] font-semibold opacity-75 tabular-nums">{pv.sources.counts[s] ?? 0}</span>}
+                {pv && <span className="text-[12.5px] font-semibold opacity-75 tabular-nums">{many(pv.sources.counts[s] ?? 0)}</span>}
               </button>
             );
           })}
@@ -478,6 +486,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
             <span className="text-[13px] font-bold text-[#5B3FD0] flex-shrink-0">{foldersOpen ? "Done" : "Change"}</span>
           </button>
           <div className={cn("flex-col gap-0.5", foldersOpen ? "flex" : "hidden lg:flex")}>
+          {otherTags.length > 0 && <p className="text-[12px] font-semibold text-[#6B6680] pb-1">From the video&apos;s name · tap × to take it off</p>}
           {otherTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pb-1.5">
               {otherTags.map(t => (
@@ -486,7 +495,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {top.filter(e => allEvents || !e.more || used(e.id) || (pv?.counts[e.id] ?? 0) > 0).map(e => {
+          {top.filter(e => allEvents || shortList.has(e.id)).map(e => {
             const on = used(e.id), open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
               <div key={e.id} className="flex flex-col">
@@ -496,7 +505,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                   </button>
                   <button type="button" onClick={() => setOpenEv(open ? "" : e.id)} aria-expanded={open} className={cn("flex-1 min-w-0 flex items-center gap-2 min-h-[44px] pr-3 text-left text-[14px]", on ? "font-extrabold" : "font-semibold")}>
                     <span className="flex-1 min-w-0">{e.name}{on && <span className="ml-1.5 text-[12px] font-semibold opacity-80 whitespace-nowrap">{onShots.length ? plural(onShots.length, "shot") : "all"}</span>}</span>
-                    <span className="text-[13px] font-semibold tabular-nums">{cnt ?? ""}</span>
+                    <span className="text-[13px] font-semibold tabular-nums">{many(cnt)}</span>
                     <ChevronRight className={cn("w-4 h-4 transition-transform duration-200", open && "rotate-90")} />
                   </button>
                 </div>
@@ -519,7 +528,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                                 className={cn("flex items-center gap-2.5 min-h-[40px] px-2 rounded-[10px] text-left text-[13.5px] transition-colors", t ? "bg-[#F5F3FA] font-bold text-[#17151F]" : cn("font-medium hover:bg-[#F5F3FA]", k ? "text-[#17151F]" : "text-[#6B6680]"))}>
                                 <span className={cn("w-[18px] h-[18px] rounded-md border-[1.5px] flex items-center justify-center flex-shrink-0", t ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3 h-3" strokeWidth={3.5} /></span>
                                 <span className="flex-1 min-w-0">{s.name}</span>
-                                <span className="text-[12px] text-[#6B6680] tabular-nums">{k ?? ""}</span>
+                                <span className="text-[12px] text-[#6B6680] tabular-nums">{many(k)}</span>
                               </button>
                             );
                           })}
@@ -531,8 +540,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
               </div>
             );
           })}
-          {!allEvents && top.some(e => e.more && !used(e.id) && !(pv?.counts[e.id] ?? 0)) && (
-            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show every event type</button>
+          {!allEvents && top.some(e => !shortList.has(e.id)) && (
+            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show every event type ({top.filter(e => !shortList.has(e.id)).length} more)</button>
           )}
           </div>
         </div>
@@ -582,9 +591,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
               })}
             </ul>
           )}
-          {pv && hand.length + folderSongs.length > shown && (
-            <button type="button" onClick={() => setShown(n => n + 24)} className="h-11 rounded-full bg-[#F5F3FA] text-[#5B3FD0] text-[13.5px] font-bold hover:bg-[#EEE8FD] active:scale-[.99] transition">Show more songs ({hand.length + folderSongs.length - shown} left)</button>
-          )}
+          {pv && hand.length + folderSongs.length > shown && <LoadMore key={`${part.key}-${shown}`} onMore={() => setShown(n => n + 24)} />}
         </div>
       </div>
     </section>

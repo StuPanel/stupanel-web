@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Lock, LockOpen, Minus, Pause, Play, Plus, Send, Trash2, TriangleAlert, X,
 } from "lucide-react";
@@ -42,6 +43,7 @@ const sameTag = (a: PartTag, b: PartTag) => (a.event ?? "") === (b.event ?? "") 
 const previewKey = (p: Part | undefined) => (p ? JSON.stringify([p.key, p.label, p.tags ?? null, p.src ?? null, p.scope ?? null, p.event ?? null, p.video ?? null]) : "");
 
 export function SelectionWorkspace({ id }: { id: string }) {
+  const router = useRouter();
   const [state, setState] = useState<"loading" | "missing" | "off" | "ready">("loading");
   const [sel, setSel] = useState<MusicSelection | null>(null);
   const [parts, setParts] = useState<Part[]>([]);
@@ -273,6 +275,15 @@ export function SelectionWorkspace({ id }: { id: string }) {
     notify(status === "open" ? "Opened — the client can change the songs" : status === "submitted" ? "Locked" : "Music selection turned off");
     if (v.status === "off") { setSel(null); setState("off"); } else setSel(v);
   }
+  /** A client-only selection can be deleted (a program's is turned off instead). */
+  async function removeSelection() {
+    if (!(await askConfirm({ title: "Delete this music selection?", message: "The client won't see it any more and its link stops working. This can't be undone here.", confirmLabel: "Delete", danger: true }))) return;
+    setBusy("delete");
+    const r = await apiFetch(`${API}/music/client/${id}`, { method: "DELETE" }).catch(() => null);
+    setBusy("");
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't delete — try again", { error: true }); return; }
+    notify("Deleted"); router.push("/music-selection");
+  }
   async function seeAsClient() {
     let url = link?.url;
     if (!url) {
@@ -397,7 +408,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><LockOpen className="w-3.5 h-3.5" />Open again</button>
           : <button type="button" onClick={() => setStatus("submitted")} disabled={!!busy || !sel.counts.total} title={sel.counts.total ? "Stop changes and keep these songs" : "You can lock once the client has chosen a song"} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><Lock className="w-3.5 h-3.5" />Lock</button>}
         <button type="button" onClick={copyList} disabled={!sel.counts.total} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><ClipboardCopy className="w-3.5 h-3.5" />Copy song list</button>
-        <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] disabled:opacity-50">Turn off</button>
+        {clientOnly
+          ? <button type="button" onClick={removeSelection} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] inline-flex items-center gap-1.5 disabled:opacity-50"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+          : <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] disabled:opacity-50">Turn off</button>}
       </div>
       {sel.clientNote && <p className="rounded-2xl bg-white/10 px-3 py-2.5 text-[13px] leading-5"><span className="font-bold">Client&apos;s own note:</span> {sel.clientNote}</p>}
       <p className="text-[12.5px] leading-[18px] text-[#C9C3D9]">{saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved — check the internet and change something again." : "Saved as you go. The client's link shows your changes at once."}</p>

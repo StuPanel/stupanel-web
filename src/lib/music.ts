@@ -70,6 +70,8 @@ export const shotBlocks = (cat: TagCatalog): [string, string][] => (cat.groups?.
   : [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]]);
 /** A shot's block; one the page does not know is listed with the rituals. */
 export const blockOf = (blocks: [string, string][], t: MusicTag) => (t.group && blocks.some(b => b[0] === t.group) ? t.group : "rituals");
+/** The heading an event type sits under in a picker: a wedding's events, other events, and last the ones not usual in the studio's country. */
+export const eventHead = (t: MusicTag | undefined) => (!t?.section ? "" : t.more ? "More events" : t.section === "wedding" ? "Wedding" : "Other events");
 /** The song has this tag, or an older tag that counts for it. */
 export const hasEvent = (events: string[], t: MusicTag | undefined) => !!t && (events.includes(t.id) || (t.takes ?? []).some(x => events.includes(x)));
 /** The same short name the server makes for a day ("Gaye Holud" → "gaye-holud"), used in a part's key. */

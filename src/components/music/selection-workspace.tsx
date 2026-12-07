@@ -20,7 +20,7 @@ import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
-import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
+import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, eventHead, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
 
 type Source = "mine" | "picks" | "community" | "clients";
 const SOURCE_NAME: Record<Source, string> = { mine: "My songs", picks: "StuPanel picks", community: "Popular in studios", clients: "From my clients" };
@@ -493,7 +493,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
             </div>
           )}
           {top.filter(e => allEvents || shortList.has(e.id)).map((e, i, list) => {
-            const on = used(e.id), head = e.section && e.section !== list[i - 1]?.section ? (e.section === "wedding" ? "Wedding" : "Other events") : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
+            const on = used(e.id), head = eventHead(e) !== eventHead(list[i - 1]) ? eventHead(e) : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
               <div key={e.id} className="flex flex-col">
                 {head && <p className={cn("px-1 pb-1 text-[12px] font-bold text-[#6B6680]", i > 0 ? "pt-3" : "pt-1")}>{head}</p>}

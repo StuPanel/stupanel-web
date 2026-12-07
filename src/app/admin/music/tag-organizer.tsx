@@ -62,7 +62,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
         : <button type="button" disabled={busy} onClick={() => void takeOut(kind, t)} aria-label={`Take ${t.name} out`} title="Take out of the list" className={cn(iconBtn, "text-slate-400 hover:bg-rose-600 hover:text-white")}><X className="w-4 h-4" /></button>}
     </>
   );
-  const songs = (kind: OrgKind, id: string) => { const n = counts[kind]?.[id] ?? 0; return <span className={cn("text-xs tabular-nums flex-shrink-0 w-[70px] text-right", n ? "text-slate-300" : "text-slate-500")}>{plural(n, "song")}</span>; };
+  const songs = (kind: OrgKind, id: string) => { const n = counts[kind]?.[id] ?? 0; return <span className={cn("text-xs tabular-nums flex-shrink-0 sm:w-[70px] text-right", n ? "text-slate-300" : "text-slate-500 hidden sm:inline")}>{plural(n, "song")}</span>; };
 
   const flat = (kind: OrgKind, title: string, list: OrgTag[]) => {
     const rows = list.filter(t => (showOut || !t.hidden) && hit(t));
@@ -127,7 +127,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
               <div className={cn("pl-2 pr-2 min-h-[48px] flex items-center gap-2 border-t border-slate-700/50", isOpen && "bg-slate-700/30")}>
                 <button type="button" aria-expanded={isOpen} onClick={() => toggle(e.id)} className="flex-1 min-w-0 min-h-[48px] flex items-center gap-2 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
                   <ChevronRight className={cn("w-4 h-4 text-slate-400 flex-shrink-0 transition-transform duration-200", isOpen && "rotate-90")} aria-hidden />
-                  <span className={cn("text-sm font-bold truncate", e.hidden ? "text-slate-500 line-through" : "text-white")}>{e.name}</span>
+                  <span className={cn("text-sm font-bold min-w-0 break-words", e.hidden ? "text-slate-500 line-through" : "text-white")}>{e.name}</span>
                   <span className="text-xs text-slate-400 flex-shrink-0">{shots.length ? plural(liveShots, "shot") : "no shots"}</span>
                   {e.countries.length > 0 && e.countries.length <= 4 && <span className="hidden sm:inline text-xs text-emerald-300 flex-shrink-0">{e.countries.join(" ")}</span>}
                 </button>
@@ -135,7 +135,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
                 {actions("event", e, e.hidden)}
               </div>
               {isOpen && (
-                <div className="pl-8 pr-2 pb-3 bg-slate-900/40 border-t border-slate-700/40">
+                <div className="pl-4 sm:pl-8 pr-2 pb-3 bg-slate-900/40 border-t border-slate-700/40">
                   {e.hidden && <p className="pt-3 text-xs text-amber-200">This event type is taken out, so studios see none of its shots. Put it back to use them.</p>}
                   {blocks.map(b => {
                     const list = shots.filter(s => blockOf(s) === b.id && (showOut || !s.hidden) && (hit(s) || hit(e)));
@@ -146,7 +146,7 @@ export function TagOrganizer({ tags, counts, busy, onHide, onEdit, onAdd, onAddS
                         <ul>
                           {list.map(s => (
                             <li key={s.id} className="min-h-[40px] pl-2 flex items-center gap-2 rounded-lg hover:bg-slate-800/70">
-                              <span className={cn("flex-1 min-w-0 text-sm truncate", s.hidden ? "text-slate-500 line-through" : "text-slate-100")}>{s.name}{s.added && <span className="ml-2 text-xs text-indigo-300 no-underline">added</span>}</span>
+                              <span className={cn("flex-1 min-w-0 text-sm py-1.5 break-words", s.hidden ? "text-slate-500 line-through" : "text-slate-100")}>{s.name}{s.added && <span className="ml-2 text-xs text-indigo-300 no-underline">added</span>}</span>
                               {songs("event", s.id)}
                               {actions("event", s, s.hidden)}
                             </li>

@@ -10,6 +10,7 @@ import { SignedInDevices, StudioSessions } from "@/components/account/signed-in-
 import { SignInSecurity } from "@/components/account/sign-in-security";
 import { OwnershipPanel } from "@/components/account/ownership-panel";
 import { SupportAccessSetting } from "@/components/support-visit";
+import { DriveStorage } from "./drive-storage";
 
 // ─── Security ─────────────────────────────────────────────────────────────────
 const SESSION = [
@@ -65,6 +66,8 @@ export function IntegrationsPane() {
   const [accounts, setAccounts] = useState<Acc[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The account whose storage is being looked at (Manage storage). */
+  const [manage, setManage] = useState<Acc | null>(null);
 
   async function load() {
     try { const r = await apiFetch(`${API}/google-drive/accounts`); if (r.ok) setAccounts(await r.json()); }
@@ -124,7 +127,7 @@ export function IntegrationsPane() {
                     <div className={cn("h-full rounded-full", a.usedPercent > 85 ? "bg-[#C2304F]" : a.usedPercent > 65 ? "bg-[#9E3A8C]" : "bg-[#7D5CEF]")}
                       style={{ width: `${Math.min(a.usedPercent, 100)}%` }} />
                   </div>
-                  {a.usedPercent > 85 && <p className="text-xs text-[#C2304F] mt-1.5 flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Almost full — add another account</p>}
+                  {a.usedPercent > 85 && <p className="text-xs text-[#C2304F] mt-1.5 flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Almost full. Open Manage storage to free space, or add another account.</p>}
                   {a.shared && <p className="text-xs text-[#6B6680] mt-1.5">Also connected to another studio. Both use the same space in this Drive; each has its own folder.</p>}
                   {a.needsReconnect && (
                     <div className="mt-2.5 rounded-[14px] bg-[#FDECEF] px-3 py-2.5 flex flex-wrap items-center gap-2">
@@ -139,6 +142,12 @@ export function IntegrationsPane() {
                   <button onClick={() => setPrimary(a.id)} disabled={busy === a.id}
                     className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#E2D9FC]">
                     {busy === a.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Star className="w-3.5 h-3.5" />}Make main
+                  </button>
+                )}
+                {!a.needsReconnect && (
+                  <button type="button" onClick={() => setManage(a)}
+                    className="h-9 px-3.5 rounded-full bg-[#F5F3FA] text-[#17151F] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#EEEBF4]">
+                    <HardDrive className="w-3.5 h-3.5" />Manage storage
                   </button>
                 )}
                 {a.rootFolderUrl && (
@@ -161,6 +170,7 @@ export function IntegrationsPane() {
         </div>
       </Group>
       {accounts.length > 0 && <RawAccountGroup accounts={accounts} />}
+      {manage && <DriveStorage accountId={manage.id} email={manage.googleEmail} onClose={() => setManage(null)} onChanged={load} />}
     </>
   );
 }

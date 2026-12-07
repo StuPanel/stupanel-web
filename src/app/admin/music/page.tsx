@@ -25,7 +25,7 @@ type Tag = { id: string; name: string };
 type Row = {
   youtubeId: string; title: string; channel?: string | null; thumb: string; url: string;
   events: string[]; videos: string[]; moods: string[]; language: string | null; altNames?: string | null;
-  tempo?: string | null; vocals?: string | null; year?: number | null;
+  tempo?: string | null; vocals?: string | null; year?: number | null; trendingAt?: string | null;
   isPick: boolean; blocked: boolean; mergeInto?: string | null; countries?: string[];
   studios?: number; chosen?: number; shown?: boolean;
 };
@@ -301,6 +301,9 @@ export default function AdminMusicPage() {
                   {tab === "community" && !r.isPick && <button type="button" onClick={() => setForm({ ...r, url: r.url, isPick: true, countries: [] })} className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" />Make a pick</button>}
                   {tab === "community" && <button type="button" title="This is another upload of a song that is already in the list" onClick={() => setForm({ ...r, url: r.url, isPick: false, mergeInto: "" })} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"><GitMerge className="w-3.5 h-3.5" />Same as…</button>}
                   {tab === "community" && <button type="button" onClick={async () => { if (await askConfirm({ title: "Take this song out of the community list?", message: `${r.title}\nNo studio will see it under "Popular in studios". Studios that added it keep it in their own library.`, confirmLabel: "Take out", danger: true })) save({ url: r.url, blocked: true, isPick: false }, "Taken out of the community list"); }} className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-rose-600 text-slate-200 inline-flex items-center justify-center" aria-label="Take out of the community list" title="Take out of the community list"><Ban className="w-3.5 h-3.5" /></button>}
+                  {tab === "picks" && <button type="button" aria-pressed={!!r.trendingAt} title={r.trendingAt ? "Pinned as trending: shown first under New & Trending. Click to take the pin off." : "Pin as trending: shows this song first under New & Trending in every studio"}
+                    onClick={() => void save({ url: r.url, trending: !r.trendingAt }, r.trendingAt ? "Trending pin taken off" : "Pinned as trending")}
+                    className={cn("h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1", r.trendingAt ? "bg-pink-500/25 text-pink-200 hover:bg-pink-500/35" : "bg-slate-700 hover:bg-slate-600 text-slate-200")}><Flame className="w-3.5 h-3.5" />{r.trendingAt ? "Trending" : "Pin"}</button>}
                   {tab === "picks" && <button type="button" onClick={() => setForm({ ...r, url: r.url })} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"><Pencil className="w-3.5 h-3.5" />Edit</button>}
                   {tab !== "community" && <button type="button" onClick={() => remove(r)} className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-rose-600 text-slate-200 inline-flex items-center justify-center" aria-label="Remove" title={tab === "removed" ? "Put it back" : "Remove"}><Trash2 className="w-3.5 h-3.5" /></button>}
                   <a href={r.url} target="_blank" rel="noreferrer" className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 inline-flex items-center justify-center" aria-label="Open on YouTube"><ExternalLink className="w-3.5 h-3.5" /></a>

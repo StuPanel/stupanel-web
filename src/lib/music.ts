@@ -49,6 +49,8 @@ export type OutsideSong = MusicSong & {
   events: string[]; videos: string[]; moods: string[]; language: string | null; altNames?: string | null;
   /** StuPanel picks: what the song is like — how fast, who sings, the year and its era ("2010s", "classic") */
   tempo?: string | null; vocals?: string | null; year?: number | null; era?: string | null;
+  /** In "New & Trending": why the song is there */
+  why?: "pinned" | "studios" | "added" | "year";
   studios?: number; chosen?: number; times?: number;
   /** already in the studio's own library */
   mine: boolean;
@@ -58,6 +60,8 @@ export type MusicSettings = { picks: MusicSourceMode; community: MusicSourceMode
 export type OutsideMusic = {
   settings: MusicSettings; country: string;
   picks: OutsideSong[]; community: { country: OutsideSong[]; world: OutsideSong[] }; fromClients: OutsideSong[];
+  /** "New & Trending": what StuPanel pinned or studios used lately, and what was just added or came out lately */
+  fresh?: { trending: OutsideSong[]; new: OutsideSong[] };
   /** Songs the studio hid, newest first (anyone who can hide one can bring it back). */
   hiddenSongs?: OutsideSong[];
 };

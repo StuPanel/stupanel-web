@@ -54,6 +54,7 @@ function Frame({ g, s, screen, before, scale }: { g: FaceDetail; s: FaceSettings
       follow: (s.followWhen ?? "downloaded") === "off" ? [] : [s.followInstagram ? { site: "instagram", url: s.followInstagram } : null, s.followFacebook ? { site: "facebook", url: s.followFacebook } : null].filter(Boolean),
       followWhen: s.followWhen ?? "downloaded", followSkip: s.followSkip !== false, followAgain: s.followAgain !== false, followTitle: s.followTitle ?? "", followText: s.followText ?? "",
       shareButton: s.shareButton !== false, shareCaption: s.shareCaption ?? "",
+      topButton: s.topLink ? { url: s.topLink, label: s.topLabel ?? "" } : null,
       bookButton: s.bookButton !== false && !!s.bookWhatsApp, bookWhatsApp: s.bookButton !== false ? s.bookWhatsApp ?? "" : "", bookText: s.bookText ?? "", reviewUrl: s.reviewUrl ?? "",
     };
     const sample = photos.map(p => ({ ...p, wm: undefined }));

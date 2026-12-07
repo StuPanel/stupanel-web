@@ -43,6 +43,8 @@ export type FaceSettings = {
   followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string;
   /** "Book us" card after the photos (WhatsApp with a ready message) and a review link */
   bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string;
+  /** A button beside the studio's name over the guest's photos: its link ('' = no button) and words ('' = the usual ones) */
+  topLink?: string; topLabel?: string;
   /** When the Book us card shows (end of the photos, or slides up), ask again after Not now, keep it at the end too */
   bookWhen?: "end" | "results" | "downloaded" | "afterFollow"; bookAgain?: boolean; bookKeepCard?: boolean;
   /** Share button in the opened photo, and the caption copied with it ("" = Photo by @handle) */
@@ -114,6 +116,13 @@ export const FACE_STATUS: Record<FaceStatus, { label: string; badge: string; dot
 };
 
 export const num = (n: number) => n.toLocaleString("en");
+/** The words on the studio's own button when none are written: "Follow now" for a Facebook or Instagram page, else "Visit now". */
+export function topButtonLabel(url: string, label?: string | null) {
+  if (label?.trim()) return label.trim();
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch { /* not a link */ }
+  return /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/.test(host) ? "Follow now" : "Visit now";
+}
 export const facePhotoUrl = (p: { driveFileId: string; wm?: string; url?: string; sm?: string }, width = 480) =>
   p.url ? (width <= 900 && p.sm ? p.sm : p.url) : p.wm ? p.wm.replace("{size}", String(width <= 480 ? 480 : width <= 1600 ? 1600 : 2560)) : drivePhoto(p.driveFileId, width);
 /** The file a guest saves: the original from Drive, or the watermarked copy when the gallery has a watermark. */

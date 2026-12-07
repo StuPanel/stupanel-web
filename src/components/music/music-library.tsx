@@ -21,7 +21,7 @@ import { Bars, clock, usePlayer, type PlayerApi } from "@/components/music/song-
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, markMatch, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, blockOf, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -96,7 +96,6 @@ const DEFAULT_COLS = 5;
 const XXL = "(min-width: 1536px)";
 const subscribeXxl = (cb: () => void) => { const m = window.matchMedia(XXL); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
 /** The blocks a shot list is shown in, in this order (the server says which block a shot is in). */
-const SHOT_BLOCKS: [string, string][] = [["setting", "Setting"], ["portraits", "Portraits"], ["entries", "Entries"], ["rituals", "Rituals"], ["moments", "Moments"]];
 /** Songs shown at first, and added by each "Show more". */
 const PAGE = 30;
 /** A computer-wide screen (1280 px and up), where the usual is five; a small laptop shows three. */
@@ -193,12 +192,14 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** What the Event and Video rows leave, before the Sound row: its chips count from this. */
   const kids = useCallback((id: string) => cat.events.filter(c => c.parent === id), [cat.events]);
   /** A song is in an event type's folder when it has the event's tag or one of its shots. */
-  const inEvent = useCallback((s: { events: string[] }, id: string) => s.events.includes(id) || kids(id).some(c => s.events.includes(c.id)), [kids]);
-  const inFolder = useCallback((s: { events: string[] }) => (!event || inEvent(s, event)) && (!shots.length || shots.some(x => s.events.includes(x))), [event, shots, inEvent]);
+  const tagOf = useCallback((id: string) => cat.events.find(t => t.id === id), [cat.events]);
+  const inEvent = useCallback((s: { events: string[] }, id: string) => hasEvent(s.events, tagOf(id)) || kids(id).some(c => hasEvent(s.events, c)), [kids, tagOf]);
+  const inFolder = useCallback((s: { events: string[] }) => (!event || inEvent(s, event)) && (!shots.length || shots.some(x => hasEvent(s.events, tagOf(x)))), [event, shots, inEvent, tagOf]);
+  const blocks = useMemo(() => shotBlocks(cat), [cat]);
   const beforeSound = useMemo(() => found.filter(s => inFolder(s) && (!video || s.videos.includes(video)) && (!mood || s.moods.includes(mood))), [found, inFolder, video, mood]);
   const shown = useMemo(() => beforeSound.filter(s => !sound || (sound === "instrumental") === isInst(s)), [beforeSound, sound]);
   // Events on the top row: the ones that stand on their own and have songs. An event with rituals under it is always there.
-  const usedEvents = cat.events.filter(t => !t.parent && (source.some(s => s.events.includes(t.id)) || cat.events.some(c => c.parent === t.id)));
+  const usedEvents = cat.events.filter(t => !t.parent && (source.some(s => hasEvent(s.events, t)) || cat.events.some(c => c.parent === t.id)));
   // The events usual in the studio's country come first; the rest wait behind "More events" (the chosen one always shows).
   /** StuPanel can switch instrumental music off for everyone (admin → Music → Tags): then nothing here asks about it. */
   const hasInst = cat.languages.some(l => l.id === "instrumental");
@@ -242,7 +243,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const usedVideos = cat.videos.filter(t => source.some(s => s.videos.includes(t.id)));
   /** Songs (after the search) that fit an event: its own tag or one of its rituals. A chip with none is not shown (the chosen one always is). */
   const evCount = (id: string) => found.filter(s => inEvent(s, id)).length;
-  const shotCount = (id: string) => found.filter(s => s.events.includes(id)).length;
+  const shotCount = (id: string) => found.filter(s => hasEvent(s.events, tagOf(id))).length;
   const pasted = youtubeIdOf(q);
   const tabs = [
     { id: "picks" as const, label: "StuPanel picks", icon: Sparkles, on: (loading && !out) || (!!out && out.settings.picks !== "off") },
@@ -297,7 +298,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   }
 
   /** Event types in the list: the ones with shots first (Holud, the weddings), then the rest, fullest first. */
-  const folderEvents = usedEvents.map((t, i) => ({ t, i, n: evCount(t.id), ch: kids(t.id) })).sort((a, b) => Number(b.ch.length > 0) - Number(a.ch.length > 0) || (a.ch.length ? a.i - b.i : b.n - a.n || a.i - b.i));
+  // In the server's order: a wedding's events as they happen, then the other events A to Z. An event with no songs and no shots is left out.
+  const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id) })).filter(x => x.n || x.ch.length || event === x.t.id);
   const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
   const row = (on: boolean, dim: boolean) => cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
@@ -308,12 +310,13 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         className={cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] font-bold inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", !event ? "bg-[#7D5CEF] text-white" : "text-[#17151F] hover:bg-[#F5F3FA]")}>
         <span className="flex-1">All songs</span><span className="text-[13px] tabular-nums">{found.length}</span>
       </button>
-      <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">Event type</p>
-      {folderEvents.map(({ t, n, ch }) => {
+      {!folderEvents.some(x => x.t.section) && <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">Event type</p>}
+      {folderEvents.map(({ t, n, ch }, i) => {
         const on = event === t.id;
-        if (!n && !on && !ch.length) return null;
+        const head = t.section && t.section !== folderEvents[i - 1]?.t.section ? (t.section === "wedding" ? "Wedding" : "Other events") : "";
         return (
           <div key={t.id}>
+            {head && <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">{head}</p>}
             <button type="button" aria-expanded={on} onClick={() => { setEvent(on ? "" : t.id); setShots([]); }} className={row(on, !n)}>
               <span className="flex-1 min-w-0 truncate">{t.name}</span>
               <span className="text-[13px] font-semibold tabular-nums">{n}</span>
@@ -322,8 +325,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             {on && (
               <div className="sp-reveal ml-3 pl-2 mt-0.5 mb-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5" role="group" aria-label={`Shots of ${t.name}`}>
                 {ch.length === 0 && <p className="px-2 py-2 text-[13px] leading-snug text-[#6B6680]">No shots yet. Songs here are kept under the event type only.</p>}
-                {SHOT_BLOCKS.map(([g, label]) => {
-                  const list = ch.filter(c => (c.group ?? "rituals") === g);
+                {blocks.map(([g, label]) => {
+                  const list = ch.filter(c => blockOf(blocks, c) === g);
                   if (!list.length) return null;
                   return (
                     <Fragment key={g}>

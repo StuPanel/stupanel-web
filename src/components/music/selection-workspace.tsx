@@ -66,6 +66,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const [portal, setPortal] = useState(false);
   const [busy, setBusy] = useState("");
   const [shown, setShown] = useState(12);
+  /** On a phone the long folder list stays closed until asked for. */
+  const [foldersOpen, setFoldersOpen] = useState(false);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/music/booking/${id}`).catch(() => null);
@@ -160,11 +162,14 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const need = part ? limitOf(part, perPart) : 0;
   const tags = useMemo(() => part?.tags ?? [], [part]);
   const sources = pv?.sources.on ?? part?.src ?? [];
-  const top = useMemo(() => cat.events.filter(e => !e.parent), [cat.events]);
+  const topAll = useMemo(() => cat.events.filter(e => !e.parent), [cat.events]);
   const shotsOf = useCallback((ev: string) => cat.events.filter(e => e.parent === ev), [cat.events]);
   const isWhole = (ev: string) => tags.some(t => t.event === ev && !t.video);
   const shotsOn = (ev: string) => shotsOf(ev).filter(s => tags.some(t => t.event === s.id && !t.video));
   const used = (ev: string) => isWhole(ev) || shotsOn(ev).length > 0;
+  // Event types with shots first, then by how many songs they have (ticking one never makes the list jump).
+  const top = [...topAll].sort((a, b) => Number(shotsOf(b.id).length > 0) - Number(shotsOf(a.id).length > 0)
+    || (pv?.counts[b.id] ?? 0) - (pv?.counts[a.id] ?? 0) || a.name.localeCompare(b.name));
   const otherTags = tags.filter(t => t.video || !t.event || !cat.events.some(e => e.id === t.event));
   const nameOf = (list: MusicTag[], tid?: string) => (tid ? list.find(x => x.id === tid)?.name ?? tid.replace(/_/g, " ") : "");
   const tagText = (t: PartTag) => [nameOf(cat.events, t.event), nameOf(cat.videos, t.video)].filter(Boolean).join(" · ");
@@ -323,7 +328,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
 
   const videoList = (
     <nav aria-label="Videos" className={cn("bg-white rounded-[22px] p-2.5 flex flex-col gap-1", CARD_SHADOW)}>
-      <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-bold text-[#6B6680]">Videos for this client</p>
+      <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-bold text-[#6B6680]">Videos for this client <span className="sm:hidden font-semibold">· {sent ? `client sent ${plural(sel.counts.total, "song")}` : `${ready} of ${live.length} ready`}</span></p>
       {live.map(p => {
         const n = totalOf(p), cap = limitOf(p, perPart), ok = (n ?? 0) >= Math.max(1, cap), on = p.key === part?.key, picked = sel.picks[p.key]?.length ?? 0;
         return (
@@ -454,6 +459,12 @@ export function SelectionWorkspace({ id }: { id: string }) {
       <div className="flex flex-col lg:flex-row gap-4 items-start">
         <div className="w-full lg:w-[252px] flex-shrink-0 flex flex-col gap-0.5">
           <h3 className="pb-1.5 text-[13px] font-bold text-[#4A4658]">2 · Song folders <span className="font-medium text-[#6B6680]">· tick one or more</span></h3>
+          <button type="button" onClick={() => setFoldersOpen(o => !o)} aria-expanded={foldersOpen}
+            className="lg:hidden flex items-center gap-3 min-h-[56px] px-3.5 py-2 mb-1 rounded-2xl bg-[#F5F3FA] text-left active:scale-[.99] transition">
+            <span className="min-w-0 flex-1 text-[14px] font-bold text-[#5B3FD0] leading-5">{folderText(part)}</span>
+            <span className="text-[13px] font-bold text-[#5B3FD0] flex-shrink-0">{foldersOpen ? "Done" : "Change"}</span>
+          </button>
+          <div className={cn("flex-col gap-0.5", foldersOpen ? "flex" : "hidden lg:flex")}>
           {otherTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pb-1.5">
               {otherTags.map(t => (
@@ -510,6 +521,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           {!allEvents && top.some(e => e.more && !used(e.id) && !(pv?.counts[e.id] ?? 0)) && (
             <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show every event type</button>
           )}
+          </div>
         </div>
 
         <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
@@ -571,9 +583,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
     <div>
       <div className="flex flex-wrap items-center gap-3 mb-4">
         {back}{heading}
-        <span className="text-[13px] font-semibold text-[#6B6680]">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <span className="hidden sm:inline text-[13px] font-semibold text-[#6B6680] mr-1">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
         <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
-        <button type="button" onClick={() => setSharing(true)} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+        <button type="button" onClick={() => setSharing(true)} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
+        </div>
       </div>
 
       <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_290px] gap-4 items-start">

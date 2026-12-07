@@ -58,6 +58,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const [cur, setCur] = useState("");
   const [phoneView, setPhoneView] = useState<"list" | "video">("list");
   const [preview, setPreview] = useState<{ key: string; data: Preview } | null>(null);
+  /** The lists a new video suggests songs from: only StuPanel picks, unless the studio switched them off (the server says). */
+  const [firstSrc, setFirstSrc] = useState<Source[]>(["picks"]);
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [openEv, setOpenEv] = useState<string | null>(null);
   const [allEvents, setAllEvents] = useState(false);
@@ -77,6 +79,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
     if (!r || !r.ok) { setState("missing"); return; }
     const d = await r.json();
     setLink(d.link ?? null);
+    if (Array.isArray(d.firstSrc)) setFirstSrc(d.firstSrc);
     setClientOnly(!!d.clientOnly);
     if (d.clientOnly?.title) setTitle(d.clientOnly.title);
     if (!d.selection) { setSel(null); setParts(d.defaultParts ?? []); setState("off"); return; }
@@ -232,7 +235,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
     if (!l) return;
     if (parts.some(p => !p.off && p.label.toLowerCase() === l.toLowerCase())) { notify("That video is already in the list", { error: true }); return; }
     const key = `custom-${Date.now()}`;
-    edit(list => [...list, { key, label: l, kind: "custom" }]);
+    edit(list => [...list, { key, label: l, kind: "custom", src: firstSrc }]);
     setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
   }
   async function removeVideo() {

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, ListMusic, Loader2, Plus, Search, UserRound } from "lucide-react";
+import { CalendarDays, Camera, ChevronRight, Film, ListMusic, Loader2, Plus, Search, UserRound } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -24,11 +24,12 @@ type Program = { id: string; bookingNumber: string; eventName: string | null; ev
 const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-function statusOf(r: Row): { text: string; cls: string } {
-  if (r.status === "submitted" && r.reopenRequestedAt) return { text: "Client wants to change", cls: "bg-[#FDECEF] text-[#8F1F3A]" };
-  if (r.status === "submitted") return { text: "Client sent their songs", cls: "bg-[#7D5CEF] text-white" };
-  if (r.filled) return { text: `Client is choosing · ${r.filled} of ${r.videos}`, cls: "bg-[#EEE8FD] text-[#5B3FD0]" };
-  return { text: r.hasLink ? "Link is on · nothing chosen yet" : "Not sent yet", cls: "bg-[#F5F3FA] text-[#4A4658]" };
+function statusOf(r: Row): { text: string; cls: string; bar: string; fill: string } {
+  if (r.status === "submitted" && r.reopenRequestedAt) return { text: "Client wants to change", cls: "bg-[#FDECEF] text-[#8F1F3A]", bar: "bg-[#E0566F]", fill: "bg-[#E0566F]" };
+  if (r.status === "submitted") return { text: "Client sent their songs", cls: "bg-[#7D5CEF] text-white", bar: "bg-[#7D5CEF]", fill: "bg-[#7D5CEF]" };
+  if (r.filled) return { text: "Client is choosing", cls: "bg-[#EEE8FD] text-[#5B3FD0]", bar: "bg-[#B9A8F5]", fill: "bg-[#7D5CEF]" };
+  return r.hasLink ? { text: "Link is on · waiting for the client", cls: "bg-[#FFF1D6] text-[#8A5A00]", bar: "bg-[#F0B44C]", fill: "bg-[#F0B44C]" }
+    : { text: "Not sent yet", cls: "bg-[#F5F3FA] text-[#4A4658]", bar: "bg-[#DDD8E8]", fill: "bg-[#DDD8E8]" };
 }
 
 export default function MusicSelectionPage() {
@@ -79,24 +80,45 @@ export default function MusicSelectionPage() {
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find by program or client" aria-label="Find a music selection" className={cn(inputCls, "bg-white w-full pl-10")} />
               </div>
             )}
-            <ul className={cn("bg-white rounded-[22px] p-2 flex flex-col gap-0.5", CARD_SHADOW)}>
+            <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {list.map((r, i) => {
                 const st = statusOf(r);
+                const pct = r.videos ? Math.round((r.filled / r.videos) * 100) : 0;
                 return (
-                  <li key={r.key} className="sp-reveal" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
-                    <Link href={`/music-selection/${r.key}`} className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 min-h-[68px] px-3 py-2.5 rounded-2xl hover:bg-[#F5F3FA] active:scale-[.995] transition">
-                      <span className="w-11 h-11 rounded-[14px] bg-[#F5F3FA] text-[#4A4658] flex items-center justify-center text-[15px] font-extrabold flex-shrink-0">{(r.client || r.title || "M").trim().charAt(0).toUpperCase()}</span>
-                      <span className="min-w-0 flex-1 basis-[200px]">
-                        <span className="block text-[15px] font-bold text-[#17151F] truncate">{r.title}</span>
-                        <span className="block text-[13px] text-[#6B6680] truncate">{[r.client, r.clientOnly ? "Client only" : "Program", plural(r.videos, "video"), day(r.eventDate)].filter(Boolean).join(" · ")}</span>
+                  <li key={r.key} className="sp-pop-in min-w-0" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
+                    <Link href={`/music-selection/${r.key}`} className={cn("group relative flex flex-col gap-3 h-full bg-white rounded-[22px] p-4 pl-5 overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-18px_rgba(22,18,40,.35)] active:scale-[.995]", CARD_SHADOW)}>
+                      {/* A coloured edge says where it stands at a glance */}
+                      <span className={cn("absolute left-0 top-0 bottom-0 w-1.5", st.bar)} aria-hidden />
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className={cn("w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0", r.clientOnly ? "bg-[#FBE9F4] text-[#9E3A8C]" : "bg-[#EEE8FD] text-[#5B3FD0]")}>
+                          {r.clientOnly ? <UserRound className="w-[22px] h-[22px]" /> : <Camera className="w-[22px] h-[22px]" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[16px] leading-tight font-extrabold text-[#17151F] truncate">{r.title}</span>
+                          <span className="block text-[13px] text-[#6B6680] truncate">{r.client || "Client"}</span>
+                        </span>
+                        <ChevronRight className="w-[18px] h-[18px] text-[#A29DB3] flex-shrink-0 transition-transform group-hover:translate-x-0.5" />
                       </span>
-                      <span className={cn("h-7 px-3 rounded-full text-[12.5px] font-bold inline-flex items-center", st.cls)}>{st.text}</span>
-                      <ChevronRight className="w-[18px] h-[18px] text-[#A29DB3] flex-shrink-0" />
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className={cn("h-7 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", r.clientOnly ? "bg-[#FBE9F4] text-[#9E3A8C]" : "bg-[#EEE8FD] text-[#5B3FD0]")}>{r.clientOnly ? "Client only" : "Program"}</span>
+                        <span className="h-7 px-2.5 rounded-full bg-[#F5F3FA] text-[#4A4658] text-[12px] font-semibold inline-flex items-center gap-1"><Film className="w-3.5 h-3.5" />{plural(r.videos, "video")}</span>
+                        {r.eventDate && <span className="h-7 px-2.5 rounded-full bg-[#F5F3FA] text-[#4A4658] text-[12px] font-semibold inline-flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" />{day(r.eventDate)}</span>}
+                      </span>
+                      <span className="mt-auto flex flex-col gap-1.5">
+                        <span className="flex items-center justify-between gap-2 text-[12.5px]">
+                          <span className="font-semibold text-[#4A4658]">{r.filled ? `Songs chosen for ${r.filled} of ${plural(r.videos, "video")}` : "No song chosen yet"}</span>
+                          {r.songs > 0 && <span className="text-[#6B6680] tabular-nums">{plural(r.songs, "song")}</span>}
+                        </span>
+                        <span className="h-1.5 rounded-full bg-[#F1EFF6] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={r.videos} aria-valuenow={r.filled} aria-label="Videos with songs">
+                          <span className={cn("block h-full rounded-full transition-[width] duration-500", st.fill)} style={{ width: `${pct}%` }} />
+                        </span>
+                        <span className={cn("mt-1.5 self-start h-7 px-3 rounded-full text-[12.5px] font-bold inline-flex items-center", st.cls)}>{st.text}</span>
+                      </span>
                     </Link>
                   </li>
                 );
               })}
-              {!list.length && <li className="p-6 text-center text-[14px] text-[#6B6680]">Nothing matches “{q.trim()}”.</li>}
+              {!list.length && <li className={cn("sm:col-span-2 2xl:col-span-3 bg-white rounded-[22px] p-6 text-center text-[14px] text-[#6B6680]", CARD_SHADOW)}>Nothing matches “{q.trim()}”.</li>}
             </ul>
           </>
         )}

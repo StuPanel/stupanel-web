@@ -11,7 +11,7 @@ import { ClientWelcome } from "@/components/public/client-welcome";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
-import { faceFileUrl, facePhotoUrl, faceSaveUrl, type Cover, type FacePhoto } from "@/lib/face";
+import { faceFileUrl, facePhotoUrl, faceSaveUrl, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -23,7 +23,7 @@ type Rules = { name: Ask; phone: Ask; email: Ask; oneOf: boolean };
 type DownloadSize = "original" | "medium" | "small";
 type BookWhen = "end" | "results" | "downloaded" | "afterFollow";
 type FollowWhen = "off" | "before" | "results" | "open" | "download" | "downloaded";
-type Open = { /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
+type Open = { /** the studio's own button beside its name */ topButton?: { url: string; label?: string } | null; /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
 type Result = { key: string; registered: boolean; /** This guest is never asked who they are */ noDetails?: boolean; /** false = came by the all-photos link and took no selfie */ selfie?: boolean; /** Set when the gallery has a watermark: its version, part of every photo link */ watermark?: string | null; /** Photos are held back until the guest gives their details */ needsRegister?: boolean; /** The photos are not out yet: the guest is on the list and will be told */ waiting?: boolean; count?: number; photos: FacePhoto[]; /** Near misses: "these might be you too" (the guest says yes) */ maybe?: FacePhoto[]; /** How many photos were looked through */ searched?: number; more: FacePhoto[]; moreKind: "all" | "highlights"; downloads: boolean; /** Many at once: Download all and Choose */ downloadAll?: boolean };
 type List = "mine" | "more" | "maybe";
 /** Near misses the guest said "Yes, it's me" to, on this phone. */
@@ -1288,15 +1288,25 @@ function AddCard({ base, guestKey }: { base: string; guestKey: string }) {
  */
 function StudioBar({ g }: { g: Open }) {
   const page = g.follow?.[0];
-  const href = page ? page.url : g.bookButton && g.bookWhatsApp ? `https://wa.me/${g.bookWhatsApp}` : "";
+  const own = g.topButton?.url ? g.topButton : null;
+  const href = own ? "" : page ? page.url : g.bookButton && g.bookWhatsApp ? `https://wa.me/${g.bookWhatsApp}` : "";
+  const site = own ? (/instagram\.com/i.test(own.url) ? "instagram" : /(facebook\.com|fb\.com|fb\.me)/i.test(own.url) ? "facebook" : null) : null;
   const inside = (
     <>
-      <Avatar g={g} size={30} />
-      <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 800, letterSpacing: "-.01em", color: "var(--tx-17151F, #17151F)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.studio.name}</span>
-      {href && <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{page ? T("Follow") : T("Message")}<Ic size={15} w={2.4} d={<path d="M9 5l7 7-7 7" />} /></span>}
+      <Avatar g={g} size={38} />
+      <span style={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 800, letterSpacing: "-.015em", color: "var(--tx-17151F, #17151F)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.studio.name}</span>
+      {href && <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13.5, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{page ? T("Follow") : T("Message")}<Ic size={15} w={2.4} d={<path d="M9 5l7 7-7 7" />} /></span>}
+      {/* The studio's own button (Grow your studio): its website, or a page to follow */}
+      {own && (
+        <a href={own.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (site) track("follow", site); }}
+          style={{ flex: "none", maxWidth: "46%", height: 40, padding: "0 16px", borderRadius: 14, background: "var(--v)", color: "#fff", fontSize: 14, fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "inset 0 1px 0 rgba(255,255,255,.3), 0 8px 18px -10px rgba(40,28,96,.55)" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{own.label?.trim() ? own.label : T(topButtonLabel(own.url))}</span>
+          <Ic size={15} w={2.4} d={<path d="M7 17 17 7M9 7h8v8" />} />
+        </a>
+      )}
     </>
   );
-  const style: React.CSSProperties = { flex: "none", margin: "14px 14px 0", padding: "7px 12px 7px 7px", borderRadius: 18, display: "flex", alignItems: "center", gap: 10, minHeight: 44, textDecoration: "none" };
+  const style: React.CSSProperties = { flex: "none", margin: "14px 14px 0", padding: "8px 8px 8px 8px", paddingRight: own ? 8 : 14, borderRadius: 20, display: "flex", alignItems: "center", gap: 12, minHeight: 54, textDecoration: "none" };
   return href
     ? <a className="gf-glass gf-drop" style={style} href={href} target="_blank" rel="noopener noreferrer" aria-label={T("{studio}: open their page", { studio: g.studio.name })} onClick={() => (page ? track("follow", page.site) : track("book"))}>{inside}</a>
     : <div className="gf-glass gf-drop" style={style}>{inside}</div>;

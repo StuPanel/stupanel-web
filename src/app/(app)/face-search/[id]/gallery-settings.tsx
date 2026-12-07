@@ -17,7 +17,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { Tile } from "@/components/ui/apple";
 import { PillSelect } from "@/components/ui/pill-select";
 import { Group, PaneHeader, Row, Segmented, SettingsCtx, Switch, TextArea, TextField, type SaveState } from "@/app/(app)/settings/_ui";
-import { DEFAULT_GUEST_MESSAGE, type FaceDetail, type FaceSettings } from "@/lib/face";
+import { DEFAULT_GUEST_MESSAGE, topButtonLabel, type FaceDetail, type FaceSettings } from "@/lib/face";
 import { PhonePreview, type Screen } from "./phone-preview";
 import { WatermarkEditor } from "@/components/watermark-editor";
 import { useAuth } from "@/context/auth-context";
@@ -533,6 +533,8 @@ function GrowNumbers({ id }: { id: string }) {
   );
 }
 
+const TOP_LABELS = ["Visit now", "Follow now", "Book now", "Message us"];
+
 function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; save: Save; onScreen: (x: Screen) => void }) {
   const when: FollowWhen = s.followWhen ?? "downloaded";
   const follow = when !== "off";
@@ -543,6 +545,8 @@ function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; sav
   const [words, setWords] = useState(!!(s.followTitle || s.followText));
   const handle = (() => { try { return s.followInstagram ? new URL(s.followInstagram).pathname.split("/").filter(Boolean)[0] ?? "" : ""; } catch { return ""; } })();
   const again = s.followAgain !== false;
+  /** The button's words: one of the usual ones, or the studio's own */
+  const [ownWords, setOwnWords] = useState(!!s.topLabel && !TOP_LABELS.includes(s.topLabel));
   return (
     <>
       <GrowNumbers id={g.id} />
@@ -609,6 +613,26 @@ function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; sav
             <Row stack label="Caption" hint={<>Leave empty for &quot;📸 Photo by {handle ? `@${handle}` : "your studio name"}&quot;. You can use {"{handle}"}, {"{studio}"} and {"{event}"}.</>}>
               <TextField label="Share caption" value={s.shareCaption ?? ""} maxLength={200} placeholder={`📸 Photo by ${handle ? `@${handle}` : "{studio}"}`} onCommit={v => save({ shareCaption: v })} />
             </Row>
+          </Sub>
+        )}
+      </Group>
+
+      {/* The studio's own button beside its name, over the guest's photos */}
+      <Group title="Button beside your studio name">
+        <Row stack label="Where it goes" hint={s.topLink ? "Shown at the top of the guest's photos, beside your logo and name." : "Paste your website, Facebook or Instagram link to show a button beside your name."}>
+          <TextField label="Button link" value={s.topLink ?? ""} maxLength={300} placeholder="yourstudio.com or facebook.com/yourstudio" onCommit={v => { void save({ topLink: v }); onScreen("results"); }} />
+        </Row>
+        {s.topLink && (
+          <Sub>
+            <Row label="Button text" hint={ownWords ? undefined : `Guests see "${topButtonLabel(s.topLink, s.topLabel)}".`}>
+              <PillSelect label="Button text" value={ownWords ? "own" : s.topLabel ?? ""} onChange={v => { if (v === "own") setOwnWords(true); else { setOwnWords(false); void save({ topLabel: v }); } onScreen("results"); }}
+                options={[{ value: "", label: `Usual (${topButtonLabel(s.topLink)})` }, ...TOP_LABELS.map(l => ({ value: l, label: l })), { value: "own", label: "Your own words" }]} />
+            </Row>
+            {ownWords && (
+              <Row stack label="Your own words" hint="Up to 24 letters. Short works best: two or three words.">
+                <TextField label="Button text" value={s.topLabel ?? ""} maxLength={24} placeholder="See our work" onCommit={v => { void save({ topLabel: v }); onScreen("results"); }} />
+              </Row>
+            )}
           </Sub>
         )}
       </Group>

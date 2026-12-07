@@ -503,7 +503,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
             const on = used(e.id), head = eventHead(e) !== eventHead(list[i - 1]) ? eventHead(e) : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
               <div key={e.id} className="flex flex-col">
-                {head && <p className={cn("px-1 pb-1 text-[12px] font-bold text-[#6B6680]", i > 0 ? "pt-3" : "pt-1")}>{head}</p>}
+                {head && <p className={cn("flex items-center gap-2.5 px-1 pb-1.5 text-[11.5px] font-semibold text-[#6B6680] select-none cursor-default", i > 0 ? "pt-4" : "pt-1")}><span>{head}</span><span className="h-px flex-1 bg-[#E6E1F0]" aria-hidden /></p>}
                 <div className={cn("flex items-center rounded-[14px] transition-colors", on ? "bg-[#EEE8FD] text-[#5B3FD0]" : cnt ? "text-[#17151F]" : "text-[#6B6680]")}>
                   <button type="button" onClick={() => tickEvent(e.id)} aria-pressed={on} aria-label={`${on ? "Stop using" : "Use"} ${e.name}`} className="w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-[14px]">
                     <span className={cn("w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3.5 h-3.5" strokeWidth={3.5} /></span>

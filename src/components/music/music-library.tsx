@@ -12,7 +12,7 @@
 import { LoadMore } from "./load-more";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
+import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X, TrendingUp } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useStickyFit } from "@/lib/sticky-fit";
@@ -148,7 +148,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const [out, setOut] = useState<OutsideMusic | null>(null);
   // Opens on StuPanel picks from the first moment (no "My songs" flash while loading). If the studio turned picks
   // off, or there are none, it moves to My songs once the lists have loaded.
-  const [tab, setTab] = useState<"mine" | "favs" | "picks" | "community" | "clients" | "hidden">("picks");
+  const [tab, setTab] = useState<"mine" | "favs" | "picks" | "fresh" | "community" | "clients" | "hidden">("picks");
+  /** New & Trending shows one of its two lists at a time; null = trending when there is any, else new. */
+  const [freshPick, setFreshPick] = useState<"trending" | "new" | null>(null);
+  const freshMode = freshPick ?? ((out?.fresh?.trending.length ?? 0) > 0 ? "trending" : "new");
   const [tabTouched, setTabTouched] = useState(false);
   const picksOn = !!out && out.settings.picks !== "off" && out.picks.length > 0;
   if (tab === "picks" && !tabTouched && !loading && !picksOn) setTab("mine");
@@ -184,13 +187,14 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       favs: favList as (LibrarySong | OutsideSong)[],
       mine: songs as (LibrarySong | OutsideSong)[],
       picks: live(out?.picks ?? []) as (LibrarySong | OutsideSong)[],
+      fresh: live((freshMode === "trending" ? out?.fresh?.trending : out?.fresh?.new) ?? []) as (LibrarySong | OutsideSong)[],
       community: live((world ? out?.community.world : out?.community.country) ?? []) as (LibrarySong | OutsideSong)[],
       clients: live(out?.fromClients ?? []).filter(s => !s.mine) as (LibrarySong | OutsideSong)[],
       hidden: live(out?.hiddenSongs ?? []) as (LibrarySong | OutsideSong)[],
     };
-  }, [songs, out, world, favs]);
+  }, [songs, out, world, favs, freshMode]);
   const foundIn = useMemo(() => ({
-    mine: searchSongs(lists.mine, q, cat).map(h => h.song), favs: searchSongs(lists.favs, q, cat).map(h => h.song), picks: searchSongs(lists.picks, q, cat).map(h => h.song),
+    mine: searchSongs(lists.mine, q, cat).map(h => h.song), favs: searchSongs(lists.favs, q, cat).map(h => h.song), picks: searchSongs(lists.picks, q, cat).map(h => h.song), fresh: searchSongs(lists.fresh, q, cat).map(h => h.song),
     community: searchSongs(lists.community, q, cat).map(h => h.song), clients: searchSongs(lists.clients, q, cat).map(h => h.song),
     hidden: searchSongs(lists.hidden, q, cat).map(h => h.song),
   }), [lists, q, cat]);
@@ -219,7 +223,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const filtering = !!(event || shots.length || video || sound || mood || tempo || voice || era);
   const usedMoods = cat.moods.filter(t => source.some(s => s.moods.includes(t.id)));
   // A new list or filter starts from the first page again.
-  const pageKey = [tab, event, shots.join(","), video, sound, mood, tempo, voice, era, q, world].join("|");
+  const pageKey = [tab, freshMode, event, shots.join(","), video, sound, mood, tempo, voice, era, q, world].join("|");
   const pages = pg.k === pageKey ? pg.n : 1;
   /** The video shown big, over the page. */
   const [big, setBig] = useState(false);
@@ -259,6 +263,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const pasted = youtubeIdOf(q);
   const tabs = [
     { id: "picks" as const, label: "StuPanel picks", icon: Sparkles, on: (loading && !out) || (!!out && out.settings.picks !== "off") },
+    { id: "fresh" as const, label: "New & Trending", icon: TrendingUp, on: !!out && out.settings.picks !== "off" && ((out.fresh?.trending.length ?? 0) + (out.fresh?.new.length ?? 0) > 0) },
     { id: "mine" as const, label: "My songs", icon: Music2, on: true },
     { id: "favs" as const, label: "Favourites", icon: Heart, on: true },
     { id: "community" as const, label: "Popular in studios", icon: Building2, on: !!out && out.settings.community !== "off" },
@@ -444,6 +449,20 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         </div>
       )}
 
+      {tab === "fresh" && (
+        <div className="mb-3 rounded-[16px] bg-white/70 px-4 py-2 flex items-center gap-3 flex-wrap text-[13px] text-[#4A4658]">
+          <p className="flex-1 min-w-[200px]">{freshMode === "trending" ? "Songs studios are using this month, and StuPanel's own choices. No studio is named." : "Songs StuPanel added in the last two weeks, and songs that came out this year or last."}</p>
+          <div className="inline-flex p-1 rounded-full bg-[#F5F3FA]" role="radiogroup" aria-label="Which songs">
+            {(["trending", "new"] as const).map(m => { const n = out?.fresh?.[m].length ?? 0; const on = freshMode === m; return (
+              <button key={m} type="button" role="radio" aria-checked={on} disabled={!n && !on} onClick={() => { setFreshPick(m); player.stop(); }}
+                className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40", on ? "bg-[#17151F] text-white" : "text-[#4A4658]")}>
+                {m === "trending" ? <Flame className="w-3.5 h-3.5" aria-hidden /> : <Sparkles className="w-3.5 h-3.5" aria-hidden />}{m === "trending" ? "Trending" : "New"}<span className="tabular-nums opacity-70">{n}</span>
+              </button>
+            ); })}
+          </div>
+        </div>
+      )}
+
       {(tab === "community" || tab === "hidden") && (
         <div className="mb-3 rounded-[16px] bg-white/70 px-4 py-2 flex items-center gap-3 flex-wrap text-[13px] text-[#4A4658]">
           <p className="flex-1 min-w-[200px]">{tab === "community" ? "What other studios use, most used first. No studio is named." : "Songs hidden by you or your team."}</p>
@@ -554,6 +573,12 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                             <span className="absolute left-2 bottom-2 h-6 px-2 rounded-full bg-white/95 text-[#17151F] text-[11.5px] font-bold inline-flex items-center gap-1">
                               {o.studios ? <><Building2 className="w-3 h-3 text-[#5B3FD0]" />{o.studios} studio{o.studios === 1 ? "" : "s"}{o.chosen ? <span className="text-[#9E3A8C] inline-flex items-center gap-0.5 ml-1"><Flame className="w-3 h-3" />{o.chosen}×</span> : null}</>
                                 : <><Users className="w-3 h-3 text-[#5B3FD0]" />{o.times} client{o.times === 1 ? "" : "s"}</>}
+                            </span>
+                          )}
+                          {/* New & Trending: why the song is here, when no studio count says it */}
+                          {tab === "fresh" && o?.why && !o.studios && (
+                            <span className="absolute left-2 bottom-2 h-6 px-2 rounded-full bg-white/95 text-[#17151F] text-[11.5px] font-bold inline-flex items-center gap-1">
+                              {o.why === "pinned" ? <><Flame className="w-3 h-3 text-[#9E3A8C]" />Trending</> : o.why === "added" ? <><Sparkles className="w-3 h-3 text-[#5B3FD0]" />Just added</> : <><Sparkles className="w-3 h-3 text-[#5B3FD0]" />{o.year}</>}
                             </span>
                           )}
                           {/* Music without singing: said on the picture, so it shows on small cards too */}

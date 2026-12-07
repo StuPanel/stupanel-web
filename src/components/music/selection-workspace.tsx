@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useStickyFit } from "@/lib/sticky-fit";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
@@ -57,6 +58,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
   const [cur, setCur] = useState("");
   const [phoneView, setPhoneView] = useState<"list" | "video">("list");
+  // The side columns stick while the songs scroll; each is only as tall as the room under it and scrolls inside.
+  const leftBox = useStickyFit<HTMLDivElement>();
+  const rightBox = useStickyFit<HTMLDivElement>();
   const [preview, setPreview] = useState<{ key: string; data: Preview } | null>(null);
   /** The lists a new video suggests songs from: only StuPanel picks, unless the studio switched them off (the server says). */
   const [firstSrc, setFirstSrc] = useState<Source[]>(["picks"]);
@@ -612,12 +616,12 @@ export function SelectionWorkspace({ id }: { id: string }) {
       </div>
 
       <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_290px] gap-4 items-start">
-        <div className={cn("flex flex-col gap-4 lg:sticky lg:top-[76px]", phoneView === "video" && "hidden lg:flex")}>
+        <div ref={leftBox} className={cn("flex flex-col gap-4 lg:sticky lg:top-[76px] overscroll-contain", phoneView === "video" && "hidden lg:flex")}>
           {videoList}
           <div className="2xl:hidden">{summary}</div>
         </div>
         <div className={cn(phoneView === "list" && "hidden lg:block")}>{editor}</div>
-        <div className="hidden 2xl:block 2xl:sticky 2xl:top-[76px]">{summary}</div>
+        <div ref={rightBox} className="hidden 2xl:block 2xl:sticky 2xl:top-[76px] overscroll-contain">{summary}</div>
       </div>
 
       {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} />}

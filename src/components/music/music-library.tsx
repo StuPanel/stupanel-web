@@ -15,6 +15,7 @@ import Link from "next/link";
 import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useStickyFit } from "@/lib/sticky-fit";
 import { SearchField } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
 import { Bars, clock, usePlayer, type PlayerApi } from "@/components/music/song-player";
@@ -299,6 +300,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
   /** Event types in the list: the ones with shots first (Holud, the weddings), then the rest, fullest first. */
   // In the server's order: a wedding's events as they happen, then the other events A to Z. An event with no songs and no shots is left out.
+  // The folder list is as tall as the room under it (and above the player bar), so its last rows can always be reached.
+  const foldersBox = useStickyFit<HTMLElement>(player.song ? 92 : 0);
   const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id) })).filter(x => x.n || x.ch.length || event === x.t.id);
   const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
@@ -442,7 +445,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
       <div className="xl:flex xl:items-start xl:gap-5">
         {/* Computer: the folders stay at the side while the songs scroll */}
-        <nav aria-label="Song folders" className="hidden xl:block w-[252px] flex-shrink-0 sticky top-[76px] max-h-[calc(100dvh-92px)] overflow-y-auto bg-white rounded-[22px] p-2.5 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">{folders}</nav>
+        <nav ref={foldersBox} aria-label="Song folders" className="hidden xl:block w-[252px] flex-shrink-0 sticky top-[76px] max-h-[calc(100dvh-92px)] overflow-y-auto overscroll-contain bg-white rounded-[22px] p-2.5 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">{folders}</nav>
 
         <div className="flex-1 min-w-0">
           {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}

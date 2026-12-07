@@ -11,7 +11,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, MoreHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
+import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SearchField } from "@/components/ui/apple";
@@ -112,8 +112,6 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const [mood, setMood] = useState("");
   /** Long lists come a page at a time. */
   const [pg, setPg] = useState({ k: "", n: 1 });
-  /** The card whose "more" menu is open. */
-  const [menuFor, setMenuFor] = useState<string | null>(null);
   /** Phones: the filters wait behind one button, and open as a sheet. */
   const [sheet, setSheet] = useState(false);
   /** Phones: one song in a row (the usual) or two small ones; kept on this device. */
@@ -310,7 +308,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** A filter as one small pill-shaped menu. */
   const pick = (label: string, value: string, onChange: (v: string) => void, options: { id: string; name: string }[]) => (
     <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}
-      className={cn("h-11 flex-1 sm:flex-none min-w-[132px] max-w-full pl-3.5 pr-8 rounded-full border text-[13.5px] font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", value ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+      className={cn("h-10 flex-1 sm:flex-none min-w-[124px] max-w-full pl-3.5 pr-7 rounded-full border text-[13.5px] font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", value ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
       <option value="">{label}</option>
       {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
@@ -396,18 +394,18 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
         <div className="flex-1 min-w-0">
           {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}
-          <section aria-label="Find songs" className="bg-white rounded-[22px] p-3 sm:p-4 mb-4 flex flex-col gap-3 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
+          <section aria-label="Find songs" className="bg-white rounded-[20px] p-2.5 mb-3 flex flex-col gap-2 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
             <div className="flex items-center gap-2 flex-wrap">
-              <SearchField className="flex-1 min-w-[200px]" value={q} onChange={setQ} label="Search songs"
+              <SearchField className="flex-1 min-w-[200px] [&_.sp-sx]:h-10" value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
               {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
               {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
               {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
               {/* How many songs sit in one row (wide screens). The usual is five. */}
-              <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-11 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
-                <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-8 h-8 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+              <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-10 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
+                <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
                 <span className="px-1.5 text-[13px] font-semibold text-[#17151F] tabular-nums whitespace-nowrap inline-flex items-center gap-1.5"><LayoutGrid className="w-4 h-4 text-[#6B6680]" />{perRow} in a row</span>
-                <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-8 h-8 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+                <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
               </div>
             </div>
 
@@ -425,12 +423,12 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             </div>
 
             {!loading && (
-              <div className="flex items-center gap-2 flex-wrap min-h-9">
+              <div className="flex items-center gap-2 flex-wrap min-h-7 px-1.5">
                 <p className="text-[13.5px] text-[#4A4658]" role="status"><b className="text-[#17151F]">{event ? eventName : "All songs"}</b> · <span className="tabular-nums">{shown.length}</span> song{shown.length === 1 ? "" : "s"}</p>
                 {shots.map(id => (
-                  <button key={id} type="button" onClick={() => setShots(p => p.filter(x => x !== id))} aria-label={`Remove ${tagName(cat.events, id)}`} className="sp-press sp-fade-in h-8 pl-3 pr-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5">{tagName(cat.events, id)}<X className="w-3.5 h-3.5" aria-hidden /></button>
+                  <button key={id} type="button" onClick={() => setShots(p => p.filter(x => x !== id))} aria-label={`Remove ${tagName(cat.events, id)}`} className="sp-press sp-fade-in h-7 pl-3 pr-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5">{tagName(cat.events, id)}<X className="w-3.5 h-3.5" aria-hidden /></button>
                 ))}
-                {filtering && <button type="button" onClick={clearAll} className="ml-auto h-9 px-3.5 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0"><X className="w-3.5 h-3.5" />Clear filters</button>}
+                {filtering && <button type="button" onClick={clearAll} className="ml-auto h-7 px-3 rounded-full bg-[#F5F3FA] text-[12.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0"><X className="w-3.5 h-3.5" />Clear filters</button>}
               </div>
             )}
           </section>
@@ -476,7 +474,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                     <div className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
                       {on ? (
                         <>
-                          <div ref={player.host} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
+                          <div ref={player.host} className="absolute inset-0 [&>iframe]:absolute [&>iframe]:left-0 [&>iframe]:top-[-100%] [&>iframe]:w-full [&>iframe]:h-[300%]" />
                           {/* A tap on the video pauses or goes on (the buttons and the bar are in the player bar below) */}
                           <button type="button" onClick={player.toggle} aria-label={player.state === "playing" ? `Pause ${s.title}` : `Play ${s.title}`} className="absolute inset-0" />
                           {player.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
@@ -515,28 +513,18 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                         {untagged && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">Fits any part</span>}
                       </div>
                     </div>
-                    <div className={cn("flex items-center gap-0.5 px-0.5 pt-2 mt-2 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>
-                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Show again</span></button>
-                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Edit tags</span></button>
-                        : o!.mine ? <span className="h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="hidden @[200px]:inline">Added</span></span>
-                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Add</span></button>}
+                    <div className={cn("flex items-center gap-0 @[190px]:gap-0.5 pt-2 mt-2 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>
+                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Show again</span></button>
+                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Edit tags</span></button>
+                        : o!.mine ? <span className="h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="hidden @[200px]:inline">Added</span></span>
+                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press h-8 @[236px]:h-9 w-8 @[200px]:w-auto @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Add</span></button>}
                       <span className="flex-1" />
-                      <button type="button" onClick={() => copyLink(s)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className="sp-press w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA] flex-shrink-0"><Copy className="w-4 h-4" /></button>
+                      <button type="button" onClick={() => copyLink(s)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className="sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]"><Copy className="w-[15px] h-[15px]" /></button>
+                      <a href={s.url} target="_blank" rel="noreferrer" aria-label={`Open ${s.title} on YouTube`} title="Open on YouTube" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]", m2 && "max-sm:hidden")}><ExternalLink className="w-[15px] h-[15px]" /></a>
+                      {lib ? <button type="button" onClick={() => remove(lib)} aria-label={`Remove ${s.title}`} title="Remove" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#C2304F] hover:bg-[#FDECEF]", m2 && "max-sm:hidden")}><Trash2 className="w-[15px] h-[15px]" /></button>
+                        : tab === "hidden" ? null : <button type="button" onClick={() => hide(o!)} aria-label={`Hide ${s.title}`} title="Don't show me this song" className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[#6B6680] hover:bg-[#F5F3FA]", m2 && "max-sm:hidden")}><EyeOff className="w-[15px] h-[15px]" /></button>}
                       <button type="button" onClick={() => toggleFav(s)} aria-pressed={fav} aria-label={fav ? `Take ${s.title} out of Favourites` : `Add ${s.title} to Favourites`} title={fav ? "In Favourites" : "Add to Favourites"}
-                        className={cn("sp-press w-9 h-9 rounded-full flex items-center justify-center transition-colors flex-shrink-0", fav ? "text-[#C2304F] bg-[#FDECEF]" : "text-[#6B6680] hover:bg-[#F5F3FA]")}><Heart key={String(fav)} className={cn("w-4 h-4", fav && "sp-heart")} fill={fav ? "currentColor" : "none"} /></button>
-                      <div className="relative flex-shrink-0">
-                        <button type="button" onClick={() => setMenuFor(menuFor === key ? null : key)} aria-haspopup="menu" aria-expanded={menuFor === key} aria-label={`More for ${s.title}`} title="More" className="sp-press w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><MoreHorizontal className="w-4 h-4" /></button>
-                        {menuFor === key && (
-                          <>
-                            <button type="button" tabIndex={-1} aria-hidden onClick={() => setMenuFor(null)} className="fixed inset-0 z-40 cursor-default" />
-                            <div role="menu" onKeyDown={e => { if (e.key === "Escape") setMenuFor(null); }} className="sp-pop-in absolute right-0 bottom-full mb-1.5 z-50 w-48 p-1 rounded-[14px] bg-white border border-[#E6E1F0] shadow-[0_18px_40px_-16px_rgba(22,18,40,.45)]">
-                              <a role="menuitem" href={s.url} target="_blank" rel="noreferrer" onClick={() => setMenuFor(null)} className="w-full h-10 px-3 rounded-[10px] text-[13.5px] font-semibold text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2.5"><ExternalLink className="w-4 h-4 text-[#6B6680]" />Open on YouTube</a>
-                              {lib ? <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void remove(lib); }} className="w-full h-10 px-3 rounded-[10px] text-left text-[13.5px] font-semibold text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center gap-2.5"><Trash2 className="w-4 h-4" />Remove</button>
-                                : tab === "hidden" ? null : <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void hide(o!); }} className="w-full h-10 px-3 rounded-[10px] text-left text-[13.5px] font-semibold text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2.5"><EyeOff className="w-4 h-4 text-[#6B6680]" />Don&apos;t show me this</button>}
-                            </div>
-                          </>
-                        )}
-                      </div>
+                        className={cn("sp-press w-[26px] @[190px]:w-8 @[236px]:w-9 h-8 @[236px]:h-9 rounded-full flex items-center justify-center flex-shrink-0 transition-colors", fav ? "text-[#C2304F] bg-[#FDECEF]" : "text-[#6B6680] hover:bg-[#F5F3FA]")}><Heart key={String(fav)} className={cn("w-[15px] h-[15px]", fav && "sp-heart")} fill={fav ? "currentColor" : "none"} /></button>
                     </div>
                   </div>
                   </li>

@@ -22,7 +22,7 @@ import { Bars, clock, usePlayer, type PlayerApi } from "@/components/music/song-
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, blockOf, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, TEMPOS, VOCALS, blockOf, erasOf, factKnown, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -103,6 +103,9 @@ const PAGE = 30;
 const XL = "(min-width: 1280px)";
 const subscribeXl = (cb: () => void) => { const m = window.matchMedia(XL); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
 
+/** The song facts of any song in the lists (only StuPanel picks carry them). */
+const fact = (s: LibrarySong | OutsideSong) => s as { tempo?: string | null; vocals?: string | null; era?: string | null };
+
 export function MusicLibrary({ member = false, headerExtra }: { member?: boolean; /** A button next to "Add song" (the studio's client-only music) */ headerExtra?: React.ReactNode }) {
   const [songs, setSongs] = useState<LibrarySong[]>([]);
   const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
@@ -116,6 +119,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** The shots ticked under the chosen event type (Holud › Bride single…). None = every song of the event. */
   const [shots, setShots] = useState<string[]>([]);
   const [mood, setMood] = useState("");
+  /** What the song is like (StuPanel picks carry these): how fast, who sings, and the era it came out in. */
+  const [tempo, setTempo] = useState("");
+  const [voice, setVoice] = useState("");
+  const [era, setEra] = useState("");
   /** Long lists come a page at a time. */
   const [pg, setPg] = useState({ k: "", n: 1 });
   /** Phones: the filters wait behind one button, and open as a sheet. */
@@ -190,6 +197,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const source = lists[tab];
   const found = foundIn[tab];
   const isInst = (s: { language?: string | null }) => s.language === "instrumental";
+  const factsOf = useMemo(() => source.map(fact), [source]);
+  const hasTempo = factKnown(factsOf, s => !!s.tempo), hasVoice = factKnown(factsOf, s => !!s.vocals), hasEra = factKnown(factsOf, s => !!s.era);
+  const eras = useMemo(() => erasOf(factsOf), [factsOf]);
   /** What the Event and Video rows leave, before the Sound row: its chips count from this. */
   const kids = useCallback((id: string) => cat.events.filter(c => c.parent === id), [cat.events]);
   /** A song is in an event type's folder when it has the event's tag or one of its shots. */
@@ -197,7 +207,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const inEvent = useCallback((s: { events: string[] }, id: string) => hasEvent(s.events, tagOf(id)) || kids(id).some(c => hasEvent(s.events, c)), [kids, tagOf]);
   const inFolder = useCallback((s: { events: string[] }) => (!event || inEvent(s, event)) && (!shots.length || shots.some(x => hasEvent(s.events, tagOf(x)))), [event, shots, inEvent, tagOf]);
   const blocks = useMemo(() => shotBlocks(cat), [cat]);
-  const beforeSound = useMemo(() => found.filter(s => inFolder(s) && (!video || s.videos.includes(video)) && (!mood || s.moods.includes(mood))), [found, inFolder, video, mood]);
+  const beforeSound = useMemo(() => found.filter(s => inFolder(s) && (!video || s.videos.includes(video)) && (!mood || s.moods.includes(mood))
+    && (!tempo || fact(s).tempo === tempo) && (!voice || fact(s).vocals === voice) && (!era || fact(s).era === era)), [found, inFolder, video, mood, tempo, voice, era]);
   const shown = useMemo(() => beforeSound.filter(s => !sound || (sound === "instrumental") === isInst(s)), [beforeSound, sound]);
   // Events on the top row: the ones that stand on their own and have songs. An event with rituals under it is always there.
   const usedEvents = cat.events.filter(t => !t.parent && (source.some(s => hasEvent(s.events, t)) || cat.events.some(c => c.parent === t.id)));
@@ -205,10 +216,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** StuPanel can switch instrumental music off for everyone (admin → Music → Tags): then nothing here asks about it. */
   const hasInst = cat.languages.some(l => l.id === "instrumental");
   const eventName = cat.events.find(t => t.id === event)?.name ?? "";
-  const filtering = !!(event || shots.length || video || sound || mood);
+  const filtering = !!(event || shots.length || video || sound || mood || tempo || voice || era);
   const usedMoods = cat.moods.filter(t => source.some(s => s.moods.includes(t.id)));
   // A new list or filter starts from the first page again.
-  const pageKey = [tab, event, shots.join(","), video, sound, mood, q, world].join("|");
+  const pageKey = [tab, event, shots.join(","), video, sound, mood, tempo, voice, era, q, world].join("|");
   const pages = pg.k === pageKey ? pg.n : 1;
   /** The video shown big, over the page. */
   const [big, setBig] = useState(false);
@@ -303,7 +314,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   // The folder list is as tall as the room under it (and above the player bar), so its last rows can always be reached.
   const foldersBox = useStickyFit<HTMLElement>(player.song ? 92 : 0);
   const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id) })).filter(x => x.n || x.ch.length || event === x.t.id);
-  const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); };
+  const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); setTempo(""); setVoice(""); setEra(""); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
   const row = (on: boolean, dim: boolean) => cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
     on ? "bg-[#EEE8FD] text-[#5B3FD0] font-extrabold" : cn("font-semibold hover:bg-[#F5F3FA]", dim ? "text-[#6B6680]" : "text-[#17151F]"));
@@ -368,9 +379,12 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
       {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
       {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
+      {(hasTempo || tempo) && pick("Any tempo", tempo, setTempo, TEMPOS)}
+      {(hasVoice || voice) && pick("Any voice", voice, setVoice, VOCALS)}
+      {(hasEra || era) && eras.length > 0 && pick("Any era", era, setEra, eras)}
     </>
   );
-  const menusOn = [video, mood, sound].filter(Boolean).length;
+  const menusOn = [video, mood, sound, tempo, voice, era].filter(Boolean).length;
   /** Where a song is filed, in a few words: "Holud › Bride single". */
   const folderOf = (s: { events: string[] }) => {
     const names = s.events.map(id => { const t = cat.events.find(x => x.id === id); return t?.parent ? `${tagName(cat.events, t.parent)} › ${t.name}` : null; }).filter(Boolean) as string[];
@@ -600,7 +614,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-[#F1EFF6]">
               <div>
                 <p className="text-[17px] font-bold text-[#17151F]">{sheet === "folders" ? "Song folders" : "Filters"}</p>
-                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Event type, kind of video, mood and sound"}</p>
+                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Event type, mood, sound and what the song is like"}</p>
               </div>
               <button type="button" onClick={() => setSheet(false)} aria-label="Close" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
@@ -622,7 +636,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
               </div>
             )}
             <div className="flex items-center gap-2 px-5 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] border-t border-[#F1EFF6]">
-              {(sheet === "folders" ? !!event || shots.length > 0 : menusOn > 0) && <button type="button" onClick={() => { if (sheet === "folders") { setEvent(""); setShots([]); } else { setVideo(""); setMood(""); setSound(""); } }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
+              {(sheet === "folders" ? !!event || shots.length > 0 : menusOn > 0) && <button type="button" onClick={() => { if (sheet === "folders") { setEvent(""); setShots([]); } else { setVideo(""); setMood(""); setSound(""); setTempo(""); setVoice(""); setEra(""); } }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
               <button type="button" onClick={() => setSheet(false)} className="sp-press flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold">Show {shown.length} song{shown.length === 1 ? "" : "s"}</button>
             </div>
           </div>

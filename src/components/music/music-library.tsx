@@ -21,7 +21,7 @@ import { Bars, clock, usePlayer, type PlayerApi } from "@/components/music/song-
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, blockOf, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, blockOf, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -313,7 +313,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       {!folderEvents.some(x => x.t.section) && <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">Event type</p>}
       {folderEvents.map(({ t, n, ch }, i) => {
         const on = event === t.id;
-        const head = t.section && t.section !== folderEvents[i - 1]?.t.section ? (t.section === "wedding" ? "Wedding" : "Other events") : "";
+        const head = eventHead(t) !== eventHead(folderEvents[i - 1]?.t) ? eventHead(t) : "";
         return (
           <div key={t.id}>
             {head && <p className="px-3 pt-3 pb-1 text-xs font-bold text-[#6B6680]">{head}</p>}

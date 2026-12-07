@@ -11,15 +11,16 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, MoreHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pencil, Piano, Play, Plus, Search, Settings2, Sparkles, Square, Trash2, Users, X } from "lucide-react";
+import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, MoreHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SearchField } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
+import { clock, usePlayer, type PlayerApi } from "@/components/music/song-player";
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, embedUrl, markMatch, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, markMatch, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -44,6 +45,26 @@ function BackToTop() {
         show ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3 pointer-events-none")} tabIndex={show ? 0 : -1}>
       <ArrowUp className="w-5 h-5" />
     </button>
+  );
+}
+
+/** Under the video of the song that plays: pause, a bar to drag to any moment, and the time. (YouTube's own bar is too small to drag on a small card.) */
+function SeekBar({ p }: { p: PlayerApi }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const shown = drag ?? p.time, max = Math.max(p.dur, 1), pct = Math.min(100, (shown / max) * 100);
+  const commit = () => { if (drag !== null) { p.seek(drag); setDrag(null); } };
+  if (p.broken) return <p className="px-1.5 pt-2 text-[12.5px] text-[#4A4658]">This song can&apos;t play here. <a href={p.song?.url} target="_blank" rel="noreferrer" className="font-semibold text-[#5B3FD0] underline">Open it on YouTube</a></p>;
+  return (
+    <div className="sp-reveal flex items-center gap-1.5 px-0.5 pt-2" role="group" aria-label="Player">
+      <button type="button" onClick={p.toggle} aria-label={p.state === "playing" ? "Pause" : "Play"} className="sp-press w-9 h-9 rounded-full bg-[#7D5CEF] text-white flex items-center justify-center flex-shrink-0">
+        {p.state === "playing" ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
+      </button>
+      <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label="Song position" aria-valuetext={`${clock(shown)} of ${clock(p.dur)}`}
+        onChange={e => setDrag(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+        className="sp-seek flex-1 min-w-0 h-9 cursor-pointer touch-none"
+        style={{ background: `linear-gradient(to right, #0B7F60 ${pct}%, #D5E3DE ${pct}%) center / 100% 4px no-repeat` }} />
+      <span className="text-[11.5px] tabular-nums text-[#4A4658] flex-shrink-0">{clock(shown)} / {clock(p.dur)}</span>
+    </div>
   );
 }
 
@@ -85,7 +106,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const [cols, setCols] = useState(() => { try { const n = Number(localStorage.getItem("sp-music-cols2")); return n >= 2 && n <= 6 ? n : 0; } catch { return 0; } });
   const xl = useSyncExternalStore(subscribeXl, () => window.matchMedia(XL).matches, () => true);
   const pickCols = (n: number) => { const v = n === (xl ? DEFAULT_COLS : 3) ? 0 : n; setCols(v); try { if (v) localStorage.setItem("sp-music-cols2", String(v)); else localStorage.removeItem("sp-music-cols2"); } catch { /* private window */ } };
-  const [playing, setPlaying] = useState<string | null>(null);
+  /** One YouTube player for the page; it sits in the card of the song that plays, with our own bar to drag. */
+  const player = usePlayer();
   /** The add / edit drawer: a song to edit, or a link to start a new one with. */
   const [form, setForm] = useState<{ song?: LibrarySong; url?: string; from?: OutsideSong } | null>(null);
   /** Songs from outside the studio's library (StuPanel picks, other studios, its clients). */
@@ -269,11 +291,14 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   /** A filter as one small pill-shaped menu. */
   const pick = (label: string, value: string, onChange: (v: string) => void, options: { id: string; name: string }[]) => (
     <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}
-      className={cn("h-11 flex-1 sm:flex-none min-w-[132px] pl-3.5 pr-8 rounded-full border text-[13.5px] font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", value ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+      className={cn("h-11 flex-1 sm:flex-none min-w-[132px] max-w-full pl-3.5 pr-8 rounded-full border text-[13.5px] font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", value ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
       <option value="">{label}</option>
       {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
   );
+  const asSong = (s: LibrarySong | OutsideSong) => ({ youtubeId: s.youtubeId, title: s.title, channel: s.channel ?? undefined, thumb: s.thumb, url: s.url });
+  /** The songs on the page, in order: when one ends the next plays. */
+  const queue = shown.slice(0, pages * PAGE).map(asSong);
   /** Where a song is filed, in a few words: "Holud › Bride single". */
   const folderOf = (s: { events: string[] }) => {
     const names = s.events.map(id => { const t = cat.events.find(x => x.id === id); return t?.parent ? `${tagName(cat.events, t.parent)} › ${t.name}` : null; }).filter(Boolean) as string[];
@@ -311,7 +336,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-3 [scrollbar-width:none]" role="tablist" aria-label="Songs from">
           {/* A list with no songs is not shown (the first and the open one always stay). */}
           {tabs.filter((t, i) => loading || i === 0 || tab === t.id || lists[t.id].length > 0).map(t => { const on = tab === t.id; const n = (q ? foundIn : lists)[t.id].length; return (
-            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTabTouched(true); setTab(t.id); clearAll(); setPlaying(null); }}
+            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTabTouched(true); setTab(t.id); clearAll(); player.stop(); }}
               className={cn("h-11 pl-3.5 pr-4 rounded-full text-[13.5px] font-bold whitespace-nowrap inline-flex items-center gap-2 transition-all flex-shrink-0",
                 on ? "bg-[#7D5CEF] text-white shadow-[0_10px_22px_-12px_rgba(125,92,239,.9)]"
                   : t.id === "hidden" ? "bg-transparent border border-dashed border-[#CFC8DD] text-[#6B6680] hover:bg-white/60"
@@ -331,14 +356,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         </div>
       )}
 
-      {tab !== "mine" && tab !== "favs" && (
-        <div className="mb-3 rounded-[16px] bg-white/70 px-4 py-2.5 flex items-center gap-3 flex-wrap text-[13px] text-[#4A4658]">
-          <p className="flex-1 min-w-[200px]">
-            {tab === "picks" ? "Songs chosen by StuPanel. Add the ones you like to My songs."
-              : tab === "community" ? "What other studios use, most used first. No studio is named, and nothing about clients is shared."
-              : tab === "hidden" ? "Songs hidden by you or your team. They stay out of every list until you show them again."
-              : "Songs your clients brought themselves when they chose music. Add the good ones — the tags are already ticked."}
-          </p>
+      {(tab === "community" || tab === "hidden") && (
+        <div className="mb-3 rounded-[16px] bg-white/70 px-4 py-2 flex items-center gap-3 flex-wrap text-[13px] text-[#4A4658]">
+          <p className="flex-1 min-w-[200px]">{tab === "community" ? "What other studios use, most used first. No studio is named." : "Songs hidden by you or your team."}</p>
           {tab === "hidden" && lists.hidden.length > 1 && (
             <button type="button" onClick={() => void unhide(lists.hidden as OutsideSong[])} className="h-9 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold inline-flex items-center gap-1.5">Show all again</button>
           )}
@@ -358,14 +378,17 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         <div className="flex-1 min-w-0">
           {/* Find: search, then what the songs are for. One panel, so it reads as one tool. */}
           <section aria-label="Find songs" className="bg-white rounded-[22px] p-3 sm:p-4 mb-4 flex flex-col gap-3 border border-[#E6E1F0] shadow-[0_10px_28px_-18px_rgba(40,28,96,.35)]">
-            <div className="flex items-center gap-2.5">
-              <SearchField big className="flex-1 min-w-0" value={q} onChange={setQ} label="Search songs"
+            <div className="flex items-center gap-2 flex-wrap">
+              <SearchField className="flex-1 min-w-[220px]" value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
+              {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
+              {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
+              {hasInst && pick("Singing or music only", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
               {/* How many songs sit in one row (wide screens). The usual is five. */}
-              <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-1 h-[58px] px-2 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
-                <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+              <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-11 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
+                <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-8 h-8 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
                 <span className="px-1.5 text-[13px] font-semibold text-[#17151F] tabular-nums whitespace-nowrap inline-flex items-center gap-1.5"><LayoutGrid className="w-4 h-4 text-[#6B6680]" />{perRow} in a row</span>
-                <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-9 h-9 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+                <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-8 h-8 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
               </div>
             </div>
 
@@ -382,16 +405,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
               </div>
             </div>
 
-            {(usedVideos.length > 0 || usedMoods.length > 0 || hasInst) && (
-              <div className="flex flex-wrap gap-2">
-                {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
-                {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
-                {hasInst && pick("Singing or music only", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
-              </div>
-            )}
-
             {!loading && (
-              <div className="flex items-center gap-2 flex-wrap pt-2.5 border-t border-[#F1EFF6] min-h-[46px]">
+              <div className="flex items-center gap-2 flex-wrap min-h-9">
                 <p className="text-[13.5px] text-[#4A4658]" role="status"><b className="text-[#17151F]">{event ? eventName : "All songs"}</b> · <span className="tabular-nums">{shown.length}</span> song{shown.length === 1 ? "" : "s"}</p>
                 {shots.map(id => (
                   <button key={id} type="button" onClick={() => setShots(p => p.filter(x => x !== id))} aria-label={`Remove ${tagName(cat.events, id)}`} className="sp-press sp-fade-in h-8 pl-3 pr-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5">{tagName(cat.events, id)}<X className="w-3.5 h-3.5" aria-hidden /></button>
@@ -435,17 +450,19 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 const untagged = !s.events.length && !s.videos.length && !ownTags.length;
                 const folder = folderOf(s);
                 const fav = favIds.has(s.youtubeId);
+                const on = player.isOn(s.youtubeId);
                 return (
-                  <li key={key} className="min-w-0 flex sp-pop-in" style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
+                  <li key={key} className="@container min-w-0 flex sp-pop-in" style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
                   <div className={cn("sp-lift bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
                     <div className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
-                      {playing === key ? (
+                      {on ? (
                         <>
-                          <iframe src={embedUrl(s.youtubeId)} title={s.title} allow="autoplay; encrypted-media" allowFullScreen className="absolute inset-0 w-full h-full border-0" />
-                          <button type="button" onClick={() => setPlaying(null)} aria-label="Close player" className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center"><X className="w-4 h-4" /></button>
+                          <div ref={player.host} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
+                          {player.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
+                          <button type="button" onClick={() => player.stop()} aria-label="Close player" className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center"><X className="w-4 h-4" /></button>
                         </>
                       ) : (
-                        <button type="button" onClick={() => setPlaying(key)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
+                        <button type="button" onClick={() => player.play(asSong(s), queue)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={s.thumb} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
                           <span className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
@@ -463,8 +480,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                         </button>
                       )}
                     </div>
-                    <div className="px-1.5 pt-3 flex-1">
-                      <p className={cn("text-[14.5px] font-bold text-[#17151F] line-clamp-2 leading-snug [overflow-wrap:anywhere]", m2 && "max-sm:text-[13px]")}>
+                    {on && <SeekBar p={player} />}
+                    <div className="px-1.5 pt-2.5 flex-1 min-w-0">
+                      <p title={s.title} className={cn("text-[14.5px] font-bold text-[#17151F] truncate leading-snug", m2 && "max-sm:text-[13px]")}>
                         {markMatch(s.title, q).map((m, k) => (m.hit ? <mark key={k} className="bg-[#EEE8FD] text-[#5B3FD0] rounded-[4px] px-0.5">{m.text}</mark> : <span key={k}>{m.text}</span>))}
                       </p>
                       {s.channel && <p className="text-[12.5px] text-[#6B6680] truncate mt-0.5">{s.channel}</p>}
@@ -478,11 +496,13 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                         {untagged && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">Fits any part</span>}
                       </div>
                     </div>
-                    <div className={cn("flex items-center gap-1 px-0.5 pt-2.5 mt-2.5 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>
-                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Show again</span></button>
-                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate">Edit tags</span></button>
-                        : o!.mine ? <span className="flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="truncate">Added</span></span>
-                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press flex-1 min-w-0 h-9 px-2 rounded-full text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span>Add</span></button>}
+                    <div className={cn("flex items-center gap-0.5 px-0.5 pt-2 mt-2 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>
+                      {tab === "hidden" && o ? <button type="button" onClick={() => void unhide([o])} className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Undo2 className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Show again</span></button>
+                        : lib ? <button type="button" onClick={() => setForm({ song: lib })} aria-label={`Edit the tags of ${s.title}`} className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#5B3FD0] bg-[#F3EFFE] hover:bg-[#EEE8FD] inline-flex items-center justify-center gap-1"><Pencil className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Edit tags</span></button>
+                        : o!.mine ? <span className="h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-[#1F8A5B] bg-[#E2F4EA] inline-flex items-center justify-center gap-1" title="In my songs"><Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={3} /><span className="hidden @[200px]:inline">Added</span></span>
+                        : <button type="button" onClick={() => setForm({ url: s.url, from: o! })} aria-label={`Add ${s.title} to my songs`} title="Add to my songs" className="sp-press h-9 px-2.5 @[200px]:px-3 rounded-full flex-shrink-0 text-[13px] font-semibold text-white bg-[#7D5CEF] hover:bg-[#6143CF] inline-flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5 flex-shrink-0" /><span className="hidden @[200px]:inline">Add</span></button>}
+                      <span className="flex-1" />
+                      <button type="button" onClick={() => copyLink(s)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className="sp-press w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA] flex-shrink-0"><Copy className="w-4 h-4" /></button>
                       <button type="button" onClick={() => toggleFav(s)} aria-pressed={fav} aria-label={fav ? `Take ${s.title} out of Favourites` : `Add ${s.title} to Favourites`} title={fav ? "In Favourites" : "Add to Favourites"}
                         className={cn("sp-press w-9 h-9 rounded-full flex items-center justify-center transition-colors flex-shrink-0", fav ? "text-[#C2304F] bg-[#FDECEF]" : "text-[#6B6680] hover:bg-[#F5F3FA]")}><Heart key={String(fav)} className={cn("w-4 h-4", fav && "sp-heart")} fill={fav ? "currentColor" : "none"} /></button>
                       <div className="relative flex-shrink-0">
@@ -491,7 +511,6 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                           <>
                             <button type="button" tabIndex={-1} aria-hidden onClick={() => setMenuFor(null)} className="fixed inset-0 z-40 cursor-default" />
                             <div role="menu" onKeyDown={e => { if (e.key === "Escape") setMenuFor(null); }} className="sp-pop-in absolute right-0 bottom-full mb-1.5 z-50 w-48 p-1 rounded-[14px] bg-white border border-[#E6E1F0] shadow-[0_18px_40px_-16px_rgba(22,18,40,.45)]">
-                              <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void copyLink(s); }} className="w-full h-10 px-3 rounded-[10px] text-left text-[13.5px] font-semibold text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2.5"><Copy className="w-4 h-4 text-[#6B6680]" />Copy link</button>
                               <a role="menuitem" href={s.url} target="_blank" rel="noreferrer" onClick={() => setMenuFor(null)} className="w-full h-10 px-3 rounded-[10px] text-[13.5px] font-semibold text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2.5"><ExternalLink className="w-4 h-4 text-[#6B6680]" />Open on YouTube</a>
                               {lib ? <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void remove(lib); }} className="w-full h-10 px-3 rounded-[10px] text-left text-[13.5px] font-semibold text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center gap-2.5"><Trash2 className="w-4 h-4" />Remove</button>
                                 : tab === "hidden" ? null : <button type="button" role="menuitem" onClick={() => { setMenuFor(null); void hide(o!); }} className="w-full h-10 px-3 rounded-[10px] text-left text-[13.5px] font-semibold text-[#17151F] hover:bg-[#F5F3FA] inline-flex items-center gap-2.5"><EyeOff className="w-4 h-4 text-[#6B6680]" />Don&apos;t show me this</button>}

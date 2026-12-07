@@ -47,7 +47,9 @@ export type PlayerApi = ReturnType<typeof usePlayer>;
 const PLAY_EVENT = "sp-song-play";
 
 /** One player for the sheet. `play(song, queue)` starts a song; the queue gives back / forward. */
-export function usePlayer() {
+/** `bare`: YouTube's own buttons and bar are left out of the video (the page gives its own). */
+export function usePlayer(opts?: { bare?: boolean }) {
+  const bare = !!opts?.bare;
   const host = useRef<HTMLDivElement | null>(null);
   const yt = useRef<YTPlayer | null>(null);
   const ready = useRef(false);
@@ -96,7 +98,7 @@ export function usePlayer() {
         host: "https://www.youtube-nocookie.com",
         videoId: pending.current ?? id,
         width: "100%", height: "100%",
-        playerVars: { autoplay: 1, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3 },
+        playerVars: { autoplay: 1, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, ...(bare ? { controls: 0, disablekb: 1, fs: 0 } : {}) },
         events: {
           onReady: () => { ready.current = true; const p = pending.current; pending.current = null; if (p) yt.current?.loadVideoById(p); },
           onStateChange: (e: { data: number }) => {
@@ -119,7 +121,7 @@ export function usePlayer() {
     const w = window as YTWindow;
     if (w.YT?.Player) create(w.YT);
     else loadYouTube().then(create).catch(() => setFailed(true));
-  }, []);
+  }, [bare, me]);
 
   // The time and length, a few times a second while it plays.
   useEffect(() => {

@@ -338,6 +338,19 @@ html.sp-locked { overflow: hidden; }
 .sp-fade-in { animation: sp-fade .28s var(--sp-ease) both; }
 .sp-pop-in { animation: sp-pop .38s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-pop-in, .sp-fade-in { animation: none; } }
+/* Music Library (7-DEC-2026): calm, fast touches. A button sits in a little when pressed, a card lifts under the mouse,
+   a folder's shots slide open, the heart pops, the folder sheet rises. All off when the device asks for less motion. */
+.sp-press { transition: transform .14s var(--sp-ease), background-color .2s var(--sp-ease), color .2s var(--sp-ease), border-color .2s var(--sp-ease); }
+.sp-press:active { transform: scale(.96); }
+.sp-lift { transition: transform .22s var(--sp-ease); }
+@media (hover: hover) { .sp-lift:hover { transform: translateY(-3px); } }
+@keyframes sp-reveal { from { opacity: 0; transform: translateY(-6px) } to { opacity: 1; transform: none } }
+.sp-reveal { animation: sp-reveal .24s var(--sp-ease) both; }
+@keyframes sp-heart { 0% { transform: scale(1) } 45% { transform: scale(1.35) } 100% { transform: scale(1) } }
+.sp-heart { animation: sp-heart .36s var(--sp-ease); }
+.sp-sheet-in { animation: sp-sheet-up .34s var(--sp-ease) both; }
+@media (min-width: 640px) { .sp-sheet-in { animation: sp-fade .24s var(--sp-ease) both; } }
+@media (prefers-reduced-motion: reduce) { .sp-press, .sp-lift { transition: none; } .sp-press:active, .sp-lift:hover { transform: none; } .sp-reveal, .sp-heart, .sp-sheet-in { animation: none; } }
 .sp-modal {
   background: #fff;
   border-radius: 22px;

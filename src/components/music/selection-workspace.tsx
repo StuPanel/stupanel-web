@@ -139,7 +139,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
       if (!r || !r.ok) { setSaving("failed"); notify(r ? await err(r) : "Couldn't save — check the internet", { error: true }); return; }
       const v: MusicSelection = await r.json();
       setSel(v); setSaving("saved");
-      // A new video gets its first folders from its name on the server: take them, so they can be changed here.
+      // An old video that never had a folder list: take the server's list, so it can be changed here.
       setParts(list => list.map(p => (Array.isArray(p.tags) ? p : { ...p, tags: (v.parts as Part[]).find(x => x.key === p.key)?.tags ?? [] })));
     }, 700);
     return () => clearTimeout(t);
@@ -239,7 +239,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
     if (!l) return;
     if (parts.some(p => !p.off && p.label.toLowerCase() === l.toLowerCase())) { notify("That video is already in the list", { error: true }); return; }
     const key = `custom-${Date.now()}`;
-    edit(list => [...list, { key, label: l, kind: "custom", src: firstSrc }]);
+    // A new video starts with no folder ticked: the studio chooses them (nothing is picked from its name).
+    edit(list => [...list, { key, label: l, kind: "custom", tags: [], src: firstSrc }]);
     setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
   }
   async function removeVideo() {
@@ -558,7 +559,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           </div>
           {!pv && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-36 rounded-2xl" />)}</div>}
           {noSongs && hand.length === 0 && (
-            <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] p-4 text-[14px] leading-[21px]"><b>No songs for this video yet.</b> Tick another list above, or choose a folder that has songs.</div>
+            <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] p-4 text-[14px] leading-[21px]">{tags.length === 0 && (part?.groups ?? []).length === 0 ? <><b>No folder ticked yet.</b> Tick the song folders for this video — nothing is chosen for you. The client sees no songs here until you do.</> : <><b>No songs for this video yet.</b> Tick another list above, or choose a folder that has songs.</>}</div>
           )}
           {pv && need > 0 && seenCount > 0 && seenCount < need && (
             <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 text-[13.5px] leading-5">The client picks {need}, but only {plural(seenCount, "song")} {seenCount === 1 ? "is" : "are"} here. Add folders or lists, or ask for fewer songs.</div>

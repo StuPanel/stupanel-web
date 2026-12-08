@@ -37,27 +37,6 @@ function countTag(rows: TagRow[], t: PartTag, source: TagSource) {
     && (!t.video || (t.event ? !s.videos.length || s.videos.includes(t.video) : s.videos.includes(t.video)))).length;
 }
 
-/**
- * The first folder for a new music-only part, picked so it has songs:
- * its own name when that finds songs ("Cake cutting"), else an event named inside it ("Holud Entry" → Holud), else none.
- */
-export async function folderFor(label: string, source: TagSource): Promise<PartTag[]> {
-  const id = tagIdOf(label);
-  const known = source.events.find(e => [e.name, ...e.also].some(x => tagIdOf(x) === id));
-  const own: PartTag[] = known ? [{ event: known.id }] : id ? [{ event: id }] : [];
-  const rows = await loadFolderSongs();
-  if (!rows) return own;
-  if (own.length && countTag(rows, own[0], source) > 0) return own;
-  const words = ` ${label.toLowerCase()} `;
-  const inside = source.events
-    .flatMap(e => [e.name, ...e.also].map(n => ({ e, n: n.toLowerCase() })))
-    .filter(({ n }) => n.length > 2 && words.includes(` ${n} `))
-    .sort((a, b) => b.n.length - a.n.length)
-    .map(({ e }) => ({ event: e.id }) as PartTag)
-    .find(t => countTag(rows, t, source) > 0);
-  return inside ? [inside] : [];
-}
-
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
 const pick = (on: boolean) => cn("min-h-[34px] px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors",
   on ? "bg-[#0B7F60] border-[#0B7F60] text-white" : "bg-white border-[#DCE6E2] text-[#33303F] hover:border-[#9CCFC0]");

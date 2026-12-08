@@ -21,6 +21,8 @@ export interface Package {
   isActive?: boolean;
   /** Who works it: [{ role: "photographer" | "cinematographer" | "drone_pilot" | "assistant", level?, count }] */
   staffing?: { role: string; level?: string; count: number }[];
+  /** A team for each day: days, one or two places, shifts and the roles each needs. */
+  dayPlan?: { days: { id: string; name: string; videos?: "each" | "together"; places: { side: "bride" | "groom" | null; shifts: { id: string; label: string; start: string | null; end: string | null; crew: { role: string; count: number }[] }[] }[] }[] } | null;
   durationUnit?: string | null;
   durationHours?: number | string | null;
   durationDays?: number | null;
@@ -76,6 +78,8 @@ export interface Shift {
   start?: string;
   end?: string;
   assignments: ShiftAssignment[];
+  /** Seats the package asks for on this shift: roles and how many. People are put on them here; an empty seat only warns. */
+  needs?: { role: string; count: number }[];
 }
 
 export interface EventDay {

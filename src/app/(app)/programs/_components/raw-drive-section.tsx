@@ -25,6 +25,7 @@ import { FileActivity } from "@/components/file-activity";
 import { applyDuplicateChoice, checkDuplicates, uploadToDrive } from "@/lib/drive-uploader";
 import { pickDriveFolder } from "@/lib/drive-picker";
 import type { Booking } from "./types";
+import { dayTitles } from "@/lib/coverage-side";
 
 type RawFile = { id: string; name: string; size: number; mimeType: string; path: string; conn: string; viewUrl: string; thumb: string | null };
 /** A pasted link, or (folder: true) a folder on the studio's Drive chosen in Google's window. */
@@ -94,10 +95,12 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
 
   // Parts (days) of the program, and who worked each one.
   const days = useMemo(() => [...(booking.eventDays ?? [])].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")), [booking.eventDays]);
+  // The folder of each day: its name, and the place too when the day is at two places (the same names the team uploads into).
+  const titles = useMemo(() => dayTitles(days), [days]);
   const partNames = useMemo(() => {
-    const names = days.map(d => clean(d.eventType || "")).filter(Boolean);
+    const names = titles.map(t => clean(t)).filter(Boolean);
     return [...new Set(names)];
-  }, [days]);
+  }, [titles]);
   const [part, setPart] = useState<string>("");
   const activePart = part || partNames[0] || "";
   const nameOf = useCallback((id: string, fallback?: string) => {
@@ -105,11 +108,11 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
     return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : fallback ?? "";
   }, [teamMembers]);
   const people = useMemo(() => {
-    const onPart = days.filter(d => clean(d.eventType || "") === activePart)
+    const onPart = days.filter((_, i) => clean(titles[i] || "") === activePart)
       .flatMap(d => d.shifts.flatMap(s => s.assignments.map(a => nameOf(a.id, a.name))));
     const all = onPart.length ? onPart : (booking.costEntries ?? []).map(e => e.memberName);
     return [...new Set(all.map(n => clean(n || "")).filter(Boolean))];
-  }, [days, activePart, booking.costEntries, nameOf]);
+  }, [days, titles, activePart, booking.costEntries, nameOf]);
   const [who, setWho] = useState("");
   const [otherWho, setOtherWho] = useState("");
   const [camera, setCamera] = useState("");
@@ -225,8 +228,8 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
   // ── Checklist: one row per day + person on that day. Their folder is "<day>/<name>" or "<day>/<name> · <camera>".
   type Slot = { key: string; part: string; date: string; who: string; roles: string[]; count: number; bytes: number; folders: string[]; linked: RawLink[] };
   const slots: Slot[] = [];
-  for (const d of days) {
-    const partName = clean(d.eventType || "");
+  for (const [i, d] of days.entries()) {
+    const partName = clean(titles[i] || "");
     for (const sh of d.shifts) for (const a of sh.assignments) {
       const name = clean(nameOf(a.id, a.name));
       if (!name) continue;

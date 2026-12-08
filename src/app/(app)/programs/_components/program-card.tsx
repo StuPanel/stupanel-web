@@ -1,6 +1,6 @@
 "use client";
 
-import { SideBadge } from "@/lib/coverage-side";
+import { SideBadge, dayCount } from "@/lib/coverage-side";
 import { useEffect, useState, useRef } from "react";
 import {
   MoreHorizontal, Eye, Edit3, Trash2, AlertTriangle, Loader2, MapPin, Check,
@@ -29,7 +29,7 @@ export function ProgramRow({ b, onView, onEdit, onDelete }: {
 
   const sc = STATUS_CFG[b.status] ?? STATUS_CFG.inquiry;
   const due = Number(b.grandTotal) - Number(b.paidAmount);
-  const days = b.eventDays?.length ?? 0;
+  const days = dayCount(b.eventDays);
   const client = `${b.client.firstName} ${b.client.lastName ?? ""}`.trim();
 
   return (

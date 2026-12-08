@@ -505,10 +505,10 @@ const BOOK_MOMENTS: { value: NonNullable<FaceSettings["bookWhen"]>; label: strin
 /** A saved WhatsApp number as people write it: "8801712…" → "01712…", other countries with "+". */
 const localNumber = (v: string) => (v.startsWith("880") ? `0${v.slice(3)}` : /^\d{8,15}$/.test(v) && !v.startsWith("0") ? `+${v}` : v);
 
-type Grow = { follow: number; instagram: number; facebook: number; share: number; book: number; review: number };
+type Grow = { follow: number; instagram: number; facebook: number; share: number; book: number; review: number; top?: number };
 
 /** What guests did for the studio in this gallery: people, each counted once. */
-function GrowNumbers({ id }: { id: string }) {
+function GrowNumbers({ id, topLink, topLabel }: { id: string; /** The studio's own button, when it has one */ topLink?: string; topLabel?: string }) {
   const [n, setN] = useState<Grow | null>(null);
   useEffect(() => {
     let on = true;
@@ -517,11 +517,13 @@ function GrowNumbers({ id }: { id: string }) {
   }, [id]);
   const tiles: { label: string; value: number | undefined }[] = [
     { label: "Followed", value: n?.follow }, { label: "Shared a photo", value: n?.share }, { label: "Asked to book", value: n?.book }, { label: "Opened reviews", value: n?.review },
+    // The studio's own button: shown once it has a link, or when guests pressed it before the link was taken off
+    ...(topLink || n?.top ? [{ label: topLink ? `Pressed "${topButtonLabel(topLink, topLabel)}"` : "Pressed your button", value: n?.top ?? 0 }] : []),
   ];
   return (
     <section aria-label="What guests did" className="mb-7">
       <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">What guests did so far</h2>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className={cn("grid grid-cols-2 gap-2.5", tiles.length > 4 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-4")}>
         {tiles.map(t => (
           <div key={t.label} className="sp-card rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(23,21,31,.04),0_10px_26px_-18px_rgba(40,28,96,.2)]">
             <p className="text-[24px] font-extrabold tabular-nums text-[#17151F] leading-none">{n ? t.value : "–"}</p>
@@ -549,7 +551,7 @@ function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; sav
   const [ownWords, setOwnWords] = useState(!!s.topLabel && !TOP_LABELS.includes(s.topLabel));
   return (
     <>
-      <GrowNumbers id={g.id} />
+      <GrowNumbers id={g.id} topLink={s.topLink} topLabel={s.topLabel} />
 
       <Group title="Cards guests see">
         {/* Follow */}

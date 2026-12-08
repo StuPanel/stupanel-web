@@ -123,6 +123,19 @@ export function topButtonLabel(url: string, label?: string | null) {
   try { host = new URL(url).hostname.toLowerCase(); } catch { /* not a link */ }
   return /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/.test(host) ? "Follow now" : "Visit now";
 }
+const SOCIAL = /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/;
+/**
+ * The link the studio's own button opens. A website gets "utm_source=face-search", so the studio's visitor numbers
+ * can say the visit came from a Face Search gallery; a Facebook or Instagram page is left as it is.
+ */
+export function topButtonHref(url: string) {
+  try {
+    const u = new URL(url);
+    if (SOCIAL.test(u.hostname.toLowerCase()) || u.searchParams.has("utm_source")) return url;
+    u.searchParams.set("utm_source", "face-search");
+    return u.toString();
+  } catch { return url; }
+}
 export const facePhotoUrl = (p: { driveFileId: string; wm?: string; url?: string; sm?: string }, width = 480) =>
   p.url ? (width <= 900 && p.sm ? p.sm : p.url) : p.wm ? p.wm.replace("{size}", String(width <= 480 ? 480 : width <= 1600 ? 1600 : 2560)) : drivePhoto(p.driveFileId, width);
 /** The file a guest saves: the original from Drive, or the watermarked copy when the gallery has a watermark. */

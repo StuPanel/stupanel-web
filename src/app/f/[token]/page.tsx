@@ -11,7 +11,7 @@ import { ClientWelcome } from "@/components/public/client-welcome";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
-import { faceFileUrl, facePhotoUrl, faceSaveUrl, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
+import { faceFileUrl, facePhotoUrl, faceSaveUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -467,7 +467,7 @@ async function thumbOfSelfie(dataUrl: string) {
   return img.naturalWidth ? shrink(img, img.naturalWidth, img.naturalHeight, 160) : "";
 }
 /** Counts a follow / share / book / review tap for the studio (once per guest on the server). Set by the live page. */
-let track: (kind: "follow" | "share" | "book" | "review", site?: "instagram" | "facebook") => void = () => undefined;
+let track: (kind: "follow" | "share" | "book" | "review" | "top", site?: "instagram" | "facebook") => void = () => undefined;
 
 /** Start loading the first pictures of the grid at once (during the count-up), so they are there when the grid shows. */
 function warm(out: Result) {
@@ -1290,7 +1290,6 @@ function StudioBar({ g }: { g: Open }) {
   const page = g.follow?.[0];
   const own = g.topButton?.url ? g.topButton : null;
   const href = own ? "" : page ? page.url : g.bookButton && g.bookWhatsApp ? `https://wa.me/${g.bookWhatsApp}` : "";
-  const site = own ? (/instagram\.com/i.test(own.url) ? "instagram" : /(facebook\.com|fb\.com|fb\.me)/i.test(own.url) ? "facebook" : null) : null;
   const inside = (
     <>
       <Avatar g={g} size={38} />
@@ -1298,7 +1297,7 @@ function StudioBar({ g }: { g: Open }) {
       {href && <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13.5, fontWeight: 700, color: "var(--tx-4B32B8, #4B32B8)" }}>{page ? T("Follow") : T("Message")}<Ic size={15} w={2.4} d={<path d="M9 5l7 7-7 7" />} /></span>}
       {/* The studio's own button (Grow your studio): its website, or a page to follow */}
       {own && (
-        <a href={own.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (site) track("follow", site); }}
+        <a href={topButtonHref(own.url)} target="_blank" rel="noopener noreferrer" onClick={() => track("top")}
           style={{ flex: "none", maxWidth: "46%", height: 40, padding: "0 16px", borderRadius: 14, background: "var(--v)", color: "#fff", fontSize: 14, fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6, boxShadow: "inset 0 1px 0 rgba(255,255,255,.3), 0 8px 18px -10px rgba(40,28,96,.55)" }}>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{own.label?.trim() ? own.label : T(topButtonLabel(own.url))}</span>
           <Ic size={15} w={2.4} d={<path d="M7 17 17 7M9 7h8v8" />} />

@@ -22,8 +22,9 @@ import { CHIP, Chip, Empty, List, ProfileSkeleton, QuickAction, Row, Section, Ta
 import { StatusBadge } from "../../_components/kit";
 import { EditorRawAccess, MemberRawUpload } from "../../_components/raw-upload";
 import { MyCosts } from "../../_components/costs";
+import { withLevel } from "@/lib/member-levels";
 
-type Person = { id: string; isMe: boolean; role: string; name: string; phone?: string | null; setup?: string | null; gear: string[]; /** The team lead of this day at this place. */ lead?: boolean };
+type Person = { id: string; isMe: boolean; role: string; name: string; phone?: string | null; setup?: string | null; gear: string[]; /** The team lead of this day at this place. */ lead?: boolean; /** The package seat's level (lead / senior / junior). */ level?: string };
 type ProgramHub = {
   id: string;
   bookingNumber: string;
@@ -122,7 +123,8 @@ export default function ProgramHubPage() {
   const dateText = dated.length === 0 ? "Date not set"
     : dated.length === 1 ? fmtDate(dated[0].date)
     : `${fmtDate(dated[0].date)} – ${fmtDate(dated[dated.length - 1].date)}`;
-  const myRoles = [...new Set(days.flatMap(d => (d.shifts ?? []).flatMap(s => s.people.filter(p => p.isMe).map(p => p.role))))];
+  // My work on this program, with the level of the seat I am on ("Senior Cinematographer").
+  const myRoles = [...new Set(days.flatMap(d => (d.shifts ?? []).flatMap(s => s.people.filter(p => p.isMe).map(p => withLevel(roleLabel(p.role), p.level)))))];
   const deliveryLinks = hub.deliveryLinks ?? (hub.deliveryLink ? [{ id: "1", title: "Delivery link", url: hub.deliveryLink }] : []);
   const pay = hub.myPay ?? null;
   const pct = pay && pay.bill > 0 ? Math.min(100, Math.round((pay.paid / pay.bill) * 100)) : 0;
@@ -156,7 +158,7 @@ export default function ProgramHubPage() {
                 <div className="flex flex-wrap items-center gap-1.5 mt-2 lg:justify-center">
                   <StatusBadge status={hub.status} />
                   <SideBadge side={hub.coverageSide} className="h-6 text-[12px]" />
-                  {myRoles.map(r => <Chip key={r} tone="grey">{roleLabel(r)}</Chip>)}
+                  {myRoles.map(r => <Chip key={r} tone="grey">{r}</Chip>)}
                   <span className="h-6 px-2 rounded-full text-[12px] font-mono text-[#6B6680] inline-flex items-center">{hub.bookingNumber}</span>
                 </div>
               </div>
@@ -249,7 +251,7 @@ export default function ProgramHubPage() {
                                       <span className="block text-[13.5px] text-[#17151F] truncate">
                                         <span className="font-semibold">{pp.name}</span>
                                         {pp.lead && <span className="ml-1.5 inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle">Team lead</span>}
-                                        <span className="text-[#6B6680]"> · {roleLabel(pp.role)}</span>
+                                        <span className="text-[#6B6680]"> · {withLevel(roleLabel(pp.role), pp.level)}</span>
                                       </span>
                                       {extra && <span className="block text-[12px] text-[#6B6680] truncate">{extra}</span>}
                                     </span>

@@ -3,7 +3,7 @@
 /**
  * Music Library: the songs this studio suggests to clients.
  * A song is tagged with what it fits — the event (Holud, Wedding…) and the kind of video (Trailer, Full video…) —
- * from one list every studio shares, so "Holud · Trailer" means the same everywhere. A song without tags fits any part.
+ * from one list every studio shares, so "Holud · Trailer" means the same everywhere. A song without tags is in no folder yet (it can still be added to a video by hand).
  * A video is in the library once: adding it again adds the new tags to the song that is already there.
  * Tabs: StuPanel picks (first, and open when the page opens — Faisal 23-NOV), My songs, Popular in studios (own country or worldwide; no studio is named) and From my clients —
  * each can be turned off in Settings → Music. A song from outside is added to My songs with one press.
@@ -626,7 +626,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                         {ownTags.map(t => <span key={t} className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#4A4658] text-[11.5px] font-semibold inline-flex items-center">{t}</span>)}
                         {s.language && s.language !== "instrumental" && <span className="h-6 px-2 rounded-full border border-[#E3DFEC] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">{tagName(cat.languages, s.language)}</span>}
                         {s.moods.map(id => <span key={id} className="h-6 px-2 rounded-full border border-[#E3DFEC] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">{tagName(cat.moods, id)}</span>)}
-                        {untagged && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center">Fits any part</span>}
+                        {untagged && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[#6B6680] text-[11.5px] font-semibold inline-flex items-center" title="This song is in no song folder yet, so no video shows it by itself">No folder yet</span>}
                       </div>
                     </div>
                     <div className={cn("relative flex items-center gap-0 @[190px]:gap-0.5 pt-2 mt-2 border-t border-[#F1EFF6]", m2 && "max-sm:pt-2 max-sm:mt-2")}>

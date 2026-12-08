@@ -169,6 +169,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
   /** Songs a video gives now: the open one from what is on screen, the others from their last count. */
   const totalOf = (p: Part) => (pv && part && p.key === part.key ? seenCount : totals[p.key]);
 
+  // Keep the open video's count for the list: without it a video went back to its old count ("No songs yet") once another was opened.
+  const openKey = part?.key;
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (pv && openKey) setTotals(t => (t[openKey] === seenCount ? t : { ...t, [openKey]: seenCount })); }, [pv, openKey, seenCount]);
+
   const need = part ? limitOf(part, perPart) : 0;
   const tags = useMemo(() => part?.tags ?? [], [part]);
   const sources = pv?.sources.on ?? part?.src ?? [];
@@ -242,6 +247,16 @@ export function SelectionWorkspace({ id }: { id: string }) {
     // A new video starts with no folder ticked: the studio chooses them (nothing is picked from its name).
     edit(list => [...list, { key, label: l, kind: "custom", tags: [], src: firstSrc }]);
     setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
+  }
+  /** Send to the client — but say so first when a video has no song for them to choose from. */
+  async function send() {
+    const empty = live.filter(p => totalOf(p) === 0);
+    if (empty.length && sel?.status !== "submitted" && !(await askConfirm({
+      title: empty.length === 1 ? `${empty[0].label} has no songs yet` : `${empty.length} videos have no songs yet`,
+      message: `${empty.length === 1 ? "The client will find no song to choose there" : `${empty.map(p => p.label).slice(0, 4).join(", ")}${empty.length > 4 ? "…" : ""}: the client will find no song to choose there`} — only a box to add their own. Tick song folders for ${empty.length === 1 ? "it" : "them"} first, or send as it is.`,
+      confirmLabel: "Send as it is",
+    }))) { if (empty[0]) { setCur(empty[0].key); setPhoneView("video"); } return; }
+    setSharing(true);
   }
   async function removeVideo() {
     if (!part || !sel) return;
@@ -415,7 +430,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           <li key={p.key} className="flex items-center gap-2.5 text-[13.5px]"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", ok ? "bg-[#9B82F3]" : "bg-[#F0B44C]")} /><span className="flex-1 min-w-0 truncate">{p.label}</span><span className="text-[#C9C3D9] tabular-nums">{n ?? "…"}</span></li>
         ); })}
       </ul>
-      <button type="button" onClick={() => setSharing(true)} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+      <button type="button" onClick={() => void send()} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
       <div className="flex flex-wrap gap-2">
         {sent
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><LockOpen className="w-3.5 h-3.5" />Open again</button>
@@ -612,7 +627,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <div className="flex items-center gap-2 w-full sm:w-auto">
         <span className="hidden sm:inline text-[13px] font-semibold text-[#6B6680] mr-1">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
         <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
-        <button type="button" onClick={() => setSharing(true)} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
+        <button type="button" onClick={() => void send()} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
         </div>
       </div>
 

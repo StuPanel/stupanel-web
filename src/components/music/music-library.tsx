@@ -22,7 +22,7 @@ import { Bars, clock, usePlayer, type PlayerApi } from "@/components/music/song-
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, TEMPOS, VOCALS, blockOf, erasOf, factKnown, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, TEMPOS, VOCALS, blockOf, plainText, erasOf, factKnown, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -211,6 +211,17 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const inEvent = useCallback((s: { events: string[] }, id: string) => hasEvent(s.events, tagOf(id)) || kids(id).some(c => hasEvent(s.events, c)), [kids, tagOf]);
   const inFolder = useCallback((s: { events: string[] }) => (!event || inEvent(s, event)) && (!shots.length || shots.some(x => hasEvent(s.events, tagOf(x)))), [event, shots, inEvent, tagOf]);
   const blocks = useMemo(() => shotBlocks(cat), [cat]);
+  /** Shots whose name (or another name of it) is what was typed: "couple" → Holud › Couple, Muslim wedding › Couple… */
+  const folderHits = useMemo(() => {
+    const w = plainText(q);
+    if (w.length < 3 || event) return [];
+    const fits = (t: MusicTag) => { const n = plainText(t.name); return n === w || n.startsWith(w) || n.includes(` ${w}`) || t.also.some(a => plainText(a) === w); };
+    return cat.events.filter(t => t.parent && fits(t))
+      .map(shot => ({ shot, event: cat.events.find(e => e.id === shot.parent) }))
+      .filter((h): h is { shot: MusicTag; event: MusicTag } => !!h.event)
+      .map(h => ({ ...h, count: source.filter(s => hasEvent(s.events, h.shot)).length }))
+      .slice(0, 12);
+  }, [q, event, cat.events, source]);
   const beforeSound = useMemo(() => found.filter(s => inFolder(s) && (!video || s.videos.includes(video)) && (!mood || s.moods.includes(mood))
     && (!tempo || fact(s).tempo === tempo) && (!voice || fact(s).vocals === voice) && (!era || fact(s).era === era)), [found, inFolder, video, mood, tempo, voice, era]);
   const shown = useMemo(() => beforeSound.filter(s => !sound || (sound === "instrumental") === isInst(s)), [beforeSound, sound]);
@@ -513,6 +524,22 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
               <button type="button" onClick={() => { const open = !searchOpen; setSearchOpen(open); if (open) setTimeout(() => root.current?.querySelector<HTMLInputElement>('section[aria-label="Find songs"] input[type="search"]')?.focus(), 60); }} aria-expanded={searchOpen || !!q} aria-label="Search songs" className={cn("sp-press sm:hidden w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", searchOpen || q ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}><Search className="w-[18px] h-[18px]" aria-hidden /></button>
             </div>
 
+            {/* A search for a shot ("couple"): the folders with that name, each with its event type, so it is clear which Couple is meant */}
+            {!loading && folderHits.length > 0 && (
+              <div className="px-1.5 pt-0.5">
+                <p className="text-[12.5px] font-semibold text-[#6B6680] mb-1.5">Folders called &quot;{q.trim()}&quot; — choose which one you mean</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {folderHits.map(h => (
+                    <button key={h.shot.id} type="button" onClick={() => { setEvent(h.event.id); setShots([h.shot.id]); setQ(""); }}
+                      className="sp-press min-h-10 max-w-full pl-3 pr-3.5 rounded-full border border-[#DDD8E8] bg-white hover:bg-[#F5F3FA] text-[13.5px] inline-flex items-center gap-2 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">
+                      <FolderOpen className="w-4 h-4 flex-shrink-0 text-[#5B3FD0]" aria-hidden />
+                      <span className="truncate"><span className="font-medium text-[#4A4658]">{h.event.name} › </span><b className="font-bold text-[#17151F]">{h.shot.name}</b></span>
+                      <span className="tabular-nums text-[12.5px] font-medium text-[#6B6680]">{h.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {!loading && (
               <div className="flex items-center gap-2 flex-wrap min-h-7 px-1.5">
                 <p className="text-[13.5px] text-[#4A4658]" role="status"><b className="text-[#17151F]">{event ? eventName : "All songs"}</b> · <span className="tabular-nums">{shown.length}</span> song{shown.length === 1 ? "" : "s"}</p>

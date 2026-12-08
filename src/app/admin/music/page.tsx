@@ -31,7 +31,7 @@ type Row = {
 };
 type Data = { catalog: Row[]; community: Row[]; studiosSharing: number };
 
-type FullTag = Tag & { also: string[]; countries: string[]; hidden: boolean; added: boolean; parent?: string | null; group?: string | null; section?: "wedding" | "other" };
+type FullTag = Tag & { also: string[]; countries: string[]; hidden: boolean; added: boolean; parent?: string | null; group?: string | null; section?: "wedding" | "other"; /** What it is for — told to the AI audit */ note?: string };
 type TagKind = "event" | "video" | "mood" | "language";
 type Suggested = { kind: TagKind; id: string; name: string; studios: number; at: string };
 type TagData = { events: FullTag[]; videos: FullTag[]; moods: FullTag[]; languages: FullTag[]; suggested: Suggested[]; groups?: { id: string; name: string }[] };
@@ -359,6 +359,7 @@ function TagForm({ kind, tag, suggestion, list, onClose, onSave }: {
 }) {
   const [name, setName] = useState(tag?.name ?? "");
   const [also, setAlso] = useState((tag?.also ?? []).join(", "));
+  const [note, setNote] = useState(tag?.note ?? "");
   const [countries, setCountries] = useState((tag?.countries ?? []).join(", "));
   const [hidden, setHidden] = useState(tag?.hidden ?? false);
   const [parent, setParent] = useState(tag?.parent ?? "");
@@ -386,6 +387,13 @@ function TagForm({ kind, tag, suggestion, list, onClose, onSave }: {
           <>
             <div><label className={label}>Name (what studios see)</label><input value={name} onChange={e => setName(e.target.value)} autoFocus={!tag} maxLength={60} placeholder="e.g. Cake cutting" className={input} /></div>
             <div><label className={label}>Other names, with commas (any language)</label><textarea value={also} onChange={e => setAlso(e.target.value)} rows={3} placeholder="cake, কেক কাটা" className={cn(input, "h-auto py-2")} /></div>
+            {kind !== "video" && (
+              <div>
+                <label htmlFor="tag-note" className={label}>For the AI: what is this tag for? <span className="font-medium text-[#6B6680]">(optional)</span></label>
+                <textarea id="tag-note" value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={300} placeholder="e.g. The bride's bath on the wedding morning. Soft, emotional songs; no dance songs." className={cn(input, "h-auto py-2")} />
+                <p className="mt-1 text-[12px] leading-[17px] text-[#6B6680]">The AI reads this when it files songs. Write it for a new tag, or when the AI keeps getting a tag wrong. Songs already checked are not checked again by themselves. {note.length}/300</p>
+              </div>
+            )}
             <div><label className={label}>Countries where it is shown first (empty = everywhere)</label><input value={countries} onChange={e => setCountries(e.target.value)} placeholder="BD, IN or Bangladesh, India" className={input} /></div>
             {kind === "event" && (!tag || tag.added) && (
               <div>
@@ -407,7 +415,7 @@ function TagForm({ kind, tag, suggestion, list, onClose, onSave }: {
               setBusy(true);
               try {
                 if (suggestion) await onSave("tags/resolve", { kind, id: suggestion.id, action: "same", sameAs }, "Added as another name");
-                else await onSave("tags", { kind, id: tag?.id, name, also: also.split(","), countries: countries.split(","), hidden, ...(kind === "event" && (!tag || tag.added) ? { parent: parent || null } : {}) }, tag ? "Tag saved" : "Tag added for every studio");
+                else await onSave("tags", { kind, id: tag?.id, name, also: also.split(","), countries: countries.split(","), hidden, ...(kind !== "video" ? { note } : {}), ...(kind === "event" && (!tag || tag.added) ? { parent: parent || null } : {}) }, tag ? "Tag saved" : "Tag added for every studio");
               } finally { setBusy(false); }
             }}
             className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">

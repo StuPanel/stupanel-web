@@ -111,14 +111,21 @@ export function planTotals(plan: DayPlan) {
 }
 /** "Lead Photographer" / "Photographer". */
 export const crewLabel = (role: string, level?: string, name = roleLabel(role)) => `${level ? `${LEVEL_LABELS[level] ?? level} ` : ""}${name}`;
-const crewText = (m: Map<string, number>) => sortCrew([...m].map(([key, n]) => { const [role, level] = key.split("|"); return { role, level: level || undefined, n }; }))
-  .map(c => `${c.n} ${crewLabel(c.role, c.level)}${c.n > 1 ? "s" : ""}`).join(", ");
-/** One line per day for the card: "Holud", "Bride's side: 1 Photographer · Groom's side: 1 Photographer". */
-export function planLines(plan: DayPlan): { day: string; text: string; two: boolean }[] {
-  return plan.days.map(d => ({
-    day: d.name, two: d.places.length === 2,
-    text: d.places.length === 2
-      ? d.places.map(p => `${p.side === "groom" ? "Groom's side" : "Bride's side"}: ${crewText(placePeak(p)) || "no team yet"}`).join(" · ")
-      : crewText(placePeak(d.places[0] ?? { side: null, shifts: [] })) || "No team yet",
-  }));
+export type TeamGroup = { days: string[]; two: boolean; places: { side: PlanPlace["side"]; crew: { role: string; level?: string; count: number }[] }[] };
+/**
+ * The card's team blocks: days that have exactly the same team share one block ("Holud · Biye · Bou Bhat"),
+ * so a four-day package with one team is not written four times. A place shows its biggest shift, role by role.
+ */
+export function planGroups(plan: DayPlan): TeamGroup[] {
+  const out: (TeamGroup & { key: string })[] = [];
+  for (const d of plan.days) {
+    const places = d.places.map(p => ({
+      side: p.side,
+      crew: sortCrew([...placePeak(p)].map(([key, count]) => { const [role, level] = key.split("|"); return { role, ...(level ? { level } : {}), count }; })),
+    }));
+    const key = JSON.stringify(places);
+    const same = out.find(g => g.key === key);
+    if (same) same.days.push(d.name); else out.push({ key, days: [d.name], two: d.places.length === 2, places });
+  }
+  return out.map(({ days, two, places }) => ({ days, two, places }));
 }

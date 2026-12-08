@@ -17,8 +17,9 @@ import { cn } from "@/lib/utils";
 import { CURRENCY_OPTIONS, currencySymbol, formatCurrency, getStudioCurrency } from "@/lib/format";
 import { matches } from "@/components/list-ui";
 import { TEAM_ROLES } from "../team/_components/rate-card";
-import { DELIVERY_METHODS, dayLabel, planLines, planStaffing, summaryLines, type Pkg, type PlanDay, type StaffingLine } from "./_components/summary";
+import { DELIVERY_METHODS, dayLabel, planStaffing, summaryLines, type Pkg, type PlanDay, type StaffingLine } from "./_components/summary";
 import { DayPlanEditor, newDay } from "./_components/day-plan";
+import { PlanTeam } from "./_components/plan-team";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, type StudioShift } from "@/lib/shifts";
 import { jumpToField } from "@/lib/jump-to-field";
@@ -403,14 +404,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
               </div>
             )}
             {pkg.dayPlan?.days?.length ? (
-              <ul className="mt-3 space-y-1.5 rounded-[14px] bg-[#F8F7FB] p-3">
-                {planLines(pkg.dayPlan).map(l => (
-                  <li key={l.day} className="text-[13px] leading-snug text-[#4A4658]">
-                    <span className="font-bold text-[#17151F]">{l.day}</span>{l.two && <span className="ml-1.5 text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-1.5 py-0.5 rounded-full">Two places</span>}
-                    <span className="block">{l.text}</span>
-                  </li>
-                ))}
-              </ul>
+              <PlanTeam plan={pkg.dayPlan} />
             ) : null}
             {lines.length > 0 ? (
               <ul className="mt-3 space-y-1.5">

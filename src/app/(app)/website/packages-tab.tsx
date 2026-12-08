@@ -27,7 +27,10 @@ type Program = {
   deliverablesDescription?: string | null; eventTypesIncluded?: string[]; staffing?: { role: string; level?: string; count: number }[];
   photoEditCount?: number | null; trailerCount?: number | null; fullVideoCount?: number | null; ritualsIncluded?: string[];
   deliveryMethod?: string | null; isActive?: boolean; updatedAt: string; deletedAt?: string | null;
+  /** A team for each day (same shape as the package form saves). */
+  dayPlan?: { days?: { name?: string; places?: PlanPlace[] }[] } | null;
 };
+type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?: string | null; crew?: { role?: string; count?: number }[] }[] };
 
 /** How the cover sits in each look's card (width / height), so "Adjust" shows the same frame. */
 export const OFFER_RATIO: Record<string, number> = { signature: 3 / 4.1, editorial: 4 / 5, cream: 3 / 2, dark: 16 / 9, gold: 3 / 2, mono: 4 / 5 };
@@ -53,11 +56,52 @@ function teamLine(p: Program) {
   return Array.from(per, ([r, n]) => `${n} ${ROLE[r][n > 1 ? 1 : 0]}`).join(", ");
 }
 
+/** "17:00" → "5:00 PM". */
+const clock = (t?: string | null) => {
+  const m = t ? /^(\d{1,2}):(\d{2})$/.exec(t) : null;
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+};
+/** The people a client sees at one place: role by role, the most on any one shift. */
+function placeTeam(p: PlanPlace) {
+  const per = new Map<string, number>();
+  for (const sh of p.shifts ?? []) for (const c of sh.crew ?? []) {
+    const r = c.role ?? "";
+    if (ROLE[r] && num(c.count)) per.set(r, Math.max(per.get(r) ?? 0, num(c.count)));
+  }
+  return { text: Array.from(per, ([r, n]) => `${n} ${ROLE[r][n > 1 ? 1 : 0]}`).join(", "), people: Array.from(per.values()).reduce((a, b) => a + b, 0) };
+}
+/**
+ * The website's day list from the package's team for each day (the same rules as the API's planDays in
+ * site/offer-from-package.ts): each day with its own team; a day at two places names both sides.
+ */
+function planDays(p: Program, fallbackHours: string): { days: SiteOffer["days"]; people: number } | null {
+  const list = p.dayPlan?.days ?? [];
+  if (!list.length) return null;
+  let people = 0;
+  const days = list.slice(0, 7).map(d => {
+    const places = d.places ?? [];
+    const teams = places.map(placeTeam);
+    people = Math.max(people, teams.reduce((n, t) => n + t.people, 0));
+    const times = places.flatMap(pl => pl.shifts ?? []).filter(sh => clock(sh.start));
+    const starts = times.map(sh => sh.start as string).sort(), ends = times.map(sh => sh.end ?? "").filter(e => clock(e)).sort();
+    const hours = fallbackHours || (starts.length ? [clock(starts[0]), ends.length ? clock(ends[ends.length - 1]) : ""].filter(Boolean).join(" – ") : "");
+    const team = places.length === 2
+      ? places.map((pl, i) => `${pl.side === "groom" ? "Groom's side" : "Bride's side"}: ${teams[i].text || "team to be set"}`).join(" · ")
+      : teams[0]?.text ?? "";
+    return { name: (d.name ?? "").trim(), hours, team };
+  }).filter(d => d.name);
+  return days.length ? { days, people } : null;
+}
+
 /** Everything a studio package already knows, as a website package (the rest is left empty to fill in). */
 function fromProgram(p: Program, keep?: SiteOffer): SiteOffer {
   const days = p.durationUnit === "days" && num(p.durationDays) ? num(p.durationDays) : 1;
   const hours = num(p.durationHours);
-  const people = (p.staffing ?? []).filter(s => ROLE[s.role]).reduce((n, s) => n + num(s.count), 0);
+  const planned = planDays(p, num(p.durationHours) ? `${num(p.durationHours)} hours` : "");
+  // With a team for each day: the most people working at the same time; else the one team list added up.
+  const people = planned ? planned.people : (p.staffing ?? []).filter(s => ROLE[s.role]).reduce((n, s) => n + num(s.count), 0);
   const films = num(p.trailerCount) + num(p.fullVideoCount);
   const facts: SiteOffer["facts"] = [];
   if (days > 1) facts.push({ v: String(days), l: "days" }); else if (hours) facts.push({ v: String(hours), l: "hours" });
@@ -68,7 +112,7 @@ function fromProgram(p: Program, keep?: SiteOffer): SiteOffer {
   // Days: the events the package covers (Holud, Wedding…), one per day when they match the number of days.
   const events = (p.eventTypesIncluded?.length ? p.eventTypesIncluded : p.ritualsIncluded ?? []).filter(Boolean);
   const team = teamLine(p);
-  const dayList: SiteOffer["days"] = events.length
+  const dayList: SiteOffer["days"] = planned ? planned.days : events.length
     ? events.slice(0, 7).map(e => ({ name: e, hours: hours ? `${hours} hours` : "", team }))
     : days > 1 ? Array.from({ length: Math.min(days, 7) }, (_, i) => ({ name: `Day ${i + 1}`, hours: hours ? `${hours} hours` : "", team })) : [];
   const gets: SiteOffer["gets"] = [];
@@ -487,7 +531,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       </Step>
       <Step n={5} {...fold(5)} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
       <Rows label="day" list={o.days} max={50} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
-        row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={20} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={80} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
+        row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={24} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={160} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
 
       </Step>
       <Step n={6} {...fold(6)} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">

@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   return {
     title, description,
     robots: { index: false, follow: false },
-    openGraph: { type: "website", url, siteName: studio, title, description, ...(image ? { images: [{ url: image, alt: g.title }] } : {}) },
+    openGraph: { type: "website", url, siteName: studio, title, description, ...(image ? { images: [{ url: image, alt: g.title, ...(g.cover ? { width: 1200, height: 630, type: "image/jpeg" } : {}) }] } : {}) },
     twitter: { card: image && g.cover ? "summary_large_image" : "summary", title, description, ...(image ? { images: [image] } : {}) },
   };
 }

@@ -1086,12 +1086,18 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
   const [pct, setPct] = useState(0);
   const [flash, setFlash] = useState(false);
   const done = useRef(false);
+  /**
+   * The camera was asked for but nothing came — not a yes, not a no. imo's and some other apps' own browsers never
+   * answer (8-DEC-2026: the guest sat on "Starting the camera"). After a few seconds the phone's own camera is offered.
+   */
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
     let on = true;
-    setLive(false); setPct(0); done.current = false;
+    setLive(false); setPct(0); setSlow(false); done.current = false;
     if (!navigator.mediaDevices?.getUserMedia) return;
+    const late = setTimeout(() => { if (on && !stream) setSlow(true); }, 5000);
     navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false })
       .then(s => {
         if (!on) return s.getTracks().forEach(t => t.stop());
@@ -1099,7 +1105,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         if (video.current) { video.current.srcObject = s; video.current.play().then(() => setLive(true)).catch(() => setLive(true)); }
       })
       .catch(() => { if (on) setDenied(true); });
-    return () => { on = false; stream?.getTracks().forEach(t => t.stop()); };
+    return () => { on = false; clearTimeout(late); stream?.getTracks().forEach(t => t.stop()); };
   }, [facing, attempt]);
 
   const shoot = useCallback(async () => {
@@ -1148,6 +1154,9 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
   const locked = pct >= 100;
   // A face is in the oval (even if it still needs a small fix): the mesh and the beam show only then.
   const seen = face !== "wait" && face !== "off" && face !== "none" && face !== "many";
+  // An Android app's own browser (imo, Messenger…): the same page opens in Chrome, where the camera works.
+  const inApp = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent) && /; wv\)|FB_IAB|FBAN|Instagram|imo/i.test(navigator.userAgent);
+  const chromeLink = () => `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;end`;
   const ghost: React.CSSProperties = { height: 48, padding: "0 16px", borderRadius: 16, border: 0, background: "rgba(255,255,255,.12)", color: "#fff", fontSize: 14, fontWeight: 600 };
 
   return (
@@ -1162,6 +1171,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         <p style={{ fontSize: 15, minHeight: 23, fontWeight: 600, color: note || bad ? "#FF9DB0" : face === "good" ? "#3DD68C" : "var(--tx-C9C4D8, #C9C4D8)" }} role={note || bad ? "alert" : "status"} aria-live="polite">
           {bad || note || (denied ? T("No problem. Take your selfie with your phone's camera.")
             : face === "off" ? T("Keep your face inside the oval, then press the round button.")
+            : slow && !live ? T("Take your selfie with your phone's camera instead.")
             : face === "wait" ? T("Keep your face inside the oval.")
             : FACE_HINT[face])}
         </p>
@@ -1176,7 +1186,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
         <div className={`gf-oval${locked ? " gf-lock" : ""}`}>
           <span className="gf-br tl" aria-hidden="true" /><span className="gf-br tr" aria-hidden="true" /><span className="gf-br bl" aria-hidden="true" /><span className="gf-br br" aria-hidden="true" />
           <div className="gf-ovalclip" style={{ background: "var(--tx-1F1B2B, #1F1B2B)" }}>
-            <video ref={video} playsInline muted className={facing === "environment" ? "back" : ""} aria-label="Camera preview" />
+            <video ref={video} playsInline muted className={facing === "environment" ? "back" : ""} aria-label="Camera preview" style={{ opacity: live ? 1 : 0, transition: "opacity .25s" }} />
             {live && seen && <Mesh now />}
             {live && seen && <div className="gf-beam" aria-hidden="true" />}
           </div>
@@ -1202,14 +1212,27 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
           </div>
         ) : (<>
         <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 8 }} role="status" aria-live="polite">
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}><span>{denied ? T("Waiting for the camera") : locked ? T("Face found") : !live ? T("Starting the camera") : face === "off" ? T("Press the button when ready") : seen ? T("Scanning your face") : T("Looking for your face")}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{pct}%</span></div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}><span>{denied ? T("Waiting for the camera") : locked ? T("Face found") : !live ? (slow ? T("The camera is not opening here") : T("Starting the camera")) : face === "off" ? T("Press the button when ready") : seen ? T("Scanning your face") : T("Looking for your face")}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{pct}%</span></div>
           <div className="gf-meter"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
         </div>
+        {slow && !live ? (
+          <div className="gf-rise" style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+            <button type="button" onClick={() => cam.current?.click()} className="gf-press"
+              style={{ height: 58, borderRadius: 20, border: 0, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontSize: 17, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+              <Ic d={<><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>} w={2.2} />{T("Take a selfie")}
+            </button>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => file.current?.click()}>{T("Choose a photo")}</button>
+              {inApp && <a className="gf-press" href={chromeLink()} style={{ ...ghost, flex: 1, height: 50, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}>{T("Open in Chrome")}</a>}
+            </div>
+          </div>
+        ) : (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
           <button type="button" style={ghost} onClick={() => file.current?.click()}>{T("Use a photo")}</button>
           <button type="button" aria-label="Take the selfie now" onClick={shoot} disabled={!live} style={{ width: 72, height: 72, borderRadius: "50%", border: "5px solid #fff", background: "var(--tx-7D5CEF, #7D5CEF)", boxShadow: "0 0 0 6px color-mix(in srgb, var(--tx-7D5CEF, #7D5CEF) 35%, transparent)", opacity: live ? 1 : .4 }} />
           <button type="button" style={ghost} onClick={() => setFacing(f => (f === "user" ? "environment" : "user"))}>{T("Flip")}</button>
         </div>
+        )}
         </>)}
         <input ref={cam} type="file" accept="image/*" capture="user" hidden onChange={e => { picked(e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => picked(e.target.files?.[0])} />

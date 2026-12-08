@@ -16,6 +16,7 @@ import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
 import { keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
 import { ProgramVideos, VideoTicks } from "./program-videos";
 import { WatchWork } from "./watch-work";
+import { dayTitles } from "@/lib/coverage-side";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
   const [r2FileCount, setR2FileCount] = useState<number | null>(null);
@@ -442,7 +443,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
   useEffect(() => { reload(); }, [booking.id]);
 
   // The program's days, so the studio can ask for one film per day (Holud, Wedding…).
-  const programDays = [...new Set((booking.eventDays ?? []).map(d => (d.eventType ?? "").trim()).filter(Boolean))];
+  // A day at two places is offered once for each place ("Holud · Bride's side").
+  const programDays = [...new Set(dayTitles(booking.eventDays).filter(Boolean))];
   const editorMembers = teamMembers.filter(m => m.memberRoles.includes("photo_editor") || m.memberRoles.includes("video_editor"));
 
   const silentReload = useCallback(() => { reload(true); onReviewed?.(); }, [booking.id]); // eslint-disable-line react-hooks/exhaustive-deps

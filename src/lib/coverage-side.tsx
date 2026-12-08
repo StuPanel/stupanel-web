@@ -25,6 +25,28 @@ export const sideLabel = (v: unknown) => SIDES.find(s => s.id === cleanSide(v))?
 export const daySide = (day: { side?: unknown } | null | undefined, programSide?: unknown) => cleanSide(day?.side) ?? cleanSide(programSide);
 
 /** Program types about a couple ask "Whose side?" unless the studio turned it off (same rule as the server). */
+/**
+ * The name each day goes by wherever days are told apart by name (footage folders, the video list, music).
+ * The day's own name; only when the program has that day at two places (once for the bride's side and once for the
+ * groom's) the place is added: "Holud · Bride's side". Same rule as the API (bookings/coverage-side.ts).
+ */
+export function dayTitles(days: { eventType?: string | null; side?: unknown }[] | null | undefined): string[] {
+  const list = days ?? [];
+  const sidesOf = new Map<string, Set<string>>();
+  for (const d of list) {
+    const n = (d.eventType ?? "").trim().toLowerCase(), s = cleanSide(d.side);
+    if (!n || (s !== "bride" && s !== "groom")) continue;
+    sidesOf.set(n, (sidesOf.get(n) ?? new Set()).add(s));
+  }
+  return list.map(d => {
+    const name = (d.eventType ?? "").trim(), s = cleanSide(d.side);
+    return name && (s === "bride" || s === "groom") && (sidesOf.get(name.toLowerCase())?.size ?? 0) > 1 ? `${name} · ${sideLabel(s)}` : name;
+  });
+}
+/** How many days a program really has: a day at two places is one day. */
+export const dayCount = (days: { eventType?: string | null; date?: string | null }[] | null | undefined) =>
+  new Set((days ?? []).map((d, i) => ((d.eventType ?? "").trim() || d.date ? `${(d.eventType ?? "").trim().toLowerCase()}|${d.date ?? ""}` : `#${i}`))).size;
+
 export function typeHasSides(t?: { id?: string; name?: string; sides?: boolean } | null): boolean {
   if (!t) return false;
   if (typeof t.sides === "boolean") return t.sides;

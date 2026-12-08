@@ -36,7 +36,7 @@ import { managerPeople, notePeople } from "./types";
 import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
 import { EditingPicker } from "./editing-picker";
-import { SIDES, SidePicker, cleanSide, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
+import { SIDES, SidePicker, cleanSide, dayCount, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
@@ -1047,7 +1047,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       <p className="mt-1 text-[17px] font-extrabold text-[#17151F] leading-tight truncate">{eventName || "New program"}</p>
       <p className="text-xs text-[#6B6680] truncate">{[clientName, typeName].filter(Boolean).join(" · ") || "—"}</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <span className="h-6 px-2.5 rounded-full bg-[#F5F3FA] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1"><Calendar className="w-3 h-3" />{days.length} day{days.length === 1 ? "" : "s"}</span>
+        <span className="h-6 px-2.5 rounded-full bg-[#F5F3FA] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1"><Calendar className="w-3 h-3" />{dayCount(days)} day{dayCount(days) === 1 ? "" : "s"}</span>
         <span className="h-6 px-2.5 rounded-full bg-[#F5F3FA] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1"><Users className="w-3 h-3" />{people} {people === 1 ? "person" : "people"}</span>
         {datedDays[0] && <span className="h-6 px-2.5 rounded-full bg-[#FDECEF] text-[12px] font-semibold text-[#C2304F] inline-flex items-center">{fmtDate(datedDays[0].date)}{datedDays.length > 1 ? ` – ${fmtDate(datedDays[datedDays.length - 1].date)}` : ""}</span>}
       </div>

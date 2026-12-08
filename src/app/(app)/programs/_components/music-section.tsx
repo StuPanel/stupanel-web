@@ -17,7 +17,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { inputCls } from "@/components/ui/form-kit";
-import { PartGroups, PartTags, folderFor } from "./music-parts";
+import { PartGroups, PartTags } from "./music-parts";
 import { limitOf, musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
 
@@ -123,7 +123,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     // A part still in the box counts too — no need to press Add first
     const typed = newPart.trim();
     const all = typed && !parts.some(p => p.label.toLowerCase() === typed.toLowerCase())
-      ? [...parts, { key: `custom-${Date.now()}`, label: typed, kind: "custom" as const }] : parts;
+      ? [...parts, { key: `custom-${Date.now()}`, label: typed, kind: "custom" as const, tags: [] }] : parts;
     if (!all.length) { notify("Add at least one part", { error: true }); return; }
     // A smaller number than the client already chose takes their last songs off — say so first
     if (sel && !(await okToCut(all.map(p => ({ part: p, cap: limitOf(p, perPart) }))))) return;
@@ -235,10 +235,9 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     const label = newOnly.trim();
     if (!sel || !label) return;
     if (sel.parts.some(p => p.label.toLowerCase() === label.toLowerCase())) { notify(`${label} is already a part`, { error: true }); return; }
-    // Its first song folder: its own name when that has songs ("Cake cutting"), else an event in its name ("Holud Entry" → Holud).
+    // It starts with no song folder — they are ticked by hand (nothing is chosen from the name).
     setBusy("part");
-    const tags = await folderFor(label, tagSource);
-    const ok = await put({ parts: [...sel.parts, { key: `custom-${Date.now()}`, label, kind: "custom", tags }] }, `${label} added`);
+    const ok = await put({ parts: [...sel.parts, { key: `custom-${Date.now()}`, label, kind: "custom", tags: [] }] }, `${label} added`);
     setBusy(""); if (ok) setNewOnly("");
   }
 
@@ -347,15 +346,15 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
               </span>
             ))}
             {ownTags.filter(t => !parts.some(p => p.label.toLowerCase() === t.toLowerCase())).map(t => (
-              <button key={`tag-${t}`} type="button" onClick={() => setParts([...parts, { key: `custom-${Date.now()}-${t.length}`, label: t, kind: "custom" }])} className={cn(chip, "border border-dashed border-[#CFC8DD] text-[#6B6680]")}><Plus className="w-3 h-3" />{t}</button>
+              <button key={`tag-${t}`} type="button" onClick={() => setParts([...parts, { key: `custom-${Date.now()}-${t.length}`, label: t, kind: "custom", tags: [] }])} className={cn(chip, "border border-dashed border-[#CFC8DD] text-[#6B6680]")}><Plus className="w-3 h-3" />{t}</button>
             ))}
           </div>
         )}
         <div className="flex gap-2">
           <input value={newPart} onChange={e => setNewPart(e.target.value)} placeholder="Something else — e.g. Bride entry, Cake cutting" aria-label="New part name" maxLength={60}
-            onKeyDown={e => { if (e.key === "Enter" && newPart.trim()) { setParts([...parts, { key: `custom-${Date.now()}`, label: newPart.trim(), kind: "custom" }]); setNewPart(""); } }}
+            onKeyDown={e => { if (e.key === "Enter" && newPart.trim()) { setParts([...parts, { key: `custom-${Date.now()}`, label: newPart.trim(), kind: "custom", tags: [] }]); setNewPart(""); } }}
             className={cn(inputCls, "h-10 bg-white")} />
-          <button type="button" disabled={!newPart.trim()} onClick={() => { setParts([...parts, { key: `custom-${Date.now()}`, label: newPart.trim(), kind: "custom" }]); setNewPart(""); }}
+          <button type="button" disabled={!newPart.trim()} onClick={() => { setParts([...parts, { key: `custom-${Date.now()}`, label: newPart.trim(), kind: "custom", tags: [] }]); setNewPart(""); }}
             className="h-10 px-4 rounded-[12px] bg-white text-[#5B3FD0] text-[13px] font-semibold disabled:opacity-50 flex-shrink-0">Add</button>
         </div>
         <div className="flex items-center justify-between gap-3 flex-wrap">

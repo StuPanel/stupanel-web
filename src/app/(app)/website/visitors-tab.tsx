@@ -27,6 +27,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const SOURCE: Record<string, string> = {
   direct: "Typed or saved link, WhatsApp, apps", facebook: "Facebook", instagram: "Instagram", google: "Google", bing: "Bing",
   youtube: "YouTube", whatsapp: "WhatsApp", messenger: "Messenger", tiktok: "TikTok", x: "X (Twitter)", linkedin: "LinkedIn",
+  "face-search": "AI Face Search (your button)",
 };
 const DEVICE: Record<string, string> = { phone: "Phone", computer: "Computer", tablet: "Tablet" };
 const PAGE: Record<string, string> = {

@@ -13,7 +13,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { ReviewPlayer, type ReviewSong } from "./review-player";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
-type Tag = { id: string; name: string; parent?: string | null; hidden?: boolean };
+type Tag = { id: string; name: string; parent?: string | null; hidden?: boolean; /** A shot: the block it is listed in */ group?: string | null; /** An event type: wedding | other */ section?: string };
 type Scored = { id: string; c: number };
 export type AiStatus = {
   key: { set: boolean; last4?: string; since?: string };
@@ -31,7 +31,7 @@ type Suggestion = {
   confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
   note: string | null; error: string | null; status: string; decision: "take" | "merge" | "keep" | null;
 };
-type Lists = { EVENTS: Tag[]; VIDEOS: Tag[]; MOODS: Tag[]; LANGS: Tag[] };
+type Lists = { EVENTS: Tag[]; VIDEOS: Tag[]; MOODS: Tag[]; LANGS: Tag[]; /** The blocks an event type's shots are listed in, in order */ GROUPS?: { id: string; name: string }[] };
 type Show = "check" | "failed" | "decided";
 type Decision = "take" | "merge" | "keep" | "pick";
 /** The tags the team tapped on (a "pick" decision). */
@@ -76,6 +76,12 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { notify(msg(d, "Couldn't do that"), { error: true }); return null; }
     return d;
+  }
+
+  /** Send a song back to the AI's line: its answer is thrown away and the AI listens again. */
+  async function retry(s: Suggestion) {
+    const ok = await call(`${s.youtubeId}/retry`);
+    if (ok) { notify("Back in the line: the AI will listen again"); setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l); void loadStatus(); }
   }
 
   async function decide(s: Suggestion, decision: Decision, tags?: Picked) {
@@ -171,7 +177,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
             {list.map(s => (
               <SuggestionCard key={s.youtubeId} s={s} lists={lists} busy={busy} playing={playing === s.youtubeId}
                 onPlay={() => setPlaying(s.youtubeId)} onDecide={(d, t) => void decide(s, d, t)} onRemove={() => void removeSong(s)}
-                onRetry={async () => { const ok = await call(`${s.youtubeId}/retry`); if (ok) { notify("Back in the line"); setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l); void loadStatus(); } }}
+                onRetry={() => void retry(s)}
                 onAddTag={async (t) => {
                   const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: t.kind, name: t.name, also: [], countries: [], hidden: false }) });
                   const d = await r.json().catch(() => ({}));
@@ -185,7 +191,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
       {playing && playingRow && show === "check" && (
         <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
           keepLabel="Next" onKeep={id => setPlaying(nextAfter(id))} removeLabel="" undo={null} onUndo={() => undefined}
-          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} compact />} />
+          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onRetry={() => void retry(playingRow)} compact />} />
       )}
     </div>
   );
@@ -332,7 +338,7 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
         </div>
       </div>
 
-      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} /></div>}
+      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} onRetry={s.status === "done" ? onRetry : undefined} /></div>}
 
       {s.newTags.length > 0 && s.status === "done" && (
         <div className="mx-3 sm:mx-4 mb-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
@@ -362,6 +368,82 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
   );
 }
 
+/**
+ * Every tag of one kind, laid out the way the pickers show them (Faisal 8-DEC-2026): for events, each event type opens
+ * to its shots block by block, so the reviewer sees all the places a song could go. A search narrows it.
+ */
+function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
+  kind: "events" | "videos" | "moods" | "language"; list: Tag[]; groups: { id: string; name: string }[];
+  isOn: (id: string) => boolean; name: (id: string) => string; onPick: (id: string) => void; onClose: () => void;
+}) {
+  const [find, setFind] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const w = find.trim().toLowerCase();
+  const live = list.filter(t => !t.hidden);
+  const chip = (t: Tag, label = t.name) => {
+    const sel = isOn(t.id);
+    return (
+      <button key={t.id} type="button" aria-pressed={sel} onClick={() => onPick(t.id)}
+        className={cn("min-h-8 px-2.5 py-1 rounded-md text-xs text-left inline-flex items-center gap-1.5 border transition-colors", sel ? "bg-indigo-500/25 border-indigo-400/70 text-white" : "bg-slate-800 border-slate-600 text-slate-200 hover:border-slate-400")}>
+        {sel ? <Check className="w-3 h-3 text-indigo-300 flex-shrink-0" /> : <Plus className="w-3 h-3 opacity-60 flex-shrink-0" />}{label}
+      </button>
+    );
+  };
+  const events = live.filter(t => !t.parent);
+  const shotsOf = (e: string) => live.filter(t => t.parent === e);
+  const fits = (t: Tag) => !w || name(t.id).toLowerCase().includes(w);
+  return (
+    <div className="basis-full mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2.5">
+      <div className="flex items-center gap-2">
+        <input value={find} onChange={e => setFind(e.target.value)} placeholder={kind === "events" ? "Search, or open an event type below" : "Search a tag"} aria-label="Search a tag to add"
+          className="flex-1 min-w-0 h-9 px-3 rounded-md bg-slate-800 border border-slate-600 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <button type="button" onClick={onClose} className="h-9 px-3 rounded-md bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-slate-100">Done</button>
+      </div>
+      {kind !== "events" ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">{live.filter(fits).map(t => chip(t))}</div>
+      ) : (
+        <div className="mt-2 max-h-[22rem] overflow-y-auto pr-1 space-y-1">
+          {events.map((e, i) => {
+            const shots = shotsOf(e.id);
+            const hits = w ? shots.filter(fits) : shots;
+            if (w && !hits.length && !fits(e)) return null;
+            const isOpen = !!w || open === e.id;
+            const picked = shots.filter(t => isOn(t.id)).length + (isOn(e.id) ? 1 : 0);
+            const head = !w && e.section && e.section !== events[i - 1]?.section ? (e.section === "wedding" ? "Wedding events" : "Other events") : null;
+            return (
+              <div key={e.id}>
+                {head && <p className="px-1 pt-2 pb-1 text-[11px] font-semibold text-slate-500">{head}</p>}
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(open === e.id ? null : e.id)}
+                  className={cn("w-full min-h-9 px-2.5 rounded-md text-sm text-left flex items-center gap-2", isOpen ? "bg-slate-800 text-white" : "text-slate-200 hover:bg-slate-800/70")}>
+                  <span className="flex-1 min-w-0 truncate font-medium">{e.name}</span>
+                  {picked > 0 && <span className="h-5 px-1.5 rounded bg-indigo-500/30 text-indigo-100 text-[11px] font-semibold tabular-nums inline-flex items-center">{picked} on</span>}
+                  <span className="text-[11px] text-slate-500 tabular-nums">{shots.length}</span>
+                  <span className={cn("text-slate-500 transition-transform", isOpen && "rotate-90")} aria-hidden>›</span>
+                </button>
+                {isOpen && (
+                  <div className="pl-2.5 pr-1 py-2 space-y-2 border-l border-slate-700 ml-2.5">
+                    {(!w || fits(e)) && <div className="flex flex-wrap gap-1.5">{chip(e, `${e.name} (the whole event, no one shot)`)}</div>}
+                    {groups.map(g => {
+                      const inG = hits.filter(t => (t.group ?? "rituals") === g.id);
+                      return inG.length ? (
+                        <div key={g.id}>
+                          <p className="text-[11px] font-semibold text-slate-500 mb-1">{g.name}</p>
+                          <div className="flex flex-wrap gap-1.5">{inG.map(t => chip(t))}</div>
+                        </div>
+                      ) : null;
+                    })}
+                    {(() => { const rest = hits.filter(t => !groups.some(g => g.id === (t.group ?? "rituals"))); return rest.length ? <div className="flex flex-wrap gap-1.5">{rest.map(t => chip(t))}</div> : null; })()}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SureBadge({ c }: { c: number }) {
   const cls = c >= 80 ? "bg-emerald-500/20 text-emerald-200" : c >= 50 ? "bg-sky-500/20 text-sky-200" : "bg-amber-500/20 text-amber-200";
   return <span className={cn("h-6 px-2 rounded-md text-xs font-semibold inline-flex items-center flex-shrink-0 tabular-nums", cls)} title="How sure the AI is overall">{c}% sure</span>;
@@ -372,15 +454,15 @@ function SureBadge({ c }: { c: number }) {
  * the AI's sure tags on, the way "Take AI's" would save them; once something is changed, the main button saves exactly
  * what is on.
  */
-function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
-  s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; compact?: boolean;
+function Compare({ s, lists, busy, onDecide, onRemove, onRetry, compact }: {
+  s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; /** Send the song back to the AI's line */ onRetry?: () => void; compact?: boolean;
 }) {
   // A shot is named with its event type ("Muslim wedding › Couple"): the same shot name sits under several of them.
   const name = (l: Tag[], id: string) => { const t = l.find(x => x.id === id); if (!t) return id; const p = t.parent ? l.find(x => x.id === t.parent) : null; return p ? `${p.name} › ${t.name}` : t.name; };
   /** Tags the team added by hand to this answer (not on the pick, not suggested by the AI) */
   const [extra, setExtra] = useState<Record<"events" | "videos" | "moods", string[]>>({ events: [], videos: [], moods: [] });
   const [adding, setAdding] = useState<"events" | "videos" | "moods" | null>(null);
-  const [find, setFind] = useState("");
+
   const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
   const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language };
   const [on, setOn] = useState<Picked>(start);
@@ -388,7 +470,6 @@ function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
   const addTag = (k: "events" | "videos" | "moods", id: string) => {
     setExtra(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
     setOn(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
-    setFind("");
   };
   const done = s.status === "done";
   type Kind = "events" | "videos" | "moods" | "language";
@@ -433,26 +514,14 @@ function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
             <div className="flex flex-wrap gap-1 items-center">
               {r.kind !== "language" && extra[r.kind].map(id => <Chip key={"x" + id} k={r.kind} id={id} label={name(r.l, id)} note="Added by you" />)}
               {done && r.kind !== "language" && r.l.some(t => !t.hidden) && (r.kind !== "videos" || r.now.length + r.ai.length > 0) && (
-                <button type="button" onClick={() => { setAdding(adding === r.kind ? null : r.kind as "events" | "videos" | "moods"); setFind(""); }} aria-expanded={adding === r.kind}
+                <button type="button" onClick={() => setAdding(adding === r.kind ? null : r.kind as "events" | "videos" | "moods")} aria-expanded={adding === r.kind}
                   className="h-7 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-slate-100"><Plus className="w-3 h-3" />Other tag</button>
               )}
-              {r.kind !== "language" && adding === r.kind && (() => {
-                const k = r.kind as "events" | "videos" | "moods";
-                const w = find.trim().toLowerCase();
-                const have = new Set([...r.now, ...r.ai.map(x => x.id), ...extra[k]]);
-                const hits = r.l.filter(t => !t.hidden && !have.has(t.id) && (!w || name(r.l, t.id).toLowerCase().includes(w))).slice(0, 40);
-                return (
-                  <div className="basis-full mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2">
-                    <input autoFocus value={find} onChange={e => setFind(e.target.value)} placeholder={k === "events" ? "Search: couple, holud, sanatani…" : "Search a tag"} aria-label="Search a tag to add"
-                      className="w-full h-9 px-3 rounded-md bg-slate-800 border border-slate-600 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-                    <div className="mt-2 max-h-48 overflow-y-auto flex flex-wrap gap-1">
-                      {hits.length ? hits.map(t => (
-                        <button key={t.id} type="button" onClick={() => addTag(k, t.id)} className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 bg-slate-800 hover:bg-indigo-500/30 border border-slate-600 text-slate-200"><Plus className="w-3 h-3 opacity-60" />{name(r.l, t.id)}</button>
-                      )) : <span className="text-xs text-slate-500 px-1 py-1">No tag with that name.</span>}
-                    </div>
-                  </div>
-                );
-              })()}
+              {r.kind !== "language" && adding === r.kind && (
+                <TagTree kind={r.kind} list={r.l} groups={lists.GROUPS ?? []} isOn={id => isOn(r.kind, id)} name={id => name(r.l, id)}
+                  onPick={id => { const k = r.kind as "events" | "videos" | "moods"; if (r.now.includes(id) || r.ai.some(x => x.id === id) || extra[k].includes(id)) flip(k, id); else addTag(k, id); }}
+                  onClose={() => setAdding(null)} />
+              )}
               {r.ai.length ? r.ai.map(x => <Chip key={x.id} k={r.kind} id={x.id} label={name(r.l, x.id)} pct={x.c} note={x.c < SURE ? "The AI is not sure" : r.now.includes(x.id) ? "Same as now" : "Not on the pick yet"} />) : <span className="text-xs text-slate-600">none</span>}
             </div>
           </div>
@@ -481,6 +550,11 @@ function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
           </div>
           <div className="flex items-center justify-between gap-2">
             {changed ? <button type="button" onClick={() => setOn(start)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" />Back to the AI&apos;s choice</button> : <span />}
+            <span className="flex-1" />
+            {onRetry && (
+              <button type="button" onClick={onRetry} disabled={!!busy} title="Throw this answer away and let the AI listen to the song again"
+                className="h-8 px-2.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" />Ask the AI again</button>
+            )}
             {onRemove && (
               <button type="button" onClick={onRemove} disabled={!!busy} className="h-8 px-2.5 rounded-lg text-xs font-semibold text-rose-300 hover:bg-rose-500/15 inline-flex items-center gap-1.5 disabled:opacity-50">
                 {busy === s.youtubeId + "remove" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}Remove song

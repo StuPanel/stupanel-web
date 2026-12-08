@@ -73,6 +73,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
   /** One player for the page: the video sits in the playing song's card, with a bar below to drag to any moment (8-DEC-2026). */
   const { host: playerHost, ...player } = usePlayer({ bare: true });
   const playing = player.song?.youtubeId ?? "";
+  // The folder list and the song list each scroll by themselves; the page stays where it is (Faisal 8-DEC-2026).
+  const foldersCol = useStickyFit<HTMLDivElement>(player.song ? 92 : 0);
+  const songsCol = useStickyFit<HTMLDivElement>(player.song ? 92 : 0);
   const [byHand, setByHand] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [portal, setPortal] = useState(false);
@@ -506,7 +509,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
       </div>
 
       <div className="flex flex-col lg:flex-row gap-4 items-start">
-        <div className="w-full lg:w-[252px] flex-shrink-0 flex flex-col gap-0.5">
+        <div ref={foldersCol} className="w-full lg:w-[252px] flex-shrink-0 flex flex-col gap-0.5 lg:sticky lg:top-[76px] lg:pr-1 overscroll-contain [&>*]:flex-shrink-0">
           <h3 className="pb-1.5 text-[13px] font-bold text-[#4A4658]">2 · Song folders <span className="font-medium text-[#6B6680]">· tick one or more</span></h3>
           <button type="button" onClick={() => setFoldersOpen(o => !o)} aria-expanded={foldersOpen}
             className="lg:hidden flex items-center gap-3 min-h-[56px] px-3.5 py-2 mb-1 rounded-2xl bg-[#F5F3FA] text-left active:scale-[.99] transition">
@@ -575,7 +578,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
+        <div ref={songsCol} className="flex-1 min-w-0 w-full flex flex-col gap-3 lg:sticky lg:top-[76px] lg:pr-1 overscroll-contain [&>*]:flex-shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[13px] font-bold text-[#4A4658] flex-1 basis-[180px]">3 · The client will see <span className="text-[#5B3FD0]">{pv ? plural(seenCount, "song") : "…"}</span></h3>
             <button type="button" onClick={() => setByHand(true)} className="h-10 px-3.5 rounded-full border border-[#E6E2EE] bg-white text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.97] transition"><Plus className="w-3.5 h-3.5" strokeWidth={2.6} />Add one song by hand</button>

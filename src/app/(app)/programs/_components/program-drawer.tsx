@@ -14,7 +14,7 @@ import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
-  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info,
+  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -37,6 +37,7 @@ import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
 import { EditingPicker } from "./editing-picker";
 import { SIDES, SidePicker, cleanSide, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
+import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
 type WorkType = { id: string; name: string; active: boolean; events?: { id: string; name: string }[]; sides?: boolean };
@@ -178,7 +179,7 @@ export async function saveNewClient(nc: ClientFormData): Promise<{ id: string } 
 }
 
 // ─── Add / edit a person on a shift ───────────────────────────────────────────
-type SlotRef = { dayId: string; shiftId: string };
+type SlotRef = { dayId: string; shiftId: string; /** Opened from an empty seat: the role that seat is for. */ role?: string };
 function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyIds, check, onSave, onNewFreelancer }: {
   open: boolean; onClose: () => void; days: EventDay[]; start: SlotRef | null; team: TeamMember[]; studio: StudioSetup;
   editing: { slot: SlotRef; a: ShiftAssignment } | null; busyIds: Set<string>;
@@ -201,7 +202,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   useEffect(() => {
     if (!open) return;
     const a = editing?.a;
-    setMemberId(a?.id ?? ""); setRoleId(a?.role ?? ""); setSetup(a?.setup ?? "own");
+    setMemberId(a?.id ?? ""); setRoleId(a?.role ?? start?.role ?? ""); setSetup(a?.setup ?? "own");
     // Studio gear picked from the list has an id; words typed before the list existed do not.
     setGear((a?.gear ?? []).filter(g => g.ownerId !== "studio" || !!g.itemId));
     setStudioGear((a?.gear ?? []).find(g => g.ownerId === "studio" && !g.itemId)?.name ?? "");
@@ -216,7 +217,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   const roles = member?.memberRoles.filter(r => r !== "photo_editor" && r !== "video_editor").length
     ? member.memberRoles.filter(r => r !== "photo_editor" && r !== "video_editor")
     : ["photographer", "cinematographer", "drone_pilot", "assistant"];
-  useEffect(() => { if (member && !roleId) setRoleId(roles[0] ?? "photographer"); }, [memberId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (member && (!roleId || (!editing && !roles.includes(roleId)))) setRoleId(roles[0] ?? "photographer"); }, [memberId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const type = days[0]?.programType ?? "";
   const rate = member && roleId ? (["per_shift", "per_day", "per_program"].map(u => findRate(member.roleRates as Rate[], studio.studioRates, roleId, u, type)).find(Boolean)) : undefined;
@@ -263,7 +264,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
     onClose();
   }
 
-  const allSlots = days.flatMap(d => d.shifts.map(s => ({ key: `${d.id}|${s.id}`, label: `${d.eventType || "Day"}${d.date ? ` · ${fmtDate(d.date)}` : ""} · ${s.label}${timeRange(s.start, s.end) ? ` (${timeRange(s.start, s.end)})` : ""}` })));
+  const allSlots = days.flatMap(d => d.shifts.map(s => ({ key: `${d.id}|${s.id}`, label: `${d.eventType || "Day"}${d.side === "bride" || d.side === "groom" ? ` · ${sideLabel(d.side)}` : ""}${d.date ? ` · ${fmtDate(d.date)}` : ""} · ${s.label}${timeRange(s.start, s.end) ? ` (${timeRange(s.start, s.end)})` : ""}` })));
 
   return (
     <FormDrawer open={open} onTop onClose={onClose} icon={Users} color="blue" title={editing ? "Edit person" : "Add a person"}
@@ -283,7 +284,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                 const off = offFor(m)[0];
                 const r0 = role(m.memberRoles[0] ?? "");
                 return (
-                  <button key={m.id} type="button" onClick={() => { setMemberId(m.id); setRoleId(""); }}
+                  <button key={m.id} type="button" onClick={() => { setMemberId(m.id); setRoleId(start?.role && !editing && m.memberRoles.includes(start.role) ? start.role : ""); }}
                     className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-[12px] hover:bg-[#F5F3FA] text-left">
                     <Tile icon={r0.icon} color={r0.tile as TileColor} size={32} />
                     <span className="flex-1 min-w-0">
@@ -777,6 +778,29 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     if (p.basePrice) setMoney(m => ({ ...m, total: String(p.basePrice) }));
     const w = p.category ? studio.workTypes.find(x => x.name.toLowerCase() === p.category!.trim().toLowerCase()) : undefined;
     if (w && !programType) setProgramType(w.id);
+    // A team for each day: the package brings its days, places, shifts and the seats each shift needs.
+    const plan = p.dayPlan?.days ?? [];
+    if (plan.length) {
+      const fromPlan = (loc: string, mapUrl?: string): EventDay[] => plan.flatMap(pd => pd.places.map((pl, k) => ({
+        id: uid(), eventType: dayName(pd.name), date: "", location: k === 0 ? loc : "", mapUrl: k === 0 ? mapUrl : undefined,
+        side: pl.side ?? undefined,
+        shifts: pl.shifts.map(sh => ({ id: uid(), label: sh.label, start: sh.start ?? undefined, end: sh.end ?? undefined, assignments: [], needs: sh.crew.filter(c => c.count > 0).map(c => ({ role: c.role, count: c.count })) })),
+      })));
+      const key = (d: EventDay) => `${d.eventType.trim().toLowerCase()}|${d.side === "bride" || d.side === "groom" ? d.side : ""}`;
+      setDays(ds => {
+        if (untouched(ds)) return fromPlan(ds[0]?.location ?? "", ds[0]?.mapUrl);
+        // Days already filled in stay as they are; a day that has no shift yet takes the package's shifts and seats.
+        const fresh = fromPlan("");
+        const byName = new Map(fresh.map(d => [d.eventType.trim().toLowerCase(), d]));
+        const kept = ds.map(d => {
+          const f = fresh.find(x => key(x) === key(d)) ?? (d.side === "bride" || d.side === "groom" ? undefined : byName.get(d.eventType.trim().toLowerCase()));
+          return f && !d.shifts.length && fresh.filter(x => x.eventType.trim().toLowerCase() === d.eventType.trim().toLowerCase()).length === 1 ? { ...d, shifts: f.shifts } : d;
+        });
+        const have = new Set(kept.map(d => d.eventType.trim().toLowerCase()));
+        return [...kept, ...fresh.filter(d => !have.has(d.eventType.trim().toLowerCase()))];
+      });
+      return;
+    }
     const names = (p.eventTypesIncluded ?? []).map(dayName).filter(Boolean);
     if (!names.length) return;
     setDays(ds => {
@@ -817,6 +841,21 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     setDays(ds => [...ds, day]);
     flash(day.id);
   };
+  /** One day, two places at the same time: this day becomes the bride's side and a copy (same shifts and seats, nobody on them yet) the groom's. */
+  const splitDay = (id: string) => setDays(ds => ds.flatMap(d => d.id !== id ? [d] : [
+    { ...d, side: "bride" },
+    { ...d, id: uid(), side: "groom", location: "", mapUrl: undefined, shifts: d.shifts.map(sh => ({ ...sh, id: uid(), assignments: [] })) },
+  ]));
+  /** Seats of a shift that nobody is on yet, role by role. */
+  const emptySeats = (sh: Shift) => (sh.needs ?? []).map(n => ({ role: n.role, left: n.count - sh.assignments.filter(a => a.role === n.role).length })).filter(n => n.left > 0);
+  const seatTotals = days.reduce((t, d) => { for (const sh of d.shifts) for (const n of sh.needs ?? []) { t.all += n.count; t.filled += Math.min(n.count, sh.assignments.filter(a => a.role === n.role).length); } return t; }, { all: 0, filled: 0 });
+  /** The same person at two places at the same time (two days on one date whose shifts overlap). */
+  const overlap = (a: Shift, b: Shift) => a.label.trim().toLowerCase() === b.label.trim().toLowerCase() || (!!a.start && !!a.end && !!b.start && !!b.end && a.start < b.end && b.start < a.end);
+  const dayTitle = (d: EventDay) => `${d.eventType || "Day"}${d.side === "bride" || d.side === "groom" ? ` · ${sideLabel(d.side)}` : ""}`;
+  const twoPlaces = days.flatMap((d, i) => days.slice(i + 1).filter(o => !!d.date && o.date === d.date).flatMap(o =>
+    d.shifts.flatMap(sa => o.shifts.filter(sb => overlap(sa, sb)).flatMap(sb =>
+      sa.assignments.filter(a => sb.assignments.some(b => b.id === a.id)).map(a => ({ id: a.id, a: dayTitle(d), b: dayTitle(o), shift: sa.label }))))))
+    .filter((c, i, all) => all.findIndex(x => x.id === c.id && x.a === c.a && x.b === c.b) === i);
   const [flashId, setFlashId] = useState<string | null>(null);
   const flash = (id: string) => {
     setFlashId(id);
@@ -1142,6 +1181,28 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                     <p className="mt-1 text-[12px] text-[#6B6680]">You can still save.</p>
                   </div>
                 )}
+                {seatTotals.all > 0 && (
+                  <div className="mb-3 rounded-[20px] bg-gradient-to-br from-[#17151F] to-[#2B2250] px-4 py-3.5 text-white shadow-[0_18px_32px_-22px_rgba(23,21,31,.9)]">
+                    <div className="flex items-center gap-3">
+                      <span aria-hidden className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center flex-shrink-0"><Check className="w-[18px] h-[18px]" /></span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[15px] font-extrabold leading-tight">{chosenPkg ? `Set up from ${chosenPkg.name}` : "Seats from the package"}</p>
+                        <p className="text-[13px] text-white/70">{seatTotals.filled >= seatTotals.all ? "Every seat has a person." : <>Days, shifts and <Hint text="A seat is one person the package needs on one shift. Put a team member on each seat. An empty seat only warns you; you can still save." className="decoration-white/40">seats</Hint> are ready. Just choose the people.</>}</p>
+                      </div>
+                      <span className="text-[20px] font-extrabold tabular-nums flex-shrink-0">{seatTotals.filled}<span className="text-[13px] font-semibold text-white/60"> of {seatTotals.all}</span></span>
+                    </div>
+                    <div role="progressbar" aria-label="Seats filled" aria-valuemin={0} aria-valuemax={seatTotals.all} aria-valuenow={seatTotals.filled} className="mt-3 h-2 rounded-full bg-white/15 overflow-hidden">
+                      <div className="h-full rounded-full bg-gradient-to-r from-[#B9A6FF] to-[#E3DAFF] transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.round((seatTotals.filled / seatTotals.all) * 100)}%` }} />
+                    </div>
+                  </div>
+                )}
+                {twoPlaces.length > 0 && (
+                  <div role="alert" className="mb-3 px-4 py-3 rounded-[14px] bg-[#FFF4DC] text-[#6B4300] text-[13px]">
+                    <p className="font-semibold inline-flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" />At two places at the same time</p>
+                    {twoPlaces.map((c, i) => { const m = team.find(t => t.id === c.id); return <p key={i} className="mt-0.5 text-[#17151F]"><b>{m ? fullName(m) : "Someone"}</b> is on {c.a} and on {c.b} ({c.shift}).</p>; })}
+                    <p className="mt-1 text-[12px]">You can still save.</p>
+                  </div>
+                )}
                 {days.length === 0 && (
                   <Card className="p-5 text-center">
                     <Calendar className="w-7 h-7 text-[#A29DB3] mx-auto" />
@@ -1175,6 +1236,13 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                 <option value="">{side ? `${sideLabel(side)} — same as the program` : "Same as the program"}</option>
                                 {SIDES.filter(x => x.id !== side).map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
                               </select>
+                            </div>
+                          )}
+                          {askSide && d.side !== "bride" && d.side !== "groom" && !days.some(o => o.id !== d.id && o.eventType.trim().toLowerCase() === d.eventType.trim().toLowerCase() && !!d.eventType.trim()) && (
+                            <div className="col-start-2 sm:col-start-2 sm:col-span-3">
+                              <button type="button" onClick={() => splitDay(d.id)} className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] inline-flex items-center gap-1.5 -ml-1">
+                                <Columns2 className="w-3.5 h-3.5" />Split into two places <span className="font-normal text-[#9893A8]">— bride's side and groom's side, each with its own team</span>
+                              </button>
                             </div>
                           )}
                           {/* Google Maps link for the team */}
@@ -1223,6 +1291,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <Clock className="w-3 h-3" />{timeRange(s.start, s.end) || "Set time"}
                                 </button>
                                 <span className="text-xs text-[#9893A8]">{s.assignments.length ? `${s.assignments.length} on this shift` : "nobody yet"}</span>
+                                {emptySeats(s).length > 0 && <span className="text-[12px] font-semibold text-[#9A6412] bg-[#FFF4E0] px-2 py-0.5 rounded-full">{emptySeats(s).reduce((n, x) => n + x.left, 0)} {emptySeats(s).reduce((n, x) => n + x.left, 0) === 1 ? "seat" : "seats"} empty</span>}
                                 <span className="flex-1" />
                                 {(d.shifts.length > 1 || s.assignments.length === 0) && <button type="button" onClick={() => removeShift(d.id, s.id)} aria-label={`Remove ${s.label} shift`} className="w-7 h-7 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F]"><Minus className="w-3.5 h-3.5" /></button>}
                               </div>
@@ -1258,6 +1327,14 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                     </div>
                                   );
                                 })}
+                                {emptySeats(s).map(n => { const rc = role(n.role); return (
+                                  <button key={`seat-${n.role}`} type="button" onClick={() => setAssign({ open: true, start: { dayId: d.id, shiftId: s.id, role: n.role }, editing: null })}
+                                    aria-label={`Choose a person: ${rc.label}${n.left > 1 ? `, ${n.left} needed` : ""}, ${dayTitle(d)}, ${s.label}`}
+                                    className="h-11 pl-1.5 pr-3.5 rounded-full border-[1.5px] border-dashed border-[#B9A6FF] bg-[#F7F4FE] text-left inline-flex items-center gap-2 hover:bg-[#EEE8FD]">
+                                    <span aria-hidden className="w-[30px] h-[30px] rounded-full border-[1.5px] border-dashed border-[#B9A6FF] text-[#5B3FD0] flex items-center justify-center"><Plus className="w-3.5 h-3.5" /></span>
+                                    <span className="leading-tight"><span className="block text-[13px] font-semibold text-[#5B3FD0]">Choose a person</span><span className="block text-[11px] text-[#6B6680]">{rc.label}{n.left > 1 ? ` · ${n.left} needed` : ""}</span></span>
+                                  </button>
+                                ); })}
                                 <button type="button" onClick={() => setAssign({ open: true, start: { dayId: d.id, shiftId: s.id }, editing: null })}
                                   className="h-11 px-4 rounded-full border border-dashed border-[#C9C2DA] text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 hover:bg-[#F5F3FA]">
                                   <Plus className="w-4 h-4" />Add person

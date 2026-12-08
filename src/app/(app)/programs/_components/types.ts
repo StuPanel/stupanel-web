@@ -85,6 +85,9 @@ export interface Shift {
 }
 
 export interface EventDay {
+  /** Travel and food cost of this day at this place. They are part of the program's Transport and Other totals. */
+  travelCost?: number;
+  foodCost?: number;
   id: string;
   /** Program type id from Settings → Work types (e.g. "wedding"); same on every day. */
   programType?: string;

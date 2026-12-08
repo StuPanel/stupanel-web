@@ -36,7 +36,7 @@ import { managerPeople, notePeople } from "./types";
 import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
 import { EditingPicker } from "./editing-picker";
-import { SIDES, SidePicker, cleanSide, dayCount, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
+import { SIDES, SidePicker, cleanSide, dayCount, dayTitles, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
@@ -712,11 +712,14 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       // Rent from rented gear is added again from the shifts, so only keep the rest as "extra"
       let rented = 0;
       for (const day of d) for (const s of day.shifts) for (const a of s.assignments) if (a.setup === "rented" && a.rental?.paidBy !== "member") rented += a.rental?.amount ?? 0;
+      // Travel and food written for each place are inside the Transport and Other totals; the boxes show only the rest.
+      const placeTravel = d.reduce((n, day) => n + (Number(day.travelCost) || 0), 0), placeFood = d.reduce((n, day) => n + (Number(day.foodCost) || 0), 0);
       setMoney({
         total: String(Number(b.totalAmount) || ""), discount: String(Number(b.discountAmount) || ""), advance: String(Number(b.advanceAmount) || ""),
-        method: "cash", transport: String(Number(b.transportCost) || ""), album: String(Number(b.albumCost) || ""),
-        equipExtra: String(Math.max(0, Number(b.equipCost) - rented) || ""), other: String(Number(b.otherCost) || ""),
+        method: "cash", transport: String(Math.max(0, Number(b.transportCost) - placeTravel) || ""), album: String(Number(b.albumCost) || ""),
+        equipExtra: String(Math.max(0, Number(b.equipCost) - rented) || ""), other: String(Math.max(0, Number(b.otherCost) - placeFood) || ""),
       });
+      setPlaceCostsOpen(placeTravel + placeFood > 0);
       setNotes(b.internalNotes ?? ""); setTeamNote(b.teamNotes ?? "");
       apiFetch(`${API}/bookings/${b.id}/editors`).then(r => r.ok ? r.json() : []).then((rows: EditorDraft[]) => setEditors(rows.map(r => ({ userId: r.userId, role: r.role })))).catch(() => {});
     } else {
@@ -725,7 +728,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       setRefOwn(false); setRefNone(false); setRefType("percent"); setRefValue(""); setRefRateTouched(false);
       setClient(initialClient ?? null); setEventName(dr?.eventName ?? ""); setNameTouched(!!dr?.eventName); setProgramType(""); setSide(null); setPackageId("");
       setDays((dr?.dates ?? []).filter(Boolean).map(date => ({ ...makeDay(""), date, location: dr?.location ?? "" })));
-      setKept([]); setEditors([]); setNotes(dr?.notes ?? ""); setTeamNote("");
+      setKept([]); setEditors([]); setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
       setMoney({ total: dr?.total ? String(dr.total) : "", discount: "", advance: "", method: "cash", transport: "", album: "", equipExtra: "", other: "" });
       // An unfinished program kept earlier: carry on with it, or start a new one.
       apiFetch(`${API}/drafts/program`).then(r => (r.ok ? r.json() : null)).then(async d => {
@@ -872,6 +875,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     d.shifts.flatMap(sa => o.shifts.filter(sb => overlap(sa, sb)).flatMap(sb =>
       sa.assignments.filter(a => sb.assignments.some(b => b.id === a.id)).map(a => ({ id: a.id, a: dayTitle(d), b: dayTitle(o), shift: sa.label }))))))
     .filter((c, i, all) => all.findIndex(x => x.id === c.id && x.a === c.a && x.b === c.b) === i);
+  const [placeCostsOpen, setPlaceCostsOpen] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
   const flash = (id: string) => {
     setFlashId(id);
@@ -951,7 +955,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const entries = billLocked ? kept : bill.entries;
   const teamCost = entries.reduce((s, e) => s + Number(e.totalBill || 0), 0);
   const equip = bill.rentedFromOutside + num(money.equipExtra);
-  const otherCosts = num(money.transport) + num(money.album) + equip + num(money.other);
+  // Travel and food written for each place (kept on the day) count in Transport and Other.
+  const placeTravel = days.reduce((n, d) => n + (Number(d.travelCost) || 0), 0), placeFood = days.reduce((n, d) => n + (Number(d.foodCost) || 0), 0);
+  const otherCosts = num(money.transport) + placeTravel + num(money.album) + equip + num(money.other) + placeFood;
   const profit = net - teamCost - otherCosts;
   const people = new Set(days.flatMap(d => d.shifts.flatMap(s => s.assignments.map(a => a.id)))).size;
   const datedDays = days.filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
@@ -1038,7 +1044,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         totalAmount: total, discountAmount: discount,
         advanceAmount: isEdit ? undefined : advance, advanceMethod: isEdit || !(advance > 0) ? undefined : money.method,
         advanceWalletId: isEdit || !(advance > 0) ? undefined : advanceWallet || undefined,
-        transportCost: num(money.transport), otherCost: num(money.other), albumCost: num(money.album), equipCost: equip,
+        transportCost: num(money.transport) + placeTravel, otherCost: num(money.other) + placeFood, albumCost: num(money.album), equipCost: equip,
         internalNotes: notes || undefined, teamNotes: teamNote.trim(), eventDays: typedDays, coverageSide: side ?? "",
         ...(billLocked ? {} : { costEntries: bill.entries.filter(e => e.memberName || e.totalBill), ...(unlocked ? { unlockBill: true } : {}) }),
         ...(isEdit ? {} : { status: "confirmed" }),
@@ -1499,11 +1505,38 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
               <Section n={6} title="Other costs & notes">
                 <Card>
                   <div className="grid grid-cols-2">
-                    <Field label="Transport">{() => <Money value={money.transport} onChange={v => setMoney(m => ({ ...m, transport: v }))} label="Transport" />}</Field>
+                    <Field label="Transport" hint={placeTravel > 0 ? `+ ${formatCurrency(placeTravel)} travel written for the places below` : undefined}>{() => <Money value={money.transport} onChange={v => setMoney(m => ({ ...m, transport: v }))} label="Transport" />}</Field>
                     <Field label="Album / print">{() => <Money value={money.album} onChange={v => setMoney(m => ({ ...m, album: v }))} label="Album / print" />}</Field>
                     <Field label="Equipment rent" hint={bill.rentedFromOutside > 0 ? `+ ${formatCurrency(bill.rentedFromOutside)} from rented gear on shifts` : undefined}>{() => <Money value={money.equipExtra} onChange={v => setMoney(m => ({ ...m, equipExtra: v }))} label="Equipment rent" />}</Field>
-                    <Field label="Other">{() => <Money value={money.other} onChange={v => setMoney(m => ({ ...m, other: v }))} label="Other cost" />}</Field>
+                    <Field label="Other" hint={placeFood > 0 ? `+ ${formatCurrency(placeFood)} food written for the places below` : undefined}>{() => <Money value={money.other} onChange={v => setMoney(m => ({ ...m, other: v }))} label="Other cost" />}</Field>
                   </div>
+                  {(days.length > 1 || placeTravel + placeFood > 0) && (
+                    <div className="border-t border-[#EEEBF4]">
+                      <div className="flex items-center gap-3 px-4 py-3">
+                        <p className="flex-1 min-w-0 text-[14px] font-medium text-[#17151F]"><Hint text="Write the travel and food cost of each day or place separately, so you can see what each place cost. They are added to Transport and Other above; nothing is counted twice." example="Bride's home: travel 1,500, food 800. Groom's home: travel 2,000, food 1,000.">Travel and food for each place</Hint></p>
+                        <button type="button" role="switch" aria-checked={placeCostsOpen || placeTravel + placeFood > 0} aria-label="Travel and food for each place" disabled={placeTravel + placeFood > 0} onClick={() => setPlaceCostsOpen(v => !v)}
+                          className={cn("relative w-11 h-7 rounded-full flex-shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", placeCostsOpen || placeTravel + placeFood > 0 ? "bg-[#7D5CEF]" : "bg-[#D5D0E0]", placeTravel + placeFood > 0 && "opacity-60 cursor-not-allowed")}>
+                          <span className={cn("absolute top-[3px] left-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none", (placeCostsOpen || placeTravel + placeFood > 0) && "translate-x-4")} />
+                        </button>
+                      </div>
+                      {(placeCostsOpen || placeTravel + placeFood > 0) && (
+                        <div className="px-3 pb-3 space-y-2">
+                          {days.map((d, i) => (
+                            <div key={d.id} className="rounded-[16px] bg-[#F8F7FB] border border-[#EEEBF4] p-3">
+                              <p className="text-[13px] font-bold text-[#17151F] truncate">{dayTitles(days)[i] || `Day ${i + 1}`}{d.date ? <span className="font-medium text-[#6B6680]"> · {fmtDate(d.date)}</span> : null}</p>
+                              <div className="mt-2 grid grid-cols-2 gap-2">
+                                <label className="block"><span className="block mb-1 text-[12px] font-semibold text-[#6B6680]">Travel</span>
+                                  <Money value={d.travelCost ? String(d.travelCost) : ""} onChange={v => setDay(d.id, { travelCost: num(v) || undefined })} label={`Travel cost, ${dayTitles(days)[i] || `day ${i + 1}`}`} /></label>
+                                <label className="block"><span className="block mb-1 text-[12px] font-semibold text-[#6B6680]">Food</span>
+                                  <Money value={d.foodCost ? String(d.foodCost) : ""} onChange={v => setDay(d.id, { foodCost: num(v) || undefined })} label={`Food cost, ${dayTitles(days)[i] || `day ${i + 1}`}`} /></label>
+                              </div>
+                            </div>
+                          ))}
+                          {(placeTravel > 0 || placeFood > 0) && <p className="px-1 text-[12.5px] text-[#6B6680]">Places together: travel <strong className="text-[#17151F]">{formatCurrency(placeTravel)}</strong>, food <strong className="text-[#17151F]">{formatCurrency(placeFood)}</strong>.</p>}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="border-t border-[#EEEBF4]">
                     <div className="p-4">
                       <p className="text-[13px] font-semibold text-[#4A4658]">Note for the team</p>

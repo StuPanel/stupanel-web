@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { CURRENCY_OPTIONS, currencySymbol, formatCurrency, getStudioCurrency } from "@/lib/format";
 import { matches } from "@/components/list-ui";
 import { TEAM_ROLES } from "../team/_components/rate-card";
-import { DELIVERY_METHODS, LEVEL_LABELS, dayLabel, planLines, planStaffing, roleLabel, summaryLines, type Pkg, type PlanDay, type StaffingLine } from "./_components/summary";
+import { DELIVERY_METHODS, dayLabel, planLines, planStaffing, summaryLines, type Pkg, type PlanDay, type StaffingLine } from "./_components/summary";
 import { DayPlanEditor, newDay } from "./_components/day-plan";
 import { DEFAULT_SHIFTS, activeShifts, type StudioShift } from "@/lib/shifts";
 import { jumpToField } from "@/lib/jump-to-field";
@@ -35,8 +35,8 @@ type Form = {
   extras: string[]; deliveryMethod: string; note: string; isActive: boolean; isVisibleInPortal: boolean;
   /** Client corrections after delivery: "" = the studio's setting, "yes" / "no"; and how many per video or photo set ("0" = no limit). */
   corrections: "" | "yes" | "no"; correctionLimit: string;
-  /** A team for each day: on or off, and each day's team (kept by day name, so unticking a day does not lose it). */
-  perDay: boolean; plan: PlanDay[];
+  /** Each day's team (kept by day name, so unticking a day does not lose it). */
+  plan: PlanDay[];
 };
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
 const str = (v: number | undefined | null) => (v == null ? "" : String(v));
@@ -52,7 +52,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
     durationUnit: "hours", durationHours: "", durationDays: "", deliveryDays: "",
     days: [], staffing: [], photoEditCount: "", trailerCount: "", fullVideoCount: "",
     extras: [], deliveryMethod: "", note: "", isActive: true, isVisibleInPortal: false,
-    corrections: "", correctionLimit: "2", perDay: false, plan: [],
+    corrections: "", correctionLimit: "2", plan: [],
   });
   const [f, setF] = useState<Form>(blank);
   const [typedDay, setTypedDay] = useState("");
@@ -90,7 +90,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       isActive: editing.isActive, isVisibleInPortal: editing.isVisibleInPortal,
       corrections: editing.correctionsIncluded == null ? "" : editing.correctionsIncluded ? "yes" : "no",
       correctionLimit: editing.correctionLimit == null ? "2" : String(editing.correctionLimit),
-      perDay: !!editing.dayPlan?.days?.length, plan: editing.dayPlan?.days ?? [],
+      plan: editing.dayPlan?.days ?? [],
     } : blank());
   }, [open, editing]);
 
@@ -107,11 +107,17 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   }
   /** The team of each chosen day, in the days' order; a day seen for the first time starts with the package's team. */
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  /** One line per role (older packages listed a role twice, once per level). */
+  const mergeRoles = (list: StaffingLine[]) => list.reduce<{ role: string; count: number }[]>((out, x) => {
+    const same = out.find(o => o.role === x.role);
+    if (same) same.count = Math.min(99, same.count + x.count); else out.push({ role: x.role, count: x.count });
+    return out;
+  }, []);
   const planFor = (names: string[], plan: PlanDay[], seed: StaffingLine[]) =>
-    names.map(n => plan.find(d => same(d.name, n)) ?? newDay(n, shifts, seed.map(x => ({ role: x.role, count: x.count }))));
+    names.map(n => plan.find(d => same(d.name, n)) ?? newDay(n, shifts, mergeRoles(seed)));
   // Worked out once per change (a new day gets its ids here, and keeps them until the form changes).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const planDays = useMemo(() => (f.perDay ? planFor(f.days, f.plan, f.staffing) : []), [f.perDay, f.days, f.plan, f.staffing, shifts]);
+  const planDays = useMemo(() => planFor(f.days, f.plan, f.staffing), [f.days, f.plan, f.staffing, shifts]);
   /** Keeps days that are unticked for now, so ticking one again brings its team back. */
   const setPlan = (next: PlanDay[]) => setF(p => ({ ...p, plan: [...next, ...p.plan.filter(d => !next.some(x => same(x.name, d.name)))] }));
   const toggleDay = (d: string) => set("days", f.days.includes(d) ? f.days.filter(x => x !== d) : [...f.days, d]);
@@ -133,7 +139,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       return t && !list.some(x => x.toLowerCase() === t.toLowerCase()) ? [...list, t] : list;
     };
     const days = withTyped(f.days, typedDay), extras = withTyped(f.extras, newExtra);
-    const plan = f.perDay && days.length ? { days: planFor(days, f.plan, f.staffing) } : null;
+    const plan = days.length ? { days: planFor(days, f.plan, f.staffing) } : null;
     const staffing = plan ? planStaffing(plan) : f.staffing;
     setSaving(true); setError("");
     // Send every field (null / [] clears it) so an edit can remove things too
@@ -173,8 +179,9 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   const chip = (on: boolean) => cn("inline-flex items-center gap-1 h-9 px-3.5 rounded-full text-[13px] font-semibold transition-colors",
     on ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]");
   const smallIn = "w-full h-10 px-3 rounded-[10px] bg-[#F5F3FA] text-[15px] outline-none border border-transparent focus:bg-white focus:border-[#7D5CEF]";
+  const hasTeam = planDays.some(d => d.places.some(pl => pl.shifts.some(sh => sh.crew.length > 0)));
   const preview = summaryLines({
-    staffing: f.perDay && planDays.length ? planStaffing({ days: planDays }) : f.staffing, durationUnit: f.durationUnit, durationHours: num(f.durationHours) ?? undefined, durationDays: num(f.durationDays) ?? undefined,
+    staffing: planDays.length ? planStaffing({ days: planDays }) : f.staffing, durationUnit: f.durationUnit, durationHours: num(f.durationHours) ?? undefined, durationDays: num(f.durationDays) ?? undefined,
     photoEditCount: num(f.photoEditCount) ?? undefined, trailerCount: num(f.trailerCount) ?? undefined, fullVideoCount: num(f.fullVideoCount) ?? undefined,
     ritualsIncluded: f.extras, deliveryMethod: f.deliveryMethod,
   });
@@ -250,38 +257,8 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
         </div>
       </FormGroup>
 
-      <FormGroup title="Team" note={f.perDay ? "Say who is needed on each day. When you pick this package in a program, the days and shifts are added for you; you only choose the people." : "Roles come from your team (incl. your own roles)."}>
-        <div className="p-3">
-          <div role="radiogroup" aria-label="How the team is set" className="flex p-1 rounded-full bg-[#F5F3FA]">
-            {([[false, "Same team every day"], [true, "A team for each day"]] as const).map(([v, l]) => (
-              <button key={l} type="button" role="radio" aria-checked={f.perDay === v} onClick={() => set("perDay", v)}
-                className={cn("flex-1 h-10 rounded-full text-[13px] font-semibold transition-colors", f.perDay === v ? "bg-[#17151F] text-white shadow-sm" : "text-[#4A4658]")}>{l}</button>
-            ))}
-          </div>
-        </div>
-        {f.perDay ? <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} /> : (
-        <div className="p-4 space-y-2">
-          {f.staffing.length === 0 && <p className="text-[13px] text-[#6B6680]">Who goes to the shoot? e.g. 2 Photographers, 1 Cinematographer.</p>}
-          {f.staffing.map((s, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input inputMode="numeric" aria-label={`How many ${roleLabel(s.role)}`} value={String(s.count)}
-                onChange={e => set("staffing", f.staffing.map((x, j) => j === i ? { ...x, count: Math.max(1, Math.min(99, parseInt(e.target.value.replace(/\D/g, "")) || 1)) } : x))}
-                className={cn(smallIn, "w-14 text-center")} />
-              <select aria-label="Role" value={s.role} onChange={e => set("staffing", f.staffing.map((x, j) => j === i ? { ...x, role: e.target.value } : x))} className={cn(smallIn, "flex-1 cursor-pointer")}>
-                {roles.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
-                {!roles.some(r => r.id === s.role) && <option value={s.role}>{s.role}</option>}
-              </select>
-              {s.level && <span className="text-[12px] text-[#6B6680]">{LEVEL_LABELS[s.level] ?? s.level}</span>}
-              <button type="button" onClick={() => set("staffing", f.staffing.filter((_, j) => j !== i))} aria-label={`Remove ${roleLabel(s.role)}`}
-                className="w-9 h-9 rounded-full text-[#C2304F] hover:bg-[#FDECEF] flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
-            </div>
-          ))}
-          <button type="button" onClick={() => set("staffing", [...f.staffing, { role: f.staffing.some(s => s.role === "photographer") ? "cinematographer" : "photographer", count: 1 }])}
-            className="h-9 px-3.5 rounded-full bg-[#F5F3FA] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#EEE8FD]">
-            <Plus className="w-4 h-4" />Add role
-          </button>
-        </div>
-        )}
+      <FormGroup title="Team for each day" note="Say who is needed on each day. When you pick this package in a program, the days and shifts are added for you; you only choose the people.">
+        <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} />
       </FormGroup>
 
       <FormGroup title="What the client gets">
@@ -348,7 +325,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
 
       <FormGroup title="Notes">
         <Field label="Description (optional)">{id => <textarea id={id} value={f.description} rows={2} onChange={e => set("description", e.target.value)} placeholder="Anything to say about this package" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
-        {f.staffing.length === 0 && !f.perDay && (
+        {!hasTeam && (
           <Field label="What's included (short text)" hint="Used when no team is set above — quotes copy it as the description.">
             {id => <textarea id={id} value={f.note} rows={2} onChange={e => set("note", e.target.value)} placeholder="e.g. 1 photographer, 200 edited photos" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}
           </Field>
@@ -435,7 +412,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
               <ul className="mt-3 space-y-1.5">
                 {lines.map((line, i) => <li key={i} className="text-sm text-[#17151F] flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B] mt-0.5 flex-shrink-0" />{line}</li>)}
               </ul>
-            ) : pkg.deliverablesDescription ? <p className="mt-3 text-sm text-[#4A4658]">{pkg.deliverablesDescription}</p> : !pkg.description ? <p className="text-sm text-[#6B6680]">No details yet. Press Edit to add them.</p> : null}
+            ) : pkg.dayPlan?.days?.length ? null : pkg.deliverablesDescription ? <p className="mt-3 text-sm text-[#4A4658]">{pkg.deliverablesDescription}</p> : !pkg.description ? <p className="text-sm text-[#6B6680]">No details yet. Press Edit to add them.</p> : null}
           </div>
           <div className="flex border-t border-[#EEEBF4] divide-x divide-[#EEEBF4] mt-auto">
             <button type="button" onClick={() => onEdit(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center gap-1.5"><Edit3 className="w-4 h-4" />Edit</button>

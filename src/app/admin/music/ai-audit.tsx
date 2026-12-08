@@ -393,7 +393,7 @@ function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
   const shotsOf = (e: string) => live.filter(t => t.parent === e);
   const fits = (t: Tag) => !w || name(t.id).toLowerCase().includes(w);
   return (
-    <div className="basis-full mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2.5">
+    <div className="mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2.5">
       <div className="flex items-center gap-2">
         <input value={find} onChange={e => setFind(e.target.value)} placeholder={kind === "events" ? "Search, or open an event type below" : "Search a tag"} aria-label="Search a tag to add"
           className="flex-1 min-w-0 h-9 px-3 rounded-md bg-slate-800 border border-slate-600 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
@@ -517,13 +517,14 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, compact }: {
                 <button type="button" onClick={() => setAdding(adding === r.kind ? null : r.kind as "events" | "videos" | "moods")} aria-expanded={adding === r.kind}
                   className="h-7 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-slate-100"><Plus className="w-3 h-3" />Other tag</button>
               )}
-              {r.kind !== "language" && adding === r.kind && (
-                <TagTree kind={r.kind} list={r.l} groups={lists.GROUPS ?? []} isOn={id => isOn(r.kind, id)} name={id => name(r.l, id)}
-                  onPick={id => { const k = r.kind as "events" | "videos" | "moods"; if (r.now.includes(id) || r.ai.some(x => x.id === id) || extra[k].includes(id)) flip(k, id); else addTag(k, id); }}
-                  onClose={() => setAdding(null)} />
-              )}
               {r.ai.length ? r.ai.map(x => <Chip key={x.id} k={r.kind} id={x.id} label={name(r.l, x.id)} pct={x.c} note={x.c < SURE ? "The AI is not sure" : r.now.includes(x.id) ? "Same as now" : "Not on the pick yet"} />) : <span className="text-xs text-slate-600">none</span>}
             </div>
+            {/* The whole list of tags, across the full width under the row */}
+            {r.kind !== "language" && adding === r.kind && (
+              <div className="col-span-2 sm:col-span-3"><TagTree kind={r.kind} list={r.l} groups={lists.GROUPS ?? []} isOn={id => isOn(r.kind, id)} name={id => name(r.l, id)}
+                  onPick={id => { const k = r.kind as "events" | "videos" | "moods"; if (r.now.includes(id) || r.ai.some(x => x.id === id) || extra[k].includes(id)) flip(k, id); else addTag(k, id); }}
+                  onClose={() => setAdding(null)} /></div>
+            )}
           </div>
         ))}
       </div>

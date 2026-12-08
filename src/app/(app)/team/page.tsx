@@ -17,6 +17,7 @@ import { offOn, todayStr } from "@/lib/member-prefs";
 import { DEFAULT_ROLES, DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite, roleConfig, type Member } from "./_components/member-drawer";
 import { useRouter } from "next/navigation";
 import { unitLabel } from "./_components/rate-card";
+import { rolesText } from "@/lib/member-levels";
 import { formatCurrency } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { waNumber } from "@/lib/phone";
@@ -132,7 +133,7 @@ function MemberRow({ m, customRoles, owed, onView, onEdit, onReset, onToggle, on
           {m.login?.invitePending && <span className="text-[11px] font-bold text-[#9A5B00] bg-[#FFF3E0] px-1.5 py-0.5 rounded-full whitespace-nowrap">{m.login.inviteExpired ? "Invite expired" : "Invite sent"}</span>}
         </p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
-          {m.memberRoles.map(r => roleConfig(r, customRoles).label).join(", ") || "No role yet"}
+          {rolesText(m.memberRoles, m.roleLevels, r => roleConfig(r, customRoles).label) || "No role yet"}
           <span className="text-[#9893A8]"> · {m.memberId}</span>
         </p>
         {rates && <p className="text-xs font-semibold text-[#1F8A5B] truncate mt-0.5">{rates}</p>}

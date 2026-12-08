@@ -16,6 +16,7 @@ import type { MemberPrefs } from "@/lib/member-prefs";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { SignedInDevices } from "@/components/account/signed-in-devices";
 import { SignInSecurity } from "@/components/account/sign-in-security";
+import { withLevel } from "@/lib/member-levels";
 
 interface Profile {
   id: string;
@@ -25,6 +26,8 @@ interface Profile {
   phone?: string;
   bio?: string;
   memberRoles?: string[];
+  /** My level for a kind of work, set by the studio (I can only read it). */
+  roleLevels?: Record<string, string>;
   avatarUrl?: string;
 }
 
@@ -171,7 +174,7 @@ export default function MemberProfilePage() {
         name={`${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim() || "Me"}
         sub={profile?.username ? `@${profile.username}` : undefined}
         chips={profile?.memberRoles?.map(r => (
-          <span key={r} className="text-xs bg-[#EEE8FD] text-[#5B3FD0] px-2.5 py-1 rounded-full font-semibold capitalize">{r.replace(/_/g, " ")}</span>
+          <span key={r} className="text-xs bg-[#EEE8FD] text-[#5B3FD0] px-2.5 py-1 rounded-full font-semibold capitalize">{withLevel(r.replace(/_/g, " "), profile.roleLevels?.[r])}</span>
         ))}
       />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 -mt-1 mb-6 text-[13px]">

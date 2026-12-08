@@ -32,6 +32,7 @@ import { dayRange, offOn } from "@/lib/member-prefs";
 import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
 import { shiftSeats } from "./seats";
+import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
 import { crewLabel } from "../../packages/_components/summary";
 import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
 import { managerPeople, notePeople } from "./types";
@@ -236,8 +237,11 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   const gearState = (key: string) => check?.memberGear.find(g => g.key === key)?.state ?? "ok";
   // With the shift check loaded, "busy" means the same hours; before it loads, the same day.
   const isBusy = (id: string) => (check ? !!busyAt(id) : busyIds.has(id));
+  const seatLevel = !editing && start?.role && start.level ? start.level : "";
+  const fitsSeat = (m: TeamMember) => !!seatLevel && m.memberRoles.includes(start!.role!) && m.roleLevels?.[start!.role!] === seatLevel;
   const shown = team.filter(m => m.isActive !== false && (!q.trim() || fullName(m).toLowerCase().includes(q.toLowerCase()) || (m.phone ?? "").includes(q)))
-    .sort((a, b) => Number(isBusy(a.id)) - Number(isBusy(b.id)));
+    // Free people first; on a seat that asks for a level ("Lead Photographer"), the people with that level lead the list.
+    .sort((a, b) => Number(isBusy(a.id)) - Number(isBusy(b.id)) || Number(fitsSeat(b)) - Number(fitsSeat(a)));
 
   async function addFreelancer() {
     if (!fl.name.trim() || !fl.phone.trim()) { setFl(f => ({ ...f, err: "Name and phone please." })); return; }
@@ -297,8 +301,9 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                     <Tile icon={r0.icon} color={r0.tile as TileColor} size={32} />
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm font-semibold text-[#17151F] truncate">{fullName(m)}{m.memberType === "freelancer" && <span className="ml-1.5 text-[11px] font-bold text-[#9E3A8C]">Freelancer</span>}</span>
-                      <span className="block text-xs text-[#6B6680] truncate">{m.memberRoles.map(r => role(r).label).join(", ") || "No work set"}</span>
+                      <span className="block text-xs text-[#6B6680] truncate">{rolesText(m.memberRoles, m.roleLevels, r => role(r).label) || "No work set"}</span>
                     </span>
+                    {fitsSeat(m) && <span className="text-[11px] font-bold text-[#1F6B4A] bg-[#E7F5EE] px-2 py-0.5 rounded-full whitespace-nowrap">{levelLabel(seatLevel)}</span>}
                     {off && <span title={off.note ? `Day off: ${off.note}` : "Said they can't work this day"} className="text-[11px] font-bold text-[#7A4800] bg-[#FFF3E0] px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap"><CalendarOff className="w-3 h-3" />Day off</span>}
                     {busy && <span title={busyAt(m.id) || "On another program that day"} className="text-[11px] font-bold text-[#C2304F] bg-[#FDECEF] px-2 py-0.5 rounded-full inline-flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Busy</span>}
                   </button>
@@ -346,6 +351,13 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
             <p role="status" className="-mt-3 mb-5 rounded-[14px] bg-[#FFF3E0] text-[#7A4800] text-[13px] px-4 py-3 flex gap-2">
               <CalendarOff className="w-4 h-4 flex-shrink-0 mt-0.5" />
               <span>{member.firstName} said they can&apos;t work {offFor(member).map(d => `${dayRange(d)}${d.note ? ` (${d.note})` : ""}`).join(", ")}. You can still add them — ask them first.</span>
+            </p>
+          )}
+
+          {seatLevel && roleId === start?.role && member.roleLevels?.[roleId] !== seatLevel && (
+            <p role="status" className="-mt-3 mb-5 rounded-[14px] bg-[#FFF3E0] text-[#7A4800] text-[13px] px-4 py-3 flex gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>This seat is for a <b>{withLevel(role(roleId).label, seatLevel)}</b>. {member.firstName} {member.roleLevels?.[roleId] ? <>is a {withLevel(role(roleId).label, member.roleLevels[roleId])}</> : <>has no level set for this work</>}. You can still add them.</span>
             </p>
           )}
 

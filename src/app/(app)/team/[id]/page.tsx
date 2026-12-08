@@ -28,6 +28,7 @@ import { DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite } from "../_c
 import { SETUP_CATS, gearRents, unitLabel } from "../_components/rate-card";
 import { DaysOffList, PastRateRequests, PayoutView, RateRequestCard, waitingRequest } from "../_components/member-prefs-view";
 import { dayRange, todayStr, type MemberPrefs } from "@/lib/member-prefs";
+import { rolesText } from "@/lib/member-levels";
 
 const cap = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const TABS = ["overview", "programs", "payments", "prices", "about", "website"] as const;
@@ -194,7 +195,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
               <Avatar name={name} color={TILE[main.tile]} size={68} src={m.avatarUrl} />
               <div className="flex-1 min-w-0 lg:flex-none lg:w-full">
                 <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight break-words">{name}</h1>
-                <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">{[m.memberRoles.map(r => role(r).label).join(", ") || "No role yet", m.memberId].join(" · ")}</p>
+                <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">{[rolesText(m.memberRoles, m.roleLevels, r => role(r).label) || "No role yet", m.memberId].join(" · ")}</p>
                 <div className="flex flex-wrap gap-1.5 mt-2 lg:justify-center">
                   {freelancer && <Chip tone="orchid">Freelancer</Chip>}
                   {!freelancer && (m as { role?: string }).role === "manager" && <Chip tone="violet">Manager</Chip>}
@@ -419,7 +420,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 <div className={cn(card, "divide-y divide-[#EEEBF4]")}>
                   {[
                     { k: "Type", v: freelancer ? "Freelancer (no login)" : "Team member" },
-                    { k: "Roles", v: m.memberRoles.map(r => role(r).label).join(", ") || "—" },
+                    { k: "Roles", v: rolesText(m.memberRoles, m.roleLevels, r => role(r).label) || "—" },
                     { k: "Member ID", v: m.memberId },
                     { k: "Joined", v: fmtDate(m.createdAt) },
                   ].map(r => (

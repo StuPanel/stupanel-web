@@ -26,6 +26,16 @@ const COUNT: Record<number, string> = { 1: "one", 2: "two", 3: "three", 4: "four
 const endsText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
 
 /** For the enquiry form: website packages when there are any, else the studio's price list. */
+/**
+ * A day's team. A day at two places comes as "Bride's side: … · Groom's side: …"; each side gets its own line
+ * with the side as a small label, so it reads at a glance on a phone. Anything else shows as written.
+ */
+function DayTeam({ text }: { text: string }) {
+  const sides = text.split(" · ").map(p => /^(Bride's side|Groom's side): (.*)$/.exec(p.trim()));
+  if (sides.length < 2 || sides.some(m => !m)) return <span>{text}</span>;
+  return <>{sides.map(m => <span key={m![1]} className="ofside"><i>{m![1]}</i>{m![2]}</span>)}</>;
+}
+
 export function bookChoices(d: SiteData): SitePackage[] {
   const live = liveOffers(d);
   if (!live.length) return d.packages;
@@ -247,7 +257,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
             {o.days.map((d, k) => (
               <li key={k}>
                 <span className="ofdn">{o.days.length > 1 ? `Day ${k + 1}` : "Day"}</span>
-                <span className="ofdt"><b>{d.name}</b>{d.team && <span>{d.team}</span>}</span>
+                <span className="ofdt"><b>{d.name}</b>{d.team && <DayTeam text={d.team} />}</span>
                 {d.hours && <span className="ofdh">{d.hours}</span>}
               </li>
             ))}

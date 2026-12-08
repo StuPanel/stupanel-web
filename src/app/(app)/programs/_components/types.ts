@@ -58,6 +58,8 @@ export interface ShiftAssignment {
   id: string;       // real team member id, or a synthetic "fl_..." id for old free-text freelancers
   role: string;      // photographer | cinematographer | drone_pilot | assistant | custom
   name?: string;      // set only for old free-text freelancers
+  /** The team lead of this day (at this place): the person the others report to there. One per day; no extra rights or pay. */
+  lead?: boolean;
   /** Their own gear (default), someone else's, or rented from outside. */
   setup?: SetupMode;
   /** For "other": which gear and whose (ownerId = member id or "studio"). */

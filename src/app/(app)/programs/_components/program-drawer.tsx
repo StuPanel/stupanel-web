@@ -14,7 +14,7 @@ import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
-  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2,
+  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2, Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -196,6 +196,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   const [rentPaidBy, setRentPaidBy] = useState<"studio" | "member">("studio");
   const [rental, setRental] = useState({ vendor: "", item: "", amount: "", paidBy: "studio" as "studio" | "member" });
   const [slots, setSlots] = useState<string[]>([]);
+  const [lead, setLead] = useState(false);
   const [q, setQ] = useState("");
   const [fl, setFl] = useState<{ open: boolean; name: string; phone: string; saving: boolean; err: string }>({ open: false, name: "", phone: "", saving: false, err: "" });
 
@@ -208,6 +209,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
     setStudioGear((a?.gear ?? []).find(g => g.ownerId === "studio" && !g.itemId)?.name ?? "");
     setRental(a?.rental ? { ...a.rental, amount: String(a.rental.amount || "") } : { vendor: "", item: "", amount: "", paidBy: "studio" });
     setRentPaidBy(a?.rentPaidBy ?? "studio");
+    setLead(!!a?.lead);
     const s = editing?.slot ?? start;
     setSlots(s ? [`${s.dayId}|${s.shiftId}`] : []);
     setQ(""); setFl({ open: false, name: "", phone: "", saving: false, err: "" });
@@ -255,6 +257,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   function save() {
     if (!memberId || !roleId || !slots.length) return;
     const a: ShiftAssignment = { id: memberId, role: roleId, setup };
+    if (lead) a.lead = true;
     if (setup === "other") {
       a.gear = [...gear, ...(studioGear.trim() ? [{ ownerId: "studio", name: studioGear.trim() }] : [])];
       if (rentPaidBy === "member" && gear.some(g => g.ownerId !== "studio")) a.rentPaidBy = "member";
@@ -485,6 +488,19 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                 <p className="col-span-2 text-[11px] text-[#6B6680]">Rent changes every time, so type it for this program. {rental.paidBy === "studio" ? "It goes to the program's equipment rent." : `It's added to ${member.firstName}'s bill as a refund.`}</p>
               </div>
             )}
+          </FormGroup>
+
+          <FormGroup title="On the day">
+            <div className="flex items-center gap-3 px-4 py-3.5">
+              <div className="flex-1 min-w-0">
+                <p className="text-[15px] font-medium text-[#17151F]"><Hint text="The person the rest of the team reports to at this place on this day. Everyone on the day sees who it is. It gives no extra rights and does not change the pay." example="At the groom's home, Rakib leads; the others ask him where to stand and when to start.">Team lead for this day</Hint></p>
+                <p className="text-[12.5px] text-[#6B6680]">One lead for each day and place.</p>
+              </div>
+              <button type="button" role="switch" aria-checked={lead} aria-label="Team lead for this day" onClick={() => setLead(v => !v)}
+                className={cn("relative w-11 h-7 rounded-full flex-shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", lead ? "bg-[#7D5CEF]" : "bg-[#D5D0E0]")}>
+                <span className={cn("absolute top-[3px] left-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none", lead && "translate-x-4")} />
+              </button>
+            </div>
           </FormGroup>
 
           {allSlots.length > 1 && (
@@ -905,6 +921,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       let list = s.assignments;
       if (replace && replace.slot.dayId === d.id && replace.slot.shiftId === s.id) list = list.filter(x => !(x.id === replace.a.id && x.role === replace.a.role));
       if (slots.some(sl => sl.dayId === d.id && sl.shiftId === s.id)) list = [...list.filter(x => !(x.id === a.id && x.role === a.role)), a];
+      // One team lead for a day (at one place): making this person the lead takes it from anyone else there.
+      if (a.lead && slots.some(sl => sl.dayId === d.id)) list = list.map(x => (x.id === a.id ? x : x.lead ? { ...x, lead: undefined } : x));
       return { ...s, assignments: list };
     }) })));
   }
@@ -1319,7 +1337,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                       <button type="button" onClick={() => setAssign({ open: true, start: null, editing: { slot: { dayId: d.id, shiftId: s.id }, a } })} className="inline-flex items-center gap-2 text-left">
                                         <Tile icon={rc.icon} color={rc.tile as TileColor} size={30} />
                                         <span className="leading-tight">
-                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
+                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{a.lead && <span className="ml-1.5 inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle"><Star className="w-2.5 h-2.5" />Lead</span>}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
                                           <span className="block text-[11px] text-[#6B6680]">{rc.label} · <span className={cn(a.setup === "rented" ? "text-[#9E3A8C]" : a.setup === "other" ? "text-[#1F5C99]" : "text-[#1F8A5B]")}>{setupLabel}</span></span>
                                         </span>
                                       </button>

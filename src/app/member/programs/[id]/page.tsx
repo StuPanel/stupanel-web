@@ -23,7 +23,7 @@ import { StatusBadge } from "../../_components/kit";
 import { EditorRawAccess, MemberRawUpload } from "../../_components/raw-upload";
 import { MyCosts } from "../../_components/costs";
 
-type Person = { id: string; isMe: boolean; role: string; name: string; phone?: string | null; setup?: string | null; gear: string[] };
+type Person = { id: string; isMe: boolean; role: string; name: string; phone?: string | null; setup?: string | null; gear: string[]; /** The team lead of this day at this place. */ lead?: boolean };
 type ProgramHub = {
   id: string;
   bookingNumber: string;
@@ -248,6 +248,7 @@ export default function ProgramHubPage() {
                                     <span className="flex-1 min-w-0">
                                       <span className="block text-[13.5px] text-[#17151F] truncate">
                                         <span className="font-semibold">{pp.name}</span>
+                                        {pp.lead && <span className="ml-1.5 inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle">Team lead</span>}
                                         <span className="text-[#6B6680]"> · {roleLabel(pp.role)}</span>
                                       </span>
                                       {extra && <span className="block text-[12px] text-[#6B6680] truncate">{extra}</span>}

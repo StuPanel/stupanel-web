@@ -938,7 +938,12 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   }
   /** Put that team on this shift: same people, roles, gear and so the same prices. */
   const copyTeam = (slot: SlotRef, people: ShiftAssignment[]) => setDays(ds => ds.map(d => d.id !== slot.dayId ? d : {
-    ...d, shifts: d.shifts.map(s => s.id !== slot.shiftId ? s : { ...s, assignments: people.map(a => JSON.parse(JSON.stringify(a)) as ShiftAssignment) }),
+    ...d, shifts: d.shifts.map(s => s.id !== slot.shiftId ? s : { ...s, assignments: people.map(a => {
+      const c = JSON.parse(JSON.stringify(a)) as ShiftAssignment;
+      // A seat level ("Senior Photographer") only stays when this shift has a seat with that level too.
+      if (c.level && !(s.needs ?? []).some(n => n.role === c.role && n.level === c.level)) delete c.level;
+      return c;
+    }) }),
   }));
   function savePerson(a: ShiftAssignment, slots: SlotRef[], replace?: { slot: SlotRef; a: ShiftAssignment }) {
     setDays(ds => ds.map(d => ({ ...d, shifts: d.shifts.map(s => {

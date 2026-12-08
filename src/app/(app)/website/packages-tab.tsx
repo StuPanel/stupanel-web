@@ -30,7 +30,7 @@ type Program = {
   /** A team for each day (same shape as the package form saves). */
   dayPlan?: { days?: { name?: string; places?: PlanPlace[] }[] } | null;
 };
-type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?: string | null; crew?: { role?: string; count?: number }[] }[] };
+type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?: string | null; crew?: { role?: string; level?: string; count?: number }[] }[] };
 
 /** How the cover sits in each look's card (width / height), so "Adjust" shows the same frame. */
 export const OFFER_RATIO: Record<string, number> = { signature: 3 / 4.1, editorial: 4 / 5, cream: 3 / 2, dark: 16 / 9, gold: 3 / 2, mono: 4 / 5 };
@@ -49,11 +49,22 @@ const ROLE: Record<string, [string, string]> = {
 };
 const DELIVERY: Record<string, string> = { pendrive: "On a USB drive", google_drive: "Online on Google Drive", both: "Online and on a USB drive" };
 
+const LEVELS = ["lead", "senior", "", "junior"];
+const levelOf = (v?: string | null) => (LEVELS.includes(v ?? "") ? v ?? "" : "");
+/** "1 lead photographer, 1 photographer": roles in the order written; in a role lead, senior, no level, junior (same as the API). */
+function crewText(per: Map<string, number>) {
+  const roles = [...new Set(Array.from(per.keys(), k => k.split("|")[0]))];
+  return roles.flatMap(r => LEVELS.filter(lv => per.has(`${r}|${lv}`)).map(lv => {
+    const n = per.get(`${r}|${lv}`)!;
+    return `${n} ${lv ? `${lv} ` : ""}${ROLE[r][n > 1 ? 1 : 0]}`;
+  })).join(", ");
+}
+
 /** The team of a studio package as one short line: "2 photographers, 1 cinematographer". */
 function teamLine(p: Program) {
   const per = new Map<string, number>();
-  for (const s of p.staffing ?? []) if (ROLE[s.role] && Number(s.count) > 0) per.set(s.role, (per.get(s.role) ?? 0) + Number(s.count));
-  return Array.from(per, ([r, n]) => `${n} ${ROLE[r][n > 1 ? 1 : 0]}`).join(", ");
+  for (const s of p.staffing ?? []) if (ROLE[s.role] && Number(s.count) > 0) per.set(`${s.role}|${levelOf(s.level)}`, (per.get(`${s.role}|${levelOf(s.level)}`) ?? 0) + Number(s.count));
+  return crewText(per);
 }
 
 /** "17:00" → "5:00 PM". */
@@ -68,9 +79,10 @@ function placeTeam(p: PlanPlace) {
   const per = new Map<string, number>();
   for (const sh of p.shifts ?? []) for (const c of sh.crew ?? []) {
     const r = c.role ?? "";
-    if (ROLE[r] && num(c.count)) per.set(r, Math.max(per.get(r) ?? 0, num(c.count)));
+    const key = `${r}|${levelOf(c.level)}`;
+    if (ROLE[r] && num(c.count)) per.set(key, Math.max(per.get(key) ?? 0, num(c.count)));
   }
-  return { text: Array.from(per, ([r, n]) => `${n} ${ROLE[r][n > 1 ? 1 : 0]}`).join(", "), people: Array.from(per.values()).reduce((a, b) => a + b, 0) };
+  return { text: crewText(per), people: Array.from(per.values()).reduce((a, b) => a + b, 0) };
 }
 /**
  * The website's day list from the package's team for each day (the same rules as the API's planDays in
@@ -531,7 +543,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       </Step>
       <Step n={5} {...fold(5)} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
       <Rows label="day" list={o.days} max={50} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
-        row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={24} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={160} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
+        row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={24} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={240} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
 
       </Step>
       <Step n={6} {...fold(6)} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">

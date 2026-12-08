@@ -109,9 +109,12 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   /** The team of each chosen day, in the days' order; a day seen for the first time starts with the package's team. */
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   /** One line per role (older packages listed a role twice, once per level). */
-  const mergeRoles = (list: StaffingLine[]) => list.reduce<{ role: string; count: number }[]>((out, x) => {
-    const same = out.find(o => o.role === x.role);
-    if (same) same.count = Math.min(99, same.count + x.count); else out.push({ role: x.role, count: x.count });
+  const LEVELS = ["lead", "senior", "junior"];
+  /** One line for each role + level (an old level that is no longer offered joins the plain role). */
+  const mergeRoles = (list: StaffingLine[]) => list.reduce<{ role: string; level?: string; count: number }[]>((out, x) => {
+    const level = x.level && LEVELS.includes(x.level) ? x.level : undefined;
+    const same = out.find(o => o.role === x.role && o.level === level);
+    if (same) same.count = Math.min(99, same.count + x.count); else out.push({ role: x.role, ...(level ? { level } : {}), count: x.count });
     return out;
   }, []);
   const planFor = (names: string[], plan: PlanDay[], seed: StaffingLine[]) =>
@@ -258,7 +261,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
         </div>
       </FormGroup>
 
-      <FormGroup title={<Hint text="Say which roles are needed on each day, and how many. When you pick this package in a program, its days, shifts and empty seats are added for you; you only choose the people." example="Wedding: 2 Photographers and 1 Cinematographer on the Day shift.">Team for each day</Hint>} note="Roles and numbers only. You choose the people in the program.">
+      <FormGroup title={<Hint text="Say which roles are needed on each day, and how many. When you pick this package in a program, its days, shifts and empty seats are added for you; you only choose the people." example="Wedding: 1 Lead Photographer, 1 Photographer and 1 Cinematographer on the Day shift.">Team for each day</Hint>} note="Roles and numbers only. A role can have a level (Lead, Senior, Junior); clients see it too. You choose the people in the program.">
         <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} />
       </FormGroup>
 

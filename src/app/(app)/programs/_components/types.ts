@@ -22,7 +22,7 @@ export interface Package {
   /** Who works it: [{ role: "photographer" | "cinematographer" | "drone_pilot" | "assistant", level?, count }] */
   staffing?: { role: string; level?: string; count: number }[];
   /** A team for each day: days, one or two places, shifts and the roles each needs. */
-  dayPlan?: { days: { id: string; name: string; videos?: "each" | "together"; places: { side: "bride" | "groom" | null; shifts: { id: string; label: string; start: string | null; end: string | null; crew: { role: string; count: number }[] }[] }[] }[] } | null;
+  dayPlan?: { days: { id: string; name: string; videos?: "each" | "together"; places: { side: "bride" | "groom" | null; shifts: { id: string; label: string; start: string | null; end: string | null; crew: { role: string; level?: string; count: number }[] }[] }[] }[] } | null;
   durationUnit?: string | null;
   durationHours?: number | string | null;
   durationDays?: number | null;
@@ -60,6 +60,8 @@ export interface ShiftAssignment {
   name?: string;      // set only for old free-text freelancers
   /** The team lead of this day (at this place): the person the others report to there. One per day; no extra rights or pay. */
   lead?: boolean;
+  /** The level of the package seat this person is on ("lead" | "senior" | "junior"), when the seat has one. */
+  level?: string;
   /** Their own gear (default), someone else's, or rented from outside. */
   setup?: SetupMode;
   /** For "other": which gear and whose (ownerId = member id or "studio"). */
@@ -81,7 +83,8 @@ export interface Shift {
   end?: string;
   assignments: ShiftAssignment[];
   /** Seats the package asks for on this shift: roles and how many. People are put on them here; an empty seat only warns. */
-  needs?: { role: string; count: number }[];
+  /** `level` ("lead" | "senior" | "junior") when the package asks for one: "Lead Photographer". */
+  needs?: { role: string; level?: string; count: number }[];
 }
 
 export interface EventDay {

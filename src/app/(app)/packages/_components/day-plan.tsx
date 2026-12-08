@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
 import { timeRange, type StudioShift } from "@/lib/shifts";
 import { TEAM_ROLES } from "../../team/_components/rate-card";
-import { planTotals, type PlanCrew, type PlanDay, type PlanPlace, type PlanShift } from "./summary";
+import { CREW_LEVELS, crewKey, crewLabel, planTotals, sortCrew, type PlanCrew, type PlanDay, type PlanPlace, type PlanShift } from "./summary";
 
 export type RoleOption = { id: string; label: string };
 
@@ -30,12 +30,21 @@ const copyPlace = (p: PlanPlace, side: PlanPlace["side"]): PlanPlace => ({ side,
 const pick = "h-11 rounded-[14px] border border-dashed border-[#B9B2CC] bg-transparent px-3 text-[14px] font-semibold text-[#5B3FD0] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40";
 const round = "w-10 h-10 sm:w-9 sm:h-9 rounded-full border border-[#E4E0EC] bg-white text-[#4A4658] flex items-center justify-center hover:bg-[#F5F3FA] flex-shrink-0";
 
-function RoleRow({ c, label, onCount, onRemove }: { c: PlanCrew; label: string; onCount: (n: number) => void; onRemove: () => void }) {
+function RoleRow({ c, name, onCount, onLevel, onRemove }: { c: PlanCrew; /** The role's name without the level */ name: string; onCount: (n: number) => void; onLevel: (level?: string) => void; onRemove: () => void }) {
   const Icon = TEAM_ROLES.find(r => r.id === c.role)?.icon ?? User;
+  const label = crewLabel(c.role, c.level, name);
   return (
     <div className="flex items-center gap-2 p-2 rounded-[14px] bg-white shadow-[0_1px_2px_rgba(23,21,31,.05)]">
       <span aria-hidden className="w-9 h-9 rounded-[11px] bg-[#EEE8FD] text-[#5B3FD0] hidden min-[420px]:flex items-center justify-center flex-shrink-0"><Icon className="w-[18px] h-[18px]" /></span>
-      <span className="flex-1 min-w-0 pl-1.5 min-[420px]:pl-0 text-[14px] font-bold text-[#17151F] truncate">{label}</span>
+      <span className="flex-1 min-w-0 pl-1.5 min-[420px]:pl-0">
+        <span className="block text-[14px] leading-5 font-bold text-[#17151F] truncate">{name}</span>
+        <select aria-label={`Level of ${name}`} value={c.level ?? ""} onChange={e => onLevel(e.target.value || undefined)}
+          className={cn("block h-7 -ml-1 pl-1 pr-0.5 max-w-full rounded-[8px] bg-transparent text-[12px] font-semibold cursor-pointer outline-none hover:bg-[#F5F3FA] focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", c.level ? "text-[#5B3FD0]" : "text-[#6B6680]")}>
+          <option value="">No level</option>
+          {CREW_LEVELS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
+          {c.level && !CREW_LEVELS.some(l => l.id === c.level) && <option value={c.level}>{crewLabel("", c.level, "").trim()}</option>}
+        </select>
+      </span>
       <button type="button" onClick={() => (c.count > 1 ? onCount(c.count - 1) : onRemove())} aria-label={c.count > 1 ? `One fewer ${label}` : `Remove ${label}`} className={cn(round, c.count === 1 && "text-[#C2304F]")}>
         {c.count > 1 ? <Minus className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
       </button>
@@ -65,7 +74,16 @@ function PlaceBox({ day, place, onChange, roles, shifts }: {
       )}
       {place.shifts.map(s => {
         const known = shifts.some(x => x.name === s.label);
-        const left = roles.filter(r => !s.crew.some(c => c.role === r.id));
+        // A role can be on the list once for each level (and once without one).
+        const freeLevel = (role: string) => ["", ...CREW_LEVELS.map(l => l.id)].find(l => !s.crew.some(c => crewKey(c) === `${role}|${l}`));
+        const left = roles.filter(r => freeLevel(r.id) !== undefined);
+        const setLevel = (c: PlanCrew, level?: string) => {
+          const twin = s.crew.find(x => x !== c && x.role === c.role && (x.level ?? "") === (level ?? ""));
+          const next = twin
+            ? s.crew.filter(x => x !== c).map(x => (x === twin ? { ...x, count: Math.min(99, x.count + c.count) } : x))
+            : s.crew.map(x => (x === c ? { role: c.role, ...(level ? { level } : {}), count: c.count } : x));
+          setShift(s.id, { crew: sortCrew(next) });
+        };
         return (
           <div key={s.id} className="space-y-2">
             <div className="flex items-center gap-2">
@@ -82,13 +100,14 @@ function PlaceBox({ day, place, onChange, roles, shifts }: {
               )}
             </div>
             {s.crew.map(c => (
-              <RoleRow key={c.role} c={c} label={roleLabel(c.role)}
-                onCount={n => setShift(s.id, { crew: s.crew.map(x => (x.role === c.role ? { ...x, count: n } : x)) })}
-                onRemove={() => setShift(s.id, { crew: s.crew.filter(x => x.role !== c.role) })} />
+              <RoleRow key={crewKey(c)} c={c} name={roleLabel(c.role)}
+                onCount={n => setShift(s.id, { crew: s.crew.map(x => (x === c ? { ...x, count: n } : x)) })}
+                onLevel={level => setLevel(c, level)}
+                onRemove={() => setShift(s.id, { crew: s.crew.filter(x => x !== c) })} />
             ))}
             {left.length > 0 && (
               <select aria-label={`Add a role to the ${s.label} shift of ${where}`} value="" className={cn(pick, "w-full")}
-                onChange={e => e.target.value && setShift(s.id, { crew: [...s.crew, { role: e.target.value, count: 1 }] })}>
+                onChange={e => { const role = e.target.value, level = freeLevel(role); if (role && level !== undefined) setShift(s.id, { crew: sortCrew([...s.crew, { role, ...(level ? { level } : {}), count: 1 }]) }); }}>
                 <option value="">{s.crew.length ? "+ Add role" : "+ Add role, e.g. Photographer"}</option>
                 {left.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
               </select>

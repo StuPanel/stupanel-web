@@ -40,6 +40,7 @@ import { DeliveryModal } from "../../delivery/_components/delivery-modal";
 import { PortalCoverCard } from "../_components/portal-cover-card";
 import type { Booking, Package, ShiftAssignment, TeamMember } from "../_components/types";
 import { managerPeople, notePeople } from "../_components/types";
+import { LEVEL_LABELS } from "../../packages/_components/summary";
 
 const TABS = ["overview", "money", "team", "raw", "editing", "delivery", "documents"] as const;
 type Tab = (typeof TABS)[number];
@@ -313,8 +314,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 <span key={`${a.id}-${a.role}-${k}`} className="inline-flex items-center gap-1.5 min-h-7 px-2.5 py-1 rounded-full bg-[#F5F3FA] text-[12px] text-[#17151F]">
                   <User className="w-3 h-3 text-[#6B6680] flex-shrink-0" />
                   <span className="font-semibold">{who(a.id, a.name)}</span>
-                  {a.lead && <span className="inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300]">Lead</span>}
-                  <span className="text-[#6B6680]">· {ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
+                  {a.lead && <span className="inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300]">Team lead</span>}
+                  <span className="text-[#6B6680]">· {a.level ? `${LEVEL_LABELS[a.level] ?? a.level} ` : ""}{ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
                 </span>
               ))}
             </div>

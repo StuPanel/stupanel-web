@@ -7,7 +7,17 @@ import { TEAM_ROLES } from "../../team/_components/rate-card";
 export interface StaffingLine { role: string; level?: string; count: number; }
 
 /** A team for each day (same shape as the API's dayPlan). */
-export type PlanCrew = { role: string; count: number };
+/** `level` is optional ("lead" | "senior" | "junior"): a package may ask for "1 Lead Photographer". */
+export type PlanCrew = { role: string; level?: string; count: number };
+export const CREW_LEVELS = [{ id: "lead", label: "Lead" }, { id: "senior", label: "Senior" }, { id: "junior", label: "Junior" }];
+const levelRank = (l?: string) => (l === "lead" ? 0 : l === "senior" ? 1 : l === "junior" ? 3 : 2);
+export const crewKey = (c: { role: string; level?: string }) => `${c.role}|${c.level ?? ""}`;
+/** Roles stay in the order they were added; inside one role: lead, senior, no level, junior (the server orders the same way). */
+export function sortCrew<T extends { role: string; level?: string }>(list: T[]): T[] {
+  const first = new Map<string, number>();
+  list.forEach((c, i) => { if (!first.has(c.role)) first.set(c.role, i); });
+  return [...list].sort((a, b) => first.get(a.role)! - first.get(b.role)! || levelRank(a.level) - levelRank(b.level));
+}
 export type PlanShift = { id: string; label: string; start: string | null; end: string | null; crew: PlanCrew[] };
 export type PlanPlace = { side: "bride" | "groom" | null; shifts: PlanShift[] };
 export type PlanDay = { id: string; name: string; videos?: "each" | "together"; places: PlanPlace[] };
@@ -41,7 +51,7 @@ export const DELIVERY_LABELS: Record<string, string> = Object.fromEntries(DELIVE
 /** Old packages saved day keys like "pre_wedding"; show them readable. */
 export const dayLabel = (v: string) => (/^[a-z_]+$/.test(v) ? v.split("_").map(w => w[0].toUpperCase() + w.slice(1)).join(" ") : v);
 export const roleLabel = (r: string) => TEAM_ROLES.find(x => x.id === r)?.label ?? r;
-/** Levels were dropped (the team has none); old ones still show. */
+/** Level names (a role in a package can have one; older packages also saved "associate" and "top_senior"). */
 export const LEVEL_LABELS: Record<string, string> = { junior: "Junior", associate: "Associate", senior: "Senior", lead: "Lead", top_senior: "Top Senior" };
 
 /** "What you get" lines — shared by the card and the drawer preview. */
@@ -71,19 +81,19 @@ export function summaryLines(p: Partial<Pkg>): string[] {
 /** Role by role, the most a place needs at one moment (its biggest shift). */
 function placePeak(p: PlanPlace) {
   const m = new Map<string, number>();
-  for (const s of p.shifts) for (const c of s.crew) m.set(c.role, Math.max(m.get(c.role) ?? 0, c.count));
+  for (const s of p.shifts) for (const c of s.crew) m.set(crewKey(c), Math.max(m.get(crewKey(c)) ?? 0, c.count));
   return m;
 }
 function dayPeak(d: PlanDay) {
   const m = new Map<string, number>();
-  for (const p of d.places) for (const [role, n] of placePeak(p)) m.set(role, (m.get(role) ?? 0) + n);
+  for (const p of d.places) for (const [key, n] of placePeak(p)) m.set(key, (m.get(key) ?? 0) + n);
   return m;
 }
 /** The package's one team list from its plan: for each role the most needed on one day (the server works out the same). */
 export function planStaffing(plan: DayPlan): StaffingLine[] {
   const best = new Map<string, number>();
-  for (const d of plan.days) for (const [role, n] of dayPeak(d)) best.set(role, Math.max(best.get(role) ?? 0, n));
-  return [...best].map(([role, count]) => ({ role, count }));
+  for (const d of plan.days) for (const [key, n] of dayPeak(d)) best.set(key, Math.max(best.get(key) ?? 0, n));
+  return sortCrew([...best].map(([key, count]) => { const [role, level] = key.split("|"); return { role, ...(level ? { level } : {}), count }; }));
 }
 /** Days, shifts, seats (one person on one shift) and the most people working at the same time. */
 export function planTotals(plan: DayPlan) {
@@ -99,7 +109,10 @@ export function planTotals(plan: DayPlan) {
   }
   return { days: plan.days.length, shifts, seats, peak };
 }
-const crewText = (m: Map<string, number>) => [...m].map(([role, n]) => `${n} ${roleLabel(role)}${n > 1 ? "s" : ""}`).join(", ");
+/** "Lead Photographer" / "Photographer". */
+export const crewLabel = (role: string, level?: string, name = roleLabel(role)) => `${level ? `${LEVEL_LABELS[level] ?? level} ` : ""}${name}`;
+const crewText = (m: Map<string, number>) => sortCrew([...m].map(([key, n]) => { const [role, level] = key.split("|"); return { role, level: level || undefined, n }; }))
+  .map(c => `${c.n} ${crewLabel(c.role, c.level)}${c.n > 1 ? "s" : ""}`).join(", ");
 /** One line per day for the card: "Holud", "Bride's side: 1 Photographer · Groom's side: 1 Photographer". */
 export function planLines(plan: DayPlan): { day: string; text: string; two: boolean }[] {
   return plan.days.map(d => ({

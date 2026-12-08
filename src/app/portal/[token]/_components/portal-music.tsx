@@ -20,13 +20,13 @@ import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, t
 
 const T = {
     card: "Choose your music", cardSub: "Tell us the songs you want in your videos", open: "Choose songs", see: "See your songs", change: "Change songs",
-    done: (a: number, b: number) => `${a} of ${b} parts done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
+    done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
-    note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
+    note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
     own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
-    saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next part", back: "Back", review: "Review & send",
+    saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next video", back: "Back", review: "Review & send",
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
     locked: "Your songs are with the studio", lockedSub: "Need a change? Ask the studio to open it again.", ask: "Ask to change", why: "What do you want to change? (optional)", askSend: "Send request", asked: "Request sent — the studio will open it for you.",
@@ -355,9 +355,9 @@ function MusicSheet({ api, music, brand, onClose }: {
         </div>
         {!locked && (
           <div className="flex items-center flex-shrink-0">
-            <button type="button" aria-label={t.up} disabled={i === 0} onClick={() => move(i, -1)} className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
-            <button type="button" aria-label={t.down} disabled={i === list.length - 1} onClick={() => move(i, 1)} className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
-            <button type="button" aria-label={t.remove} onClick={() => change(list.filter((_, j) => j !== i))} className="w-8 h-8 rounded-full flex items-center justify-center text-[#C2304F] hover:bg-[#FEF5F7]"><X className="w-4 h-4" /></button>
+            <button type="button" aria-label={t.up} disabled={i === 0} onClick={() => move(i, -1)} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
+            <button type="button" aria-label={t.down} disabled={i === list.length - 1} onClick={() => move(i, 1)} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
+            <button type="button" aria-label={t.remove} onClick={() => change(list.filter((_, j) => j !== i))} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#C2304F] hover:bg-[#FEF5F7]"><X className="w-4 h-4" /></button>
           </div>
         )}
       </div>
@@ -371,7 +371,7 @@ function MusicSheet({ api, music, brand, onClose }: {
               {text && !open && <span className="inline-flex items-center min-h-[36px] max-w-full px-3 rounded-full bg-[#F7F5FB] text-[12.5px] text-[#4A4658]"><span className="truncate">“{text}”</span></span>}
               <button type="button" aria-expanded={open} onClick={() => setNoteOpen(open ? "" : s.youtubeId)}
                 className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full bg-white border text-[12.5px] font-bold active:scale-[.97] transition" style={{ borderColor: `${brand}66`, color: brand }}>
-                {open ? t.closeNote : <><Plus className="w-3.5 h-3.5" aria-hidden />{tags.length || text ? t.moreNote : t.addNote}</>}
+                {open ? t.closeNote : tags.length || text ? t.moreNote : <><Plus className="w-3.5 h-3.5" aria-hidden />{t.addNote}</>}
               </button>
             </div>
             {open && (
@@ -484,7 +484,7 @@ function MusicSheet({ api, music, brand, onClose }: {
 
         <div ref={scroller} className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
           {!review && !locked && parts.length > 1 && step === 0 && !swiped && (
-            <p className="mb-2 -mt-0.5 text-[12px] text-[#8A8599] flex items-center justify-center gap-1.5"><ArrowLeft className="w-3 h-3" aria-hidden />{t.swipe}<ArrowRight className="w-3 h-3" aria-hidden /></p>
+            <p className="mb-2 -mt-0.5 text-[12px] text-[#6B6680] flex items-center justify-center gap-1.5 [@media(pointer:fine)]:hidden"><ArrowLeft className="w-3 h-3" aria-hidden />{t.swipe}<ArrowRight className="w-3 h-3" aria-hidden /></p>
           )}
           {locked && (
             <div className="mb-3 rounded-2xl bg-[#F0FAF4] border border-[#E7F5EE] p-3.5">

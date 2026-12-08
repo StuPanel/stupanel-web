@@ -313,6 +313,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 <span key={`${a.id}-${a.role}-${k}`} className="inline-flex items-center gap-1.5 min-h-7 px-2.5 py-1 rounded-full bg-[#F5F3FA] text-[12px] text-[#17151F]">
                   <User className="w-3 h-3 text-[#6B6680] flex-shrink-0" />
                   <span className="font-semibold">{who(a.id, a.name)}</span>
+                  {a.lead && <span className="inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300]">Lead</span>}
                   <span className="text-[#6B6680]">· {ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
                 </span>
               ))}

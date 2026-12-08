@@ -354,10 +354,13 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
             </p>
           )}
 
-          {seatLevel && roleId === start?.role && member.roleLevels?.[roleId] !== seatLevel && (
+          {/* Opened from a package seat: say so when this person does not match it (another kind of work, or another level). It never blocks. */}
+          {!editing && start?.role && roleId && (roleId !== start.role || (!!seatLevel && member.roleLevels?.[roleId] !== seatLevel)) && (
             <p role="status" className="-mt-3 mb-5 rounded-[14px] bg-[#FFF3E0] text-[#7A4800] text-[13px] px-4 py-3 flex gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span>This seat is for a <b>{withLevel(role(roleId).label, seatLevel)}</b>. {member.firstName} {member.roleLevels?.[roleId] ? <>is a {withLevel(role(roleId).label, member.roleLevels[roleId])}</> : <>has no level set for this work</>}. You can still add them.</span>
+              {roleId !== start.role
+                ? <span>This seat is for a <b>{withLevel(role(start.role).label, start.level)}</b>. {member.firstName} will be added as a <b>{withLevel(role(roleId).label, member.roleLevels?.[roleId])}</b>, so this seat stays empty. You can still add them.</span>
+                : <span>This seat is for a <b>{withLevel(role(roleId).label, seatLevel)}</b>. {member.firstName} {member.roleLevels?.[roleId] ? <>is a {withLevel(role(roleId).label, member.roleLevels[roleId])}</> : <>has no level set for this work</>}. You can still add them.</span>}
             </p>
           )}
 

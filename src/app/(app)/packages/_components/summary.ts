@@ -6,12 +6,21 @@ import { TEAM_ROLES } from "../../team/_components/rate-card";
 
 export interface StaffingLine { role: string; level?: string; count: number; }
 
+/** A team for each day (same shape as the API's dayPlan). */
+export type PlanCrew = { role: string; count: number };
+export type PlanShift = { id: string; label: string; start: string | null; end: string | null; crew: PlanCrew[] };
+export type PlanPlace = { side: "bride" | "groom" | null; shifts: PlanShift[] };
+export type PlanDay = { id: string; name: string; videos?: "each" | "together"; places: PlanPlace[] };
+export type DayPlan = { days: PlanDay[] };
+
 export interface Pkg {
   id: string; name: string; description?: string; category?: string;
   basePrice: number; currency: string; priceIsNegotiable: boolean;
   durationHours?: number; durationDays?: number; durationUnit?: "hours" | "days";
   deliveryDays?: number; deliverablesDescription?: string;
   eventTypesIncluded?: string[]; staffing?: StaffingLine[];
+  /** A team for each day; null / missing = the same team every day. */
+  dayPlan?: DayPlan | null;
   photoEditCount?: number; trailerCount?: number; fullVideoCount?: number;
   ritualsIncluded?: string[]; deliveryMethod?: string;
   isActive: boolean; isVisibleInPortal: boolean; sortOrder: number;
@@ -57,3 +66,46 @@ export function summaryLines(p: Partial<Pkg>): string[] {
   return lines;
 }
 
+
+// ─── A team for each day ─────────────────────────────────────────────────────
+/** Role by role, the most a place needs at one moment (its biggest shift). */
+function placePeak(p: PlanPlace) {
+  const m = new Map<string, number>();
+  for (const s of p.shifts) for (const c of s.crew) m.set(c.role, Math.max(m.get(c.role) ?? 0, c.count));
+  return m;
+}
+function dayPeak(d: PlanDay) {
+  const m = new Map<string, number>();
+  for (const p of d.places) for (const [role, n] of placePeak(p)) m.set(role, (m.get(role) ?? 0) + n);
+  return m;
+}
+/** The package's one team list from its plan: for each role the most needed on one day (the server works out the same). */
+export function planStaffing(plan: DayPlan): StaffingLine[] {
+  const best = new Map<string, number>();
+  for (const d of plan.days) for (const [role, n] of dayPeak(d)) best.set(role, Math.max(best.get(role) ?? 0, n));
+  return [...best].map(([role, count]) => ({ role, count }));
+}
+/** Days, shifts, seats (one person on one shift) and the most people working at the same time. */
+export function planTotals(plan: DayPlan) {
+  let shifts = 0, seats = 0, peak = 0;
+  for (const d of plan.days) {
+    let now = 0;
+    for (const p of d.places) {
+      let most = 0;
+      for (const s of p.shifts) { shifts++; const n = s.crew.reduce((a, c) => a + c.count, 0); seats += n; most = Math.max(most, n); }
+      now += most;
+    }
+    peak = Math.max(peak, now);
+  }
+  return { days: plan.days.length, shifts, seats, peak };
+}
+const crewText = (m: Map<string, number>) => [...m].map(([role, n]) => `${n} ${roleLabel(role)}${n > 1 ? "s" : ""}`).join(", ");
+/** One line per day for the card: "Holud", "Bride's side: 1 Photographer · Groom's side: 1 Photographer". */
+export function planLines(plan: DayPlan): { day: string; text: string; two: boolean }[] {
+  return plan.days.map(d => ({
+    day: d.name, two: d.places.length === 2,
+    text: d.places.length === 2
+      ? d.places.map(p => `${p.side === "groom" ? "Groom's side" : "Bride's side"}: ${crewText(placePeak(p)) || "no team yet"}`).join(" · ")
+      : crewText(placePeak(d.places[0] ?? { side: null, shifts: [] })) || "No team yet",
+  }));
+}

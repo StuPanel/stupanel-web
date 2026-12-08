@@ -7,6 +7,7 @@
  */
 import { Copy, Film, Minus, Plus, Trash2, User } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/ui/hint";
 import { timeRange, type StudioShift } from "@/lib/shifts";
 import { TEAM_ROLES } from "../../team/_components/rate-card";
 import { planTotals, type PlanCrew, type PlanDay, type PlanPlace, type PlanShift } from "./summary";
@@ -106,15 +107,17 @@ function PlaceBox({ day, place, onChange, roles, shifts }: {
   );
 }
 
-function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+function Switch({ on, onChange, label, hint, example }: { on: boolean; onChange: (v: boolean) => void; label: string; hint: string; example?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
-      className={cn("h-11 pl-3.5 pr-1.5 rounded-full border text-[13px] font-bold inline-flex items-center gap-2.5 flex-shrink-0 transition-colors", on ? "bg-[#EEE8FD] border-[#D9CFFA] text-[#5B3FD0]" : "bg-white border-[#E4E0EC] text-[#4A4658]")}>
-      {label}
-      <span aria-hidden className={cn("relative w-10 h-6 rounded-full transition-colors", on ? "bg-[#7D5CEF]" : "bg-[#D5D0E0]")}>
-        <span className={cn("absolute top-[3px] left-[3px] w-[18px] h-[18px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none", on && "translate-x-4")} />
-      </span>
-    </button>
+    <span className={cn("h-11 pl-3.5 pr-1.5 rounded-full border text-[13px] font-bold inline-flex items-center gap-2.5 flex-shrink-0 transition-colors", on ? "bg-[#EEE8FD] border-[#D9CFFA] text-[#5B3FD0]" : "bg-white border-[#E4E0EC] text-[#4A4658]")}>
+      <Hint text={hint} example={example}>{label}</Hint>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
+        className={cn("relative w-10 h-8 rounded-full flex items-center outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40")}>
+        <span aria-hidden className={cn("relative block w-10 h-6 rounded-full transition-colors", on ? "bg-[#7D5CEF]" : "bg-[#D5D0E0]")}>
+          <span className={cn("absolute top-[3px] left-[3px] w-[18px] h-[18px] rounded-full bg-white shadow transition-transform motion-reduce:transition-none", on && "translate-x-4")} />
+        </span>
+      </button>
+    </span>
   );
 }
 
@@ -140,7 +143,7 @@ export function DayPlanEditor({ days, onChange, roles, shifts }: {
                 <span className="block text-[16px] font-extrabold text-[#17151F] truncate">{d.name}</span>
                 <span className="block text-[12px] text-[#6B6680]">{two ? "Two teams at the same time" : "One team, one place"}</span>
               </span>
-              <Switch label="Two places" on={two}
+              <Switch label="Two places" on={two} hint="Turn this on when your team works at two places at the same time on this day. Each place gets its own team." example="Holud at the bride's home and at the groom's home on the same evening."
                 onChange={v => setDay(d.id, v
                   ? { places: [{ ...d.places[0], side: "bride" }, copyPlace(d.places[0], "groom")], videos: d.videos ?? "each" }
                   : { places: [{ ...d.places[0], side: null }], videos: undefined })} />
@@ -151,7 +154,7 @@ export function DayPlanEditor({ days, onChange, roles, shifts }: {
             ))}
             {two && (
               <div className="rounded-[16px] bg-[#F8F7FB] border border-[#EEEBF4] p-2.5 space-y-2">
-                <p className="flex items-center gap-2 px-1 text-[13px] font-bold text-[#4A4658]"><Film aria-hidden className="w-4 h-4 text-[#5B3FD0]" />Videos for this day</p>
+                <p className="flex items-center gap-2 px-1 text-[13px] font-bold text-[#4A4658]"><Film aria-hidden className="w-4 h-4 text-[#5B3FD0]" /><Hint text="How many videos the client gets for this day: one for each place, or both places edited into one." example="Holud at two homes, one for each side = 2 Holud videos.">Videos for this day</Hint></p>
                 <div role="radiogroup" aria-label={`Videos for ${d.name}`} className="flex p-1 rounded-full bg-white border border-[#E4E0EC]">
                   {([["each", "One for each side"], ["together", "One together"]] as const).map(([v, l]) => (
                     <button key={v} type="button" role="radio" aria-checked={(d.videos ?? "each") === v} onClick={() => setDay(d.id, { videos: v })}
@@ -171,10 +174,10 @@ export function DayPlanEditor({ days, onChange, roles, shifts }: {
         </button>
       )}
       <div className="rounded-[18px] bg-gradient-to-br from-[#17151F] to-[#2B2250] px-4 py-3.5 flex items-center gap-5 text-white">
-        {([[t.days, t.days === 1 ? "day" : "days"], [t.shifts, t.shifts === 1 ? "shift" : "shifts"], [t.seats, t.seats === 1 ? "seat" : "seats"]] as const).map(([n, l]) => (
-          <span key={l} className="flex flex-col"><span className="text-[20px] leading-6 font-extrabold tabular-nums">{n}</span><span className="text-[12px] font-semibold text-white/70">{l}</span></span>
+        {([[t.days, t.days === 1 ? "day" : "days", ""], [t.shifts, t.shifts === 1 ? "shift" : "shifts", ""], [t.seats, t.seats === 1 ? "seat" : "seats", "A seat is one person on one shift. In a program you put a team member on each seat."]] as const).map(([n, l, h]) => (
+          <span key={l} className="flex flex-col"><span className="text-[20px] leading-6 font-extrabold tabular-nums">{n}</span><span className="text-[12px] font-semibold text-white/70">{h ? <Hint text={h} className="decoration-white/40">{l}</Hint> : l}</span></span>
         ))}
-        <span className="ml-auto text-right"><span className="block text-[12px] font-semibold text-white/70">Most people at one time</span><span className="block text-[20px] leading-6 font-extrabold tabular-nums">{t.peak}</span></span>
+        <span className="ml-auto text-right"><span className="block text-[12px] font-semibold text-white/70"><Hint text="The biggest team you need working at the same moment. Check that you have this many people free." className="decoration-white/40">Most people at one time</Hint></span><span className="block text-[20px] leading-6 font-extrabold tabular-nums">{t.peak}</span></span>
       </div>
     </div>
   );

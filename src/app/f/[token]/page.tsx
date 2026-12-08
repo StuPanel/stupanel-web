@@ -26,6 +26,36 @@ type FollowWhen = "off" | "before" | "results" | "open" | "download" | "download
 type Open = { /** the studio's own button beside its name */ topButton?: { url: string; label?: string } | null; /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
 type Result = { key: string; registered: boolean; /** This guest is never asked who they are */ noDetails?: boolean; /** false = came by the all-photos link and took no selfie */ selfie?: boolean; /** Set when the gallery has a watermark: its version, part of every photo link */ watermark?: string | null; /** Photos are held back until the guest gives their details */ needsRegister?: boolean; /** The photos are not out yet: the guest is on the list and will be told */ waiting?: boolean; count?: number; photos: FacePhoto[]; /** Near misses: "these might be you too" (the guest says yes) */ maybe?: FacePhoto[]; /** How many photos were looked through */ searched?: number; more: FacePhoto[]; moreKind: "all" | "highlights"; downloads: boolean; /** Many at once: Download all and Choose */ downloadAll?: boolean };
 type List = "mine" | "more" | "maybe";
+/**
+ * An app's own browser (Messenger, imo, Instagram…): the camera and downloads often do not work there
+ * (Faisal 8-DEC-2026: a guest in Messenger could not download). "android" / "ios" = which phone; null = a real browser.
+ */
+function inAppBrowser(): "android" | "ios" | null {
+  if (typeof navigator === "undefined") return null;
+  const ua = navigator.userAgent;
+  const app = /FB_IAB|FBAN|FBAV|Instagram|imo|Line\/|MicroMessenger|TikTok|musical_ly|Snapchat/i.test(ua);
+  if (/Android/.test(ua)) return app || /; wv\)/.test(ua) ? "android" : null;
+  if (/iPhone|iPad|iPod/.test(ua)) return app || !/Safari\//.test(ua) ? "ios" : null;
+  return null;
+}
+/** Facebook's apps (Messenger, Facebook, Instagram) on Android: they pass an "open in Chrome" link on by themselves. */
+const facebookApp = () => typeof navigator !== "undefined" && /Android/.test(navigator.userAgent) && /FB_IAB|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+/**
+ * This page's link for the phone's real browser (Chrome on Android, Safari on iPhone). With the guest's key the
+ * photos are there at once, without a new selfie. If Chrome is missing, the same page just loads again here (ext=1).
+ */
+function browserLink(key?: string | null) {
+  const q = new URLSearchParams(window.location.search);
+  q.delete("ext");
+  if (key) q.set("k", key);
+  const path = `${window.location.host}${window.location.pathname}`;
+  const qs = q.toString();
+  if (inAppBrowser() === "ios") return `x-safari-https://${path}${qs ? `?${qs}` : ""}`;
+  q.set("ext", "1");
+  const back = encodeURIComponent(`https://${path}?${q.toString()}`);
+  return `intent://${path}${qs ? `?${qs}` : ""}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${back};end`;
+}
+
 /** Near misses the guest said "Yes, it's me" to, on this phone. */
 function readYes(store: string) {
   try { return new Set<string>(JSON.parse(localStorage.getItem(`${store}:yes`) || "[]")); } catch { return new Set<string>(); }
@@ -228,6 +258,15 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   useEffect(() => {
     let on = true;
     (async () => {
+      // Opened inside Messenger / Facebook / Instagram on Android: go to Chrome once, where the camera and downloads work.
+      // (Not in the studio's preview, and not again after coming back or when Chrome is missing: ext=1.)
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        if (facebookApp() && !sp.get("ext") && !sp.get("preview") && !sessionStorage.getItem("sp-face-out")) {
+          sessionStorage.setItem("sp-face-out", "1");
+          window.location.href = browserLink();
+        }
+      } catch { /* stays here */ }
       const a = new URLSearchParams(window.location.search).get("a") || "";
       via.current = /^[\w-]{6,40}$/.test(a) ? a : "";
       const r = await fetch(via.current ? `${base}?a=${via.current}` : base).catch(() => null);
@@ -559,7 +598,7 @@ function Pin({ base, link, value, note, onChange, onBack, onDone }: { base: stri
   const message = wrong || note;
 
   return (
-    <div className="gf-step" style={{ padding: "16px 22px 26px" }}>
+    <div className="gf-step gf-long" style={{ padding: "16px 22px 26px" }}>
       <button type="button" aria-label="Back" onClick={onBack} style={{ width: 46, height: 46, borderRadius: 16, border: 0, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={BACK} w={2.4} /></button>
       <div className="gf-rise" style={{ marginTop: 40, display: "flex", flexDirection: "column", gap: 8, textAlign: "center" }}>
         <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-.03em" }}>{T("Enter the code")}</h1>
@@ -668,7 +707,7 @@ function Register({ base, res, rules, studio, selfie, must, onDone, onSkip, dry 
   );
   const contactFields = <>{emailField}{phoneField}</>;
   return (
-    <div className="gf-step" style={{ padding: "26px 22px 26px" }}>
+    <div className="gf-step gf-long" style={{ padding: "26px 22px 26px" }}>
       <div className="gf-rise" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
         {selfie
           // eslint-disable-next-line @next/next/no-img-element
@@ -709,7 +748,7 @@ function Waiting({ studio, title, selfie, sentTo, onRetake }: { studio: string; 
   const where = sentTo.email || sentTo.phone || "";
   const by = sentTo.email ? T("by email") : sentTo.phone ? T("on WhatsApp") : "";
   return (
-    <div className="gf-step" style={{ padding: "22px 22px 22px", alignItems: "center", textAlign: "center" }}>
+    <div className="gf-step gf-long" style={{ padding: "22px 22px 22px", alignItems: "center", textAlign: "center" }}>
       {/* One moment: the photo goes into the envelope, the envelope goes off, a tick lands */}
       <div className="gf-mail" aria-hidden="true">
         <svg viewBox="0 0 220 150" width="220" height="150">
@@ -981,7 +1020,7 @@ function Follow({ g, count, onFollowed, onSkip, onTapped }: { g: Open; count: nu
   const cameBack = useCameBack(back);
   const opened = () => { onTapped?.(); cameBack(); };
   return (
-    <div className="gf-step" style={{ padding: "34px 22px 26px" }}>
+    <div className="gf-step gf-long" style={{ padding: "34px 22px 26px" }}>
       <div className="gf-rise" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
         <span className="gf-ava-ring"><Avatar g={g} size={76} /></span>
         <h1 style={{ fontSize: 27, fontWeight: 800, letterSpacing: "-.03em", lineHeight: 1.15 }}>{g.followTitle || T("One small thing first")}</h1>
@@ -1154,9 +1193,8 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
   const locked = pct >= 100;
   // A face is in the oval (even if it still needs a small fix): the mesh and the beam show only then.
   const seen = face !== "wait" && face !== "off" && face !== "none" && face !== "many";
-  // An Android app's own browser (imo, Messenger…): the same page opens in Chrome, where the camera works.
-  const inApp = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent) && /; wv\)|FB_IAB|FBAN|Instagram|imo/i.test(navigator.userAgent);
-  const chromeLink = () => `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;end`;
+  // An app's own browser (imo, Messenger…): the same page opens in the phone's browser, where the camera works.
+  const inApp = inAppBrowser();
   const ghost: React.CSSProperties = { height: 48, padding: "0 16px", borderRadius: 16, border: 0, background: "rgba(255,255,255,.12)", color: "#fff", fontSize: 14, fontWeight: 600 };
 
   return (
@@ -1223,7 +1261,7 @@ function Selfie({ title, note, onBack, onShot }: { title: string; note: string; 
             </button>
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="gf-press" style={{ ...ghost, flex: 1, height: 50, fontSize: 15 }} onClick={() => file.current?.click()}>{T("Choose a photo")}</button>
-              {inApp && <a className="gf-press" href={chromeLink()} style={{ ...ghost, flex: 1, height: 50, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}>{T("Open in Chrome")}</a>}
+              {inApp && <a className="gf-press" href={browserLink()} style={{ ...ghost, flex: 1, height: 50, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}>{inApp === "ios" ? T("Open in Safari") : T("Open in Chrome")}</a>}
             </div>
           </div>
         ) : (
@@ -1406,6 +1444,13 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
   /** How many photos the download in hand is about (for the button's words). */
   const [total, setTotal] = useState(0);
 
+  /** Inside an app's browser a download usually goes nowhere: offer the phone's browser first (once per visit). */
+  const [outAsk, setOutAsk] = useState<(() => void) | null>(null);
+  const outOr = (run: () => void) => {
+    let told = false; try { told = sessionStorage.getItem("sp-face-here") === "1"; } catch { /* asks again */ }
+    if (inAppBrowser() && !told) setOutAsk(() => run); else run();
+  };
+
   /** Download these photos: all of the guest's own, or the ones they ticked. */
   async function download(list: FacePhoto[]) {
     const n = list.length;
@@ -1538,6 +1583,17 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}
         {!picking && !noSelfie && onCheck && <CheckNew onCheck={onCheck} />}
         {!picking && res.key && <AddCard base={base} guestKey={res.key} />}
+        {outAsk && (
+          <div className="gf-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) setOutAsk(null); }}>
+            <div className="gf-sheet" role="dialog" aria-modal="true" aria-labelledby="gf-out-t" style={{ textAlign: "center" }}>
+              <span className="gf-sheet-grip" aria-hidden="true" />
+              <b id="gf-out-t" style={{ display: "block", fontSize: 20, fontWeight: 800, letterSpacing: "-.02em", color: "var(--tx-17151F, #17151F)" }}>{inAppBrowser() === "ios" ? T("Open in Safari to download") : T("Open in Chrome to download")}</b>
+              <p style={{ marginTop: 8, fontSize: 15, lineHeight: 1.5, color: "var(--tx-4A4658, #4A4658)" }}>{T("You opened this inside another app, where photos often do not save. Your photos will be there in your browser, no new selfie needed.")}</p>
+              <a className="gf-cta" href={browserLink(res.key)} onClick={() => setOutAsk(null)} style={{ marginTop: 18, textDecoration: "none" }}>{inAppBrowser() === "ios" ? T("Open in Safari") : T("Open in Chrome")}</a>
+              <button type="button" className="gf-sheet-skip" style={{ width: "100%", marginTop: 6 }} onClick={() => { const run = outAsk; setOutAsk(null); try { sessionStorage.setItem("sp-face-here", "1"); } catch { /* asks again */ } run(); }}>{T("Download here anyway")}</button>
+            </div>
+          </div>
+        )}
         {!picking && (n > 0 || res.more.length > 0) && ((g.bookWhen ?? "end") === "end" || g.bookKeepCard !== false) && <BookCard g={g} />}
       </div>
       {(n > 0 || res.more.length > 0) && res.downloads && res.downloadAll !== false && (
@@ -1547,7 +1603,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
             {picking
               ? <button type="button" onClick={stopPicking} disabled={!!saving || !!storing} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Cancel")}</button>
               : !held && !saving && m > 0 && everyone.length > 1 && <button type="button" onClick={() => { setPicking(true); setSaveNote(""); }} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Choose")}</button>}
-            <button type="button" className={`gf-cta${held ? " gf-ready" : ""}`} onClick={() => (!picking && !m ? setPicking(true) : held ? download([]) : gate(() => void download(picking ? chosen : mainList)))} disabled={!!saving || !!storing || (picking && !chosen.length)} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18, opacity: picking && !chosen.length ? .5 : 1 }}>
+            <button type="button" className={`gf-cta${held ? " gf-ready" : ""}`} onClick={() => (!picking && !m ? setPicking(true) : held ? download([]) : outOr(() => gate(() => void download(picking ? chosen : mainList))))} disabled={!!saving || !!storing || (picking && !chosen.length)} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18, opacity: picking && !chosen.length ? .5 : 1 }}>
               <Ic d={DL} w={2.3} />{saving ? T("Getting {a} of {b}", { a: N(saving), b: N(total) }) : storing ? T("Saving {a} of {b}", { a: N(storing), b: N(total) }) : held ? T("Save {photos}", { photos: P(held.length) }) : picking ? (chosen.length ? T("Download {n}", { n: N(chosen.length) }) : T("Download")) : m ? T("Download all {n}", { n: N(m) }) : T("Choose photos to download")}
             </button>
           </div>

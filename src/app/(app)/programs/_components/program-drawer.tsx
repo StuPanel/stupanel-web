@@ -31,6 +31,8 @@ import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
 import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
+import { shiftSeats } from "./seats";
+import { crewLabel } from "../../packages/_components/summary";
 import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
 import { managerPeople, notePeople } from "./types";
 import { NotePoints } from "@/lib/note-points";
@@ -179,7 +181,7 @@ export async function saveNewClient(nc: ClientFormData): Promise<{ id: string } 
 }
 
 // ─── Add / edit a person on a shift ───────────────────────────────────────────
-type SlotRef = { dayId: string; shiftId: string; /** Opened from an empty seat: the role that seat is for. */ role?: string };
+type SlotRef = { dayId: string; shiftId: string; /** Opened from an empty seat: the role that seat is for. */ role?: string; /** …and its level, when the package asks for one ("lead"). */ level?: string };
 function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyIds, check, onSave, onNewFreelancer }: {
   open: boolean; onClose: () => void; days: EventDay[]; start: SlotRef | null; team: TeamMember[]; studio: StudioSetup;
   editing: { slot: SlotRef; a: ShiftAssignment } | null; busyIds: Set<string>;
@@ -258,6 +260,9 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
     if (!memberId || !roleId || !slots.length) return;
     const a: ShiftAssignment = { id: memberId, role: roleId, setup };
     if (lead) a.lead = true;
+    // On a package seat with a level ("Lead Photographer"): the person keeps that level while the role stays the same.
+    const level = editing ? (editing.a.role === roleId ? editing.a.level : undefined) : (start?.role === roleId ? start.level : undefined);
+    if (level) a.level = level;
     if (setup === "other") {
       a.gear = [...gear, ...(studioGear.trim() ? [{ ownerId: "studio", name: studioGear.trim() }] : [])];
       if (rentPaidBy === "member" && gear.some(g => g.ownerId !== "studio")) a.rentPaidBy = "member";
@@ -803,7 +808,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       const fromPlan = (loc: string, mapUrl?: string): EventDay[] => plan.flatMap(pd => pd.places.map((pl, k) => ({
         id: uid(), eventType: dayName(pd.name), date: "", location: k === 0 ? loc : "", mapUrl: k === 0 ? mapUrl : undefined,
         side: pl.side ?? undefined,
-        shifts: pl.shifts.map(sh => ({ id: uid(), label: sh.label, start: sh.start ?? undefined, end: sh.end ?? undefined, assignments: [], needs: sh.crew.filter(c => c.count > 0).map(c => ({ role: c.role, count: c.count })) })),
+        shifts: pl.shifts.map(sh => ({ id: uid(), label: sh.label, start: sh.start ?? undefined, end: sh.end ?? undefined, assignments: [], needs: sh.crew.filter(c => c.count > 0).map(c => ({ role: c.role, ...(c.level ? { level: c.level } : {}), count: c.count })) })),
       })));
       const key = (d: EventDay) => `${d.eventType.trim().toLowerCase()}|${d.side === "bride" || d.side === "groom" ? d.side : ""}`;
       setDays(ds => {
@@ -866,8 +871,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     { ...d, id: uid(), side: "groom", location: "", mapUrl: undefined, shifts: d.shifts.map(sh => ({ ...sh, id: uid(), assignments: [] })) },
   ]));
   /** Seats of a shift that nobody is on yet, role by role. */
-  const emptySeats = (sh: Shift) => (sh.needs ?? []).map(n => ({ role: n.role, left: n.count - sh.assignments.filter(a => a.role === n.role).length })).filter(n => n.left > 0);
-  const seatTotals = days.reduce((t, d) => { for (const sh of d.shifts) for (const n of sh.needs ?? []) { t.all += n.count; t.filled += Math.min(n.count, sh.assignments.filter(a => a.role === n.role).length); } return t; }, { all: 0, filled: 0 });
+  const emptySeats = (sh: Shift) => shiftSeats(sh).filter(n => n.left > 0);
+  const seatTotals = days.reduce((t, d) => { for (const sh of d.shifts) for (const n of shiftSeats(sh)) { t.all += n.count; t.filled += n.filled; } return t; }, { all: 0, filled: 0 });
   /** The same person at two places at the same time (two days on one date whose shifts overlap). */
   const overlap = (a: Shift, b: Shift) => a.label.trim().toLowerCase() === b.label.trim().toLowerCase() || (!!a.start && !!a.end && !!b.start && !!b.end && a.start < b.end && b.start < a.end);
   const dayTitle = (d: EventDay) => `${d.eventType || "Day"}${d.side === "bride" || d.side === "groom" ? ` · ${sideLabel(d.side)}` : ""}`;
@@ -1343,8 +1348,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                       <button type="button" onClick={() => setAssign({ open: true, start: null, editing: { slot: { dayId: d.id, shiftId: s.id }, a } })} className="inline-flex items-center gap-2 text-left">
                                         <Tile icon={rc.icon} color={rc.tile as TileColor} size={30} />
                                         <span className="leading-tight">
-                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{a.lead && <span className="ml-1.5 inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle"><Star className="w-2.5 h-2.5" />Lead</span>}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
-                                          <span className="block text-[11px] text-[#6B6680]">{rc.label} · <span className={cn(a.setup === "rented" ? "text-[#9E3A8C]" : a.setup === "other" ? "text-[#1F5C99]" : "text-[#1F8A5B]")}>{setupLabel}</span></span>
+                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{a.lead && <span className="ml-1.5 inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle"><Star className="w-2.5 h-2.5" />Team lead</span>}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
+                                          <span className="block text-[11px] text-[#6B6680]">{crewLabel(a.role, a.level, rc.label)} · <span className={cn(a.setup === "rented" ? "text-[#9E3A8C]" : a.setup === "other" ? "text-[#1F5C99]" : "text-[#1F8A5B]")}>{setupLabel}</span></span>
                                         </span>
                                       </button>
                                       <button type="button" onClick={() => removePerson({ dayId: d.id, shiftId: s.id }, a)} aria-label="Remove from shift" className="w-7 h-7 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-white hover:text-[#C2304F]"><X className="w-3.5 h-3.5" /></button>
@@ -1352,11 +1357,11 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   );
                                 })}
                                 {emptySeats(s).map(n => { const rc = role(n.role); return (
-                                  <button key={`seat-${n.role}`} type="button" onClick={() => setAssign({ open: true, start: { dayId: d.id, shiftId: s.id, role: n.role }, editing: null })}
-                                    aria-label={`Choose a person: ${rc.label}${n.left > 1 ? `, ${n.left} needed` : ""}, ${dayTitle(d)}, ${s.label}`}
+                                  <button key={`seat-${n.role}-${n.level ?? ""}`} type="button" onClick={() => setAssign({ open: true, start: { dayId: d.id, shiftId: s.id, role: n.role, level: n.level }, editing: null })}
+                                    aria-label={`Choose a person: ${crewLabel(n.role, n.level, rc.label)}${n.left > 1 ? `, ${n.left} needed` : ""}, ${dayTitle(d)}, ${s.label}`}
                                     className="h-11 pl-1.5 pr-3.5 rounded-full border-[1.5px] border-dashed border-[#B9A6FF] bg-[#F7F4FE] text-left inline-flex items-center gap-2 hover:bg-[#EEE8FD]">
                                     <span aria-hidden className="w-[30px] h-[30px] rounded-full border-[1.5px] border-dashed border-[#B9A6FF] text-[#5B3FD0] flex items-center justify-center"><Plus className="w-3.5 h-3.5" /></span>
-                                    <span className="leading-tight"><span className="block text-[13px] font-semibold text-[#5B3FD0]">Choose a person</span><span className="block text-[11px] text-[#6B6680]">{rc.label}{n.left > 1 ? ` · ${n.left} needed` : ""}</span></span>
+                                    <span className="leading-tight"><span className="block text-[13px] font-semibold text-[#5B3FD0]">Choose a person</span><span className="block text-[11px] text-[#6B6680]">{crewLabel(n.role, n.level, rc.label)}{n.left > 1 ? ` · ${n.left} needed` : ""}</span></span>
                                   </button>
                                 ); })}
                                 <button type="button" onClick={() => setAssign({ open: true, start: { dayId: d.id, shiftId: s.id }, editing: null })}

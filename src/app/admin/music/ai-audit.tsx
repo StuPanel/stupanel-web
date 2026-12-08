@@ -13,7 +13,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { ReviewPlayer, type ReviewSong } from "./review-player";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
-type Tag = { id: string; name: string };
+type Tag = { id: string; name: string; parent?: string | null; hidden?: boolean };
 type Scored = { id: string; c: number };
 export type AiStatus = {
   key: { set: boolean; last4?: string; since?: string };
@@ -36,7 +36,7 @@ type Show = "check" | "failed" | "decided";
 type Decision = "take" | "merge" | "keep" | "pick";
 /** The tags the team tapped on (a "pick" decision). */
 type Picked = { events: string[]; videos: string[]; moods: string[]; language: string | null };
-const SURE = 50; // the AI's tags at or above this are the ones "Take" and "Add" use (same as the API)
+const SURE = 80; // the AI's tags at or above this are the ones "Take" and "Add" use (same as the API)
 
 const msg = (d: { message?: string | string[] }, fallback: string) => (Array.isArray(d.message) ? d.message[0] : d.message) || fallback;
 const ago = (iso: string | null) => {
@@ -375,11 +375,21 @@ function SureBadge({ c }: { c: number }) {
 function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
   s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; compact?: boolean;
 }) {
-  const name = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
+  // A shot is named with its event type ("Muslim wedding › Couple"): the same shot name sits under several of them.
+  const name = (l: Tag[], id: string) => { const t = l.find(x => x.id === id); if (!t) return id; const p = t.parent ? l.find(x => x.id === t.parent) : null; return p ? `${p.name} › ${t.name}` : t.name; };
+  /** Tags the team added by hand to this answer (not on the pick, not suggested by the AI) */
+  const [extra, setExtra] = useState<Record<"events" | "videos" | "moods", string[]>>({ events: [], videos: [], moods: [] });
+  const [adding, setAdding] = useState<"events" | "videos" | "moods" | null>(null);
+  const [find, setFind] = useState("");
   const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
   const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language };
   const [on, setOn] = useState<Picked>(start);
   const changed = JSON.stringify(on) !== JSON.stringify(start);
+  const addTag = (k: "events" | "videos" | "moods", id: string) => {
+    setExtra(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
+    setOn(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
+    setFind("");
+  };
   const done = s.status === "done";
   type Kind = "events" | "videos" | "moods" | "language";
   const rowsOf: { kind: Kind; label: string; l: Tag[]; now: string[]; ai: Scored[] }[] = [
@@ -409,7 +419,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
   return (
     <div className={cn(compact ? "space-y-3" : "rounded-lg border border-slate-700/70 overflow-hidden")}>
       {compact && <p className="text-sm font-semibold text-white truncate">{s.title} {s.confidence !== null && <span className="ml-1 align-middle"><SureBadge c={s.confidence} /></span>}</p>}
-      {done && <p className={cn("text-[11px] text-slate-400", compact ? "" : "px-3 pt-2")}>Tap any tag to put it on or leave it off. <span className="text-indigo-300">Ticked</span> tags are saved.</p>}
+      {done && <p className={cn("text-[11px] text-slate-400", compact ? "" : "px-3 pt-2")}>Tap any tag to put it on or leave it off, or add another with <b className="text-slate-200">Other tag</b>. <span className="text-indigo-300">Ticked</span> tags are saved.</p>}
       <div className={cn(!compact && "divide-y divide-slate-700/70")}>
         <div className={cn("grid grid-cols-2 sm:grid-cols-[5.5rem_1fr_1fr] gap-3 px-3 py-1.5 text-[11px] font-semibold text-slate-500", compact ? "sm:grid-cols-[4.5rem_1fr_1fr] px-0" : "bg-slate-900/40")}>
           <span className="hidden sm:block" /><span>Now</span><span>AI suggests</span>
@@ -421,6 +431,28 @@ function Compare({ s, lists, busy, onDecide, onRemove, compact }: {
               {r.now.length ? r.now.map(id => <Chip key={id} k={r.kind} id={id} label={name(r.l, id)} note="On the pick now" />) : <span className="text-xs text-slate-600">none</span>}
             </div>
             <div className="flex flex-wrap gap-1 items-center">
+              {r.kind !== "language" && extra[r.kind].map(id => <Chip key={"x" + id} k={r.kind} id={id} label={name(r.l, id)} note="Added by you" />)}
+              {done && r.kind !== "language" && r.l.some(t => !t.hidden) && (r.kind !== "videos" || r.now.length + r.ai.length > 0) && (
+                <button type="button" onClick={() => { setAdding(adding === r.kind ? null : r.kind as "events" | "videos" | "moods"); setFind(""); }} aria-expanded={adding === r.kind}
+                  className="h-7 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-slate-100"><Plus className="w-3 h-3" />Other tag</button>
+              )}
+              {r.kind !== "language" && adding === r.kind && (() => {
+                const k = r.kind as "events" | "videos" | "moods";
+                const w = find.trim().toLowerCase();
+                const have = new Set([...r.now, ...r.ai.map(x => x.id), ...extra[k]]);
+                const hits = r.l.filter(t => !t.hidden && !have.has(t.id) && (!w || name(r.l, t.id).toLowerCase().includes(w))).slice(0, 40);
+                return (
+                  <div className="basis-full mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2">
+                    <input autoFocus value={find} onChange={e => setFind(e.target.value)} placeholder={k === "events" ? "Search: couple, holud, sanatani…" : "Search a tag"} aria-label="Search a tag to add"
+                      className="w-full h-9 px-3 rounded-md bg-slate-800 border border-slate-600 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                    <div className="mt-2 max-h-48 overflow-y-auto flex flex-wrap gap-1">
+                      {hits.length ? hits.map(t => (
+                        <button key={t.id} type="button" onClick={() => addTag(k, t.id)} className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 bg-slate-800 hover:bg-indigo-500/30 border border-slate-600 text-slate-200"><Plus className="w-3 h-3 opacity-60" />{name(r.l, t.id)}</button>
+                      )) : <span className="text-xs text-slate-500 px-1 py-1">No tag with that name.</span>}
+                    </div>
+                  </div>
+                );
+              })()}
               {r.ai.length ? r.ai.map(x => <Chip key={x.id} k={r.kind} id={x.id} label={name(r.l, x.id)} pct={x.c} note={x.c < SURE ? "The AI is not sure" : r.now.includes(x.id) ? "Same as now" : "Not on the pick yet"} />) : <span className="text-xs text-slate-600">none</span>}
             </div>
           </div>

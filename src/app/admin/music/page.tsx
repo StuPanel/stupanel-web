@@ -214,7 +214,7 @@ export default function AdminMusicPage() {
       )}
 
       {tab === "ai" ? (
-        <AiAudit lists={{ EVENTS, VIDEOS, MOODS, LANGS }} onCount={setAiCount} onTagsChanged={async () => { const t = await fetch(`${API}/admin/music/tags`, { headers: authH() }); if (t.ok) setTags(await t.json()); }} />
+        <AiAudit lists={{ EVENTS, VIDEOS, MOODS, LANGS, GROUPS: tags?.groups }} onCount={setAiCount} onTagsChanged={async () => { const t = await fetch(`${API}/admin/music/tags`, { headers: authH() }); if (t.ok) setTags(await t.json()); }} />
       ) : tab === "tags" ? (
         !tags ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div> : (
           <div className="space-y-4">

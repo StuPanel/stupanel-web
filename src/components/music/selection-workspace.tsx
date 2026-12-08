@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Lock, LockOpen, Minus, Pause, Play, Plus, Send, Trash2, TriangleAlert, X,
+  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Lock, LockOpen, Minus, Play, Plus, Send, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,8 @@ import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
-import { embedUrl, limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, eventHead, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
+import { PlayerBar, usePlayer } from "@/components/music/song-player";
+import { limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, eventHead, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
 
 type Source = "mine" | "picks" | "community" | "clients";
 const SOURCE_NAME: Record<Source, string> = { mine: "My songs", picks: "StuPanel picks", community: "Popular in studios", clients: "From my clients" };
@@ -69,7 +70,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const [allEvents, setAllEvents] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
-  const [playing, setPlaying] = useState("");
+  /** One player for the page: the video sits in the playing song's card, with a bar below to drag to any moment (8-DEC-2026). */
+  const { host: playerHost, ...player } = usePlayer({ bare: true });
+  const playing = player.song?.youtubeId ?? "";
   const [byHand, setByHand] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [portal, setPortal] = useState(false);
@@ -168,6 +171,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const seenCount = hand.length + folderSongs.filter(s => !skip.has(s.youtubeId)).length;
   /** Songs a video gives now: the open one from what is on screen, the others from their last count. */
   const totalOf = (p: Part) => (pv && part && p.key === part.key ? seenCount : totals[p.key]);
+
+  /** The songs on the screen, in order (hand-picked first): what the cards show and what plays next. */
+  const cards = [...hand.map(s => ({ ...s, thumb: `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`, hand: true as const, folder: "Added by hand", src: "mine" as Source })),
+    ...folderSongs.filter(s => !hand.some(h => h.youtubeId === s.youtubeId)).map(s => ({ ...s, hand: false as const }))].slice(0, shown);
+  const asSong = (s: { youtubeId: string; title: string; channel?: string; thumb: string }) => ({ youtubeId: s.youtubeId, title: s.title, channel: s.channel, thumb: s.thumb, url: `https://www.youtube.com/watch?v=${s.youtubeId}` });
 
   // Keep the open video's count for the list: without it a video went back to its old count ("No songs yet") once another was opened.
   const openKey = part?.key;
@@ -371,7 +379,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
       {live.map(p => {
         const n = totalOf(p), cap = limitOf(p, perPart), ok = (n ?? 0) >= Math.max(1, cap), on = p.key === part?.key, picked = sel.picks[p.key]?.length ?? 0;
         return (
-          <button key={p.key} type="button" aria-current={on} onClick={() => { setCur(p.key); setPhoneView("video"); setShown(12); setPlaying(""); setOpenEv(null); }}
+          <button key={p.key} type="button" aria-current={on} onClick={() => { setCur(p.key); setPhoneView("video"); setShown(12); player.stop(); setOpenEv(null); }}
             className={cn("flex items-center gap-2.5 min-h-[58px] px-2.5 py-2 rounded-2xl text-left transition-colors active:scale-[.99]", on ? "bg-[#EEE8FD]" : "hover:bg-[#F5F3FA]")}>
             <span className={cn("w-[26px] h-[26px] rounded-full flex items-center justify-center flex-shrink-0", n === undefined ? "bg-[#F5F3FA] text-[#A29DB3]" : ok ? "bg-[#7D5CEF] text-white" : "bg-[#FFF1D6] text-[#8A5A00]")}>
               {n === undefined ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : ok ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <TriangleAlert className="w-3.5 h-3.5" />}
@@ -581,22 +589,25 @@ export function SelectionWorkspace({ id }: { id: string }) {
           )}
           {pv && (hand.length > 0 || folderSongs.length > 0) && (
             <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-3">
-              {[...hand.map(s => ({ ...s, thumb: `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`, hand: true as const, folder: "Added by hand", src: "mine" as Source })),
-                ...folderSongs.filter(s => !hand.some(h => h.youtubeId === s.youtubeId)).map(s => ({ ...s, hand: false as const }))].slice(0, shown).map(s => {
+              {cards.map(s => {
                 const out = !s.hand && skip.has(s.youtubeId), on = playing === s.youtubeId;
                 return (
                   <li key={s.youtubeId} className={cn("rounded-2xl bg-[#F5F3FA] p-1.5 pb-2 flex flex-col gap-1.5 transition-opacity", out && "opacity-50")}>
                     <div className="relative aspect-video rounded-[11px] overflow-hidden bg-[#E6E2EE]">
-                      {on ? <iframe src={embedUrl(s.youtubeId)} title={s.title} allow="autoplay; encrypted-media" className="absolute inset-0 w-full h-full" />
+                      {on ? <>
+                          <div ref={playerHost} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
+                          <button type="button" onClick={player.toggle} aria-label={player.state === "playing" ? "Pause" : "Play"} className="absolute inset-0" />
+                          {player.state === "loading" && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
+                        </>
                         : <>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={s.thumb} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
-                          <button type="button" onClick={() => setPlaying(s.youtubeId)} aria-label={`Play ${s.title}`} className="absolute inset-0 flex items-center justify-center group">
+                          <button type="button" onClick={() => player.play(asSong(s), cards.map(asSong))} aria-label={`Play ${s.title}`} className="absolute inset-0 flex items-center justify-center group">
                             <span className="w-9 h-9 rounded-full bg-white/95 text-[#17151F] flex items-center justify-center shadow group-hover:scale-110 transition-transform"><Play className="w-4 h-4 fill-current ml-0.5" /></span>
                           </button>
                         </>}
                       {!on && <span className="pointer-events-none absolute left-1.5 top-1.5 h-5 px-1.5 rounded-full bg-[#17151F]/80 text-white text-[11px] font-semibold flex items-center">{s.hand ? "By hand" : SOURCE_NAME[s.src]}</span>}
-                      {on && <button type="button" onClick={() => setPlaying("")} aria-label="Stop" className="absolute right-1 top-1 w-8 h-8 rounded-full bg-[#17151F]/80 text-white flex items-center justify-center"><Pause className="w-3.5 h-3.5" /></button>}
+                      {on && <button type="button" onClick={player.stop} aria-label="Close the player" className="absolute right-1 top-1 w-8 h-8 rounded-full bg-[#17151F]/80 text-white flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
                     </div>
                     <div className="px-1 min-w-0">
                       <p className="text-[13.5px] font-bold text-[#17151F] truncate" title={s.title}>{s.title}</p>
@@ -640,6 +651,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <div ref={rightBox} className="hidden 2xl:block 2xl:sticky 2xl:top-[76px] overscroll-contain">{summary}</div>
       </div>
 
+      <PlayerBar p={player} />
+      {player.song && <div className="h-24" aria-hidden />}
       {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} />}
       {sharing && client && (
         <SelectLinkModal title="Send to client" what={clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}

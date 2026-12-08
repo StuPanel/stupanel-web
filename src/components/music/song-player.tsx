@@ -306,3 +306,45 @@ export function InlinePlayer({ p, color = "#0B7F60" }: { p: PlayerApi; color?: s
     </div>
   );
 }
+
+/**
+ * The player bar at the bottom of the page while a song is on: back / pause / next, the song's name, and a bar to drag
+ * to any moment. The video itself stays in the song's card, so no card changes its size.
+ * Used by the Music Library and by Music Selection.
+ */
+export function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  if (!p.song) return null;
+  const shown = drag ?? p.time, max = Math.max(p.dur, 1), pct = Math.min(100, (shown / max) * 100);
+  const commit = () => { if (drag !== null) { p.seek(drag); setDrag(null); } };
+  const btn = "sp-press w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/10 disabled:opacity-30 flex-shrink-0";
+  const seek = p.broken ? (
+            <p className="text-[12.5px] text-[#B9D2CC]">This song can&apos;t play here. <a href={p.song.url} target="_blank" rel="noreferrer" className="font-semibold text-white underline">Open it on YouTube</a></p>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="w-9 text-right text-[11.5px] tabular-nums text-[#B9D2CC]">{clock(shown)}</span>
+              <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label="Song position" aria-valuetext={`${clock(shown)} of ${clock(p.dur)}`}
+                onChange={e => setDrag(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+                className="sp-seek flex-1 min-w-0 h-6 cursor-pointer touch-none"
+                style={{ ["--sp-seek" as string]: "#3CCB9C", background: `linear-gradient(to right, #3CCB9C ${pct}%, rgba(255,255,255,.22) ${pct}%) center / 100% 4px no-repeat` }} />
+              <span className="w-9 text-[11.5px] tabular-nums text-[#B9D2CC]">{clock(p.dur)}</span>
+            </div>
+          );
+  return (
+    <div role="region" aria-label="Player" className="sp-player-in fixed z-[55] left-1/2 bottom-[calc(env(safe-area-inset-bottom)+92px)] lg:bottom-5 w-[min(94vw,760px)] rounded-[22px] bg-[#0F2E2A] text-white px-3 py-2.5 shadow-[0_22px_50px_-18px_rgba(15,46,42,.7)]">
+      <div className="flex items-center gap-1 sm:gap-2">
+        <button type="button" aria-label="Previous song" disabled={!p.hasPrev} onClick={p.prev} className={btn}><SkipBack className="w-4 h-4" fill="currentColor" /></button>
+        <button type="button" aria-label={p.state === "playing" ? "Pause" : "Play"} onClick={p.toggle} className="sp-press w-11 h-11 rounded-full bg-[#3CCB9C] text-[#0F2E2A] flex items-center justify-center flex-shrink-0">
+          {p.state === "loading" ? <Loader2 className="w-5 h-5 animate-spin" /> : p.state === "playing" ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
+        </button>
+        <button type="button" aria-label="Next song" disabled={!p.hasNext} onClick={p.next} className={btn}><SkipForward className="w-4 h-4" fill="currentColor" /></button>
+        <div className="flex-1 min-w-0 px-1.5">
+          <p className="text-[13.5px] font-bold truncate flex items-center gap-2"><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></p>
+          <div className="hidden sm:block">{seek}</div>
+        </div>
+        <button type="button" aria-label="Close the player" onClick={p.stop} className={btn}><X className="w-4 h-4" /></button>
+      </div>
+      <div className="sm:hidden px-1 pt-1">{seek}</div>
+    </div>
+  );
+}

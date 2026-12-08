@@ -19,6 +19,7 @@ import { matches } from "@/components/list-ui";
 import { TEAM_ROLES } from "../team/_components/rate-card";
 import { DELIVERY_METHODS, dayLabel, planLines, planStaffing, summaryLines, type Pkg, type PlanDay, type StaffingLine } from "./_components/summary";
 import { DayPlanEditor, newDay } from "./_components/day-plan";
+import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, type StudioShift } from "@/lib/shifts";
 import { jumpToField } from "@/lib/jump-to-field";
 import { TabBar, useTab } from "@/components/ui/profile-page";
@@ -225,7 +226,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
         <SwitchRow label="Price can change" hint="Shows “negotiable” next to the price" on={f.priceIsNegotiable} onChange={v => set("priceIsNegotiable", v)} />
       </FormGroup>
 
-      <FormGroup title="Days included" note="When you pick this package in a program, these days are added to it.">
+      <FormGroup title={<Hint text="The days this package covers. They come from the program type; tap one to leave it out, or add your own. When you pick this package in a program, these days are added to it." example="Muslim wedding: Holud, Wedding, Reception.">Days included</Hint>}>
         <div className="p-4">
           <div className="flex flex-wrap gap-2">
             {[...new Set([...typeParts, ...f.days])].map(d => (
@@ -257,7 +258,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
         </div>
       </FormGroup>
 
-      <FormGroup title="Team for each day" note="Say who is needed on each day. When you pick this package in a program, the days and shifts are added for you; you only choose the people.">
+      <FormGroup title={<Hint text="Say which roles are needed on each day, and how many. When you pick this package in a program, its days, shifts and empty seats are added for you; you only choose the people." example="Wedding: 2 Photographers and 1 Cinematographer on the Day shift.">Team for each day</Hint>} note="Roles and numbers only. You choose the people in the program.">
         <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} />
       </FormGroup>
 
@@ -393,7 +394,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
         <div className="min-h-0 overflow-hidden flex flex-col">
           <div className="px-5 pb-4 -mt-1 flex-1">
             {pkg.description && <p className="text-sm text-[#4A4658] leading-relaxed">{pkg.description}</p>}
-            {pkg.eventTypesIncluded && pkg.eventTypesIncluded.length > 0 && (
+            {!pkg.dayPlan?.days?.length && pkg.eventTypesIncluded && pkg.eventTypesIncluded.length > 0 && (
               <div className="flex flex-wrap gap-1 mt-3">
                 {pkg.eventTypesIncluded.map(v => <span key={v} className="text-xs px-2 py-0.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] font-semibold">{dayLabel(v)}</span>)}
               </div>

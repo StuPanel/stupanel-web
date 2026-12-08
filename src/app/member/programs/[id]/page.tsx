@@ -5,7 +5,7 @@
  * what it is and my pay on the left, tabs for the rest on the right.
  */
 import { PointList, parsePoints } from "@/lib/note-points";
-import { SideBadge } from "@/lib/coverage-side";
+import { SideBadge, dayCount } from "@/lib/coverage-side";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -203,7 +203,7 @@ export default function ProgramHubPage() {
                 <div className={cn(card, "overflow-hidden")}><PointList text={hub.teamNotes} meId={hub.me} /></div>
               </Section>
             )}
-            <Section title={`Days${days.length ? ` · ${days.length}` : ""}`}>
+            <Section title={`Days${days.length ? ` · ${dayCount(days)}` : ""}`}>
               {days.length === 0 ? <Empty icon={CalendarX} title="No days added yet" text="The studio hasn't set the days for this program." /> : (
                 <div className={cn(card, "overflow-hidden divide-y divide-[#EEEBF4]")}>
                   {days.map(day => {

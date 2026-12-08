@@ -15,7 +15,7 @@ export type CoverItem = { id: string; src: string; name: string };
 const MID: CoverFocus = { x: 50, y: 50, z: 1 };
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-export function CoverPicker({ items, current, onPick, onClose, auto, more, loading, who = "the client", cover, focus, uploaded, onUpload, onFocus, prints }: {
+export function CoverPicker({ items, current, onPick, onClose, auto, more, loading, who = "the client", cover, focus, uploaded, onUpload, onFocus }: {
   items: CoverItem[];
   current: string | null;
   onPick: (id: string | null) => Promise<boolean>;
@@ -33,8 +33,6 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
   uploaded?: boolean;
   onUpload?: (file: File) => Promise<boolean>;
   onFocus?: (f: CoverFocus | null) => Promise<boolean>;
-  /** The client sees the cover on an album print (Photo Selection), not across the whole screen */
-  prints?: boolean;
 }) {
   const [saving, setSaving] = useState<string | null>(null);
   const [adjust, setAdjust] = useState(false);
@@ -57,7 +55,7 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
     if (ok && onFocus) setAdjust(true);
   }
 
-  if (adjust && onFocus && cover) return <AdjustCover src={cover} focus={focus ?? null} who={who} prints={prints} onSave={onFocus} onBack={() => setAdjust(false)} onDone={onClose} />;
+  if (adjust && onFocus && cover) return <AdjustCover src={cover} focus={focus ?? null} who={who} onSave={onFocus} onBack={() => setAdjust(false)} onDone={onClose} />;
 
   return (
     <FormDrawer open onClose={onClose} icon={ImageIcon} color="violet" title="Cover photo"
@@ -66,7 +64,7 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
       {/* The cover now, with Adjust */}
       {cover && onFocus && (
         <div className="mb-4 rounded-[18px] bg-white p-3 flex items-center gap-3 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
-          <div className={cn("relative overflow-hidden bg-[#2A2140] flex-shrink-0", prints ? "w-[66px] h-[88px] rounded-[10px] border-[3px] border-white shadow-[0_4px_12px_-4px_rgba(22,18,40,.35)]" : "w-[58px] h-[96px] rounded-[12px]")}>
+          <div className={cn("relative overflow-hidden bg-[#2A2140] flex-shrink-0", "w-[66px] h-[88px] rounded-[10px] border-[3px] border-white shadow-[0_4px_12px_-4px_rgba(22,18,40,.35)]")}>
             <div className="absolute inset-0" style={coverZoom(focus)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={cover} alt="" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full" style={coverPos(focus)} />
@@ -133,8 +131,8 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
 }
 
 /** Drag the photo to choose what stays in view; zoom in. Seen in a phone frame and a computer frame. */
-function AdjustCover({ src, focus, who, prints, onSave, onBack, onDone }: {
-  src: string; focus: CoverFocus | null; who: string; prints?: boolean;
+function AdjustCover({ src, focus, who, onSave, onBack, onDone }: {
+  src: string; focus: CoverFocus | null; who: string;
   onSave: (f: CoverFocus | null) => Promise<boolean>; onBack: () => void; onDone: () => void;
 }) {
   const [f, setF] = useState<CoverFocus>(focus ?? MID);
@@ -171,22 +169,7 @@ function AdjustCover({ src, focus, who, prints, onSave, onBack, onDone }: {
     if (ok) onDone();
   }
 
-  const frame = (cls: string, label: string, grab?: boolean) => (
-    <figure className="flex flex-col items-center gap-1.5">
-      <div className={cn("relative overflow-hidden bg-[#2A2140] select-none touch-none", cls, grab && "cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40")}
-        {...(grab ? { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, tabIndex: 0, role: "application", "aria-label": "Cover position. Drag, or use the arrow keys, to move the photo.", onKeyDown: key } : {})}>
-        <div className="absolute inset-0 pointer-events-none" style={coverZoom(f)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src} alt="" draggable={false} referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full" style={coverPos(f)} />
-        </div>
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/25 via-transparent to-black/60" />
-        {grab && <span aria-hidden="true" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/35 backdrop-blur text-white flex items-center justify-center pointer-events-none"><Move className="w-5 h-5" /></span>}
-      </div>
-      <figcaption className="text-[12px] font-semibold text-[#6B6680]">{label}</figcaption>
-    </figure>
-  );
-
-  // Photo Selection: the cover sits on an album print with two prints behind it, the same shape on every screen.
+  // The cover sits on an album print with two prints behind it, the same shape on every screen (Photo Selection and AI Face Search).
   const print = (w: number, grab?: boolean) => (
     <div className="relative" style={{ width: w, height: Math.round((w * 392) / 292) }}>
       <span aria-hidden="true" className="absolute inset-0 rounded-[8px] bg-[#3b2c26] border-[3px] border-[#f3ece6] [transform:rotate(-7deg)_translate(-6%,2%)]" />
@@ -233,12 +216,7 @@ function AdjustCover({ src, focus, who, prints, onSave, onBack, onDone }: {
         </button>
       </>}>
       <div className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
-        {prints ? printFrames : (
-          <div className="flex items-end justify-center gap-4">
-            {frame("w-[168px] h-[300px] rounded-[26px] ring-[5px] ring-[#17151F]", "On a phone", true)}
-            {frame("w-[150px] h-[94px] rounded-[10px] ring-[3px] ring-[#17151F]", "On a computer")}
-          </div>
-        )}
+        {printFrames}
         <label className="mt-5 flex items-center gap-3">
           <span className="text-[13px] font-semibold text-[#4A4658] w-12">Zoom</span>
           <input type="range" min={1} max={3} step={0.05} value={f.z} onChange={e => setF(c => ({ ...c, z: Number(e.target.value) }))}
@@ -249,7 +227,7 @@ function AdjustCover({ src, focus, who, prints, onSave, onBack, onDone }: {
           <RotateCcw className="w-4 h-4" />Back to the middle
         </button>
       </div>
-      <p className="text-[12.5px] text-[#6B6680] mt-3 px-1">The whole photo is still used for the WhatsApp and Facebook link picture.</p>
+      <p className="text-[12.5px] text-[#6B6680] mt-3 px-1">The link picture in WhatsApp, Messenger and imo is a wide cut around the same spot (zoom is not used there).</p>
     </FormDrawer>
   );
 }

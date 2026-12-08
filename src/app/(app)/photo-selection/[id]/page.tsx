@@ -693,7 +693,7 @@ export default function GalleryPage() {
 
       {previewing && <ClientPreview src={`/s/preview/${g.id}`} title={`Client preview — what ${g.client.firstName} sees`} onClose={() => setPreviewing(false)}
         note={g.status === "preparing" ? "Not sent yet: this is how it opens once you send it. Nothing you tap is saved." : "Nothing you tap here is saved, and it is not counted as their visit."} />}
-      {choosingCover && <CoverPicker items={readyPhotos.map(p => ({ id: p.id, src: thumbOf(p), name: p.n }))} current={g.coverPhotoId ?? null} who={g.client.firstName} prints
+      {choosingCover && <CoverPicker items={readyPhotos.map(p => ({ id: p.id, src: thumbOf(p), name: p.n }))} current={g.coverPhotoId ?? null} who={g.client.firstName}
         auto="the first Highlight (or the first photo)" onPick={setCover} onClose={() => setChoosingCover(false)}
         cover={coverNow} focus={g.coverFocus ?? null} uploaded={!!g.coverImage}
         onUpload={async file => {

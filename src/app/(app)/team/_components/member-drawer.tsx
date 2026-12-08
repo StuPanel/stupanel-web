@@ -19,6 +19,8 @@ import { currencySymbol, currencyPad } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { AREAS, FEATURE_GROUPS, RISKY, SAFE_AREAS } from "@/lib/access";
 import { jumpToField } from "@/lib/jump-to-field";
+import { MEMBER_LEVELS } from "@/lib/member-levels";
+import { Hint } from "@/components/ui/hint";
 
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -51,6 +53,8 @@ export interface Member {
   rateRequestWaiting?: boolean;
   payRate?: number | null; payRateType?: string | null;
   roleRates?: { roleId: string; rate: number; rateType: string; withSetup?: number; workType?: string; label?: string; note?: string }[];
+  /** Their level for a kind of work: { photographer: "senior" }. Optional. */
+  roleLevels?: Record<string, string>;
   setup?: SavedGear[];
   role?: string;
   /** Manager only: parts of the studio they can use. */
@@ -164,6 +168,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
     setEmailInfo(null);
     setAccess({ manager: editing?.role === "manager", areas: editing?.managerAreas ?? [] });
     setLines(ratesToLines(editing?.roleRates));
+    setLevels(editing?.roleLevels ?? {});
     setSetup(setupToItems(editing?.setup));
     if (editing) {
       const realEmail = editing.email?.includes(".internal") ? "" : (editing.email ?? "");
@@ -218,6 +223,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
       setForm(p => ({ ...p, [k]: e.target.value }));
   }
 
+  const [levels, setLevels] = useState<Record<string, string>>({});
   function toggleRole(rid: string) {
     const hasRole = form.memberRoles.includes(rid);
     setForm(p => ({ ...p, memberRoles: hasRole ? p.memberRoles.filter(r => r !== rid) : [...p.memberRoles, rid] }));
@@ -249,6 +255,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         bio: form.bio || undefined, memberRoles: form.memberRoles,
         payRate: payRateVal, payRateType: payRateVal ? form.payRateType : undefined,
         roleRates: cleanRoleRates,
+        roleLevels: Object.fromEntries(Object.entries(levels).filter(([r, l]) => l && form.memberRoles.includes(r))),
         setup: cleanSetup,
       };
       const body = isEdit
@@ -405,6 +412,24 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                 </button>
               )}
             </div>
+            {pickedRoles.length > 0 && (
+              <div className="mt-4 pt-3.5 border-t border-[#F1EFF6]">
+                <p className="text-[13px] font-bold text-[#17151F]"><Hint text="How experienced they are at each kind of work. A package can ask for a Lead or Senior on a seat; when you choose people for a program, the ones with that level come first. You can leave it empty." example="Photographer: Senior. Cinematographer: no level.">Level</Hint> <span className="font-medium text-[#6B6680]">(optional)</span></p>
+                <div className="mt-2 space-y-1.5">
+                  {pickedRoles.map(r => (
+                    <label key={r.id} className="flex items-center gap-2.5 p-1.5 pr-2 rounded-[14px] bg-[#F8F7FB]">
+                      <Tile icon={r.icon} color={r.tile as TileColor} size={32} />
+                      <span className="flex-1 min-w-0 text-[13.5px] font-semibold text-[#17151F] truncate">{r.label}</span>
+                      <select aria-label={`Level for ${r.label}`} value={levels[r.id] ?? ""} onChange={e => setLevels(p => ({ ...p, [r.id]: e.target.value }))}
+                        className={cn("h-10 rounded-full border border-[#E4E0EC] bg-white pl-3.5 pr-2 text-[13px] font-bold cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", levels[r.id] ? "text-[#5B3FD0]" : "text-[#6B6680]")}>
+                        <option value="">No level</option>
+                        {MEMBER_LEVELS.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </FormGroup>
 

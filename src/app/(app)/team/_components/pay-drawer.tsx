@@ -16,7 +16,7 @@ import { jumpToField } from "@/lib/jump-to-field";
 export interface Member {
   id: string; memberId: string; username: string | null; email: string; memberType?: string;
   firstName: string; lastName?: string; phone?: string; bio?: string;
-  memberRoles: string[]; isActive: boolean;
+  memberRoles: string[]; roleLevels?: Record<string, string>; isActive: boolean;
   login?: import("./member-drawer").MemberLogin;
   payRate?: number | null; payRateType?: string | null;
   roleRates?: { roleId: string; rate: number; rateType: string; withSetup?: number; workType?: string; label?: string; note?: string }[];

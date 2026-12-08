@@ -43,6 +43,8 @@ export interface TeamMember {
   memberType?: string;
   isActive?: boolean;
   memberRoles: string[];
+  /** Their level for a kind of work: { photographer: "senior" } (set on the member; optional). */
+  roleLevels?: Record<string, string>;
   /** "staff" | "manager" … (managers can be mentioned in private notes). */
   role?: string;
   roleRates?: { roleId: string; rate: number; rateType: string; withSetup?: number; workType?: string; label?: string; note?: string }[];

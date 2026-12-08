@@ -402,7 +402,7 @@ function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
       {kind !== "events" ? (
         <div className="mt-2 flex flex-wrap gap-1.5">{live.filter(fits).map(t => chip(t))}</div>
       ) : (
-        <div className="mt-2 max-h-[22rem] overflow-y-auto pr-1 space-y-1">
+        <div className="mt-2 max-h-[26rem] overflow-y-auto pr-1 space-y-1 scroll-pt-1">
           {events.map((e, i) => {
             const shots = shotsOf(e.id);
             const hits = w ? shots.filter(fits) : shots;
@@ -413,7 +413,8 @@ function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
             return (
               <div key={e.id}>
                 {head && <p className="px-1 pt-2 pb-1 text-[11px] font-semibold text-slate-500">{head}</p>}
-                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(open === e.id ? null : e.id)}
+                <button type="button" aria-expanded={isOpen}
+                  onClick={ev => { const row = ev.currentTarget; const opening = open !== e.id; setOpen(opening ? e.id : null); if (opening) setTimeout(() => row.scrollIntoView({ block: "start", behavior: "smooth" }), 60); }}
                   className={cn("w-full min-h-9 px-2.5 rounded-md text-sm text-left flex items-center gap-2", isOpen ? "bg-slate-800 text-white" : "text-slate-200 hover:bg-slate-800/70")}>
                   <span className="flex-1 min-w-0 truncate font-medium">{e.name}</span>
                   {picked > 0 && <span className="h-5 px-1.5 rounded bg-indigo-500/30 text-indigo-100 text-[11px] font-semibold tabular-nums inline-flex items-center">{picked} on</span>}

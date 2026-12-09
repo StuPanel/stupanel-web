@@ -40,6 +40,8 @@ export type StudioSettings = {
   eventReminders: { team: boolean; client: boolean };
   studioRates: { roleId: string; rateType: string; rate: number; withSetup?: number; workType?: string; label?: string }[];
   /** Music library: which outside lists the studio and its clients see (older servers: missing). */
+  /** How a new quote puts the advance to the client (lib/quote-advance.ts). */
+  quotes?: { advanceMode: "required" | "later" | "custom"; advanceNote: string };
   music?: { picks: "off" | "me" | "clients"; community: "off" | "me" | "clients"; fromClients: "off" | "me" | "clients"; share: boolean; outsideLimit: number; hidden: string[]; clientCopy?: boolean };
   /** The backdrop for the whole studio (null = not chosen yet). */
   appearance?: { backdrop: "violet" | "golden" | "mehendi" | "lagoon" | "teal" | "plain" | null };

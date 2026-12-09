@@ -121,7 +121,18 @@ export default function SettingsPage() {
       const n = Number(params.get("step"));
       if (n >= 1 && n <= SETUP.length) setStepIdx(n - 1); // the reminder after sign-in opens its next step
     }
-    else if (id && paneById(id)) { chosePane.current = true; setGuide(false); setPane(id as PaneId); setMobileOpen(true); }
+    else if (id && paneById(id)) {
+      chosePane.current = true; setGuide(false); setPane(id as PaneId); setMobileOpen(true);
+      // ?row=… : show that one setting (e.g. the quote form's "Change in Settings" for the advance %).
+      const row = params.get("row");
+      if (row && /^[\w-]{1,60}$/.test(row)) setTimeout(() => {
+        const el = document.getElementById(`set-${row}`);
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.remove("sp-set-flash"); void el.offsetWidth; el.classList.add("sp-set-flash");
+        el.querySelector<HTMLElement>("input:not([type=file]), select, textarea")?.focus({ preventScroll: true });
+      }, 400);
+    }
   }, [params]);
 
   useEffect(() => {

@@ -473,6 +473,8 @@ function MusicSheet({ api, music, brand, onClose }: {
 
   // Every video with its songs — the review before sending, and what the client sees once it is sent.
   const done = parts.length - emptyParts.length;
+  /** Every chosen song with a video, in order: back / next in the player go through them all. */
+  const playable = parts.flatMap(p => (picks[p.key] ?? []).filter(x => !x.byName && x.youtubeId));
   const summary = (
     <div className="space-y-3">
       <div className="rounded-[20px] bg-white border border-[#ECEAF1] p-3.5">
@@ -503,20 +505,32 @@ function MusicSheet({ api, music, brand, onClose }: {
             </div>
             {songs.length > 0 && (
               <ol className="border-t border-[#F3F1F7] divide-y divide-[#F3F1F7]">
-                {songs.map((s2, j) => (
+                {songs.map((s2, j) => {
+                  // A song with a video plays here too, also after sending (Faisal 9-DEC-2026): tap the picture or the name.
+                  const can = !s2.byName && !!s2.youtubeId, on = can && isPlaying(s2.youtubeId);
+                  const play = () => { if (can) player.play(s2, playable, "summary"); };
+                  return (
                   <li key={s2.youtubeId} className="flex items-start gap-3 px-3.5 py-2.5">
-                    <span className="relative w-[60px] h-[38px] rounded-[8px] overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+                    <button type="button" onClick={play} disabled={!can} aria-label={can ? `${on ? t.pause : t.listen}: ${s2.title}` : s2.title}
+                      className="relative w-[60px] h-[38px] rounded-[8px] overflow-hidden flex-shrink-0 bg-[#EEEBF4] disabled:cursor-default">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {s2.thumb ? <img src={s2.thumb} alt="" className="w-full h-full object-cover" loading="lazy" /> : null}
+                      {s2.thumb ? <img src={s2.thumb} alt="" className="w-full h-full object-cover" loading="lazy" /> : !can ? <Music2 className="w-4 h-4 m-auto mt-[11px] text-[#8A8599]" aria-hidden /> : null}
+                      {can && (
+                        <span className={cn("absolute inset-0 flex items-center justify-center", on ? "bg-black/55" : "bg-black/20")}>
+                          <span className="w-5 h-5 rounded-full bg-white/95 flex items-center justify-center">{on ? <Pause className="w-2.5 h-2.5 text-[#17151F]" fill="currentColor" /> : <Play className="w-2.5 h-2.5 text-[#17151F] ml-px" fill="currentColor" />}</span>
+                        </span>
+                      )}
                       <span className="absolute left-1 top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-black/70 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">{j + 1}</span>
-                    </span>
+                    </button>
                     <span className="min-w-0 flex-1">
-                      <span className="text-[13.5px] font-semibold text-[#17151F] leading-snug line-clamp-2 [overflow-wrap:anywhere]">{s2.title}</span>
+                      <span role={can ? "button" : undefined} tabIndex={-1} onClick={play}
+                        className={cn("text-[13.5px] font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]", can && "cursor-pointer")} style={{ color: player.isOn(s2.youtubeId) ? brand : "#17151F" }}>{s2.title}</span>
                       <span className="block text-[11.5px] text-[#8A8599] mt-0.5">{j === 0 ? t.first : t.order(j + 1)}</span>
                       {s2.note && <span className="mt-1.5 block rounded-[10px] bg-[#F7F5FB] px-2.5 py-1.5 text-[12.5px] text-[#4A4658]">“{s2.note}”</span>}
                     </span>
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             )}
           </section>

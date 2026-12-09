@@ -42,9 +42,9 @@ export function TermsEditor({ value, onChange, studioDefault }: { value: string;
               className="flex-1 min-w-0 bg-transparent outline-none resize-none py-[7px] text-[14px] leading-[20px] text-[#17151F] placeholder:text-[#A29DB3] [field-sizing:content]" />
             <div className="flex items-center flex-shrink-0">
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move term ${i + 1} up`}
-                className="hidden sm:flex w-8 h-8 rounded-full items-center justify-center text-[#8A8599] hover:bg-[#EEEBF4] disabled:opacity-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><ArrowUp className="w-3.5 h-3.5" /></button>
+                className="w-7 sm:w-8 h-8 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#EEEBF4] disabled:opacity-25 sm:disabled:opacity-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><ArrowUp className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label={`Move term ${i + 1} down`}
-                className="hidden sm:flex w-8 h-8 rounded-full items-center justify-center text-[#8A8599] hover:bg-[#EEEBF4] disabled:opacity-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><ArrowDown className="w-3.5 h-3.5" /></button>
+                className="w-7 sm:w-8 h-8 rounded-full flex items-center justify-center text-[#8A8599] hover:bg-[#EEEBF4] disabled:opacity-25 sm:disabled:opacity-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><ArrowDown className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={() => set(items.filter((_, k) => k !== i))} aria-label={`Remove term ${i + 1}`}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F]"><X className="w-4 h-4" /></button>
             </div>

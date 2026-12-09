@@ -18,6 +18,8 @@ import { jumpToField } from "@/lib/jump-to-field";
 type Toast = { id: number; text: string; error: boolean };
 type Ask = {
   title?: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean;
+  /** A happy yes (accept, confirm): a tick instead of the warning sign. */
+  positive?: boolean;
   /** A third, red choice under the buttons (e.g. "Delete forever"). */
   extraLabel?: string;
   resolve: (ok: boolean | "extra") => void;
@@ -257,7 +259,7 @@ export function FeedbackHost() {
           <div className="fixed inset-0 z-[91] flex items-center justify-center p-4 pointer-events-none">
             <div role="alertdialog" aria-modal="true" className="sp-modal pointer-events-auto w-full max-w-sm p-6 text-center">
               <div className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 ${ask.danger ? "bg-[#FDECEF]" : "bg-[#EEE8FD]"}`}>
-                <AlertTriangle className={`w-7 h-7 ${ask.danger ? "text-[#C2304F]" : "text-[#5B3FD0]"}`} />
+                {ask.positive ? <Check className="w-7 h-7 text-[#5B3FD0]" /> : <AlertTriangle className={`w-7 h-7 ${ask.danger ? "text-[#C2304F]" : "text-[#5B3FD0]"}`} />}
               </div>
               <h3 className="font-bold text-[#17151F] text-lg">{ask.title ?? "Are you sure?"}</h3>
               <p className="text-[#6B6680] text-sm mt-2 whitespace-pre-line">{ask.message}</p>

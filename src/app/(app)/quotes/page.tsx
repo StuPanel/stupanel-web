@@ -46,9 +46,9 @@ const STATUS: Record<string, { label: string; badge: string; dot: string; icon: 
   sent:      { label: "Sent",     badge: "bg-[#E8F0FA] text-[#1F5C99]",     dot: "bg-[#2F6FB3]",    icon: Send },
   viewed:    { label: "Viewed",   badge: "bg-[#EEE8FD] text-[#5B3FD0]", dot: "bg-[#7D5CEF]",  icon: Eye },
   accepted:  { label: "Accepted", badge: "bg-[#E7F5EE] text-[#1F8A5B]",dot:"bg-[#1F8A5B]", icon: CheckCircle2 },
-  rejected:  { label: "Rejected", badge: "bg-[#FDECEF] text-[#C2304F]",       dot: "bg-[#C2304F]",     icon: XCircle },
+  rejected:  { label: "Declined", badge: "bg-[#FDECEF] text-[#C2304F]",       dot: "bg-[#C2304F]",     icon: XCircle },
   expired:   { label: "Expired",  badge: "bg-[#FFF3E0] text-[#9A5B00]",   dot: "bg-[#D88A12]",   icon: AlertTriangle },
-  converted: { label: "Converted",badge: "bg-[#E3F2F1] text-[#126B66]",     dot: "bg-[#1A8A84]",    icon: CheckCircle2 },
+  converted: { label: "Booked",badge: "bg-[#E3F2F1] text-[#126B66]",     dot: "bg-[#1A8A84]",    icon: CheckCircle2 },
 };
 
 
@@ -561,7 +561,7 @@ function QuotesPageInner() {
   const TABS = [
     { key: "all", label: "All" }, { key: "draft", label: "Draft" }, { key: "sent", label: "Sent" },
     { key: "viewed", label: "Viewed" }, { key: "accepted", label: "Accepted" },
-    { key: "converted", label: "Converted" }, { key: "rejected", label: "Rejected" }, { key: "expired", label: "Expired" },
+    { key: "converted", label: "Booked" }, { key: "rejected", label: "Declined" }, { key: "expired", label: "Expired" },
   ];
 
   return (
@@ -594,7 +594,7 @@ function QuotesPageInner() {
         <StatCard icon={Send} color="blue" label="Sent" value={String((sc.sent ?? 0) + (sc.viewed ?? 0))} sub="Waiting for an answer" />
         <StatCard icon={CheckCircle2} color="green" label="Accepted" value={String(sc.accepted ?? 0)} />
         <StatCard icon={RefreshCw} color="teal" label="Became programs" value={String(sc.converted ?? 0)} sub={`${conversionRate}% of all quotes`} />
-        <StatCard icon={XCircle} color="red" label="Rejected" value={String(sc.rejected ?? 0)} />
+        <StatCard icon={XCircle} color="red" label="Declined" value={String(sc.rejected ?? 0)} />
       </div>
 
       <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}

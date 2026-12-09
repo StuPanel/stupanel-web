@@ -16,14 +16,14 @@ import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-play
 const FIRST = 3;
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
-import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, toggleNoteTag, youtubeIdOf, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf } from "@/lib/music";
+import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, splitSongs, toggleNoteTag, youtubeIdOf, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf } from "@/lib/music";
 
 const T = {
     card: "Choose your music", cardSub: "Tell us the songs you want in your videos", open: "Choose songs", see: "See your songs", change: "Change songs",
     done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
-    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
+    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number) => left ? `${n} added. ${left} did not fit: this video takes ${n === 1 ? "one more song" : "no more songs"}. Remove one to add another.` : `${n} songs added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next video", back: "Back", review: "Review & send",
@@ -139,6 +139,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   /** The song group open in this part (hand-picked first). */
   const [opened, setOpened] = useState<string[]>([]);
   const [link, setLink] = useState("");
+  /** Several songs typed into the one box (a list, commas, two links…): offered as separate songs. */
+  const many = useMemo(() => splitSongs(link), [link]);
   /** The chosen song whose ready notes are open. */
   const [noteOpen, setNoteOpen] = useState("");
   /** Search inside the suggestions of the part that is open. */
@@ -266,6 +268,40 @@ function MusicSheet({ api, music, brand, onClose }: {
     const id = `n_${h.toString(36).padStart(9, "0").slice(0, 9)}`;
     change([...list, { youtubeId: id, title: name, thumb: "", url: `https://www.youtube.com/results?search_query=${encodeURIComponent(name)}`, from: "client", byName: true }]);
     setLink("");
+  }
+
+  /** A song by its name only, made the same way addByName does (the stand-in id comes from the name). */
+  function byNameSong(raw: string): MusicPick | null {
+    const name = raw.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (name.length < 2) return null;
+    let h = 5381;
+    for (const ch of name.toLowerCase()) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+    const id = `n_${h.toString(36).padStart(9, "0").slice(0, 9)}`;
+    return { youtubeId: id, title: name, thumb: "", url: `https://www.youtube.com/results?search_query=${encodeURIComponent(name)}`, from: "client", byName: true };
+  }
+
+  /** Several songs typed into the one box: each goes in as its own song (links looked up, names as names). */
+  async function addMany(parts: string[]) {
+    setAdding(true); setMsg("");
+    const next = [...list];
+    let added = 0, left = 0, failed = 0;
+    try {
+      for (const part of parts) {
+        if (cap && next.length >= cap) { left++; continue; }
+        let song: MusicPick | null = null;
+        if (youtubeIdOf(part)) {
+          const r = await fetch(api.url("/lookup"), { method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ url: part }) }).catch(() => null);
+          const d = r ? await r.json().catch(() => ({})) : {};
+          if (!r?.ok || !d.youtubeId) { failed++; continue; }
+          song = { youtubeId: d.youtubeId, title: d.title, channel: d.channel, thumb: `https://i.ytimg.com/vi/${d.youtubeId}/mqdefault.jpg`, url: `https://www.youtube.com/watch?v=${d.youtubeId}`, from: "client" };
+        } else song = byNameSong(part);
+        if (!song || next.some(x => x.youtubeId === song!.youtubeId || (x.byName && song!.byName && x.title.toLowerCase() === song!.title.toLowerCase()))) continue;
+        next.push(song); added++;
+      }
+      if (added) change(next);
+      if (!failed) setLink("");
+      setMsg([added || left ? t.manyAdded(added, left) : "", failed ? t.manyFailed(failed) : ""].filter(Boolean).join(" "));
+    } finally { setAdding(false); }
   }
 
   async function send() {
@@ -542,13 +578,28 @@ function MusicSheet({ api, music, brand, onClose }: {
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
+                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !adding) { if (many.length) addMany(many); else if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
                         className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white text-[16px] sm:text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
-                      <button type="button" onClick={() => (youtubeIdOf(link) ? addOwn() : addByName())} disabled={adding || link.trim().length < 2} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
+                      <button type="button" onClick={() => (many.length ? addMany(many) : youtubeIdOf(link) ? addOwn() : addByName())} disabled={adding || link.trim().length < 2} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
                         {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{t.add}
                       </button>
                     </div>
-                    {link.trim().length >= 2 && !youtubeIdOf(link) ? (
+                    {many.length ? (
+                      <div className="mt-2.5 rounded-xl bg-white p-3 text-[13px] text-[#4A4658]" role="status">
+                        <p className="font-semibold text-[#17151F]">{t.manyFound(many.length)}</p>
+                        <ol className="mt-2 space-y-1">
+                          {many.slice(0, 8).map((x, i) => (
+                            <li key={i} className="flex items-start gap-2 min-w-0"><span className="w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0 mt-px" style={{ backgroundColor: brand }}>{i + 1}</span><span className="min-w-0 break-words">{x}</span></li>
+                          ))}
+                          {many.length > 8 && <li className="pl-7 text-[#6B6680]">+{many.length - 8}</li>}
+                        </ol>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => addMany(many)} disabled={adding} className="inline-flex items-center gap-1.5 h-11 px-4 rounded-full text-white text-[13.5px] font-bold active:scale-[.98] transition disabled:opacity-50" style={{ backgroundColor: brand }}>{adding ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Plus className="w-4 h-4" aria-hidden />}{t.addMany(many.length)}</button>
+                          <button type="button" onClick={() => (youtubeIdOf(link) ? addOwn() : addByName())} disabled={adding}
+                            className="inline-flex items-center h-11 px-4 rounded-full bg-white border text-[13.5px] font-bold disabled:opacity-50" style={{ borderColor: `${brand}66`, color: brand }}>{t.oneSong}</button>
+                        </div>
+                      </div>
+                    ) : link.trim().length >= 2 && !youtubeIdOf(link) ? (
                       <div className="mt-2.5 rounded-xl bg-white p-3 text-[13px] text-[#4A4658]">
                         <p>{t.ownNameHelp}</p>
                         <div className="mt-2.5 flex flex-wrap gap-2">

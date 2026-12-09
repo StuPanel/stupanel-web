@@ -106,6 +106,25 @@ export function youtubeIdOf(input: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Several songs typed into the one "Add your own song" box (Faisal 9-DEC-2026): split on new lines, commas,
+ * semicolons, " / ", "|" and bullets, and around every YouTube link, with "1." / "2)" / "-" numbering taken off.
+ * Fewer than two parts: [] (it is one song).
+ */
+export function splitSongs(text: string): string[] {
+  const LINK = /(https?:\/\/)?(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+/gi;
+  let raw = text ?? "";
+  // Two links or more: each is its own song. One link with words around it is one song (its name and its link).
+  if ((raw.match(LINK) ?? []).length >= 2) raw = raw.replace(LINK, m => `\n${m}\n`);
+  // A one-line box turns a pasted list into one line: "1. A 2. B" → a new line before each number.
+  raw = raw.replace(/\s(?=\d{1,2}\s*[.)]\s)/g, "\n");
+  const parts = raw
+    .split(/\r?\n|[;|•،]|,/)
+    .map(x => x.replace(/^\s*(?:\d{1,2}\s*[.)\-:]|[-*–—])\s*/, "").replace(/\s+/g, " ").trim())
+    .filter(x => x.length >= 2);
+  return parts.length >= 2 ? parts.slice(0, 30) : [];
+}
+
 // ─── Search ──────────────────────────────────────────────────────────────────
 
 /** Lower case, no accents or punctuation, single spaces: "Tum-Hi  HO!" → "tum hi ho". */

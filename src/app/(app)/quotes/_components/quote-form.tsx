@@ -129,7 +129,15 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     () => JSON.stringify({ client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, advanceMode, advanceNote, validUntil, notes, terms }),
     [client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, advanceMode, advanceNote, validUntil, notes, terms],
   );
-  const draft = useFormDraft("quote", snapshot, { enabled: !isEdit, what: "quote" });
+  /** Opened from a client or a lead (prefill): keep the person's other unfinished quote — this one is not saved as the draft while one is kept. */
+  const [oldDraftKept, setOldDraftKept] = useState<boolean | null>(prefill && !isEdit ? null : false);
+  useEffect(() => {
+    if (oldDraftKept !== null) return;
+    let alive = true;
+    loadDraft("quote").then(d => { if (alive) setOldDraftKept(!!d); }).catch(() => { if (alive) setOldDraftKept(true); });
+    return () => { alive = false; };
+  }, [oldDraftKept]);
+  const draft = useFormDraft("quote", snapshot, { enabled: !isEdit && oldDraftKept === false, what: "quote" });
   const close = () => draft.requestClose(onClose, saving);
   useEffect(() => {
     if (isEdit || prefill) return;
@@ -353,7 +361,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       const r = await apiFetch(isEdit ? `${API}/quotes/${quote!.id}` : `${API}/quotes`, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { stop((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't save the quote."); return; }
-      if (!isEdit) await draft.drop(); // it is a real quote now
+      if (!isEdit && oldDraftKept === false) await draft.drop(); // it is a real quote now (a kept draft of another quote stays)
       notify(isEdit ? "Quote saved" : "Quote created");
       onSaved(d);
     } catch { setError("Something went wrong. Please try again."); }

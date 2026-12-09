@@ -60,6 +60,8 @@ export function usePlayer(opts?: { bare?: boolean }) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState(0);
+  /** Where the song was when it last started playing: YouTube flashes its own sign for a moment after each start. */
+  const [playFrom, setPlayFrom] = useState(0);
   const [failed, setFailed] = useState(false);
   /** This one song can't play here (its owner turned off playing on other sites, or it was removed). */
   const [songErr, setSongErr] = useState(false);
@@ -104,7 +106,7 @@ export function usePlayer(opts?: { bare?: boolean }) {
           // The player was made with the song already in it: load again only if another song was asked for meanwhile.
           onReady: () => { ready.current = true; const p = pending.current; pending.current = null; if (p && p !== first) yt.current?.loadVideoById(p); else yt.current?.playVideo(); },
           onStateChange: (e: { data: number }) => {
-            if (e.data === Y.PlayerState.PLAYING) { setState("playing"); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: me })); }
+            if (e.data === Y.PlayerState.PLAYING) { try { setPlayFrom(yt.current?.getCurrentTime() || 0); } catch { /* not ready */ } setState("playing"); window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: me })); }
             else if (e.data === Y.PlayerState.PAUSED) setState("paused");
             else if (e.data === Y.PlayerState.BUFFERING) setState(s => (s === "playing" ? s : "loading"));
             else if (e.data === Y.PlayerState.ENDED) {
@@ -170,7 +172,7 @@ export function usePlayer(opts?: { bare?: boolean }) {
     if (want) start(want);
   }, [start]);
   return {
-    host: setHost, song, state, time, dur, failed, songErr, broken: failed || songErr, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
+    host: setHost, song, state, time, dur, playFrom, failed, songErr, broken: failed || songErr, hasPrev: index > 0, hasNext: index >= 0 && index < queue.length - 1,
     place, play, prev: () => step(-1), next: () => step(1),
     toggle: () => { const p = yt.current; if (!p || !ready.current) return; if (state === "playing") p.pauseVideo(); else p.playVideo(); },
     seek: (s: number) => { const p = yt.current; if (!p || !ready.current) return; const t = Math.max(0, Math.min(dur || s, s)); p.seekTo(t, true); setTime(t); },
@@ -337,7 +339,7 @@ function CleanVideo({ q, host, brand, thumb, labels, className }: {
       {/* The song's picture covers the start, while YouTube still flashes its own play / pause sign; it fades out once it plays. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {thumb && <img src={thumb} alt="" aria-hidden className={cn("absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-500",
-        q.broken || q.state === "loading" || (q.state === "playing" && q.time < 1.5) ? "opacity-100" : "opacity-0")} />}
+        q.broken || q.state === "loading" || (q.state === "playing" && q.time - q.playFrom < 1.6) ? "opacity-100" : "opacity-0")} />}
       {/* Takes every tap, so YouTube's own buttons never appear. */}
       <button type="button" onClick={tap} aria-label={playing ? labels.pause : labels.play} tabIndex={v.full ? 0 : -1}
         className={cn("absolute inset-0 z-10 cursor-pointer", v.full && !v.chrome && "cursor-none")} />

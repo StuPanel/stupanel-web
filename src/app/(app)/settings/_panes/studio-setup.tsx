@@ -280,8 +280,8 @@ function DeliveryRules() {
           onChange={v => patchStudio("delivery", { ...d, managerCanUnlock: v })} />
       </Row>
     </Group>
-    <Group title="Changes after delivery" note="This is the starting point. A package can say “Included” or “Not included”, and every program has its own switch on its Editing tab.">
-      <Row id="d-clientCorrections" label="Clients can ask for changes" hint="Each delivered video or photo set gets an “Ask for a change” button on the client's page. The note goes to the editors and to you.">
+    <Group title="Changes after delivery" note={<>This is the <Hint text="A package can say “Included” or “Not included”, and every program has its own switch on its Editing tab.">starting point</Hint>.</>}>
+      <Row id="d-clientCorrections" label={<Hint text="Each delivered video or photo set gets an “Ask for a change” button on the client's page. What the client writes goes to the editors and to you.">Clients can ask for changes</Hint>} hint="A button on the client's page for each delivered video or photo set.">
         <Switch label="Clients can ask for changes" on={!!d.clientCorrections} onChange={v => patchStudio("delivery", { ...d, clientCorrections: v })} />
       </Row>
       <Row id="d-correctionLimit" label="How many times" hint="For each video or photo set of a program" disabled={!d.clientCorrections}>
@@ -460,7 +460,7 @@ export function ProgramRulesGroup() {
       <Row id="b-askBeforeConfirm" label="Ask before confirming" hint="Show an &quot;Are you sure?&quot; step before a program is marked Confirmed">
         <Switch label="Ask before confirming" on={b.askBeforeConfirm} onChange={v => patchStudio("booking", { ...b, askBeforeConfirm: v })} />
       </Row>
-      <Row id="b-autoStatus" label="Move status by itself" hint="Confirmed → Shooting on the first day → Editing the day after the last day. Delivered → Completed when fully paid. A status you move back by hand stays.">
+      <Row id="b-autoStatus" label={<Hint text="Confirmed → Shooting on the first day → Editing the day after the last day. Delivered → Completed when fully paid. A status you move back by hand stays.">Move status by itself</Hint>} hint="A program's status moves on as its days pass.">
         <Switch label="Move status by itself" on={b.autoStatus !== false} onChange={v => patchStudio("booking", { ...b, autoStatus: v })} />
       </Row>
     </Group>

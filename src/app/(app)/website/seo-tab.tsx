@@ -4,6 +4,7 @@
  * (WhatsApp, Facebook, Messenger), the Search Console code and the switch to keep the site out of search.
  * Empty boxes mean "automatic": the preview shows what visitors will get. Goes live with Publish, like the rest.
  */
+import { Hint } from "@/components/ui/hint";
 import { AutofillPair, AutofillText } from "@/lib/site-autofill";
 import { useState } from "react";
 import { ChevronDown, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
@@ -92,7 +93,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
           </Field>
         </FormGroup>
 
-        <FormGroup title="When someone shares your link" note="WhatsApp, Facebook and Messenger show this picture with the title. A wide photo works best.">
+        <FormGroup title="When someone shares your link" note={<>WhatsApp, Facebook and Messenger show this picture with the title.<Hint text="A wide photo works best." /></>}>
           <div className="px-4 py-3.5 flex flex-col sm:flex-row gap-4 sm:items-start">
             <div className="relative w-[112px] flex-shrink-0">
               <button type="button" onClick={onChoosePicture} aria-label={seo.image ? "Change share picture" : "Choose share picture"}
@@ -107,7 +108,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
           </div>
         </FormGroup>
 
-        <FormGroup title="Each page (optional)" note="Every page already gets its own title. Write your own only where you want different words.">
+        <FormGroup title="Each page (optional)" note={<>Every page already gets its own title.<Hint text="Write your own only where you want different words." /></>}>
           {SEO_PAGES.map(([key, name]) => {
             const own = seo.pages[key] ?? { title: "", description: "" };
             const a = autoSeo(fake, key);
@@ -148,7 +149,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
           })}
         </FormGroup>
 
-        <FormGroup title="Google Search Console" note="Free from Google. It tells Google about your website and shows how many people find you in search.">
+        <FormGroup title="Google Search Console" note={<>Free from Google: shows how many people find you in search.<Hint text="It tells Google about your website, so it shows up in search sooner, and shows which words people searched for." /></>}>
           <ol className="px-4 py-3.5 space-y-2 text-[14px] text-[#2D2A38]">
             <li className="flex gap-2.5"><span className="w-6 h-6 rounded-full bg-[#F1EEF8] text-[#5B3FD0] text-xs font-bold flex items-center justify-center flex-shrink-0">1</span>
               <span>Open <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-[#5B3FD0] font-semibold inline-flex items-center gap-0.5">Search Console<ExternalLink className="w-3.5 h-3.5" /></a> and sign in with Google.</span></li>

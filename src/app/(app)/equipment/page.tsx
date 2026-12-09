@@ -6,6 +6,7 @@
  * One gear entry is one unit that goes out as a whole ("Camera" = camera with its lens).
  * Two tabs: "On a date" (people and gear: working / off / free, by shift) and "All gear" (the register with history).
  */
+import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -577,7 +578,7 @@ function GearDrawer({ unit, onClose, onSaved }: { unit?: Unit; onClose: () => vo
         </FormGroup>
       )}
 
-      <FormGroup title="State" note="In service and Out of use are not counted as free. Whether it is out on a program comes from the programs — you never set that by hand.">
+      <FormGroup title="State" note={<>In service and Out of use are not counted as free.<Hint text="Whether it is out on a program comes from the programs — you never set that by hand." /></>}>
         <Field label="State">{() => <PillPicker label="State" value={state} onChange={v => setState(v)} options={(Object.keys(STATE) as State[]).map(s => ({ value: s, label: STATE[s].label }))} />}</Field>
       </FormGroup>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Hint } from "@/components/ui/hint";
 import { CURRENCY_OPTIONS } from "@/lib/format";
 import { useRef, useState } from "react";
 import { Link2, Loader2, Plus, Trash2, Upload } from "lucide-react";
@@ -195,7 +196,7 @@ export function OnlinePane() {
 
   return (
     <>
-      <Group title="Website" note="Your own website, if you have one. Your free StuPanel website is set up under Website in the menu.">
+      <Group title="Website" note={<>Your own website, if you have one.<Hint text="Your free StuPanel website is set up under Website in the menu." /></>}>
         <Row id="website" label="Website"><TextField label="Website" type="url" value={data.website ?? ""} onCommit={v => patch({ website: v })} placeholder="https://yourstudio.com" /></Row>
       </Group>
       <Group title="Social profiles" note="Shown at the bottom of the client portal and of quotes, next to your website.">

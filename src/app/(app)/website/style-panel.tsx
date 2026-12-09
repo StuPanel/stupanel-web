@@ -3,6 +3,7 @@
  * Website → Look → Make it yours: fonts, colour, background, corners, buttons, headings and logo on top of the
  * chosen look, so two studios with the same look still look different. Every box has "As the look".
  */
+import { Hint } from "@/components/ui/hint";
 import { AlertTriangle, RotateCcw, Shuffle } from "lucide-react";
 import { FormGroup } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
@@ -41,7 +42,7 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
   );
 
   return (
-    <FormGroup title="Make it yours" note="Small changes on top of the look, so your website doesn't look like another studio's. Shown in the phone preview at once; visitors see it after you publish.">
+    <FormGroup title="Make it yours" note={<>Small changes on top of the look, so your website doesn&apos;t look like another studio&apos;s.<Hint text="Shown in the phone preview at once; visitors see it after you publish." /></>}>
       <link rel="stylesheet" href={SAMPLE_FONTS} />
       {!allowed && <p className="px-4 py-3 text-[13px] text-[#7A5410] bg-[#FFF8EA]">Your own fonts and colours are not part of your plan.</p>}
       <fieldset disabled={!allowed} className="contents">

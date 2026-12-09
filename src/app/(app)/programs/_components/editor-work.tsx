@@ -5,6 +5,7 @@
  *  • AddWorkDrawer — the studio adds the edited files itself; it counts as approved at once.
  *  • WorkLinkDrawer — a private link the editor opens to see the work and hand it in.
  */
+import { Hint } from "@/components/ui/hint";
 import { useEffect, useState } from "react";
 import { Copy, ExternalLink, Link2, Loader2, MessageCircle, Plus, RefreshCw } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -101,7 +102,7 @@ export function WorkLinkDrawer({ editor, program, onClose }: { editor: For; prog
     <FormDrawer open onClose={onClose} onTop icon={Link2} color="blue" title={`Work link for ${editor.name}`} sub="No login needed — the editor just opens it"
       footer={<button type="button" onClick={onClose} className="flex-1 h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Close</button>}>
       {err && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{err}</p>}
-      <FormGroup note="With this link the editor sees what to deliver, your note, the raw files and the client's songs, and hands in the work. You approve it or ask for changes here, as always. The link shows no money and no client phone.">
+      <FormGroup note={<>With this link the editor sees what to deliver, your note, the raw files and the client&apos;s songs, and hands in the work.<Hint text="You approve it or ask for changes here, as always. The link shows no money and no client phone." /></>}>
         <div className="px-4 py-3.5">
           <p className="text-[13px] font-semibold text-[#4A4658] mb-1.5">Link</p>
           <p className={cn(inputCls, "h-auto min-h-11 py-2.5 [overflow-wrap:anywhere] select-all", !url && "text-[#A29DB3]")}>{url || "Making the link…"}</p>

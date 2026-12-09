@@ -27,7 +27,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   music: { icon: Music2, color: "orchid", label: "Music" },
   photos: { icon: Images, color: "red", label: "Photos" },
   contract: { icon: FileSignature, color: "green", label: "Contract" },
-  lead: { icon: PhoneCall, color: "deep", label: "Follow-up" },
+  lead: { icon: PhoneCall, color: "deep", label: "Lead" },
   backup: { icon: ShieldAlert, color: "red", label: "Backup" },
   team: { icon: Users, color: "blue", label: "Team" },
   rates: { icon: DollarSign, color: "green", label: "Rate change" },

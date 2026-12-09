@@ -8,7 +8,7 @@
  */
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown, Rows3, Globe } from "lucide-react";
+import { Package as HeaderIcon, Plus, Edit3, Trash2, Loader2, Package, CheckCircle2, Eye, EyeOff, Search, X, Copy, PackagePlus, Check, ChevronDown, Rows3, Globe, Images } from "lucide-react";
 import { CARD_SHADOW, Chips, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { askConfirm, notify } from "@/components/feedback";
@@ -27,6 +27,7 @@ import { TabBar, useTab } from "@/components/ui/profile-page";
 import type { Extra } from "@/lib/extras";
 import { ExtraDrawer, ExtrasList, draftOf, loadExtras } from "./_components/extras";
 import { ReadyDrawer, offerWebsiteUpdate } from "./_components/ready-drawer";
+import { ComparisonDrawer, PosterDrawer } from "./_components/poster/poster-drawer";
 
 type WorkType = { id: string; name: string; active: boolean; events: { id: string; name: string }[] };
 
@@ -360,8 +361,9 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
 const NO_TYPE = "No type";
 const durationOf = (pkg: Pkg) => pkg.durationUnit === "days" && pkg.durationDays ? `${pkg.durationDays} day${pkg.durationDays > 1 ? "s" : ""}` : pkg.durationHours ? `${pkg.durationHours} hour${pkg.durationHours > 1 ? "s" : ""}` : null;
 
-function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, onCopy, picking, picked, onPick }: {
+function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, onCopy, onPoster, picking, picked, onPick }: {
   pkg: Pkg; /** Short view: details stay folded until the card is pressed */ compact: boolean; open: boolean; onOpen: () => void; onEdit: (p: Pkg) => void; onDelete: (p: Pkg) => void; onToggle: (p: Pkg) => void; onCopy: (p: Pkg) => void;
+  /** Open the package's poster */ onPoster: (p: Pkg) => void;
   /** Choosing several to hide at once */ picking: boolean; picked: boolean; onPick: () => void;
 }) {
   // With a team for each day, the days show their own teams; the one team list is not repeated under them.
@@ -417,6 +419,7 @@ function PackageCard({ pkg, compact, open, onOpen, onEdit, onDelete, onToggle, o
             <button type="button" onClick={() => onToggle(pkg)} className="flex-1 h-11 text-sm font-semibold text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center gap-1.5">
               {pkg.isActive ? <><EyeOff className="w-4 h-4" />Hide</> : <><Eye className="w-4 h-4" />Offer again</>}
             </button>
+            <button type="button" onClick={() => onPoster(pkg)} aria-label={`Poster for ${pkg.name}`} title="Poster" className="w-14 h-11 text-[#5B3FD0] hover:bg-[#F7F4FE] inline-flex items-center justify-center"><Images className="w-4 h-4" /></button>
             <button type="button" onClick={() => onCopy(pkg)} aria-label={`Make a copy of ${pkg.name}`} title="Make a copy" className="w-14 h-11 text-[#4A4658] hover:bg-[#F7F5FB] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
             <button type="button" onClick={() => onDelete(pkg)} aria-label={`Delete ${pkg.name}`} className="w-14 h-11 text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
           </div>
@@ -478,6 +481,9 @@ function PackagesPageInner() {
   const [folded, setFolded] = useState<Set<string>>(() => new Set(["\u0000hidden"]));
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** The poster of one package, and the comparison poster of 2–3 chosen ones. */
+  const [poster, setPoster] = useState<Pkg | null>(null);
+  const [compare, setCompare] = useState<Pkg[] | null>(null);
   const [hiding, setHiding] = useState(false);
   /** Short view: cards show name and price only and open when pressed. Remembered on this device. Off from the start. */
   const [compact, setCompact] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("sp.pkgShort") === "1"; } catch { return false; } });
@@ -607,14 +613,14 @@ function PackagesPageInner() {
         <div className={picking ? "pb-24" : ""}>
           <Chips label="Program type" value={type} onChange={setType} options={chips} wrap />
           <div className={cn("grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4", compact && "items-start")}>
-            {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy}
+            {groups.flatMap(gr => gr.list).map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} onPoster={setPoster}
               picking={picking} picked={picked.has(p.id)} onPick={() => setPicked(s => { const n = new Set(s); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} />)}
           </div>
           {groups.length === 0 && hidden.length === 0 && <EmptyState icon={Package} title="No packages of this type" text="Pick another type, or make a new package." />}
           {hidden.length > 0 && !picking && (
             <div className="mt-6">
               <TypeGroup title="Not offered" compact={compact} list={hidden} folded={!q && folded.has("\u0000hidden")} onFold={() => fold("\u0000hidden")} quiet>
-                {hidden.map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} picking={false} picked={false} onPick={() => {}} />)}
+                {hidden.map(p => <PackageCard key={p.id} pkg={p} compact={compact} open={openId === p.id} onOpen={() => setOpenId(openId === p.id ? null : p.id)} onEdit={x => { setEditTarget(x); setDrawer(true); }} onDelete={remove} onToggle={toggle} onCopy={copy} onPoster={setPoster} picking={false} picked={false} onPick={() => {}} />)}
               </TypeGroup>
             </div>
           )}
@@ -622,6 +628,8 @@ function PackagesPageInner() {
             <div role="toolbar" aria-label="Chosen packages" className="fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+84px)] lg:bottom-6 z-30 bg-[#17151F] text-white rounded-full pl-5 pr-1.5 py-1.5 flex items-center gap-3 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] animate-[sp-sheet-up_.22s_cubic-bezier(.2,.8,.2,1)_both]">
               <span className="text-[13.5px] font-bold tabular-nums flex-1 sm:flex-none" aria-live="polite">{picked.size ? `${picked.size} chosen` : "Tap packages to choose"}</span>
               <button type="button" onClick={stopPicking} className="h-11 px-3 rounded-full text-[13.5px] font-semibold text-white/80 hover:bg-white/10">Cancel</button>
+              <button type="button" onClick={() => setCompare(packages.filter(p => picked.has(p.id)))} disabled={picked.size < 2 || picked.size > 3} title={picked.size > 3 ? "Choose 2 or 3 packages" : "A poster with the chosen packages side by side"}
+                className="h-11 px-4 rounded-full text-[13.5px] font-bold text-white hover:bg-white/10 inline-flex items-center gap-1.5 disabled:opacity-40"><Images className="w-4 h-4" />Compare</button>
               <button type="button" onClick={hidePicked} disabled={!picked.size || hiding} className="h-11 px-5 rounded-full bg-white text-[#17151F] text-[13.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-40">{hiding ? <Loader2 className="w-4 h-4 animate-spin" /> : <EyeOff className="w-4 h-4" />}Hide</button>
             </div>
           )}
@@ -629,6 +637,8 @@ function PackagesPageInner() {
       )}
 
       {extraDraft && <ExtraDrawer key={extraDraft.id ?? `new-${extraDraft.name}-${extraKey}`} draft={extraDraft} onClose={() => setExtraDraft(null)} onSaved={fetchExtras} />}
+      {poster && <PosterDrawer key={poster.id} pkg={poster} onClose={() => setPoster(null)} />}
+      {compare && <ComparisonDrawer pkgs={compare} onClose={() => setCompare(null)} />}
       <ReadyDrawer open={readyOpen} onClose={() => setReadyOpen(false)} onAdded={() => { fetchPackages(); fetchExtras(); }} />
       <PackageDrawer open={drawer} onClose={() => { setDrawer(false); setEditTarget(null); }} onSaved={fetchPackages} editing={editTarget}
         workTypes={workTypes} customRoles={customRoles} shifts={activeShifts(shifts)} />

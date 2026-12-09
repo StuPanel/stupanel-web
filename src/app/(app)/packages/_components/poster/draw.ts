@@ -82,7 +82,13 @@ export function themeOf(d: Pick<PosterDesign, "theme" | "color">): Theme {
   return { bg: mix(c, "#FFFFFF", 0.88), head1: c, head2: mix(c, "#000000", 0.4), ink: "#17151F", soft: "#555060", accent: mix(c, "#000000", 0.38), card: "#FFFFFF", line: mix(c, "#FFFFFF", 0.7), chip: mix(c, "#FFFFFF", 0.8), dark: false };
 }
 
-const SANS = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", sans-serif';
+const FALLBACK = 'system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", sans-serif';
+let SANS = `"Plus Jakarta Sans", ${FALLBACK}`;
+/** The app loads Plus Jakarta Sans under a made-up name (next/font); pass that name here before drawing. */
+export function setPosterFont(family: string) {
+  const f = family.trim();
+  if (f) SANS = `${f}, ${FALLBACK}`;
+}
 const SERIF = 'Georgia, "Times New Roman", "Noto Serif", "Noto Serif Bengali", serif';
 const head = (font: PosterDesign["font"], px: number) => (font === "classic" ? `700 ${px}px ${SERIF}` : `800 ${px}px ${SANS}`);
 const body = (w: number, px: number) => `${w} ${px}px ${SANS}`;
@@ -344,7 +350,8 @@ export function drawPoster(canvas: HTMLCanvasElement, d: PosterDesign, content: 
   if (layout === "top" || layout === "full") for (const id of order) { if (id === "studio" || id === "photo" || id === "name") headRun.push(id); else break; }
   const rest = order.filter(id => id !== "photo" && !headRun.includes(id));
 
-  let x0 = pad, x1 = W - pad, top = pad, bottom = H - pad - markH;
+  let x0 = pad, x1 = W - pad, top = pad;
+  const bottom = H - pad - markH;
   const photoBox = (bx: number, by: number, bw: number, bh: number) => {
     c.save();
     c.beginPath(); c.rect(bx, by, bw, bh); c.clip();
@@ -443,7 +450,7 @@ export function drawComparison(canvas: HTMLCanvasElement, d: PosterDesign, conte
   y += 24;
   const bottom = H - pad - markH;
   const avail = bottom - y;
-  const hf = (f: number) => (d.font === "classic" ? "classic" : "modern") as PosterDesign["font"];
+  const hf = () => (d.font === "classic" ? "classic" : "modern") as PosterDesign["font"];
   /** Font size (≤ px) at which the text fits the width on one line. */
   const fitPx = (text: string, px: number, width: number, font: (p: number) => string) => {
     let p = px; c.font = font(p);
@@ -468,12 +475,12 @@ export function drawComparison(canvas: HTMLCanvasElement, d: PosterDesign, conte
       rr(c, pad, y, W - pad * 2, h, r); c.fillStyle = t.card; c.fill();
       if (!t.dark) { c.strokeStyle = t.line; c.lineWidth = 2; c.stroke(); }
       let yy = y + 34 * f;
-      const priceW = col.price ? (c.font = head(hf(f), 50 * f), c.measureText(col.price).width) : 0;
+      const priceW = col.price ? (c.font = head(hf(), 50 * f), c.measureText(col.price).width) : 0;
       const nameW = inner - priceW - 24;
       const np = fitPx(d.font === "bold" ? col.name.toUpperCase() : col.name, 50 * f, nameW, p => head(d.font, p));
       c.font = head(d.font, np); c.fillStyle = t.ink; c.textAlign = "left"; c.textBaseline = "alphabetic";
       c.fillText(d.font === "bold" ? col.name.toUpperCase() : col.name, pad + 32, yy + 46 * f);
-      if (col.price) { c.font = head(hf(f), 50 * f); c.fillStyle = t.accent; c.textAlign = "right"; c.fillText(col.price, W - pad - 32, yy + 46 * f); c.textAlign = "left"; }
+      if (col.price) { c.font = head(hf(), 50 * f); c.fillStyle = t.accent; c.textAlign = "right"; c.fillText(col.price, W - pad - 32, yy + 46 * f); c.textAlign = "left"; }
       yy += 58 * f + 16 * f;
       c.font = body(500, 27 * f); c.fillStyle = t.soft;
       for (const l of col.lines) for (const s2 of wrap(c, l, inner, 3)) { c.fillText(s2, pad + 32, yy + 27 * f); yy += 36 * f; }
@@ -512,8 +519,8 @@ export function drawComparison(canvas: HTMLCanvasElement, d: PosterDesign, conte
       c.font = head(d.font, nl.p); c.fillStyle = t.ink; c.textAlign = "left"; c.textBaseline = "alphabetic";
       for (const l of nl.lines) { c.fillText(l, cx + 26, yy + nl.p * 0.9); yy += nl.p * 1.15; }
       if (col.price) {
-        const p = fitPx(col.price, 48 * f, cw - 52, x => head(hf(f), x));
-        c.font = head(hf(f), p); c.fillStyle = t.accent; c.fillText(col.price, cx + 26, yy + 50 * f); yy += 70 * f;
+        const p = fitPx(col.price, 48 * f, cw - 52, x => head(hf(), x));
+        c.font = head(hf(), p); c.fillStyle = t.accent; c.fillText(col.price, cx + 26, yy + 50 * f); yy += 70 * f;
       }
       yy += 18 * f;
       c.font = body(500, 24 * f); c.fillStyle = t.soft;

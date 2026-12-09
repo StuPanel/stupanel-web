@@ -40,7 +40,7 @@ const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Bo
 export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; todos: Todo[]; studio: string; onOpen: () => void }) {
   const due = dueOf(b);
   const ds = deliveryStatus(b);
-  const days = dayNames(b);
+  const days = [...new Set(dayNames(b))]; // "Holud, Wedding" — a Holud at two places is one name here
   const money_ = Number(b.grandTotal) > 0 && ds !== "cancelled"
     ? (due > 0 ? <span className="font-bold text-[#B42347] tabular-nums">{money(due, b.currency)} due</span>
       : <span className="font-bold text-[#1F8A5B] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>)

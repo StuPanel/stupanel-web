@@ -400,7 +400,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                           <input value={d.location} onChange={e => setDay(d.id, { location: e.target.value })} placeholder="Venue" aria-label={`Day ${i + 1} venue`} className={cn(smallIn, "w-full pl-8")} />
                         </div>
                         {twoHome.has(d.eventType.trim().toLowerCase()) && (
-                          <p className="col-start-2 col-span-2 sm:col-span-3 -mt-0.5 flex items-start gap-1.5 text-[12.5px] leading-[18px] text-[#6B6680]">
+                          <p className="col-start-2 col-span-2 sm:col-span-3 sm:order-last -mt-0.5 flex items-start gap-1.5 text-[12.5px] leading-[18px] text-[#6B6680]">
                             <Home aria-hidden className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-[#5B3FD0]" />
                             <span><Hint text="The package covers this day at the bride's home and the groom's home at the same time. When the quote becomes a program, the day is split in two, each place with its own team and venue." example="Holud: one team at the bride's home, one at the groom's home.">Two places at once</Hint>: bride&apos;s side and groom&apos;s side.</span>
                           </p>

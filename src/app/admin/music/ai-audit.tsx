@@ -31,6 +31,8 @@ type GeminiKey = {
   id: string; n: number; last4: string; addedAt: string; state: "active" | "ready" | "used" | "refused"; until: string | null; why: string | null; usedToday: number; lastOkAt: string | null;
   /** Why it rests: Google's per-minute limit (back in a minute) or the daily one (back at the reset) */
   limit?: "minute" | "day" | null;
+  /** Google's own words when it stopped the key (quota id, message) */
+  limitText?: string | null;
   /** Used up for the day without one song: it shares its Google project (and so its limit) with another key */
   sameProject?: boolean;
 };
@@ -388,6 +390,11 @@ function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
                         {k.state === "refused" ? <span className="text-rose-300/80">{k.why ?? "Google refused this key"}</span>
                           : <>{k.usedToday} song{k.usedToday === 1 ? "" : "s"} today{k.lastOkAt ? ` · last ${ago(k.lastOkAt)}` : ""}</>}
                       </p>
+                      {k.state === "used" && k.limitText && (
+                        <p className={cn("text-[11px] mt-0.5 line-clamp-2 break-words", /No free use/.test(k.limitText) ? "text-rose-300/90" : "text-slate-500")} title={k.limitText}>
+                          Google: {k.limitText}
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-0.5 flex-shrink-0">
                       {(k.state === "refused" || k.state === "used") && (

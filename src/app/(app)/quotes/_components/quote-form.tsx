@@ -5,6 +5,7 @@
  * 1 Client · 2 Program (type + package) · 3 Days (Holud, Wedding… each with date & venue)
  * · 4 Price (package line, extras from Packages → Extras, own lines) · 5 Terms.
  */
+import { Hint } from "@/components/ui/hint";
 import { TypePicker } from "@/components/ui/type-picker";
 import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -352,7 +353,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                   </div>
                   {(typeHasSides(type) || side) && (
                     <div className="p-4 border-t border-[#EEEBF4]">
-                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Whose side?</p>
+                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2"><Hint text="Which family hired you. Choose Both when you cover the bride's home and the groom's home; a day at two places then gets a team at each." example="Holud at both homes on the same evening.">Whose side?</Hint></p>
                       <SidePicker value={side} onChange={setSide} segment />
                     </div>
                   )}
@@ -502,7 +503,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                     <Field label="Tax (%)">{id => <input id={id} inputMode="decimal" value={taxPercent} onChange={e => setTaxPercent(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} />}</Field>
                   </div>
                   <div className="grid grid-cols-[1fr_130px] border-t border-[#EEEBF4]">
-                    <Field label={<>Advance to book {grand > 0 && advanceAmt > 0 && <span className="font-normal text-[#6B6680]">({Math.round((advanceAmt / grand) * 100)}%)</span>}</>} name="advance">{id => (
+                    <Field label={<><Hint text="What the client must pay to confirm the booking. It is shown on the quote; nothing is recorded until they really pay." example="30% of 40,000 = 12,000 to book the date.">Advance to book</Hint> {grand > 0 && advanceAmt > 0 && <span className="font-normal text-[#6B6680]">({Math.round((advanceAmt / grand) * 100)}%)</span>}</>} name="advance">{id => (
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{sym}</span>
                         <input id={id} inputMode="decimal" value={advanceTouched ? advance : String(advanceAmt || "")} placeholder="0"
@@ -527,7 +528,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
               <Section n={5} title="Terms">
                 <Card>
-                  <Field label="Valid until">{id => <input id={id} type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className={inputCls} />}</Field>
+                  <Field label={<Hint text="After this day the quote turns Expired and the client can no longer accept it. Pick a later date to open it again.">Valid until</Hint>}>{id => <input id={id} type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className={inputCls} />}</Field>
                   <Field label="Note for the client">{id => <textarea id={id} rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything special for this client…" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
                   <Field label="Terms & conditions">{id => <textarea id={id} rows={4} value={terms} onChange={e => setTerms(e.target.value)} className={cn(inputCls, "h-auto py-2.5 resize-y text-[13.5px]")} />}</Field>
                 </Card>

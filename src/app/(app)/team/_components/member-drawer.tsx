@@ -444,8 +444,8 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         </>}
 
         {tab === "pay" && <>
-        <FormGroup title="Prices" note={form.memberRoles.length
-          ? <>Pick <strong>what the price is for</strong> (shift, day, program…) and the <strong>program type</strong> — each pair keeps its own price. <strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay). Prices fill in by themselves when you put them on a program — you can still change them there.</>
+        <FormGroup title={<Hint text="A price for each kind of work, counted per shift, day or program, and it can differ by program type. It fills in by itself when you put this person on a program; you can still change it there." example="Photographer, per day, Muslim wedding: 5,000.">Prices</Hint>} note={form.memberRoles.length
+          ? <><strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay).</>
           : undefined}>
           <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} />
           {!form.memberRoles.length && (

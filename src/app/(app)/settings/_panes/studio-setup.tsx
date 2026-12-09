@@ -4,6 +4,7 @@
  * Settings that live in companies.settings (GET/PATCH /companies/settings):
  * features, work types, shift templates, team pay and delivery rules.
  */
+import { Hint } from "@/components/ui/hint";
 import { typeHasSides } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Clock, Loader2, Plus, Tag, Trash2 } from "lucide-react";
@@ -62,7 +63,7 @@ function WorkTypes() {
 
   return (
     <>
-      <Group title="Program types" note="Pick a type when you add a program and its parts fill in as days (Wedding → Ceremony, Wedding, Reception). Turn off the ones you don't do. Old programs keep theirs.">
+      <Group title="Program types" note={<>Pick a type when you add a program and its <Hint text="The days a program of this type usually has. Renaming a part here renames it in your packages and in quotes not yet booked. Programs already booked keep their day names." example="Muslim wedding: Holud, Akd / Nikah, Wedding, Reception.">parts</Hint> fill in as days. Turn off the ones you don&apos;t do.</>}>
         <div id="set-workTypes" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
           {types.map((t, i) => (
             <TypeCard key={t.id} type={t} open={open === t.id} onToggle={() => setOpen(o => o === t.id ? null : t.id)}
@@ -401,7 +402,7 @@ export function ShiftsGroup() {
   const timeCls = "h-10 w-[132px] rounded-full bg-[#F5F3FA] px-3 text-sm text-[#17151F] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40 disabled:opacity-60";
 
   return (
-    <Group title="Shifts" note="A shift that is off isn't offered in new programs. Programs that already have it keep it. Its time fills in when you pick it for a day, and the team sees it.">
+    <Group title="Shifts" note={<>A <Hint text="A part of a day with its own start and end time. People are put on shifts, and a price per shift counts each one they work. Its time fills in when you pick it for a day, and the team sees it." example="Day 10 AM – 5 PM, Evening 6 PM – 11 PM.">shift</Hint> that is off isn&apos;t offered in new programs. Programs that already have it keep it.</>}>
       <div id="set-shifts" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
         <div className="px-4 sm:px-5 py-2.5 flex items-center gap-2 bg-[#FAF9FC] text-[12px] text-[#6B6680]">
           <Clock className="w-3.5 h-3.5" />

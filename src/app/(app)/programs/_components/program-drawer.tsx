@@ -1437,11 +1437,11 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
               <Section n={4} title="Money from the client" done={step4}>
                 <Card>
                   <div className="grid sm:grid-cols-2">
-                    <Field label="Contract amount" required name="total">{() => <Money value={money.total} onChange={v => setMoney(m => ({ ...m, total: v }))} label="Contract amount" big />}</Field>
+                    <Field label={<Hint text="The full price the client agreed for this program, before any discount. Client due and profit are worked out from it." example="Package 35,000 + drone 5,000 = 40,000.">Contract amount</Hint>} required name="total">{() => <Money value={money.total} onChange={v => setMoney(m => ({ ...m, total: v }))} label="Contract amount" big />}</Field>
                     <Field label="Discount">{() => <Money value={money.discount} onChange={v => setMoney(m => ({ ...m, discount: v }))} label="Discount" />}</Field>
                   </div>
                   <div className="border-t border-[#EEEBF4] grid sm:grid-cols-2">
-                    <Field label={isEdit ? "Advance (use Record payment for more)" : "Advance received now"} name="advance">{() => <Money value={money.advance} onChange={v => setMoney(m => ({ ...m, advance: v }))} label="Advance" readOnly={isEdit} />}</Field>
+                    <Field label={isEdit ? "Advance (use Record payment for more)" : <Hint text="Money the client paid now to book. It is saved as the first payment; later payments go in Record payment on the program." example="The client paid 10,000 on bKash today.">Advance received now</Hint>} name="advance">{() => <Money value={money.advance} onChange={v => setMoney(m => ({ ...m, advance: v }))} label="Advance" readOnly={isEdit} />}</Field>
                     {!isEdit && advance > 0 ? (
                       <Field label="Paid by">{() => (
                         <div className="space-y-3">
@@ -1532,7 +1532,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                   <div className="grid grid-cols-2">
                     <Field label="Transport" hint={placeTravel > 0 ? `+ ${formatCurrency(placeTravel)} travel written for the places below` : undefined}>{() => <Money value={money.transport} onChange={v => setMoney(m => ({ ...m, transport: v }))} label="Transport" />}</Field>
                     <Field label="Album / print">{() => <Money value={money.album} onChange={v => setMoney(m => ({ ...m, album: v }))} label="Album / print" />}</Field>
-                    <Field label="Equipment rent" hint={bill.rentedFromOutside > 0 ? `+ ${formatCurrency(bill.rentedFromOutside)} from rented gear on shifts` : undefined}>{() => <Money value={money.equipExtra} onChange={v => setMoney(m => ({ ...m, equipExtra: v }))} label="Equipment rent" />}</Field>
+                    <Field label={<Hint text="Gear you rented from outside for this program and paid for yourself. Rent from rented gear on the shifts is added on top by itself." example="A drone rented from a shop for 3,000.">Equipment rent</Hint>} hint={bill.rentedFromOutside > 0 ? `+ ${formatCurrency(bill.rentedFromOutside)} from rented gear on shifts` : undefined}>{() => <Money value={money.equipExtra} onChange={v => setMoney(m => ({ ...m, equipExtra: v }))} label="Equipment rent" />}</Field>
                     <Field label="Other" hint={placeFood > 0 ? `+ ${formatCurrency(placeFood)} food written for the places below` : undefined}>{() => <Money value={money.other} onChange={v => setMoney(m => ({ ...m, other: v }))} label="Other cost" />}</Field>
                   </div>
                   {(days.length > 1 || placeTravel + placeFood > 0) && (

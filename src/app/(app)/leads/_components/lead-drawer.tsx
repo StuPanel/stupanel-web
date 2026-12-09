@@ -1,5 +1,6 @@
 "use client";
 
+import { Hint } from "@/components/ui/hint";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -482,7 +483,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
 
       {isNew && (
         <FormGroup title="Next step">
-          <Field label="Follow up">
+          <Field label={<Hint text="The day you plan to call or message them again. From that day the lead shows on your Home page until you set a new day, or it is booked or lost." example="Tomorrow: send the price list on WhatsApp.">Follow up</Hint>}>
             {() => (
               <div className="flex flex-wrap gap-1.5">
                 {choices.map(c => (
@@ -494,7 +495,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
               </div>
             )}
           </Field>
-          <Field label="Stage">
+          <Field label={<Hint text="How far this lead has come. It places the lead on the Leads board. It becomes Booked when you make a program for it.">Stage</Hint>}>
             {() => <PillPicker label="Stage" options={STAGES.filter(s => s.key !== "booked" && s.key !== "lost").map(s => ({ value: s.key, label: s.label }))} value={f.stage} onChange={v => set("stage", v)} />}
           </Field>
         </FormGroup>

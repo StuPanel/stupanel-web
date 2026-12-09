@@ -97,31 +97,34 @@ export function Duplicates({ onCount, onChanged }: { onCount: (n: number) => voi
             </div>
             <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-700/70">
               {([[p.a, p.b], [p.b, p.a]] as const).map(([s, other]) => (
-                <div key={s.youtubeId} className="p-3 flex flex-col gap-2.5 min-w-0">
-                  <div className="relative aspect-video rounded-lg overflow-hidden bg-black">
-                    {playing === s.youtubeId ? (
+                <div key={s.youtubeId} className="p-3 min-w-0 space-y-2.5">
+                  {playing === s.youtubeId && (
+                    <div className="relative aspect-video rounded-lg overflow-hidden bg-black">
                       <iframe title={s.title} src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0`} allow="autoplay; encrypted-media" allowFullScreen className="absolute inset-0 w-full h-full" />
-                    ) : (
-                      <button type="button" onClick={() => setPlaying(s.youtubeId)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
+                    </div>
+                  )}
+                  <div className="flex gap-3 min-w-0">
+                    {playing !== s.youtubeId && (
+                      <button type="button" onClick={() => setPlaying(s.youtubeId)} aria-label={`Play ${s.title}`} className="group relative w-32 sm:w-36 aspect-video rounded-lg overflow-hidden bg-black flex-shrink-0">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={s.thumb} alt="" className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity" />
                         <span className="absolute inset-0 flex items-center justify-center">
-                          <span className="w-11 h-11 rounded-full bg-black/60 group-hover:bg-indigo-600 transition-colors inline-flex items-center justify-center"><Play className="w-5 h-5 text-white translate-x-px" /></span>
+                          <span className="w-9 h-9 rounded-full bg-black/60 group-hover:bg-indigo-600 transition-colors inline-flex items-center justify-center"><Play className="w-4 h-4 text-white translate-x-px" /></span>
                         </span>
                       </button>
                     )}
+                    <div className="min-w-0 flex-1 flex flex-col">
+                      <p className="text-sm font-semibold text-white line-clamp-2 break-words" title={s.title}>{s.title}</p>
+                      <p className="text-xs text-slate-400 mt-0.5 truncate">
+                        {s.channel ?? "Unknown channel"} · {s.tags ? `${s.tags} tag${s.tags === 1 ? "" : "s"}` : <span className="text-slate-500">no tags</span>}
+                        <a href={s.url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex items-center text-slate-500 hover:text-white align-middle" aria-label="Open on YouTube" title="Open on YouTube"><ExternalLink className="w-3 h-3" /></a>
+                      </p>
+                      <button type="button" onClick={() => merge(p, s, other)}
+                        className="mt-auto pt-0 self-start h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                        {busy === k ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Keep this one
+                      </button>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white line-clamp-2 break-words" title={s.title}>{s.title}</p>
-                    <p className="text-xs text-slate-400 mt-0.5 truncate">
-                      {s.channel ?? "Unknown channel"} · {s.tags ? `${s.tags} tag${s.tags === 1 ? "" : "s"}` : <span className="text-slate-500">no tags</span>}
-                      <a href={s.url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex items-center text-slate-500 hover:text-white align-middle" aria-label="Open on YouTube" title="Open on YouTube"><ExternalLink className="w-3 h-3" /></a>
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => merge(p, s, other)}
-                    className="mt-auto h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
-                    {busy === k ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Keep this one
-                  </button>
                 </div>
               ))}
             </div>

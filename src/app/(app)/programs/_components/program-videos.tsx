@@ -166,7 +166,7 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
             </select>
             <input value={name} maxLength={60} onChange={e => setName(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }}
-              placeholder={photo ? `e.g. ${day ? `${day} ` : ""}Couple portraits` : `Video name, e.g. ${day ? `${day} ` : ""}Outdoor`} aria-label={photo ? "Photo work name" : "Video name"}
+              placeholder={photo ? `e.g. ${day ? videoLabel(day, "Couple portraits") : "Couple portraits"}` : `Video name, e.g. ${day ? videoLabel(day, "Outdoor") : "Outdoor"}`} aria-label={photo ? "Photo work name" : "Video name"}
               className="flex-1 min-w-[160px] h-10 px-3 rounded-[12px] bg-[#F5F3FA] text-[13.5px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]" />
             <button type="button" onClick={() => add()} disabled={!name.trim() || busy}
               className="h-10 px-4 rounded-full bg-[#0B7F60] hover:bg-[#0A7259] text-white text-[13px] font-bold inline-flex items-center gap-1.5 disabled:opacity-40">

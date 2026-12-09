@@ -26,6 +26,8 @@ export interface Lead {
   request?: LeadRequest | null;
   /** When the studio first saw it (null = new) */
   seenAt?: string | null;
+  /** When someone at the studio first opened it (null = still on Home as a new lead). */
+  openedAt?: string | null;
   /** The client it belongs to (an existing client who asked again, or saved as a client) */
   client?: { id: string; name: string } | null;
   clientId: string | null;

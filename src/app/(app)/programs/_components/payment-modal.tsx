@@ -12,6 +12,7 @@ import type { Booking } from "./types";
 import { currencyPad, currencySymbol, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
 import { AccountPicker } from "@/components/account-picker";
 import { jumpToField } from "@/lib/jump-to-field";
+import { askConfirm } from "@/components/feedback";
 
 export function PaymentModal({ booking, onClose, onSaved }: {
   booking: Booking | null;
@@ -45,6 +46,13 @@ export function PaymentModal({ booking, onClose, onSaved }: {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) { setError("Enter a valid amount."); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money went into."); jumpToField("wallet"); return; }
+    if (amt > Math.max(0, due) && !(await askConfirm({
+      title: due > 0 ? "More than the client owes?" : "Nothing is left to pay",
+      message: due > 0
+        ? `${formatCurrency(amt, bk.currency)} is ${formatCurrency(amt - due, bk.currency)} more than the ${formatCurrency(due, bk.currency)} still to pay. Record it anyway?`
+        : `This program is fully paid. Record ${formatCurrency(amt, bk.currency)} anyway?`,
+      confirmLabel: "Record anyway", cancelLabel: "Fix the amount",
+    }))) { jumpToField("amount"); return; }
     // Settings → Notifications → "Ask before emailing a client".
     const q = await askEmail("sendPaymentReceipt", { to: bk.client?.email, name: [bk.client?.firstName, bk.client?.lastName].filter(Boolean).join(" ") || null, what: "Save" });
     if (q === null) return;
@@ -90,13 +98,18 @@ export function PaymentModal({ booking, onClose, onSaved }: {
       {error && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{error}</p>}
 
       <FormGroup>
-        <Field label="Amount" required name="amount">{id => (
+        <Field label="Amount" required name="amount">{id => (<>
           <div className="relative">
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-[15px] font-semibold">{sym}</span>
             <input id={id} type="number" inputMode="decimal" min="0" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" autoFocus
               className={cn(inputCls, "pl-8 text-[17px] font-bold tabular-nums")} style={{ paddingLeft: currencyPad(bk.currency) }} />
           </div>
-        )}</Field>
+          {parseFloat(amount) > Math.max(0, due) && (
+            <p className="mt-1.5 text-[12.5px] font-semibold text-[#9A5B00]">
+              {due > 0 ? `${formatCurrency(parseFloat(amount) - due, bk.currency)} more than still to pay` : "This program is already fully paid"}
+            </p>
+          )}
+        </>)}</Field>
         <div className="grid grid-cols-2">
           <Field label="Method">{id => (
             <select id={id} value={method} onChange={e => setMethod(e.target.value)} className={inputCls}>

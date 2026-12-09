@@ -512,10 +512,10 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                 </Card>
 
                 <Card className="mt-3">
-                  <div className="grid grid-cols-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_92px] sm:grid-cols-2">
                     <Field label="Discount" name="discount">{id => (<>
                       <div className="flex gap-1.5">
-                        <select id={id} value={discountType} onChange={e => setDiscountType(e.target.value as "" | "percent" | "fixed")} aria-label="Discount type" className={cn(inputCls, "w-[84px] px-2.5 cursor-pointer")}>
+                        <select id={id} value={discountType} onChange={e => setDiscountType(e.target.value as "" | "percent" | "fixed")} aria-label="Discount type" className={cn(inputCls, "w-[76px] flex-shrink-0 px-2.5 cursor-pointer")}>
                           <option value="">None</option><option value="percent">%</option><option value="fixed">{sym}</option>
                         </select>
                         {discountType && <input inputMode="decimal" aria-label="Discount amount" value={discountValue} onChange={e => { let v = e.target.value.replace(/[^\d.]/g, ""); if (discountType === "percent" && Number(v) > 100) v = "100"; setDiscountValue(v); }} placeholder="0" className={cn(inputCls, "flex-1 min-w-0", discTooBig && "ring-2 ring-[#C2304F]/40")} />}

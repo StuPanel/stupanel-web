@@ -9,7 +9,7 @@ import { Hint } from "@/components/ui/hint";
 import { TypePicker } from "@/components/ui/type-picker";
 import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, Check, FileText, Loader2, MapPin, Minus, Package as PackageIcon, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { CURRENCY_OPTIONS, currencyPad, currencySymbol, fmtDate, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
@@ -21,7 +21,7 @@ import { blankClientForm, type ClientFormData } from "@/components/client-form-f
 import { jumpToField } from "@/lib/jump-to-field";
 import { countsDays, extraLook, unitLabel, type Extra } from "@/lib/extras";
 import { Card, ClientPicker, Section, dayName, saveNewClient } from "../../programs/_components/program-drawer";
-import { summaryLines, type Pkg } from "../../packages/_components/summary";
+import { planTeamLines, summaryLines, twoPlaceDays, type Pkg } from "../../packages/_components/summary";
 import { loadExtras } from "../../packages/_components/extras";
 
 export type QClient = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
@@ -200,13 +200,17 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       const have = new Set(ds.map(d => d.eventType.trim().toLowerCase()));
       return [...ds, ...want.filter(n => !have.has(n.toLowerCase())).map(n => makeDay(n, ds[ds.length - 1]?.location ?? ""))];
     });
-    const what = summaryLines(p);
+    // A team that differs by day or by home is told day by day; one team for every day stays one list.
+    const byDay = planTeamLines(p.dayPlan);
+    const what = byDay.length ? [...byDay, ...summaryLines({ ...p, staffing: [] })] : summaryLines(p);
     // One point per line: the days, then what the client gets.
     const desc = [names.length ? names.join(" + ") : "", ...(what.length ? what : [p.deliverablesDescription ?? ""])].filter(Boolean).join("\n");
     const line: QLine = lineOf({ id: uid(), name: `${p.name} package`, description: desc.slice(0, 1000), qty: 1, unitPrice: num(p.basePrice), total: 0, isPackageBase: true, kind: "package" });
     setLines(ls => [line, ...ls.filter(l => l.kind !== "package")]);
     if (p.currency) setCurrency(p.currency);
   }
+  /** Days the chosen package covers at two homes at once (shown under the day). */
+  const twoHome = twoPlaceDays(pkgs.find(x => x.id === packageId)?.dayPlan);
   const setDay = (id: string, patch: Partial<QDay>) => setDays(ds => ds.map(d => (d.id === id ? { ...d, ...patch } : d)));
   function addDay(name = "") {
     const d = makeDay(name, days[days.length - 1]?.location ?? "");
@@ -395,6 +399,12 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                           <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6B6680]" />
                           <input value={d.location} onChange={e => setDay(d.id, { location: e.target.value })} placeholder="Venue" aria-label={`Day ${i + 1} venue`} className={cn(smallIn, "w-full pl-8")} />
                         </div>
+                        {twoHome.has(d.eventType.trim().toLowerCase()) && (
+                          <p className="col-start-2 col-span-2 sm:col-span-3 -mt-0.5 flex items-start gap-1.5 text-[12.5px] leading-[18px] text-[#6B6680]">
+                            <Home aria-hidden className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-[#5B3FD0]" />
+                            <span><Hint text="The package covers this day at the bride's home and the groom's home at the same time. When the quote becomes a program, the day is split in two, each place with its own team and venue." example="Holud: one team at the bride's home, one at the groom's home.">Two places at once</Hint>: bride&apos;s side and groom&apos;s side.</span>
+                          </p>
+                        )}
                       </div>
                     ))}
                   </Card>

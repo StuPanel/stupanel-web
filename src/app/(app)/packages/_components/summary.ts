@@ -129,3 +129,31 @@ export function planGroups(plan: DayPlan): TeamGroup[] {
   }
   return out.map(({ days, two, places }) => ({ days, two, places }));
 }
+
+/**
+ * The team, day by day, as quote lines the client reads (only when it says more than one list would):
+ * "Holud (Bride's side): 1 Lead Photographer, 1 Senior Cinematographer". Days with the same team share a line.
+ * [] when every day has the same team at one place (the plain team list says it all).
+ */
+export function planTeamLines(plan: DayPlan | null | undefined): string[] {
+  if (!plan?.days?.length) return [];
+  const groups = planGroups(plan);
+  if (groups.length < 2 && !groups.some(g => g.two)) return [];
+  const crew = (list: { role: string; level?: string; count: number }[]) =>
+    list.map(c => `${c.count} ${crewLabel(c.role, c.level)}${c.count > 1 ? "s" : ""}`).join(", ");
+  const out: string[] = [];
+  for (const g of groups) {
+    const days = g.days.join(" + ");
+    for (const pl of g.places) {
+      if (!pl.crew.length) continue;
+      const side = g.two && pl.side ? ` (${pl.side === "bride" ? "Bride's side" : "Groom's side"})` : "";
+      out.push(`${days}${side}: ${crew(pl.crew)}`);
+    }
+  }
+  return out;
+}
+
+/** Names of the days a package covers at two places at once (lower case). */
+export function twoPlaceDays(plan: DayPlan | null | undefined): Set<string> {
+  return new Set((plan?.days ?? []).filter(d => d.places.length === 2).map(d => d.name.trim().toLowerCase()));
+}

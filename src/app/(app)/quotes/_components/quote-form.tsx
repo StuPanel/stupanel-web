@@ -99,6 +99,17 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   /** How the client sees the advance (lib/quote-advance.ts); a new quote takes the studio's choice. */
   const [advanceMode, setAdvanceMode] = useState<AdvanceMode>(cleanMode(quote?.advanceMode));
   const [advanceNote, setAdvanceNote] = useState(quote?.advanceNote ?? "");
+  /** Each way of showing the advance keeps its own line, so "Can pay later" never shows the "My own words" line. */
+  const noteByMode = useRef<Partial<Record<AdvanceMode, string>>>({});
+  const putNote = (mode: AdvanceMode, note: string) => {
+    noteByMode.current = { [mode === "later" ? "later" : "custom"]: note };
+    setAdvanceNote(mode === "required" ? "" : note);
+  };
+  const pickMode = (mode: AdvanceMode) => {
+    if (advanceMode !== "required") noteByMode.current[advanceMode] = advanceNote;
+    setAdvanceMode(mode);
+    setAdvanceNote(mode === "required" ? "" : noteByMode.current[mode] ?? "");
+  };
   const [showExtras, setShowExtras] = useState(false);
   /** Lines whose wording is open for editing (a package shows its laid-out details until then). */
   const [editingText, setEditingText] = useState<Set<string>>(new Set());
@@ -137,7 +148,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       if (o.currency) setCurrency(o.currency);
       setDiscountType(o.discountType ?? "percent"); setDiscountValue(o.discountValue ?? ""); setTaxPercent(o.taxPercent ?? "");
       setAdvance(o.advance ?? ""); setAdvanceTouched(!!o.advanceTouched);
-      if (o.advanceMode) { setAdvanceMode(cleanMode(o.advanceMode)); setAdvanceNote(o.advanceNote ?? ""); }
+      if (o.advanceMode) { setAdvanceMode(cleanMode(o.advanceMode)); putNote(cleanMode(o.advanceMode), o.advanceNote ?? ""); }
       setValidUntil(o.validUntil ?? ""); setNotes(o.notes ?? ""); if (o.terms) setTerms(o.terms);
       draft.reset();
     }).catch(() => {});
@@ -147,7 +158,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   useEffect(() => {
     apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
       const types: WorkType[] = (d?.workTypes ?? []).filter((w: WorkType) => w.active !== false);
-      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); setAdvanceNote(d.quotes.advanceNote ?? ""); }
+      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); putNote(cleanMode(d.quotes.advanceMode), d.quotes.advanceNote ?? ""); }
       setWorkTypes(types);
       // An old quote / a lead knows the type by name ("Muslim wedding", "Wedding"); unnamed days take its parts in order.
       const known = types.find(w => w.id === initialType) ?? types.find(w => w.name.toLowerCase() === typeText.trim().toLowerCase());
@@ -584,7 +595,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                       <p className="text-[13px] font-semibold text-[#4A4658] mb-2"><Hint text="Some clients say no when they see they must pay first. Choose how the advance is put on their quote." example="Can pay later: “Advance (can be paid later) — Accept now to hold your date.”">How the client sees the advance</Hint></p>
                       <div role="radiogroup" aria-label="How the client sees the advance" className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-[#F5F3FA]">
                         {ADVANCE_CHOICES.map(c => (
-                          <button key={c.id} type="button" role="radio" aria-checked={advanceMode === c.id} onClick={() => setAdvanceMode(c.id)}
+                          <button key={c.id} type="button" role="radio" aria-checked={advanceMode === c.id} onClick={() => pickMode(c.id)}
                             className={cn("min-h-10 px-2 py-1.5 rounded-[11px] text-[13px] font-semibold leading-tight transition-colors", advanceMode === c.id ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>{c.label}</button>
                         ))}
                       </div>

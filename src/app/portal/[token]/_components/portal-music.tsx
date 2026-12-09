@@ -23,14 +23,14 @@ const T = {
     done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", saveNote: "Save note", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
-    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
+    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "Link or song name", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
-    full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
+    full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} of ${n} chosen`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next video", back: "Back", review: "Review & send",
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
     locked: "Your songs are with the studio", lockedSub: "Need a change? Ask the studio to open it again.", ask: "Ask to change", why: "What do you want to change? (optional)", askSend: "Send request", asked: "Request sent — the studio will open it for you.",
-    pickFor: (p: string) => `Pick for ${p}`, progress: (a: number, b: number) => `${a} of ${b} videos have songs`, studioChooses: "The studio will choose", nSongs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
+    pickFor: (p: string) => `Pick for ${p}`, pickThis: "Pick this song", addedTo: (n: number, cap: number) => cap ? `Added to your choices · ${n} of ${cap}` : `Added to your choices · ${n}`, allChosen: (cap: number) => `All ${cap} chosen for this video`, chosenAll: (n: number) => `${n} of ${n} chosen`, progress: (a: number, b: number) => `${a} of ${b} videos have songs`, studioChooses: "The studio will choose", nSongs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
     noteLabel: "Anything else about the music?", sentTitle: "Sent to the studio!", sentText: (p: string) => `Your songs for ${p} are with the studio now. You can see them here any time.`, doneBtn: "Done",
     swipe: "Swipe left or right to move between videos", yourSongs: "Your songs", edit: "Edit", seeAll: (n: number) => `See all ${n}`, less: "Show less", picked: "Picked", yourPick: (n: number) => `Your ${n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`} pick`,
     play: "Play", pause: "Pause", prev: "Previous song", nextSong: "Next song", back10: "Back 10 seconds", fwd10: "Forward 10 seconds", seek: "Song position",
@@ -152,6 +152,10 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [sound, setSound] = useState<"" | "sung" | "inst">("");
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState("");
+  /** A short note after a song is added (Faisal 9-DEC-2026 audit): where it went, and "Next video" once this one is full. */
+  const [added, setAdded] = useState<{ n: number; full: boolean; at: number } | null>(null);
+  const addedSeq = useRef(0);
+  useEffect(() => { if (!added) return; const id = setTimeout(() => setAdded(null), added.full ? 6000 : 2600); return () => clearTimeout(id); }, [added]);
   const [save, setSave] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [sending, setSending] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -183,7 +187,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   useEffect(() => { if (!msg) return; const id = setTimeout(() => setMsg(""), 6000); return () => clearTimeout(id); }, [msg]);
   const goTo = (i: number) => {
     if (i === step || i < 0 || i > parts.length) return;
-    setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setOpened([]); setFind("");
+    setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setAdded(null); setOpened([]); setFind("");
     // A new video starts at its top, not halfway down where the last one was left.
     scroller.current?.scrollTo({ top: 0 });
   };
@@ -246,6 +250,8 @@ function MusicSheet({ api, music, brand, onClose }: {
     if (list.some(x => x.youtubeId === s.youtubeId)) { setMsg(t.dup); return false; }
     if (cap && list.length >= cap) { setMsg(t.full(cap)); return false; }
     change([...list, { youtubeId: s.youtubeId, title: s.title, channel: s.channel, thumb: s.thumb, url: s.url, from }]);
+    addedSeq.current += 1;
+    setAdded({ n: list.length + 1, full: !!cap && list.length + 1 >= cap, at: addedSeq.current });
     return true;
   }
   function setNoteAt(i: number, v: string) { change(list.map((x, j) => (j === i ? { ...x, note: v } : x))); }
@@ -403,13 +409,18 @@ function MusicSheet({ api, music, brand, onClose }: {
           : <Thumb song={s} label={t.listen} playing={isPlaying(s.youtubeId)} onPlay={() => player.play(s, list.filter(x => !x.byName))} />}
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-semibold leading-snug line-clamp-2" style={{ color: player.isOn(s.youtubeId) ? brand : "#17151F" }}>{s.title}</p>
-          <p className="text-xs text-[#6B6680]">{i === 0 ? t.first : t.order(i + 1)}{s.byName ? ` · ${t.byName}` : s.from === "studio" ? ` · ${t.studioPick}` : ""}</p>
+          <p className="text-xs text-[#6B6680] truncate">{i === 0 ? t.first : t.order(i + 1)}{s.byName ? ` · ${t.byName}` : s.from === "studio" ? ` · ${t.studioPick}` : ""}</p>
         </div>
+        {/* Up / down stacked and one remove, so the song's name keeps the room on a phone (Faisal 9-DEC-2026 audit). */}
         {!locked && (
-          <div className="flex items-center flex-shrink-0">
-            <button type="button" aria-label={t.up} disabled={i === 0} onClick={() => move(i, -1)} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
-            <button type="button" aria-label={t.down} disabled={i === list.length - 1} onClick={() => move(i, 1)} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
-            <button type="button" aria-label={t.remove} onClick={() => change(list.filter((_, j) => j !== i))} className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-[#C2304F] hover:bg-[#FEF5F7]"><X className="w-4 h-4" /></button>
+          <div className="flex items-center flex-shrink-0 -mr-1">
+            {list.length > 1 && (
+              <div className="flex flex-col">
+                <button type="button" aria-label={t.up} disabled={i === 0} onClick={() => move(i, -1)} className="w-9 h-[26px] rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
+                <button type="button" aria-label={t.down} disabled={i === list.length - 1} onClick={() => move(i, 1)} className="w-9 h-[26px] rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] disabled:opacity-25"><ArrowDown className="w-4 h-4" /></button>
+              </div>
+            )}
+            <button type="button" aria-label={t.remove} onClick={() => change(list.filter((_, j) => j !== i))} className="w-10 h-10 rounded-full flex items-center justify-center text-[#C2304F] hover:bg-[#FEF5F7]"><X className="w-4 h-4" /></button>
           </div>
         )}
       </div>
@@ -608,9 +619,12 @@ function MusicSheet({ api, music, brand, onClose }: {
                     <div className="flex gap-2">
                       <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !adding) { if (many.length) addMany(many); else if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
                         className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white text-[16px] sm:text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
-                      <button type="button" onClick={() => (many.length ? addMany(many) : youtubeIdOf(link) ? addOwn() : addByName())} disabled={adding || link.trim().length < 2} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
+                      {/* A name or a list gets its own buttons below, so this one shows only for a link (or an empty box). */}
+                      {!many.length && (link.trim().length < 2 || youtubeIdOf(link)) && (
+                      <button type="button" onClick={() => addOwn()} disabled={adding || link.trim().length < 2} className="h-11 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 flex-shrink-0" style={{ backgroundColor: brand }}>
                         {adding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}{t.add}
                       </button>
+                      )}
                     </div>
                     {many.length ? (
                       <div className="mt-2.5 rounded-xl bg-white p-3 text-[13px] text-[#4A4658]" role="status">
@@ -724,6 +738,21 @@ function MusicSheet({ api, music, brand, onClose }: {
           )}
         </div>
 
+        {/* A song was added: say where it went; once this video is full, offer the next one. */}
+        {added && !msg && !locked && !review && (
+          <div key={added.at} role="status" className="mx-3 sm:mx-4 mb-2 rounded-2xl bg-white border border-[#E6F4EC] px-3 py-2 flex items-center gap-2.5 shadow-[0_14px_34px_-18px_rgba(15,46,42,.45)] sp-pop">
+            <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: brand }}><Check className="w-4 h-4" aria-hidden /></span>
+            <p className="flex-1 min-w-0 text-[13px] font-semibold text-[#17151F] leading-snug">{added.full ? t.allChosen(cap) : t.addedTo(added.n, cap)}</p>
+            {added.full ? (
+              <button type="button" onClick={() => { setAdded(null); goNext(); }} className="h-9 px-3.5 rounded-full text-white text-[12.5px] font-bold inline-flex items-center gap-1 flex-shrink-0" style={{ backgroundColor: brand }}>
+                {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-3.5 h-3.5" aria-hidden />
+              </button>
+            ) : (
+              <button type="button" onClick={() => { setAdded(null); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }} className="h-9 px-3 rounded-full text-[12.5px] font-bold flex-shrink-0" style={{ color: brand }}>{t.seePicks}</button>
+            )}
+          </div>
+        )}
+
         {/* Messages (like "you already chose 3") float just above the player and footer, so they are always seen. */}
         {msg && (
           <div role="alert" className="mx-3 sm:mx-4 mb-2 rounded-2xl bg-[#17151F] text-white px-3.5 py-3 flex items-start gap-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,.55)] sp-pop">
@@ -750,7 +779,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                   : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
                       className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
                       style={full ? undefined : { backgroundColor: brand }}>
-                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(cap) : t.pickFor(part.label)}</span>
+                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(cap) : t.pickThis}</span>
                     </button>}
             </div>
           ) : undefined}

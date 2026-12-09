@@ -334,8 +334,10 @@ function CleanVideo({ q, host, brand, thumb, labels, className }: {
     <div ref={box} className={cn("overflow-hidden bg-black isolate", v.full ? "fixed inset-0 z-[300] rounded-none sp-fs-in" : className)}>
       {/* The frame is 3× taller than the box, so YouTube's top and bottom bars fall outside it. */}
       <div ref={host} className="absolute inset-x-0 top-[-100%] h-[300%] pointer-events-none [&>iframe]:w-full [&>iframe]:h-full" />
+      {/* The song's picture covers the start, while YouTube still flashes its own play / pause sign; it fades out once it plays. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {q.broken && thumb && <img src={thumb} alt="" className="absolute inset-0 w-full h-full object-cover" />}
+      {thumb && <img src={thumb} alt="" aria-hidden className={cn("absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-500",
+        q.broken || q.state === "loading" || (q.state === "playing" && q.time < 1.5) ? "opacity-100" : "opacity-0")} />}
       {/* Takes every tap, so YouTube's own buttons never appear. */}
       <button type="button" onClick={tap} aria-label={playing ? labels.pause : labels.play} tabIndex={v.full ? 0 : -1}
         className={cn("absolute inset-0 z-10 cursor-pointer", v.full && !v.chrome && "cursor-none")} />

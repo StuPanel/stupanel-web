@@ -304,6 +304,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
     const d = await r.json(); setLink(d.link ?? null);
     return true;
   }
+  async function emailLink() {
+    const r = await apiFetch(`${API}/music/booking/${id}/link/email`, { method: "POST", headers: json, body: "{}" }).catch(() => null);
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't send the email", { error: true }); return false; }
+    return true;
+  }
   async function setStatus(status: "open" | "submitted" | "off") {
     if (status === "off" && !(await askConfirm({ title: "Turn music selection off?", message: "The client will no longer see it. Their songs are kept if you turn it on again.", confirmLabel: "Turn off", danger: true }))) return;
     setBusy(status);
@@ -543,7 +548,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                 </div>
                 {open && (
                   <div className="ml-[21px] mt-0.5 mb-2 pl-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5 sp-reveal">
-                    <p className="px-2 pt-1.5 pb-0.5 text-[12.5px] leading-[18px] text-[#6B6680]">
+                    <p className="px-2 pt-1.5 pb-0.5 min-h-[44px] text-[12.5px] leading-[18px] text-[#6B6680]">
                       {!shots.length ? (on ? "No shots yet. The client sees every song of this event type." : "No shots yet. Tick the event type to use all its songs.")
                         : !on ? "Tick a shot, or tick the event type to use all of it." : onShots.length ? "Only the ticked shots are used." : "The whole event type is used. Tick shots to narrow it."}
                     </p>
@@ -590,6 +595,17 @@ export function SelectionWorkspace({ id }: { id: string }) {
           {pv && need > 0 && seenCount > 0 && seenCount < need && (
             <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 text-[13.5px] leading-5">The client picks {need}, but only {plural(seenCount, "song")} {seenCount === 1 ? "is" : "are"} here. Add folders or lists, or ask for fewer songs.</div>
           )}
+          {/* A ticked folder whose songs all sit in an earlier folder gives the client nothing new: say so (Faisal 9-DEC-2026 audit). */}
+          {pv && (() => {
+            const hidden = pv.folders.filter(f => !f.songs.length && (pv.counts[f.event ?? ""] ?? 0) > 0).map(f => f.name);
+            if (!hidden.length) return null;
+            const one = hidden.length === 1;
+            return (
+              <div className="rounded-[18px] bg-[#F5F3FA] text-[#4A4658] px-4 py-3 text-[13px] leading-5">
+                <b>{hidden.join(", ")}</b>: no new songs. {one ? "Its songs are" : "Their songs are"} already in another folder you ticked, so the client won&apos;t see {one ? "it" : "them"} as a folder of {one ? "its" : "their"} own.
+              </div>
+            );
+          })()}
           {pv && (hand.length > 0 || folderSongs.length > 0) && (
             <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-3">
               {cards.map(s => {
@@ -656,11 +672,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
 
       <PlayerBar p={player} />
       {player.song && <div className="h-24" aria-hidden />}
-      {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} />}
+      {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} added={new Set(hand.map(x => x.youtubeId))} />}
       {sharing && client && (
         <SelectLinkModal title="Send to client" what={clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}
           message={url => `Hi ${client.firstName}, please choose the songs for ${title || "your videos"} here — no code needed:\n${url}`}
-          onPortal={() => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
+          onEmail={emailLink} onPortal={() => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
       )}
       {sharing && !client && (
         <FormDrawer open onClose={() => setSharing(false)} icon={Send} color="orchid" title="Send to client" footer={<button type="button" onClick={() => setSharing(false)} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold">Close</button>}>
@@ -673,7 +689,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
 }
 
 /** Add one song to a video by hand: paste a YouTube link, or find it in the studio's own songs. */
-function AddByHand({ onClose, onAdd, cat, video }: { onClose: () => void; onAdd: (s: { youtubeId: string; title: string; channel?: string }) => void; cat: TagCatalog; video: string }) {
+function AddByHand({ onClose, onAdd, cat, video, added }: { onClose: () => void; onAdd: (s: { youtubeId: string; title: string; channel?: string }) => void; cat: TagCatalog; video: string;
+  /** Songs this video already has by hand: their button reads "Added" (Faisal 9-DEC-2026 audit). */
+  added: Set<string> }) {
   const [q, setQ] = useState("");
   const [library, setLibrary] = useState<LibrarySong[] | null>(null);
   const [found, setFound] = useState<{ youtubeId: string; title: string; channel?: string } | null>(null);
@@ -697,7 +715,9 @@ function AddByHand({ onClose, onAdd, cat, video }: { onClose: () => void; onAdd:
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={`https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`} alt="" className="w-16 h-10 rounded-lg object-cover flex-shrink-0" />
       <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold text-[#17151F] truncate">{s.title}</span>{s.channel && <span className="block text-[12.5px] text-[#6B6680] truncate">{s.channel}</span>}</span>
-      <button type="button" onClick={() => onAdd(s)} className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold hover:bg-[#E4DEF8] active:scale-[.97] transition flex-shrink-0">Add</button>
+      {added.has(s.youtubeId)
+        ? <span className="h-10 px-3.5 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-[13px] font-bold inline-flex items-center gap-1.5 flex-shrink-0"><Check className="w-4 h-4" aria-hidden />Added</span>
+        : <button type="button" onClick={() => onAdd(s)} className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold hover:bg-[#E4DEF8] active:scale-[.97] transition flex-shrink-0">Add</button>}
     </li>
   );
   return (

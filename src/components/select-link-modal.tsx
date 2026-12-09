@@ -7,15 +7,15 @@
  *  • Client portal — everything for this client, with the access code.
  */
 import { useState } from "react";
-import { Check, Copy, Link2, Loader2, LinkIcon, MessageCircle, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
+import { Check, Copy, Link2, Loader2, LinkIcon, Mail, MessageCircle, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
 import { askConfirm, notify } from "@/components/feedback";
 import { waLink } from "@/lib/portal-session";
 
-export function SelectLinkModal({ title, what, client, link, onSet, message, onPortal, onClose }: {
+export function SelectLinkModal({ title, what, client, link, onSet, message, onPortal, onEmail, onClose }: {
   title: string;
   /** "this photo selection" / "this program's music" */
   what: string;
-  client: { firstName: string; lastName?: string | null; phone?: string | null };
+  client: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
   /** undefined = loading, null = off */
   link: { url: string } | null | undefined;
   onSet: (on: boolean, reset?: boolean) => Promise<boolean>;
@@ -23,9 +23,21 @@ export function SelectLinkModal({ title, what, client, link, onSet, message, onP
   message: (url: string) => string;
   /** Leave out to hide the client-portal part (e.g. for a team member, who can't open portal access). */
   onPortal?: () => void;
+  /** Email the link to the client (Faisal 9-DEC-2026). Leave out to hide the Email button. Resolves true when sent. */
+  onEmail?: () => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [busy, setBusy] = useState<"" | "on" | "new" | "off">("");
+  const [busy, setBusy] = useState<"" | "on" | "new" | "off" | "mail">("");
+  const [mailed, setMailed] = useState(false);
+  const email = client.email?.trim() || "";
+
+  async function sendMail() {
+    if (!onEmail || !email) return;
+    // Nothing goes to a client without a yes first.
+    if (!(await askConfirm({ title: "Email the link?", message: `It goes to ${email}.`, confirmLabel: "Send email" }))) return;
+    setBusy("mail");
+    try { if (await onEmail()) { setMailed(true); notify(`Emailed to ${email}`); } } finally { setBusy(""); }
+  }
   const [copied, setCopied] = useState(false);
 
   async function run(kind: "on" | "new" | "off") {
@@ -80,8 +92,16 @@ export function SelectLinkModal({ title, what, client, link, onSet, message, onP
                     {copied ? <Check className="w-3.5 h-3.5 text-[#1F8A5B]" /> : <Copy className="w-3.5 h-3.5" />}Copy
                   </button>
                 </div>
+                {onEmail && !email && <p className="mt-2 text-[12px] text-[#6B6680]">No email for this client — add it on their page to send by email.</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className={`${btn} flex-1 bg-[#1F8A5B] hover:bg-[#18724A] text-white`}><MessageCircle className="w-4 h-4 flex-shrink-0" /><span className="whitespace-nowrap">WhatsApp</span></a>}
+                  {onEmail && (
+                    <button type="button" onClick={sendMail} disabled={!!busy || !email} title={email ? `Email to ${email}` : "This client has no email"}
+                      className={`${btn} flex-1 bg-[#5B3FD0] hover:bg-[#4A31B4] text-white`}>
+                      {busy === "mail" ? <Loader2 className="w-4 h-4 animate-spin" /> : mailed ? <Check className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
+                      <span className="whitespace-nowrap">{mailed ? "Emailed" : "Email"}</span>
+                    </button>
+                  )}
                   <button type="button" onClick={() => run("new")} disabled={!!busy} className={`${btn} bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#17151F]`}>
                     {busy === "new" ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}New link
                   </button>

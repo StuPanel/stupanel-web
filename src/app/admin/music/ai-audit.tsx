@@ -5,8 +5,8 @@
  * nothing changes on a pick until the team presses Take AI's / Add AI's / Keep ours here.
  * The top card shows how the line is going and holds the Gemini key (only its last 4 characters are ever shown).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Bot, Check, CheckCheck, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Bot, Check, CheckCheck, ChevronDown, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
@@ -23,7 +23,11 @@ export type AiStatus = {
   lastRunAt: string | null; lastOkAt: string | null;
   problem: { kind: "key" | "quota" | "other"; text: string; at: string } | null;
   quotaUntil: string | null; model: string;
+  /** Every Gemini key (9-DEC-2026: up to 20; the next one takes over when one runs out) */
+  keys?: GeminiKey[]; maxKeys?: number;
 };
+/** active = the next song is heard with it · ready = waits its turn · used = today's limit used up · refused = Google says no */
+type GeminiKey = { id: string; n: number; last4: string; addedAt: string; state: "active" | "ready" | "used" | "refused"; until: string | null; why: string | null; usedToday: number; lastOkAt: string | null };
 type Suggestion = {
   youtubeId: string; title: string; channel: string | null; url: string; thumb: string;
   now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
@@ -132,10 +136,17 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
         setBusy(null);
         if (d) { setSt(d); onCount(d.toCheck); }
       }} onLimit={async (n) => { const d = await call("limit", { limit: n }); if (d) { setSt(d); notify("Daily limit saved"); } }}
-        onKey={async (key) => { const d = await call("key", { key }); if (d) { setSt(d); notify("Key works and is saved"); return true; } return false; }}
-        onRemoveKey={async () => {
-          if (!(await askConfirm({ title: "Remove the Gemini key?", message: "The AI stops listening until a new key is put in. Songs in the line and suggestions stay.", confirmLabel: "Remove key", danger: true }))) return;
-          const d = await call("key", {}, "DELETE"); if (d) { setSt(d); notify("Key removed"); }
+        onKey={async (key) => { const d = await call("key", { key }); if (d) { setSt(d); notify("Key works and is added"); return true; } return false; }}
+        onRemoveKey={async (k) => {
+          const last = (st.keys?.length ?? 1) <= 1;
+          if (!(await askConfirm({ title: `Remove key ${k.n} (••••${k.last4})?`, message: last ? "It is the only key: the AI stops listening until a new key is put in. Songs in the line and suggestions stay." : "The other keys go on listening. Songs in the line and suggestions stay.", confirmLabel: "Remove key", danger: true }))) return;
+          const d = await call(`key?id=${encodeURIComponent(k.id)}`, {}, "DELETE"); if (d) { setSt(d); notify("Key removed"); }
+        }}
+        onCheckKey={async (k) => {
+          setBusy("key" + k.id);
+          const d: AiStatus | null = await call(`key/${encodeURIComponent(k.id)}/check`);
+          setBusy(null);
+          if (d) { setSt(d); const now = d.keys?.find(x => x.id === k.id); notify(now?.state === "refused" ? "Google still refuses this key" : "Google says this key works"); }
         }} />
 
       {/* What to look at */}
@@ -198,11 +209,10 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
 }
 
 /* ── The card at the top: how the line is going, and the key ─────────────────── */
-function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
+function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey, onCheckKey }: {
   st: AiStatus; busy: string | null; onAct: (what: "run" | "pause" | "older") => void; onLimit: (n: number) => void;
-  onKey: (key: string) => Promise<boolean>; onRemoveKey: () => void;
+  onKey: (key: string) => Promise<boolean>; onRemoveKey: (k: GeminiKey) => void; onCheckKey: (k: GeminiKey) => void;
 }) {
-  const [keyOpen, setKeyOpen] = useState(false);
   const keyBad = st.problem?.kind === "key";
   const state = !st.key.set ? { text: "No key yet", cls: "bg-slate-700 text-slate-300" }
     : keyBad ? { text: "Key not working", cls: "bg-rose-500/20 text-rose-200" }
@@ -260,19 +270,12 @@ function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
       </div>
 
       <div className="border-t border-slate-700/70 px-4 py-3 flex items-center gap-x-4 gap-y-2 flex-wrap text-sm">
-        <div className="flex items-center gap-2 min-w-0">
-          <KeyRound className={cn("w-4 h-4 flex-shrink-0", keyBad ? "text-rose-300" : st.key.set ? "text-emerald-300" : "text-slate-500")} />
-          {st.key.set
-            ? <span className="text-slate-300">Gemini key <span className="font-mono text-slate-100">••••{st.key.last4}</span></span>
-            : <span className="text-slate-400">No Gemini key</span>}
-          <button type="button" onClick={() => setKeyOpen(v => !v)} className="text-indigo-300 hover:text-white font-semibold">{st.key.set ? "Replace" : "Add key"}</button>
-          {st.key.set && <button type="button" onClick={onRemoveKey} className="text-slate-500 hover:text-rose-300">Remove</button>}
-        </div>
+        <KeysMenu st={st} busy={busy} onKey={onKey} onRemoveKey={onRemoveKey} onCheckKey={onCheckKey} />
         <label className="flex items-center gap-2 text-slate-400">
           Songs a day
           <select value={st.dailyLimit} onChange={e => onLimit(Number(e.target.value))} aria-label="Songs a day"
             className="h-8 px-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none focus:border-indigo-500">
-            {[...new Set([25, 50, 100, 150, 200, st.dailyLimit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}
+            {[...new Set([25, 50, 100, 150, 200, 300, 400, 500, st.dailyLimit])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}
           </select>
         </label>
         {st.olderPicks > 0 && (
@@ -281,7 +284,126 @@ function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey }: {
           </button>
         )}
       </div>
-      {keyOpen && <KeyForm hasKey={st.key.set} onClose={() => setKeyOpen(false)} onSave={async k => { if (await onKey(k)) setKeyOpen(false); }} />}
+    </div>
+  );
+}
+
+/** "2:00 PM" in Bangladesh time. */
+const bdTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit" });
+
+const KEY_LOOK: Record<GeminiKey["state"], { label: string; pill: string; dot: string }> = {
+  active: { label: "In use", pill: "bg-emerald-500/15 text-emerald-200 border-emerald-500/30", dot: "bg-emerald-400 animate-pulse" },
+  ready: { label: "Waiting its turn", pill: "bg-slate-700/60 text-slate-300 border-slate-600", dot: "bg-slate-400" },
+  used: { label: "Limit used up", pill: "bg-sky-500/15 text-sky-200 border-sky-500/30", dot: "bg-sky-400" },
+  refused: { label: "Not working", pill: "bg-rose-500/15 text-rose-200 border-rose-500/30", dot: "bg-rose-400" },
+};
+
+/**
+ * The Gemini keys (Faisal 9-DEC-2026): a button that opens a list of every key with its state. Keys are used in this
+ * order; when one runs out of today's limit, the next one takes over at once.
+ */
+function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
+  st: AiStatus; busy: string | null;
+  onKey: (key: string) => Promise<boolean>; onRemoveKey: (k: GeminiKey) => void; onCheckKey: (k: GeminiKey) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const keys = st.keys ?? (st.key.set ? [{ id: "k1", n: 1, last4: st.key.last4 ?? "", addedAt: st.key.since ?? "", state: "active" as const, until: null, why: null, usedToday: st.usedToday, lastOkAt: null }] : []);
+  const max = st.maxKeys ?? 20;
+  const count = (x: GeminiKey["state"]) => keys.filter(k => k.state === x).length;
+  const working = count("active") + count("ready");
+  const active = keys.find(k => k.state === "active");
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative min-w-0">
+      <button type="button" onClick={() => { setOpen(v => !v); if (!keys.length) setAdding(true); }} aria-expanded={open} aria-haspopup="dialog"
+        className={cn("h-9 pl-2.5 pr-2 rounded-lg border inline-flex items-center gap-2 text-sm transition-colors max-w-full",
+          open ? "bg-slate-900 border-indigo-500/60" : "bg-slate-900/60 border-slate-700 hover:border-slate-500")}>
+        <KeyRound className={cn("w-4 h-4 flex-shrink-0", !keys.length ? "text-slate-500" : working ? "text-emerald-300" : count("used") ? "text-sky-300" : "text-rose-300")} />
+        {keys.length ? (
+          <span className="text-slate-200 truncate">
+            Gemini keys <span className="text-slate-500">·</span> <span className="tabular-nums">{keys.length}</span>
+            {active && <span className="text-slate-400"> · using <span className="font-mono text-slate-100">#{active.n}</span></span>}
+            {count("used") > 0 && <span className="text-sky-300"> · {count("used")} used up</span>}
+            {count("refused") > 0 && <span className="text-rose-300"> · {count("refused")} not working</span>}
+          </span>
+        ) : <span className="text-slate-400">Add a Gemini key</span>}
+        <ChevronDown className={cn("w-4 h-4 text-slate-500 flex-shrink-0 transition-transform", open && "rotate-180")} />
+      </button>
+
+      {open && (
+        <div role="dialog" aria-label="Gemini keys"
+          className="absolute left-0 top-full mt-2 z-30 w-[min(26rem,calc(100vw-2.5rem))] rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/50 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-800 flex items-center gap-2">
+            <p className="text-sm font-semibold text-white">Gemini keys</p>
+            <span className="text-xs text-slate-500 tabular-nums">{keys.length} of {max}</span>
+            <div className="ml-auto flex items-center gap-1.5 text-[11px]">
+              {working > 0 && <span className="px-1.5 h-5 rounded bg-emerald-500/15 text-emerald-200 inline-flex items-center tabular-nums">{working} ready</span>}
+              {count("used") > 0 && <span className="px-1.5 h-5 rounded bg-sky-500/15 text-sky-200 inline-flex items-center tabular-nums">{count("used")} used up</span>}
+              {count("refused") > 0 && <span className="px-1.5 h-5 rounded bg-rose-500/15 text-rose-200 inline-flex items-center tabular-nums">{count("refused")} not working</span>}
+            </div>
+          </div>
+
+          {keys.length > 0 && (
+            <ul className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-slate-800">
+              {keys.map(k => {
+                const look = KEY_LOOK[k.state];
+                return (
+                  <li key={k.id} className={cn("px-4 py-2.5 flex items-center gap-3", k.state === "active" && "bg-emerald-500/[0.04]")}>
+                    <span className="w-6 h-6 rounded-md bg-slate-800 text-slate-300 text-xs font-semibold tabular-nums inline-flex items-center justify-center flex-shrink-0">{k.n}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-sm text-slate-100">••••{k.last4}</span>
+                        <span className={cn("h-5 px-1.5 rounded border text-[11px] font-semibold inline-flex items-center gap-1", look.pill)}>
+                          <span className={cn("w-1.5 h-1.5 rounded-full", look.dot)} />{look.label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5 truncate" title={k.why ?? undefined}>
+                        {k.state === "used" && k.until ? <>Back by itself at <span className="text-sky-300">{bdTime(k.until)}</span> · </> : null}
+                        {k.state === "refused" ? <span className="text-rose-300/80">{k.why ?? "Google refused this key"}</span>
+                          : <>{k.usedToday} song{k.usedToday === 1 ? "" : "s"} today{k.lastOkAt ? ` · last ${ago(k.lastOkAt)}` : ""}</>}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-0.5 flex-shrink-0">
+                      {(k.state === "refused" || k.state === "used") && (
+                        <button type="button" title="Check this key with Google again" aria-label={`Check key ${k.n} again`} disabled={busy === "key" + k.id} onClick={() => onCheckKey(k)}
+                          className="h-8 w-8 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 inline-flex items-center justify-center disabled:opacity-40">
+                          {busy === "key" + k.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                        </button>
+                      )}
+                      <button type="button" title="Remove this key" aria-label={`Remove key ${k.n}`} onClick={() => onRemoveKey(k)}
+                        className="h-8 w-8 rounded-md text-slate-500 hover:text-rose-300 hover:bg-slate-800 inline-flex items-center justify-center">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {adding
+            ? <KeyForm hasKey={keys.length > 0} onClose={() => setAdding(false)} onSave={async k => { if (await onKey(k)) setAdding(false); }} />
+            : (
+              <div className="px-4 py-3 border-t border-slate-800 flex items-center gap-3">
+                <button type="button" disabled={keys.length >= max} onClick={() => setAdding(true)}
+                  className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40">
+                  <Plus className="w-4 h-4" />Add a key
+                </button>
+                <p className="text-[11px] text-slate-500 leading-snug">{keys.length >= max ? `${max} keys at most. Remove one to add another.` : "Used from top to bottom. When one runs out, the next takes over at once."}</p>
+              </div>
+            )}
+        </div>
+      )}
     </div>
   );
 }
@@ -291,8 +413,8 @@ function KeyForm({ hasKey, onClose, onSave }: { hasKey: boolean; onClose: () => 
   const [shown, setShown] = useState(false);
   const [saving, setSaving] = useState(false);
   return (
-    <form className="border-t border-slate-700/70 px-4 py-3 bg-slate-900/40 space-y-2" onSubmit={async e => { e.preventDefault(); if (!v.trim()) return; setSaving(true); await onSave(v.trim()); setSaving(false); }}>
-      <label htmlFor="gemini-key" className="text-xs font-semibold text-slate-300">{hasKey ? "New Gemini key" : "Gemini key"}</label>
+    <form className="border-t border-slate-800 px-4 py-3 bg-slate-950/40 space-y-2" onSubmit={async e => { e.preventDefault(); if (!v.trim()) return; setSaving(true); await onSave(v.trim()); setSaving(false); }}>
+      <label htmlFor="gemini-key" className="text-xs font-semibold text-slate-300">{hasKey ? "Add another Gemini key" : "Gemini key"}</label>
       <div className="flex gap-2 flex-wrap sm:flex-nowrap">
         <div className="relative flex-1 min-w-0 basis-full sm:basis-auto">
           <input id="gemini-key" type={shown ? "text" : "password"} value={v} onChange={e => setV(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Paste the key from Google AI Studio"

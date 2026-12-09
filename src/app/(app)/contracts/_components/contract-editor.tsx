@@ -1,4 +1,5 @@
 "use client";
+import { useStudioAdvancePct } from "@/lib/studio-advance";
 
 /**
  * Write a contract: pick the program (its days, package and price fill in), pick a template,
@@ -57,6 +58,8 @@ function Step({ n, title, sub, done, children }: { n: number; title: string; sub
 }
 
 export function ContractEditor({ id, programId, templateId, openShare }: { id?: string; programId?: string; templateId?: string; /** open the share box as soon as it loads (just sent) */ openShare?: boolean }) {
+  /** The studio's usual advance % (Settings → Quotations) comes first in the quick buttons. */
+  const usualPct = useStudioAdvancePct();
   const router = useRouter();
   const { companyName, companyLogo } = useAuth();
   const [loading, setLoading] = useState(!!id);
@@ -407,10 +410,10 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
                       {details.total > 0 && (
                         <div className="px-4 py-3 flex flex-wrap items-center gap-2">
                           <span className="text-[12.5px] text-[#6B6680]">Advance:</span>
-                          {[30, 50, 100].map(p => {
+                          {[...new Set([...(usualPct != null ? [usualPct] : [30]), 50, 100])].map(p => {
                             const v = Math.round(details.total * p / 100);
                             return <button key={p} type="button" onClick={() => patch({ advance: v })} aria-pressed={details.advance === v}
-                              className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", details.advance === v ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{p}%</button>;
+                              className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", details.advance === v ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>{p}%{p === usualPct ? " · usual" : ""}</button>;
                           })}
                         </div>
                       )}

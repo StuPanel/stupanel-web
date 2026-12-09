@@ -4,6 +4,7 @@
  * Website: the studio builds its own public site here. Pick a look, add photos and text, publish.
  * Every change is saved as a draft straight away; visitors see it only after Publish.
  */
+import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -1126,6 +1127,7 @@ export default function WebsitePage() {
               <textarea aria-label={`${label} page text`} className={areaCls.replace("min-h-[96px]", "min-h-[320px]")} value={val} maxLength={LEGAL_MAX}
                 placeholder={`## Bookings\nYour date is held once the advance is paid.\n\n## Payments\n- Advance: 50% to book the date\n- The rest: on the wedding day`}
                 onChange={e => set(key, e.target.value)} />
+              <AdvanceMismatch what={`Your ${label.toLowerCase()} page`} text={val} onFix={v => set(key, v)} />
               <div className="flex flex-wrap items-center gap-2">
                 <AutofillText field={`legal.${kind}`} value={val} onFill={v => set(key, v)} ctx={{ events: c.events }} />
                 {!val.trim() && <button type="button" onClick={() => set(key, standardLegal(kind, site.studio.name))} className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold">Start from the standard words</button>}

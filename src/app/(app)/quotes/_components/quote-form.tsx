@@ -27,6 +27,7 @@ import { PackageSpec } from "@/components/quotes/package-spec";
 import { MoneyInput } from "@/components/quotes/money-input";
 import { TermsEditor, tidyTerms } from "@/components/quotes/terms-editor";
 import { ExtrasPicker } from "@/components/quotes/extras-picker";
+import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, type AdvanceMode } from "@/lib/quote-advance";
 
 export type QClient = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
@@ -620,6 +621,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                   <div className="px-4 pt-1 pb-4">
                     <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Terms &amp; conditions</p>
                     <TermsEditor value={terms} onChange={setTerms} studioDefault={studioTerms} />
+                    {grand > 0 && advanceAmt > 0 && <AdvanceMismatch what="The terms" text={terms} pct={Math.round((advanceAmt / grand) * 100)} onFix={setTerms} />}
                   </div>
                 </Card>
               </Section>

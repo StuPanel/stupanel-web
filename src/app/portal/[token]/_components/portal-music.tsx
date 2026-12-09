@@ -23,7 +23,7 @@ const T = {
     done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
-    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number) => left ? `${n} added. ${left} did not fit: this video takes ${n === 1 ? "one more song" : "no more songs"}. Remove one to add another.` : `${n} songs added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
+    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next video", back: "Back", review: "Review & send",
@@ -284,23 +284,26 @@ function MusicSheet({ api, music, brand, onClose }: {
   async function addMany(parts: string[]) {
     setAdding(true); setMsg("");
     const next = [...list];
-    let added = 0, left = 0, failed = 0;
+    let added = 0, failed = 0;
+    const rest: string[] = [];
     try {
       for (const part of parts) {
-        if (cap && next.length >= cap) { left++; continue; }
+        if (cap && next.length >= cap) { rest.push(part); continue; }
         let song: MusicPick | null = null;
         if (youtubeIdOf(part)) {
           const r = await fetch(api.url("/lookup"), { method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ url: part }) }).catch(() => null);
           const d = r ? await r.json().catch(() => ({})) : {};
-          if (!r?.ok || !d.youtubeId) { failed++; continue; }
+          if (!r?.ok || !d.youtubeId) { failed++; rest.push(part); continue; }
           song = { youtubeId: d.youtubeId, title: d.title, channel: d.channel, thumb: `https://i.ytimg.com/vi/${d.youtubeId}/mqdefault.jpg`, url: `https://www.youtube.com/watch?v=${d.youtubeId}`, from: "client" };
         } else song = byNameSong(part);
         if (!song || next.some(x => x.youtubeId === song!.youtubeId || (x.byName && song!.byName && x.title.toLowerCase() === song!.title.toLowerCase()))) continue;
         next.push(song); added++;
       }
       if (added) change(next);
-      if (!failed) setLink("");
-      setMsg([added || left ? t.manyAdded(added, left) : "", failed ? t.manyFailed(failed) : ""].filter(Boolean).join(" "));
+      // What did not go in stays in the box, so nothing the client wrote is lost.
+      setLink(rest.join(", "));
+      const left = rest.length - failed;
+      setMsg([added || left ? t.manyAdded(added, left, cap) : "", failed ? t.manyFailed(failed) : ""].filter(Boolean).join(" "));
     } finally { setAdding(false); }
   }
 

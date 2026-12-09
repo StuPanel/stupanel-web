@@ -182,7 +182,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
             <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">Quoted total</p>
             <p className="text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight mt-0.5">{money(q.grandTotal)}</p>
             {Number(q.advanceRequired) > 0 && (
-              <p className="mt-2 text-[13px] text-[#6B6680]">Advance to book: <span className="font-bold text-[#9A5B00] tabular-nums">{money(q.advanceRequired)}</span></p>
+              <p className="mt-2 text-[13px] text-[#6B6680]">{advanceWords(q.advanceMode, q.advanceNote).required ? "Advance to book" : advanceWords(q.advanceMode, q.advanceNote).label}: <span className="font-bold text-[#9A5B00] tabular-nums">{money(q.advanceRequired)}</span></p>
             )}
           </DocCard>
 
@@ -292,22 +292,26 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
 
           {/* Items */}
           <DocCard title="Items" flush>
-            {q.items.map(item => (
-              <div key={item.id} className="px-4 py-3 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-[#17151F]">{item.name}
-                    {(item.kind === "package" || item.isPackageBase) && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-1.5 py-0.5 rounded-full">Package</span>}
-                    {item.kind === "extra" && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-1.5 py-0.5 rounded-full">Extra</span>}
-                  </p>
-                  {descLines(item.description).length > 1 || item.kind === "package" || item.isPackageBase ? (
-                    <PackageSpec text={item.description} dayNames={qDays.map(d => d.eventType)} dense className="mt-2.5" />
-                  ) : item.description ? <p className="text-[12.5px] text-[#6B6680] mt-0.5">{item.description}</p> : null}
-                  {!!item.days?.length && <p className="text-[12.5px] text-[#5B3FD0] mt-0.5">{item.days.map(id => dayNames.get(id)).filter(Boolean).join(" · ")}</p>}
-                  <p className="text-[12.5px] text-[#8A8599] mt-0.5 tabular-nums">{item.qty} × {money(item.unitPrice)}</p>
+            {q.items.map(item => {
+              const laidOut = descLines(item.description).length > 1 || item.kind === "package" || item.isPackageBase;
+              return (
+                <div key={item.id} className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-semibold text-[#17151F]">{item.name}
+                        {(item.kind === "package" || item.isPackageBase) && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-1.5 py-0.5 rounded-full">Package</span>}
+                        {item.kind === "extra" && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-1.5 py-0.5 rounded-full">Extra</span>}
+                      </p>
+                      {!laidOut && item.description && <p className="text-[12.5px] text-[#6B6680] mt-0.5">{item.description}</p>}
+                      {!!item.days?.length && <p className="text-[12.5px] text-[#5B3FD0] mt-0.5">{item.days.map(id => dayNames.get(id)).filter(Boolean).join(" · ")}</p>}
+                      <p className="text-[12.5px] text-[#8A8599] mt-0.5 tabular-nums">{item.qty} × {money(item.unitPrice)}</p>
+                    </div>
+                    <p className="text-[14px] font-bold text-[#17151F] tabular-nums flex-shrink-0">{money(item.total)}</p>
+                  </div>
+                  {laidOut && item.description && <PackageSpec text={item.description} dayNames={qDays.map(d => d.eventType)} dense className="mt-3" />}
                 </div>
-                <p className="text-[14px] font-bold text-[#17151F] tabular-nums flex-shrink-0">{money(item.total)}</p>
-              </div>
-            ))}
+              );
+            })}
             <div className="px-4 py-3.5 space-y-1.5 bg-[#FAF9FC]">
               <DocLine label="Subtotal" value={money(q.subtotal)} />
               {Number(q.discountAmount) > 0 && <DocLine label="Discount" value={`−${money(q.discountAmount)}`} tone="green" />}

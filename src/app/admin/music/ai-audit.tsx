@@ -23,11 +23,17 @@ export type AiStatus = {
   lastRunAt: string | null; lastOkAt: string | null;
   problem: { kind: "key" | "quota" | "other"; text: string; at: string } | null;
   quotaUntil: string | null; model: string;
-  /** Every Gemini key (9-DEC-2026: up to 20; the next one takes over when one runs out) */
+  /** Every Gemini key (9-DEC-2026: up to 40; the next one takes over when one runs out) */
   keys?: GeminiKey[]; maxKeys?: number;
 };
 /** active = the next song is heard with it · ready = waits its turn · used = today's limit used up · refused = Google says no */
-type GeminiKey = { id: string; n: number; last4: string; addedAt: string; state: "active" | "ready" | "used" | "refused"; until: string | null; why: string | null; usedToday: number; lastOkAt: string | null };
+type GeminiKey = {
+  id: string; n: number; last4: string; addedAt: string; state: "active" | "ready" | "used" | "refused"; until: string | null; why: string | null; usedToday: number; lastOkAt: string | null;
+  /** Why it rests: Google's per-minute limit (back in a minute) or the daily one (back at the reset) */
+  limit?: "minute" | "day" | null;
+  /** Used up for the day without one song: it shares its Google project (and so its limit) with another key */
+  sameProject?: boolean;
+};
 type Suggestion = {
   youtubeId: string; title: string; channel: string | null; url: string; thumb: string;
   now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
@@ -310,8 +316,10 @@ function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
   const [adding, setAdding] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const keys = st.keys ?? (st.key.set ? [{ id: "k1", n: 1, last4: st.key.last4 ?? "", addedAt: st.key.since ?? "", state: "active" as const, until: null, why: null, usedToday: st.usedToday, lastOkAt: null }] : []);
-  const max = st.maxKeys ?? 20;
-  const count = (x: GeminiKey["state"]) => keys.filter(k => k.state === x).length;
+  const max = st.maxKeys ?? 40;
+  const resting = (k: GeminiKey) => k.state === "used" && k.limit === "minute";
+  const shared = keys.filter(k => k.sameProject).length;
+  const count = (x: GeminiKey["state"] | "resting") => keys.filter(k => (x === "resting" ? k.state === "used" && k.limit === "minute" : x === "used" ? k.state === "used" && k.limit !== "minute" : k.state === x)).length;
   const working = count("active") + count("ready");
   const active = keys.find(k => k.state === "active");
 
@@ -348,15 +356,22 @@ function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
             <span className="text-xs text-slate-500 tabular-nums">{keys.length} of {max}</span>
             <div className="ml-auto flex items-center gap-1.5 text-[11px]">
               {working > 0 && <span className="px-1.5 h-5 rounded bg-emerald-500/15 text-emerald-200 inline-flex items-center tabular-nums">{working} ready</span>}
+              {count("resting") > 0 && <span className="px-1.5 h-5 rounded bg-amber-500/15 text-amber-200 inline-flex items-center tabular-nums">{count("resting")} resting</span>}
               {count("used") > 0 && <span className="px-1.5 h-5 rounded bg-sky-500/15 text-sky-200 inline-flex items-center tabular-nums">{count("used")} used up</span>}
               {count("refused") > 0 && <span className="px-1.5 h-5 rounded bg-rose-500/15 text-rose-200 inline-flex items-center tabular-nums">{count("refused")} not working</span>}
             </div>
           </div>
+          {shared > 0 && (
+            <div className="mx-4 mt-3 rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-[12px] leading-snug text-amber-100 flex gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-px text-amber-300" />
+              <span><b>{shared} key{shared === 1 ? "" : "s"}</b> ran out without hearing a single song. Google counts the limit per <b>project</b>, not per key, so keys made in the same Google project share one limit. Make each key in a <b>new project</b> (AI Studio → Create API key → Create in new project), or with another Google account.</span>
+            </div>
+          )}
 
           {keys.length > 0 && (
             <ul className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-slate-800">
               {keys.map(k => {
-                const look = KEY_LOOK[k.state];
+                const look = resting(k) ? { label: "Resting a minute", pill: "bg-amber-500/15 text-amber-200 border-amber-500/30", dot: "bg-amber-400" } : KEY_LOOK[k.state];
                 return (
                   <li key={k.id} className={cn("px-4 py-2.5 flex items-center gap-3", k.state === "active" && "bg-emerald-500/[0.04]")}>
                     <span className="w-6 h-6 rounded-md bg-slate-800 text-slate-300 text-xs font-semibold tabular-nums inline-flex items-center justify-center flex-shrink-0">{k.n}</span>
@@ -368,7 +383,8 @@ function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5 truncate" title={k.why ?? undefined}>
-                        {k.state === "used" && k.until ? <>Back by itself at <span className="text-sky-300">{bdTime(k.until)}</span> · </> : null}
+                        {k.state === "used" && k.until ? <>Back by itself at <span className={resting(k) ? "text-amber-300" : "text-sky-300"}>{bdTime(k.until)}</span> · </> : null}
+                        {k.sameProject ? <span className="text-amber-300/90">Same Google project as another key · </span> : null}
                         {k.state === "refused" ? <span className="text-rose-300/80">{k.why ?? "Google refused this key"}</span>
                           : <>{k.usedToday} song{k.usedToday === 1 ? "" : "s"} today{k.lastOkAt ? ` · last ${ago(k.lastOkAt)}` : ""}</>}
                       </p>

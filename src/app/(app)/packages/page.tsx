@@ -34,7 +34,7 @@ type WorkType = { id: string; name: string; active: boolean; events: { id: strin
 type Form = {
   name: string; description: string; category: string; basePrice: string; currency: string; priceIsNegotiable: boolean;
   durationUnit: "hours" | "days"; durationHours: string; durationDays: string; deliveryDays: string;
-  days: string[]; staffing: StaffingLine[]; photoEditCount: string; trailerCount: string; fullVideoCount: string;
+  days: string[]; staffing: StaffingLine[]; photoEditCount: string; photoEditAll: boolean; trailerCount: string; fullVideoCount: string;
   extras: string[]; deliveryMethod: string; note: string; isActive: boolean; isVisibleInPortal: boolean;
   /** Client corrections after delivery: "" = the studio's setting, "yes" / "no"; and how many per video or photo set ("0" = no limit). */
   corrections: "" | "yes" | "no"; correctionLimit: string;
@@ -53,7 +53,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   const blank = (): Form => ({
     name: "", description: "", category: "", basePrice: "", currency: getStudioCurrency(), priceIsNegotiable: true,
     durationUnit: "hours", durationHours: "", durationDays: "", deliveryDays: "",
-    days: [], staffing: [], photoEditCount: "", trailerCount: "", fullVideoCount: "",
+    days: [], staffing: [], photoEditCount: "", photoEditAll: false, trailerCount: "", fullVideoCount: "",
     extras: [], deliveryMethod: "", note: "", isActive: true, isVisibleInPortal: false,
     corrections: "", correctionLimit: "2", plan: [],
   });
@@ -87,7 +87,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       basePrice: str(editing.basePrice), currency: editing.currency || getStudioCurrency(), priceIsNegotiable: editing.priceIsNegotiable,
       durationUnit: editing.durationUnit ?? "hours", durationHours: str(editing.durationHours), durationDays: str(editing.durationDays),
       deliveryDays: str(editing.deliveryDays), days: (editing.eventTypesIncluded ?? []).map(dayLabel),
-      staffing: editing.staffing ?? [], photoEditCount: str(editing.photoEditCount), trailerCount: str(editing.trailerCount),
+      staffing: editing.staffing ?? [], photoEditCount: str(editing.photoEditCount), photoEditAll: !!editing.photoEditAll, trailerCount: str(editing.trailerCount),
       fullVideoCount: str(editing.fullVideoCount), extras: editing.ritualsIncluded ?? [], deliveryMethod: editing.deliveryMethod ?? "",
       note: (editing.staffing?.length ? "" : editing.deliverablesDescription) ?? "",
       isActive: editing.isActive, isVisibleInPortal: editing.isVisibleInPortal,
@@ -159,6 +159,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       eventTypesIncluded: days, staffing: staffing.map(s => ({ role: s.role, count: s.count, ...(s.level ? { level: s.level } : {}) })),
       dayPlan: plan,
       photoEditCount: num(f.photoEditCount) == null ? null : Math.round(num(f.photoEditCount)!),
+      photoEditAll: f.photoEditAll,
       trailerCount: num(f.trailerCount) == null ? null : Math.round(num(f.trailerCount)!),
       fullVideoCount: num(f.fullVideoCount) == null ? null : Math.round(num(f.fullVideoCount)!),
       ritualsIncluded: extras, deliveryMethod: f.deliveryMethod || null,
@@ -188,7 +189,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   const hasTeam = planDays.some(d => d.places.some(pl => pl.shifts.some(sh => sh.crew.length > 0)));
   const preview = summaryLines({
     staffing: planDays.length ? planStaffing({ days: planDays }) : f.staffing, durationUnit: f.durationUnit, durationHours: num(f.durationHours) ?? undefined, durationDays: num(f.durationDays) ?? undefined,
-    photoEditCount: num(f.photoEditCount) ?? undefined, trailerCount: num(f.trailerCount) ?? undefined, fullVideoCount: num(f.fullVideoCount) ?? undefined,
+    photoEditCount: num(f.photoEditCount) ?? undefined, photoEditAll: f.photoEditAll, trailerCount: num(f.trailerCount) ?? undefined, fullVideoCount: num(f.fullVideoCount) ?? undefined,
     ritualsIncluded: f.extras, deliveryMethod: f.deliveryMethod,
   });
 
@@ -269,10 +270,13 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
 
       <FormGroup title="What the client gets">
         <div className="grid grid-cols-3">
-          <Field label="Edited photos">{id => <input id={id} inputMode="numeric" value={f.photoEditCount} onChange={e => set("photoEditCount", e.target.value.replace(/\D/g, ""))} placeholder="0" className={inputCls} />}</Field>
+          <Field label="Edited photos">{id => f.photoEditAll
+            ? <button id={id} type="button" onClick={() => set("photoEditAll", false)} title="Change to a number" className={cn(inputCls, "text-left font-semibold text-[#126B66] bg-[#E3F2F1]")}>All</button>
+            : <input id={id} inputMode="numeric" value={f.photoEditCount} onChange={e => set("photoEditCount", e.target.value.replace(/\D/g, ""))} placeholder="0" className={inputCls} />}</Field>
           <Field label="Trailers">{id => <input id={id} inputMode="numeric" value={f.trailerCount} onChange={e => set("trailerCount", e.target.value.replace(/\D/g, ""))} placeholder="0" className={inputCls} />}</Field>
           <Field label="Full videos">{id => <input id={id} inputMode="numeric" value={f.fullVideoCount} onChange={e => set("fullVideoCount", e.target.value.replace(/\D/g, ""))} placeholder="0" className={inputCls} />}</Field>
         </div>
+        <SwitchRow label="All photos edited" hint="Every photo is edited, A to Z. Clients see “All photos edited” instead of a number." on={f.photoEditAll} onChange={v => set("photoEditAll", v)} />
         <div className="grid grid-cols-2">
           <Field label="Delivery in (days)">{id => <input id={id} inputMode="numeric" value={f.deliveryDays} onChange={e => set("deliveryDays", e.target.value.replace(/\D/g, ""))} placeholder="e.g. 30" className={inputCls} />}</Field>
           <Field label="Delivered via">{id => (

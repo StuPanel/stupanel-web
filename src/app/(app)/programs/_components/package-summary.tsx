@@ -58,7 +58,8 @@ export function PackageSummary({ pkg, dayName, onClose }: { pkg: Package; dayNam
   const days = (pkg.eventTypesIncluded ?? []).map(dayName).filter(Boolean);
   const len = length(pkg);
   const gets = [
-    pkg.photoEditCount ? { icon: ImageIcon, color: "violet" as TileColor, text: `${pkg.photoEditCount} edited photos` } : null,
+    pkg.photoEditAll ? { icon: ImageIcon, color: "violet" as TileColor, text: "All photos edited" }
+      : pkg.photoEditCount ? { icon: ImageIcon, color: "violet" as TileColor, text: `${pkg.photoEditCount} edited photos` } : null,
     pkg.trailerCount ? { icon: Clapperboard, color: "blue" as TileColor, text: `${pkg.trailerCount} trailer${pkg.trailerCount > 1 ? "s" : ""}` } : null,
     pkg.fullVideoCount ? { icon: Film, color: "teal" as TileColor, text: `${pkg.fullVideoCount} full video${pkg.fullVideoCount > 1 ? "s" : ""}` } : null,
   ].filter(Boolean) as { icon: typeof Camera; color: TileColor; text: string }[];

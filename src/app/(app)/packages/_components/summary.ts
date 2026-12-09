@@ -32,6 +32,8 @@ export interface Pkg {
   /** A team for each day; null / missing = the same team every day. */
   dayPlan?: DayPlan | null;
   photoEditCount?: number; trailerCount?: number; fullVideoCount?: number;
+  /** Every photo edited ("All photos edited" instead of a number). */
+  photoEditAll?: boolean;
   ritualsIncluded?: string[]; deliveryMethod?: string;
   isActive: boolean; isVisibleInPortal: boolean; sortOrder: number;
   /** Made from a StuPanel ready-made package and not edited yet */
@@ -63,7 +65,8 @@ export function summaryLines(p: Partial<Pkg>): string[] {
   });
   if (p.durationUnit === "days" && p.durationDays) lines.push(`${p.durationDays} day${p.durationDays > 1 ? "s" : ""} coverage`);
   else if (p.durationHours) lines.push(`${p.durationHours} hour${p.durationHours > 1 ? "s" : ""} coverage`);
-  if (p.photoEditCount) lines.push(`${p.photoEditCount} edited photo${p.photoEditCount > 1 ? "s" : ""}`);
+  if (p.photoEditAll) lines.push("All photos edited");
+  else if (p.photoEditCount) lines.push(`${p.photoEditCount} edited photo${p.photoEditCount > 1 ? "s" : ""}`);
   if (p.trailerCount || p.fullVideoCount) {
     lines.push([
       p.trailerCount ? `${p.trailerCount} trailer${p.trailerCount > 1 ? "s" : ""}` : null,

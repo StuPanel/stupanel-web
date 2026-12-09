@@ -45,7 +45,7 @@ export type SiteAlbum = { id: string; title: string; tag: string; cover: string 
 export type SitePackage = {
   id: string; name: string; group: string; price: number; currency: string; team: string; lines: string[];
   /** Details for grouping and comparing (newer servers only). */
-  days?: number; photoOnly?: boolean; hours?: number | null; photos?: number | null; trailers?: number | null; films?: number | null;
+  days?: number; photoOnly?: boolean; hours?: number | null; photos?: number | null; /** Every photo edited */ photosAll?: boolean; trailers?: number | null; films?: number | null;
   note?: string; extras?: string[]; delivery?: string | null;
 };
 export type SiteContent = {

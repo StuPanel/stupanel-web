@@ -135,7 +135,7 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [status, setStatus] = useState(music.status);
   const [note, setNote] = useState(music.clientNote ?? "");
   const [step, setStep] = useState(0); // parts.length = review
-  const player = usePlayer();
+  const player = usePlayer({ bare: true });
   /** The song group open in this part (hand-picked first). */
   const [opened, setOpened] = useState<string[]>([]);
   const [link, setLink] = useState("");
@@ -224,6 +224,16 @@ function MusicSheet({ api, music, brand, onClose }: {
     const id = setTimeout(push, 700);
     return () => clearTimeout(id);
   }, [picks, note, push, locked]);
+  // Closed within that moment: the last change still goes to the studio (closing never asks).
+  const lockedNow = useRef(locked);
+  useEffect(() => { lockedNow.current = locked; }, [locked]);
+  useEffect(() => () => {
+    if (!dirty.current || lockedNow.current) return;
+    fetch(api.url(""), {
+      method: "PUT", keepalive: true, headers: api.headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ picks: latest.current.picks, clientNote: latest.current.note }),
+    }).catch(() => {});
+  }, [api]);
 
   function change(next: MusicPick[]) {
     dirty.current = true; setMsg("");
@@ -494,7 +504,9 @@ function MusicSheet({ api, music, brand, onClose }: {
   return (
     <>
       <div className="sp-backdrop z-[60]" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={t.card} className="sp-drawer z-[70] sm:max-w-[560px] flex flex-col bg-[#F7F6FA]">
+      {/* Songs and the note save by themselves, so closing never asks — unless a song is still typed in the
+          "own song" box and not added yet (Faisal 9-DEC-2026: playing or seeking a song asked "Discard your changes?"). */}
+      <div role="dialog" aria-modal="true" aria-label={t.card} data-sp-own-guard={link.trim() ? undefined : ""} className="sp-drawer z-[70] sm:max-w-[560px] flex flex-col bg-[#F7F6FA]">
         {/* Header */}
         <div className="px-4 sm:px-5 pt-5 pb-3 flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl flex items-center justify-center text-white flex-shrink-0" style={{ backgroundColor: brand }}><Music2 className="w-5 h-5" /></span>
@@ -707,11 +719,20 @@ function MusicSheet({ api, music, brand, onClose }: {
 
         {/* The player: stays while the client moves between parts. */}
         <PlayerDock p={player} brand={brand}
-          action={!locked && !review ? (
-            <button type="button" onClick={goNext}
-              className="h-11 px-4 rounded-full bg-white border text-[13.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap" style={{ borderColor: brand, color: brand }}>
-              {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-4 h-4" />
-            </button>
+          action={!locked && !review && player.song ? (
+            <div className="flex items-center justify-end gap-1.5 min-w-0">
+              {list.some(x => x.youtubeId === player.song!.youtubeId)
+                  ? <>
+                    <span className="h-11 px-3 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
+                    <button type="button" onClick={() => { setNoteOpen(player.song!.youtubeId); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }}
+                      className="h-11 px-4 rounded-full bg-white border text-sm font-bold inline-flex items-center gap-1.5 flex-shrink-0" style={{ borderColor: brand, color: brand }}><Pencil className="w-4 h-4" aria-hidden />{t.noteFor}</button>
+                  </>
+                  : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
+                      className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
+                      style={full ? undefined : { backgroundColor: brand }}>
+                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(cap) : t.pickFor(part.label)}</span>
+                    </button>}
+            </div>
           ) : undefined}
           labels={{ close: t.close, play: t.play, pause: t.pause, prev: t.prev, next: t.nextSong, back10: t.back10, fwd10: t.fwd10, seek: t.seek, failed: t.failed, cantPlay: t.cantPlay, youtube: t.youtube }} />
 
@@ -736,19 +757,12 @@ function MusicSheet({ api, music, brand, onClose }: {
                 {save === "saved" && <><Check className="w-3.5 h-3.5 text-[#1F8A5B]" />{t.saved}</>}
                 {save === "error" && t.notSaved}
               </span>
-              {/* With a song on, the big button picks it (Next part moves up beside the player). */}
+              {/* Next part always stays here; with a song on, the button to pick it sits beside the player (Faisal 9-DEC-2026). */}
               {player.song ? (
-                list.some(x => x.youtubeId === player.song!.youtubeId)
-                  ? <>
-                    <span className="h-11 px-4 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
-                    <button type="button" onClick={() => { setNoteOpen(player.song!.youtubeId); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }}
-                      className="h-11 px-4 rounded-full bg-white border text-sm font-bold inline-flex items-center gap-1.5 flex-shrink-0" style={{ borderColor: brand, color: brand }}><Pencil className="w-4 h-4" aria-hidden />{t.noteFor}</button>
-                  </>
-                  : <button type="button" onClick={() => { if (player.song) addSong(player.song, "studio"); }}
-                      className={cn("h-11 px-5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-[75%]", full ? "bg-[#EEEBF4] text-[#4A4658]" : "text-white")}
-                      style={full ? undefined : { backgroundColor: brand }}>
-                      <Plus className="w-4 h-4 flex-shrink-0" /><span className="truncate">{full ? t.limit(cap) : t.pickFor(part.label)}</span>
-                    </button>
+                <button type="button" onClick={goNext}
+                  className="h-11 px-4 rounded-full bg-white border text-[13.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap" style={{ borderColor: brand, color: brand }}>
+                  {step < parts.length - 1 ? t.next : t.review}<ArrowRight className="w-4 h-4" />
+                </button>
               ) : (
                 <button type="button" onClick={goNext}
                   className="h-11 px-5 rounded-full text-white text-sm font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: brand }}>

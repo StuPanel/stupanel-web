@@ -116,7 +116,7 @@ export function SheetBehavior() {
       const d = t?.closest?.<HTMLElement>(".sp-drawer");
       if (!d || !t) return;
       const el = t as HTMLInputElement;
-      if (el.type === "search" || el.getAttribute("role") === "searchbox" || /^search/i.test(el.placeholder ?? "") || t.closest("[data-sp-noguard]")) return;
+      if (el.type === "search" || el.type === "range" || el.getAttribute("role") === "searchbox" || /^search/i.test(el.placeholder ?? "") || t.closest("[data-sp-noguard]")) return;
       d.dataset.spDirty = "1";
     };
 

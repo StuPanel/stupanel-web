@@ -544,9 +544,9 @@ function MusicSheet({ api, music, brand, onClose }: {
       <div className="sp-backdrop z-[60]" onClick={onClose} />
       {/* Songs and the note save by themselves, so closing never asks — unless a song is still typed in the
           "own song" box and not added yet (Faisal 9-DEC-2026: playing or seeking a song asked "Discard your changes?"). */}
-      <div role="dialog" aria-modal="true" aria-label={t.card} data-sp-own-guard={link.trim() ? undefined : ""} className="sp-drawer z-[70] sm:max-w-[560px] flex flex-col bg-[#F7F6FA]">
+      <div role="dialog" aria-modal="true" aria-label={t.card} data-sp-own-guard={link.trim() ? undefined : ""} className="sp-drawer z-[70] sm:max-w-[560px] lg:max-w-[1080px] flex flex-col bg-[#F7F6FA]">
         {/* Header */}
-        <div className="px-4 sm:px-5 pt-5 pb-3 flex items-center gap-3">
+        <div className="px-4 sm:px-5 lg:px-7 pt-5 pb-3 flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl flex items-center justify-center text-white flex-shrink-0" style={{ backgroundColor: brand }}><Music2 className="w-5 h-5" /></span>
           <div className="min-w-0 flex-1">
             <h2 className="text-[18px] font-extrabold text-[#17151F] leading-tight truncate">{t.card}</h2>
@@ -557,7 +557,7 @@ function MusicSheet({ api, music, brand, onClose }: {
 
         {/* Parts */}
         {!review && !locked && (
-          <div role="tablist" className="px-4 sm:px-5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none] scroll-px-4">
+          <div role="tablist" className="px-4 sm:px-5 lg:px-7 pb-2 lg:pb-3 flex gap-1.5 overflow-x-auto [scrollbar-width:none] scroll-px-4">
             {parts.map((p, i) => {
               const n = picks[p.key]?.length ?? 0, on = i === step;
               return (
@@ -571,7 +571,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           </div>
         )}
 
-        <div ref={scroller} className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div ref={scroller} className={cn("flex-1 overflow-y-auto px-4 sm:px-5 pb-5", review || locked ? "lg:px-7" : "lg:overflow-hidden lg:px-7 lg:pb-0")} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
           {!review && !locked && parts.length > 1 && step === 0 && !swiped && (
             <p className="mb-2 -mt-0.5 text-[12px] text-[#6B6680] flex items-center justify-center gap-1.5 [@media(pointer:fine)]:hidden"><ArrowLeft className="w-3 h-3" aria-hidden />{t.swipe}<ArrowRight className="w-3 h-3" aria-hidden /></p>
           )}
@@ -592,7 +592,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           )}
 
           {review || locked ? (
-            <div className="sp-fade-in">
+            <div className="sp-fade-in lg:max-w-[680px] lg:mx-auto lg:pb-2">
               {review && !locked && <>
                 <h3 className="text-[19px] font-extrabold text-[#17151F] leading-tight">{t.reviewTitle}</h3>
                 <p className="text-[13px] text-[#6B6680] mt-0.5 mb-3">{t.reviewSub}</p>
@@ -611,7 +611,11 @@ function MusicSheet({ api, music, brand, onClose }: {
               {locked && music.clientNote && <p className="mt-3 rounded-2xl bg-white border border-[#ECEAF1] p-3 text-[13px] text-[#4A4658]"><b className="text-[#17151F]">{t.noteLabel}</b><br />{music.clientNote}</p>}
             </div>
           ) : (
-            <div key={step} className={dir === "l" ? "sp-slide-l" : dir === "r" ? "sp-slide-r" : undefined}>
+            /* On a computer (Faisal 9-DEC-2026 audit): the studio's songs on the left, the client's choices and own song on
+               the right, each scrolling on its own, so the choices are always in sight. A phone keeps one column. */
+            <div key={step} className={cn(dir === "l" ? "sp-slide-l" : dir === "r" ? "sp-slide-r" : undefined,
+              "lg:h-full lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-7")}>
+              <div className="lg:order-2 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:-mr-2 lg:pr-2 lg:pb-5">
               <div className="flex items-baseline justify-between mb-1.5 mt-1">
                 <h3 className="text-sm font-bold text-[#17151F]">{t.yours} <span className="text-[#8A8599] tabular-nums">({cap ? `${list.length}/${cap}` : list.length})</span></h3>
               </div>
@@ -666,9 +670,15 @@ function MusicSheet({ api, music, brand, onClose }: {
                       </div>
                     ) : <p className="mt-2 text-xs text-[#6B6680]">{t.ownHow}</p>}
                   </div>
+                </>
+              )}
+              </div>
 
+              <div className="lg:order-1 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:-ml-2 lg:pl-2 lg:pr-1 lg:pb-5">
+              {!locked && (
+                <>
                   {groups.length > 0 && (
-                    <section className="mt-5" aria-label={t.ideas}>
+                    <section className="mt-5 lg:mt-1" aria-label={t.ideas}>
                       <div className="flex items-baseline justify-between gap-2 mb-2.5">
                         <h3 className="text-[15px] font-bold text-[#17151F]">{t.ideas}</h3>
                         <span className="text-[12px] text-[#6B6680]">{t.tapHint}</span>
@@ -744,10 +754,9 @@ function MusicSheet({ api, music, brand, onClose }: {
                       )}
                     </section>
                   )}
-
-
                 </>
               )}
+              </div>
             </div>
           )}
         </div>

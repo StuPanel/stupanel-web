@@ -836,3 +836,7 @@ html[data-backdrop="teal"] {
 .sp-fs-in { animation: sp-fs-in .28s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-fs-in { animation: none; } }
 .sp-drawer.sp-fs-host { transform: none !important; animation: none !important; }
+/* Song folders (chapters) rising in, one after another (client music page). */
+@keyframes sp-chapter { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+.sp-chapter { animation: sp-chapter .55s var(--sp-ease) both; }
+@media (prefers-reduced-motion: reduce) { .sp-chapter { animation: none; } }

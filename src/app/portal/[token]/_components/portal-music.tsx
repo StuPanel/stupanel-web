@@ -816,12 +816,12 @@ function MusicSheet({ api, music, brand, onClose }: {
               <button type="button" onClick={onClose} className="h-11 px-6 rounded-full text-white text-sm font-semibold" style={{ backgroundColor: brand }}>{t.close}</button>
             </>
           ) : review ? (
-            <>
+            <div className="flex-1 flex items-center gap-2 lg:max-w-[680px] lg:mx-auto">
               <button type="button" onClick={() => goTo(parts.length - 1)} className="h-11 px-4 rounded-full bg-[#F1EFF6] text-[#33303F] text-sm font-semibold inline-flex items-center gap-1.5"><ArrowLeft className="w-4 h-4" />{t.back}</button>
               <button type="button" onClick={send} disabled={sending || total === 0} className="flex-1 h-11 rounded-full text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50" style={{ backgroundColor: brand }}>
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}{sending ? t.sending : t.send}
               </button>
-            </>
+            </div>
           ) : (
             <>
               <span className={cn("flex-1 text-[13px] inline-flex items-center gap-1.5", save === "error" ? "text-[#C2304F]" : "text-[#6B6680]")} aria-live="polite">

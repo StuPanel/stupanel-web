@@ -83,6 +83,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const [lines, setLines] = useState<QLine[]>(() => (quote?.items ?? []).map(l => lineOf({ ...l, qty: num(l.qty) || 1, unitPrice: num(l.unitPrice), kind: l.kind ?? (l.isPackageBase ? "package" : "custom") })));
   const [currency, setCurrency] = useState(quote?.currency ?? getStudioCurrency());
   const [discountType, setDiscountType] = useState<"" | "percent" | "fixed">((quote?.discountType as "percent" | "fixed") || (isEdit ? "" : "percent"));
+  const [priceDraft, setPriceDraft] = useState<Record<string, string>>({});
   const [discountValue, setDiscountValue] = useState(String(num(quote?.discountValue) || ""));
   const [taxPercent, setTaxPercent] = useState(String(num(quote?.taxPercent) || ""));
   const [advance, setAdvance] = useState(isEdit ? String(num(quote!.advanceRequired)) : "");
@@ -264,8 +265,9 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const subtotal = r2(lines.reduce((s, l) => s + l.total, 0));
   const dv = num(discountValue), tp = num(taxPercent);
   const discAmt = r2(discountType === "percent" ? subtotal * (dv / 100) : discountType === "fixed" ? dv : 0);
-  const taxAmt = r2((subtotal - discAmt) * (tp / 100));
-  const grand = r2(subtotal - discAmt + taxAmt);
+  const discTooBig = discAmt > subtotal;
+  const taxAmt = r2(Math.max(0, subtotal - discAmt) * (tp / 100));
+  const grand = r2(Math.max(0, subtotal - discAmt) + taxAmt);
   const advanceAmt = advanceTouched ? num(advance) : Math.round((grand * advancePct) / 100);
   const money = (n: number) => formatCurrency(n, currency);
   const sym = currencySymbol(currency).trim();
@@ -490,8 +492,9 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                               <span className="text-[13px] text-[#6B6680]">×</span>
                               <div className="relative w-[130px]">
                                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-[#6B6680]">{sym}</span>
-                                <input inputMode="decimal" aria-label={`${l.name || "Line"} price`} value={l.unitPrice ? String(l.unitPrice) : ""} placeholder="0"
-                                  onChange={e => setLine(l.id, { unitPrice: num(e.target.value.replace(/[^\d.]/g, "")) })}
+                                <input inputMode="decimal" aria-label={`${l.name || "Line"} price`} value={priceDraft[l.id] ?? (l.unitPrice ? String(l.unitPrice) : "")} placeholder="0"
+                                  onChange={e => { const v = e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"); setPriceDraft(d => ({ ...d, [l.id]: v })); setLine(l.id, { unitPrice: num(v) }); }}
+                                  onBlur={() => setPriceDraft(d => { const n = { ...d }; delete n[l.id]; return n; })}
                                   className={cn(smallIn, "w-full h-9 tabular-nums")} style={{ paddingLeft: currencyPad(currency) }} />
                               </div>
                               {l.unit && l.kind === "extra" && <span className="text-[12px] text-[#6B6680]">{unitLabel(l.unit)}</span>}
@@ -510,14 +513,15 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
                 <Card className="mt-3">
                   <div className="grid grid-cols-2">
-                    <Field label="Discount" name="discount">{id => (
+                    <Field label="Discount" name="discount">{id => (<>
                       <div className="flex gap-1.5">
                         <select id={id} value={discountType} onChange={e => setDiscountType(e.target.value as "" | "percent" | "fixed")} aria-label="Discount type" className={cn(inputCls, "w-[84px] px-2.5 cursor-pointer")}>
                           <option value="">None</option><option value="percent">%</option><option value="fixed">{sym}</option>
                         </select>
-                        {discountType && <input inputMode="decimal" aria-label="Discount amount" value={discountValue} onChange={e => setDiscountValue(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={cn(inputCls, "flex-1 min-w-0")} />}
+                        {discountType && <input inputMode="decimal" aria-label="Discount amount" value={discountValue} onChange={e => { let v = e.target.value.replace(/[^\d.]/g, ""); if (discountType === "percent" && Number(v) > 100) v = "100"; setDiscountValue(v); }} placeholder="0" className={cn(inputCls, "flex-1 min-w-0", discTooBig && "ring-2 ring-[#C2304F]/40")} />}
                       </div>
-                    )}</Field>
+                      {discTooBig && <p role="alert" className="mt-1.5 text-[12px] font-medium text-[#C2304F]">More than the subtotal ({money(subtotal)}).</p>}
+                    </>)}</Field>
                     <Field label="Tax (%)">{id => <input id={id} inputMode="decimal" value={taxPercent} onChange={e => setTaxPercent(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} />}</Field>
                   </div>
                   <div className="grid grid-cols-[1fr_130px] border-t border-[#EEEBF4]">

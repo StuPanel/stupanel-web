@@ -35,10 +35,10 @@ interface Quote {
 
 const STATUS_CFG: Record<string, { label: string; color: string; bg: string; border: string }> = {
   draft:     { label: "Draft",     color: "text-[#4A4658]", bg: "bg-[#F1EFF6]", border: "border-[#E4E0EC]" },
-  sent:      { label: "Pending",   color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
-  viewed:    { label: "Pending",   color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
+  sent:      { label: "Awaiting reply",color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
+  viewed:    { label: "Awaiting reply",color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
   accepted:  { label: "Accepted",  color: "text-[#1F8A5B]", bg: "bg-[#E7F5EE]", border: "border-[#CDEBDB]" },
-  rejected:  { label: "Rejected",  color: "text-[#C2304F]", bg: "bg-[#FDECEF]", border: "border-[#F6CFD8]" },
+  rejected:  { label: "Declined",  color: "text-[#C2304F]", bg: "bg-[#FDECEF]", border: "border-[#F6CFD8]" },
   expired:   { label: "Expired",   color: "text-[#9A5B00]", bg: "bg-[#FFF3E0]", border: "border-[#F6E3B8]" },
   converted: { label: "Confirmed", color: "text-[#126B66]", bg: "bg-[#E3F2F1]", border: "border-[#BFE0DD]" },
 };
@@ -48,7 +48,6 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [action, setAction] = useState<"accept" | "reject" | null>(null);
   const [done, setDone] = useState<"accepted" | "rejected" | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -67,7 +66,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
 
   async function accept() {
     // One tap on a phone is easy to do by mistake: ask once.
-    if (!(await askConfirm({ title: "Accept this quote?", message: `You are saying yes to ${quote?.quoteNumber ?? "this quote"}. The studio will then confirm your date.`, confirmLabel: "Yes, accept" }))) return;
+    if (!(await askConfirm({ title: "Accept this quote?", message: `You are saying yes to ${quote?.quoteNumber ?? "this quote"}. The studio will then confirm your date.`, confirmLabel: "Yes, accept", positive: true }))) return;
     setSubmitting(true); setFailed("");
     const r = await fetch(`${API}/public/quotes/${token}/accept`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => null);
     setSubmitting(false);
@@ -158,6 +157,14 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-bold">{banner.title}</p><p className="text-[13px] opacity-85 mt-0.5">{banner.text}</p>
               {/* Accepted: what to pay and how to reach the studio, right here (Faisal 9-DEC-2026 audit). */}
+              {(quote.status === "rejected" || done === "rejected" || (isExpired && !["accepted", "converted"].includes(quote.status))) && quote.company.phone && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <a href={`tel:${quote.company.phone.replace(/[^\d+]/g, "")}`} className="h-10 px-4 rounded-full bg-white text-[#33303F] text-[13.5px] font-bold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" />Call {quote.company.name}</a>
+                  {waLink(quote.company.phone, `Hi, about quote ${quote.quoteNumber} — can we talk about a new one?`) && (
+                    <a href={waLink(quote.company.phone, `Hi, about quote ${quote.quoteNumber} — can we talk about a new one?`)!} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4" />WhatsApp</a>
+                  )}
+                </div>
+              )}
               {quote.status === "accepted" && (
                 <>
                   {Number(quote.advanceRequired) > 0 && <p className="mt-2 text-[14px]">Advance to confirm: <b className="tabular-nums">{money(quote.advanceRequired)}</b></p>}

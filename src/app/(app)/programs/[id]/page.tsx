@@ -223,7 +223,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         // The program may move one more step by itself (Delivered and fully paid → Completed): say where it ended.
         const saved = await r.json().catch(() => null);
         const ended = saved?.status && saved.status !== s ? STATUS_CFG[saved.status]?.label : null;
-        notify(ended ? `Marked ${label} — nothing is due, so it is now ${ended}` : `Marked ${label}`);
+        notify(!ended ? `Marked ${label}` : saved.status === "completed" ? `Marked ${label} — nothing is due, so it is now ${ended}` : `Marked ${label} — it moved on by itself to ${ended}`);
         await load();
       } else {
         const d = await r.json().catch(() => ({}));

@@ -378,7 +378,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
           <Tile icon={FileText} color="deep" size={40} />
           <div className="flex-1 min-w-0">
             <h2 className="text-[20px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">{isEdit ? "Edit quote" : "New quote"}</h2>
-            <p className="text-[13px] text-[#6B6680] truncate">{isEdit ? `${quote!.quoteNumber} · version ${quote!.version}` : "Pick the package and extras — the days and price fill in."}</p>
+            <p className="text-[13px] text-[#6B6680] leading-snug sm:truncate">{isEdit ? `${quote!.quoteNumber} · version ${quote!.version}` : "Pick the package and extras — the days and price fill in."}</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-[#EEEBF4] text-[#6B6680]"><X className="w-4 h-4" /></button>
         </div>
@@ -496,7 +496,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                               {l.kind === "extra" && <span className="hidden sm:inline text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-2 py-0.5 rounded-full">Extra</span>}
                             </div>
                             {l.kind === "package" && l.description && !editingText.has(l.id) ? (
-                              <div className="rounded-[14px] bg-[#FAF9FC] border border-[#EEEBF4] p-3">
+                              <div className="rounded-[14px] bg-[#FAF9FC] p-3">
                                 <PackageSpec text={l.description} dayNames={days.map(d => d.eventType)} dense />
                                 <button type="button" onClick={() => setEditingText(s => new Set(s).add(l.id))} className="mt-2.5 h-8 px-3 -ml-1 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 hover:bg-[#EEE8FD]"><Pencil className="w-3.5 h-3.5" />Change the wording</button>
                               </div>

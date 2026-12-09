@@ -61,9 +61,9 @@ function ClientListRow({
         {initials(client)}
       </span>
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#17151F] truncate flex items-center gap-1.5">
-          {fullName(client)}
-          {client.vipStatus && <span className="text-[11px] font-bold text-[#9E3A8C] bg-[#FBF2FA] px-1.5 py-0.5 rounded-full inline-flex items-center gap-0.5"><Star className="w-3 h-3 fill-current" />VIP</span>}
+        <p className="text-sm font-semibold text-[#17151F] flex items-center gap-1.5 min-w-0">
+          <span className="truncate">{fullName(client)}</span>
+          {client.vipStatus && <span className="flex-shrink-0 text-[11px] font-bold text-[#9E3A8C] bg-[#FBF2FA] px-1.5 py-0.5 rounded-full inline-flex items-center gap-0.5"><Star className="w-3 h-3 fill-current" />VIP</span>}
         </p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">{sub}</p>
       </div>

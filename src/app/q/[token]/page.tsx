@@ -176,6 +176,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
               {quote.status === "accepted" && (
                 <>
                   {hasAdvance && <p className="mt-2 text-[14px]">{adv.label}: <b className="tabular-nums">{money(quote.advanceRequired)}</b></p>}
+                  {hasAdvance && adv.note && <p className="text-[13px] opacity-85">{adv.note}</p>}
                   {quote.company.phone && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       <a href={`tel:${quote.company.phone.replace(/[^\d+]/g, "")}`} className="h-10 px-4 rounded-full bg-white text-[#14613F] text-[13.5px] font-bold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" />Call {quote.company.name}</a>

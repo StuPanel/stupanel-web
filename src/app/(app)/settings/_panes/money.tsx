@@ -11,6 +11,8 @@ import { Group, NumberField, Row, Segmented, Switch, TextArea, TextField, useSet
 import { withDefaults, type InvoiceDesign } from "@/components/invoice-doc/design";
 import { CURRENCY_OPTIONS, fmtMoney } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
+import { AdvanceMismatch } from "@/components/advance-mismatch";
+import { advanceMismatch, loadStudioAdvancePct, retuneAdvance } from "@/lib/studio-advance";
 import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode } from "@/lib/quote-advance";
 
 // ─── Payment methods ──────────────────────────────────────────────────────────
@@ -62,7 +64,12 @@ export function QuotesPane() {
         </Row>
         <Row id="defaultAdvancePercent" label="Advance payment" hint="What the client pays to confirm">
           <NumberField label="Advance payment" value={Number(data.defaultAdvancePercent ?? 50)} min={0} max={100} step={5} suffix="%"
-            onCommit={v => patch({ defaultAdvancePercent: v })} />
+            onCommit={v => {
+              // The terms say the same % (Faisal 9-DEC-2026: one place for the advance).
+              const terms = data.defaultTerms ?? DEFAULT_TERMS;
+              patch({ defaultAdvancePercent: v, ...(advanceMismatch(terms, v) ? { defaultTerms: retuneAdvance(terms, v) } : {}) });
+              loadStudioAdvancePct(true);
+            }} />
         </Row>
         {studio && (
           <Row id="quoteAdvanceMode" label="How the client sees the advance" hint="Some clients say no when they must pay first. You can still change it on each quote." stack>
@@ -83,6 +90,7 @@ export function QuotesPane() {
         <Row id="defaultTerms" label="Terms & conditions" stack>
           <TextArea label="Terms and conditions" rows={9} mono value={data.defaultTerms ?? DEFAULT_TERMS}
             onCommit={v => patch({ defaultTerms: v })} />
+          <AdvanceMismatch what="Your terms" text={data.defaultTerms ?? DEFAULT_TERMS} pct={Number(data.defaultAdvancePercent ?? 50)} onFix={v => patch({ defaultTerms: v })} />
         </Row>
       </Group>
     </>

@@ -7,6 +7,7 @@
  */
 import { AutofillAdd, AutofillText } from "@/lib/site-autofill";
 import { useEffect, useMemo, useState } from "react";
+import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronUp, Copy, Crop, ExternalLink, Eye, EyeOff, ImagePlus, Loader2, Package, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { Sec } from "./ed-kit";
@@ -564,6 +565,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       <Step n={9} {...fold(9)} title="Good to know and questions" optional done={!!o.note || o.faqs.length > 0} help="Advance, travel, what changes are possible. Questions open with a tap on the package page (optional).">
       <div className="flex justify-end mb-1.5"><AutofillText field="package.note" value={o.note} onFill={v => put({ note: v })} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} /></div>
       <textarea aria-label="Good to know" className={inputCls.replace("h-11", "min-h-[84px] py-2.5 leading-relaxed")} value={o.note} maxLength={1000} placeholder="A 30% advance books your date. Outside the city we add travel." onChange={e => put({ note: e.target.value })} />
+      <AdvanceMismatch what="This note" text={o.note} onFix={v => put({ note: v })} />
       <Rows label="question" list={o.faqs} max={50} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
         row={(f, p) => <div className="grid gap-2"><input aria-label="Question" className={inputCls} value={f.q} maxLength={160} placeholder="Can we swap a day?" onChange={e => p({ q: e.target.value })} /><input aria-label="Answer" className={inputCls} value={f.a} maxLength={800} placeholder="Answer" onChange={e => p({ a: e.target.value })} /></div>} />
       <div className="mt-1"><AutofillAdd field="package.faq" max={50} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} have={o.faqs.map(f => f.q)}

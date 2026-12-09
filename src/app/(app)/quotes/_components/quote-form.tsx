@@ -376,7 +376,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
         {discAmt > 0 && <SumRow l="Discount" v={`− ${money(discAmt)}`} tone="green" />}
         {taxAmt > 0 && <SumRow l={`Tax (${tp}%)`} v={`+ ${money(taxAmt)}`} />}
         <SumRow l="Total" v={money(grand)} strong />
-        {advanceAmt > 0 && <SumRow l="Advance to book" v={money(advanceAmt)} tone="amber" />}
+        {advanceAmt > 0 && <SumRow l={advanceMode === "required" ? "Advance to book" : advanceMode === "later" ? "Advance (can pay later)" : "Advance"} v={money(advanceAmt)} tone="amber" />}
       </div>
     </Card>
   );

@@ -209,11 +209,12 @@ export function PlayerDock({ p, brand, action, labels }: {
   const pct = Math.min(100, (shown / max) * 100);
   const iconBtn = "w-11 h-11 rounded-full flex items-center justify-center text-[#17151F] hover:bg-[#F1EFF6] disabled:opacity-30";
   return (
-    <div className={cn("border-t border-[#ECEAF1] bg-white px-3 sm:px-4 pt-3 pb-2 space-y-2", !q.song && "hidden")} role="region" aria-label="Player">
-      <div className="flex gap-3 items-start">
+    // On a computer the player is one low row (picture and name | bar and buttons), so the songs keep the room.
+    <div className={cn("border-t border-[#ECEAF1] bg-white px-3 sm:px-4 pt-3 pb-2 space-y-2 lg:space-y-0 lg:flex lg:items-center lg:gap-6 lg:px-7 lg:py-2.5", !q.song && "hidden")} role="region" aria-label="Player">
+      <div className="flex gap-3 items-start lg:items-center lg:w-[40%] lg:flex-shrink-0">
         {/* The YouTube player stays on screen (as YouTube asks) — a small picture of the song. */}
         {/* Space kept in the row while the picture is full screen, so nothing jumps. */}
-        <div className="relative w-[148px] sm:w-[200px] aspect-video flex-shrink-0">
+        <div className="relative w-[148px] sm:w-[200px] lg:w-[132px] aspect-video flex-shrink-0">
           <CleanVideo q={q} host={host} brand={brand} thumb={song.thumb}
             labels={{ full: labels.full ?? "Full screen", exitFull: labels.exitFull ?? "Exit full screen", play: labels.play, pause: labels.pause, seek: labels.seek }}
             className="absolute inset-0 rounded-[10px]" />
@@ -228,6 +229,7 @@ export function PlayerDock({ p, brand, action, labels }: {
         <button type="button" onClick={q.stop} aria-label={labels.close} className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F1EFF6] flex-shrink-0"><X className="w-4 h-4" /></button>
       </div>
 
+      <div className="space-y-2 lg:space-y-1 lg:flex-1 lg:min-w-0">
       {q.broken ? (
         <p className="text-[12.5px] text-[#4A4658] flex items-center gap-2 flex-wrap">
           <span className="flex-1 min-w-[160px]">{labels.failed}</span>
@@ -257,6 +259,7 @@ export function PlayerDock({ p, brand, action, labels }: {
         <button type="button" aria-label={labels.fwd10} onClick={() => q.seek(q.time + 10)} className={cn(iconBtn, action ? "hidden min-[430px]:flex" : "hidden min-[360px]:flex")}><RotateCw className="w-[18px] h-[18px]" /></button>
         <button type="button" aria-label={labels.next} disabled={!q.hasNext} onClick={q.next} className={iconBtn}><SkipForward className="w-5 h-5" fill="currentColor" /></button>
         {action && <div className="ml-auto min-w-0">{action}</div>}
+      </div>
       </div>
     </div>
   );

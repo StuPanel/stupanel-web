@@ -312,11 +312,15 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
           {full && (people.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {people.map(({ a, shift }, k) => (
-                <span key={`${a.id}-${a.role}-${k}`} className="inline-flex items-center gap-1.5 min-h-7 px-2.5 py-1 rounded-full bg-[#F5F3FA] text-[12px] text-[#17151F]">
-                  <User className="w-3 h-3 text-[#6B6680] flex-shrink-0" />
-                  <span className="font-semibold">{who(a.id, a.name)}</span>
-                  {a.lead && <span className="inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300]">Team lead</span>}
-                  <span className="text-[#6B6680]">· {a.level ? `${LEVEL_LABELS[a.level] ?? a.level} ` : ""}{ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
+                <span key={`${a.id}-${a.role}-${k}`} className="inline-flex items-start gap-2 max-w-full min-w-0 px-2.5 py-1.5 rounded-[12px] bg-[#F5F3FA] text-[12px] text-[#17151F]">
+                  <User className="w-3.5 h-3.5 mt-[2px] text-[#6B6680] flex-shrink-0" />
+                  <span className="min-w-0 flex flex-col">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold truncate">{who(a.id, a.name)}</span>
+                      {a.lead && <span className="flex-shrink-0 inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] whitespace-nowrap">Team lead</span>}
+                    </span>
+                    <span className="text-[11.5px] text-[#6B6680] leading-snug">{a.level ? `${LEVEL_LABELS[a.level] ?? a.level} ` : ""}{ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
+                  </span>
                 </span>
               ))}
             </div>

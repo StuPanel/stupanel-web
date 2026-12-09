@@ -1,5 +1,6 @@
 "use client";
 
+import { Hint } from "@/components/ui/hint";
 import { askStatusEmail } from "@/lib/ask-email";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -1076,7 +1077,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
               <div className="px-4 sm:px-5 pt-3 pb-6">
                 {linkError && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{linkError}</p>}
 
-                <FormGroup title="Links" note="Google Drive, Dropbox, WeTransfer or any other link. The client opens them from their page once everything is paid.">
+                <FormGroup title="Links" note={<>Google Drive, Dropbox, WeTransfer or any other link.<Hint text="The client opens them from their page once everything is paid." /></>}>
                   {links.map((l, i) => (
                     <div key={l.id} className="px-4 py-3.5 space-y-2">
                       <div className="flex items-center justify-between">

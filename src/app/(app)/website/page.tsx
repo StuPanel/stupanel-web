@@ -4,6 +4,7 @@
  * Website: the studio builds its own public site here. Pick a look, add photos and text, publish.
  * Every change is saved as a draft straight away; visitors see it only after Publish.
  */
+import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Scale, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, Download, EyeOff } from "lucide-react";
@@ -815,7 +816,7 @@ export default function WebsitePage() {
       </Sec>
       <Sec icon={Users} tone="amber" where="About page" title="Team" help="Members of your Team come with their own name, title and photo: show or hide them here or in their profile → Website. People who are not in your Team can be added by hand.">
         <SwitchRow label="Open a member's page on click" hint="Off: the team only moves on the About page. On: clicking a member opens their page." on={!!c.teamClick} onChange={v => set("teamClick", v)} />
-        <SwitchRow label="QR code for ID cards" hint="Each member gets a QR code for their ID card (their profile → Website). Scanning it opens their page and shows if they still work here." on={!!c.teamQr} onChange={v => set("teamQr", v)} />
+        <SwitchRow label="QR code for ID cards" hint={<>Each member gets a QR code for their ID card (their profile → Website).<Hint text="Scanning it opens their page and shows if they still work here." /></>} on={!!c.teamQr} onChange={v => set("teamQr", v)} />
         {teamRows.length === 0 && (
           <p className="px-4 py-6 text-center text-[14px] text-[#6B6680]">Nobody is on the website yet. Choose people from your Team, or add someone by hand.</p>
         )}

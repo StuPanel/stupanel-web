@@ -3,6 +3,7 @@
  * Website → Settings → Ads & analytics. The studio's own Facebook Pixel and Google Analytics (and Tag Manager
  * for those who use it). Paste the id or the whole code; only the id is kept. Goes live with Publish.
  */
+import { Hint } from "@/components/ui/hint";
 import { useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { API_URL } from "@/lib/api";
@@ -57,7 +58,7 @@ function Catalog({ content, slug, published }: { content: SiteContent; slug: str
   };
   const names = (l: { name: string }[]) => l.slice(0, 4).map(o => o.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "");
   return (
-    <FormGroup title="Facebook catalog (optional)" note="For catalog ads: Facebook shows each person the package they looked at, with its photo and price. Prices and offers update by themselves after you publish. It works together with your Pixel above.">
+    <FormGroup title="Facebook catalog (optional)" note={<>For catalog ads: Facebook shows each person the package they looked at, with its photo and price.<Hint text="Prices and offers update by themselves after you publish. It works together with your Pixel above." /></>}>
       <div className="px-4 py-3.5">
         <p className="text-[14px] text-[#2D2A38]">
           {!shown.length ? <>You have no packages on your website yet. Add them in <b>Pages → Packages</b> first.</>
@@ -103,7 +104,7 @@ export function TrackingTab({ content, allowed, onChange, slug, published }: { c
       </div>
 
       <fieldset disabled={!allowed} className="contents">
-        <FormGroup title="Facebook Pixel" note="Your studio's own pixel from Meta. Booking forms sent on the website show in Facebook as Leads.">
+        <FormGroup title="Facebook Pixel" note={<>Your studio&apos;s own pixel from Meta.<Hint text="Booking forms sent on the website show in Facebook as Leads." /></>}>
           <Steps items={[
             <>Open {ext("https://business.facebook.com/events_manager2", "Events Manager")} with the Facebook account that runs your ads.</>,
             <>Choose your pixel (or <b>Connect data</b> → <b>Web</b> to make one).</>,

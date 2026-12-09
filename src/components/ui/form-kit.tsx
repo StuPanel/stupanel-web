@@ -89,7 +89,7 @@ export function Field({ label, hint, required, name, children, className, action
 
 /** A row with a label on the left and a switch on the right. */
 export function SwitchRow({ label, hint, on, onChange }: {
-  label: string; hint?: string; on: boolean; onChange: (v: boolean) => void;
+  label: string; hint?: React.ReactNode; on: boolean; onChange: (v: boolean) => void;
 }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3.5">

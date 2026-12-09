@@ -1,5 +1,6 @@
 "use client";
 
+import { Hint } from "@/components/ui/hint";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ExternalLink, HardDrive, Loader2, Plus, Star, Trash2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -34,7 +35,7 @@ export function SecurityPane() {
   const { data, patch } = useSettings();
   return (
     <>
-      <Group title="Studio sign-in" note="Signs out anyone in your team who hasn't used StuPanel for this long. Never = no one is signed out.">
+      <Group title="Studio sign-in" note={<>Signs out anyone in your team who hasn&apos;t used StuPanel for this long.<Hint text="Never = no one is signed out." /></>}>
         <Row id="resetEmail" label="Password reset email" hint="Gets a note when someone in your team resets their password with Forgot password">
           <TextField label="Password reset email" type="email" value={data.resetEmail ?? data.email ?? ""} placeholder="admin@yourstudio.com"
             onCommit={v => patch({ resetEmail: v })} />
@@ -44,10 +45,10 @@ export function SecurityPane() {
             onChange={v => patch({ sessionTimeoutMinutes: v })} />
         </Row>
       </Group>
-      <Group title="Who is signed in" note="Everyone in your studio and their signed-in devices. Sign out a lost phone or someone who left.">
+      <Group title="Who is signed in" note={<>Everyone in your studio and their signed-in devices.<Hint text="Sign out a lost phone or someone who left." /></>}>
         <div id="set-loginActivity"><StudioSessions /></div>
       </Group>
-      <Group title="StuPanel support" note="Support only comes in to help you. Every visit shows at the top of your panel while it happens, with what was changed.">
+      <Group title="StuPanel support" note={<>Support only comes in to help you.<Hint text="Every visit shows at the top of your panel while it happens, with what was changed." /></>}>
         <div id="set-supportAccess"><SupportAccessSetting /></div>
       </Group>
       <Group title="Studio owner" note="Give the studio to someone else. Only the owner sees this.">
@@ -202,7 +203,7 @@ function RawAccountGroup({ accounts }: { accounts: Acc[] }) {
     ...accounts.map(a => ({ id: a.id, label: a.googleEmail, sub: `${Math.max(0, Math.round((a.totalStorageGb - a.usedStorageGb) * 10) / 10)} GB free` })),
   ];
   return (
-    <Group title="Raw files" note="Raw files uploaded from a program go to a private “StuPanel Raw” folder on this account. Files already uploaded stay where they are.">
+    <Group title="Raw files" note={<>Raw files uploaded from a program go to a private “StuPanel Raw” folder on this account.<Hint text="Files already uploaded stay where they are." /></>}>
       <div id="set-raw-drive" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
         {chosen === undefined ? (
           <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>

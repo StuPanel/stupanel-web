@@ -6,6 +6,7 @@
  * settings and the list of what a guest goes through. A setting's extra options show only while its
  * switch is on. Everything saves by itself.
  */
+import { Hint } from "@/components/ui/hint";
 import { localDateStr } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -689,7 +690,7 @@ function LiveSec({ s, save }: { s: FaceSettings; save: Save }) {
   }, [who, team]);
   const chosen = new Set(s.liveMembers ?? []);
   return (
-    <Group title="StuPanel Live app" note="Photos go up from the phone while you shoot. Each photo costs 1 credit. You and your managers can always send.">
+    <Group title="StuPanel Live app" note={<>Photos go up from the phone while you shoot.<Hint text="Each photo costs 1 credit. You and your managers can always send." /></>}>
       <Row stack label="Who can send">
         <Segmented<NonNullable<FaceSettings["liveWho"]>> label="Who can send" value={who} onChange={v => save({ liveWho: v })}
           options={[{ value: "team", label: "Program team" }, { value: "studio", label: "Only owner and managers" }, { value: "chosen", label: "Chosen people" }]} />

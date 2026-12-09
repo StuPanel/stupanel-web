@@ -22,7 +22,7 @@ const T = {
     card: "Choose your music", cardSub: "Tell us the songs you want in your videos", open: "Choose songs", see: "See your songs", change: "Change songs",
     done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
-    note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
+    note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", saveNote: "Save note", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
     own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "YouTube link, or song name – singer", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} picked · remove one to add`, dup: "This song is already in this part.",
@@ -402,17 +402,19 @@ function MusicSheet({ api, music, brand, onClose }: {
       </div>
       {locked ? (s.note && <p className="mt-2 text-[13px] text-[#4A4658] pl-8">“{s.note}”</p>) : (
           <>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {tags.map(tg => (
-                <button key={tg} type="button" onClick={() => setNoteAt(i, toggleNoteTag(s.note, tg))} aria-label={t.removeNote(tg)}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] pl-3 pr-2 rounded-full text-white text-[12.5px] font-bold active:scale-[.97] transition" style={{ backgroundColor: brand }}>{tg}<X className="w-3.5 h-3.5" aria-hidden /></button>
-              ))}
-              {text && !open && <span className="inline-flex items-center min-h-[36px] max-w-full px-3 rounded-full bg-[#F7F5FB] text-[12.5px] text-[#4A4658]"><span className="truncate">“{text}”</span></span>}
-              <button type="button" aria-expanded={open} onClick={() => setNoteOpen(open ? "" : s.youtubeId)}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full bg-white border text-[12.5px] font-bold active:scale-[.97] transition" style={{ borderColor: `${brand}66`, color: brand }}>
-                {open ? t.closeNote : tags.length || text ? t.moreNote : <><Plus className="w-3.5 h-3.5" aria-hidden />{t.addNote}</>}
-              </button>
-            </div>
+            {/* The notes, small and quiet under the song (Faisal 9-DEC-2026); they are changed in the editor. */}
+            {!open && (
+              <div className="mt-1.5 pl-8 flex flex-wrap items-center gap-1">
+                {tags.map(tg => (
+                  <span key={tg} className="inline-flex items-center h-6 px-2 rounded-full text-[11.5px] font-semibold" style={{ backgroundColor: `${brand}14`, color: brand }}>{tg}</span>
+                ))}
+                {text && <span className="inline-flex items-center h-6 max-w-full px-2 rounded-full bg-[#F4F2F8] text-[11.5px] text-[#4A4658]"><span className="truncate">“{text}”</span></span>}
+                <button type="button" aria-expanded={false} onClick={() => setNoteOpen(s.youtubeId)}
+                  className="relative inline-flex items-center gap-1 h-6 px-1.5 rounded-full text-[11.5px] font-semibold hover:bg-[#F4F2F8] before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']" style={{ color: brand }}>
+                  {tags.length || text ? <><Pencil className="w-3 h-3" aria-hidden />{t.moreNote}</> : <><Plus className="w-3 h-3" aria-hidden />{t.addNote}</>}
+                </button>
+              </div>
+            )}
             {open && (
               <div className="mt-2 rounded-xl bg-[#F7F5FB] p-2.5 sp-fade-in">
                 <p className="text-[12.5px] font-semibold text-[#6B6680] mb-2">{t.noteHelp}</p>
@@ -428,7 +430,15 @@ function MusicSheet({ api, music, brand, onClose }: {
                 </div>
                 <input value={text} maxLength={Math.max(0, NOTE_MAX - joinNote(tags, "").length - 3)} placeholder={t.note} aria-label={t.note}
                   onChange={e => setNoteAt(i, joinNote(tags, e.target.value))}
+                  onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); setNoteOpen(""); } }}
                   className="mt-2 w-full h-11 px-3 rounded-xl bg-white text-[14px] text-[#17151F] placeholder:text-[#8A8599] outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
+                {/* The note saves by itself; this button makes that plain and closes the editor. */}
+                <div className="mt-2 flex justify-end">
+                  <button type="button" onClick={() => setNoteOpen("")}
+                    className="h-10 px-5 rounded-full text-white text-[13.5px] font-bold inline-flex items-center gap-1.5 active:scale-[.97] transition" style={{ backgroundColor: brand }}>
+                    <Check className="w-4 h-4" aria-hidden />{t.saveNote}
+                  </button>
+                </div>
               </div>
             )}
           </>

@@ -114,7 +114,7 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
                 {team.map(t => (
                   <button key={t.userId} type="button" disabled={!!busy} onClick={() => choose(`m:${t.userId}`, { kind: "member", userId: t.userId })} className={row}>
                     <Face name={t.name} src={t.avatarUrl} kind="member" />
-                    <span className="flex-1 min-w-0"><span className="block text-[14.5px] font-semibold text-[#17151F] truncate">{t.name}</span>{!!t.roles?.length && <span className="block text-[12.5px] text-[#6B6680] truncate">{t.roles.join(", ")}</span>}</span>
+                    <span className="flex-1 min-w-0"><span className="block text-[14.5px] font-semibold text-[#17151F] truncate">{t.name}</span>{!!t.roles?.length && <span className="block text-[12.5px] text-[#6B6680] truncate">{t.roles.map(roleWord).join(", ")}</span>}</span>
                     {busy === `m:${t.userId}` ? <Loader2 className="w-4 h-4 animate-spin text-[#7D5CEF]" /> : value?.userId === t.userId && <Check className="w-4 h-4 text-[#7D5CEF]" />}
                   </button>
                 ))}
@@ -162,4 +162,10 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
       )}
     </div>
   );
+}
+
+/** "photo_editor" → "Photo editor". */
+function roleWord(r: string) {
+  const w = r.replace(/_/g, " ").trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : w;
 }

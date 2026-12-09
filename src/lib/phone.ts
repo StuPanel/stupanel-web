@@ -86,3 +86,19 @@ export function waNumber(phone: string | null | undefined, country: string | nul
   if (cc && !d.startsWith(cc) && d.length <= 10) d = cc + d; // local without the 0: 5551234567 → 15551234567
   return d;
 }
+
+/**
+ * A short message when a number typed the local way clearly has the wrong length
+ * for the studio's country, or null when it looks fine (or we can't tell).
+ * Only Bangladesh is checked for now: local mobiles are 01XXXXXXXXX (11 digits).
+ */
+export function phoneLengthProblem(phone: string | null | undefined, country: string | null | undefined = studioCountry): string | null {
+  const raw = (phone ?? "").trim();
+  if (!raw || raw.startsWith("+") || raw.startsWith("00")) return null;
+  const d = raw.replace(/\D/g, "");
+  if (callingCode(country) === "880") {
+    if (d.startsWith("880")) return d.length === 13 ? null : "Bangladesh numbers with 880 have 13 digits (e.g. 8801712345678).";
+    if (d.startsWith("01") && d.length !== 11) return "Bangladesh mobile numbers have 11 digits (e.g. 01712345678).";
+  }
+  return null;
+}

@@ -7,10 +7,11 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
 import { SearchPill, matches } from "@/components/list-ui";
 import { cn } from "@/lib/utils";
-import { Group, NumberField, Row, Switch, TextArea, TextField, useSettings } from "../_ui";
+import { Group, NumberField, Row, Segmented, Switch, TextArea, TextField, useSettings } from "../_ui";
 import { withDefaults, type InvoiceDesign } from "@/components/invoice-doc/design";
 import { CURRENCY_OPTIONS, fmtMoney } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
+import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode } from "@/lib/quote-advance";
 
 // ─── Payment methods ──────────────────────────────────────────────────────────
 export function PaymentPane() {
@@ -48,7 +49,10 @@ const DEFAULT_TERMS = `1. 50% advance payment required to confirm booking.
 7. This quotation is valid until the date mentioned above.`;
 
 export function QuotesPane() {
-  const { data, patch } = useSettings();
+  const { data, patch, studio, patchStudio } = useSettings();
+  const qs = studio?.quotes ?? { advanceMode: "required" as const, advanceNote: "" };
+  const mode = cleanMode(qs.advanceMode);
+  const words = advanceWords(mode, qs.advanceNote);
   return (
     <>
       <Group title="Defaults" note="You can still change these on each quotation.">
@@ -60,6 +64,20 @@ export function QuotesPane() {
           <NumberField label="Advance payment" value={Number(data.defaultAdvancePercent ?? 50)} min={0} max={100} step={5} suffix="%"
             onCommit={v => patch({ defaultAdvancePercent: v })} />
         </Row>
+        {studio && (
+          <Row id="quoteAdvanceMode" label="How the client sees the advance" hint="Some clients say no when they must pay first. You can still change it on each quote." stack>
+            <Segmented label="How the client sees the advance" value={mode} options={ADVANCE_CHOICES.map(c => ({ value: c.id, label: c.label }))}
+              onChange={v => patchStudio("quotes", { ...qs, advanceMode: v })} />
+            {mode !== "required" && (
+              <div className="mt-2.5">
+                <TextField label="The line under the advance" wide maxLength={200} value={qs.advanceNote ?? ""}
+                  placeholder={mode === "later" ? LATER_NOTE : "e.g. Pay half now and the rest on the Holud day"}
+                  onCommit={v => patchStudio("quotes", { ...qs, advanceNote: v })} />
+              </div>
+            )}
+            <p className="mt-2 text-[12.5px] text-[#6B6680]">The client sees: <b className="text-[#17151F]">{words.label}</b>{words.note ? ` — ${words.note}` : ""}</p>
+          </Row>
+        )}
       </Group>
       <Group title="Terms & conditions" note="Printed on every new quotation.">
         <Row id="defaultTerms" label="Terms & conditions" stack>

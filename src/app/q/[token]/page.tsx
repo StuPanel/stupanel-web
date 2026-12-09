@@ -16,6 +16,9 @@ import { currencySymbol, fmtDate } from "@/lib/format";
 import { StudioLogo } from "@/components/studio-logo";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { descLines } from "@/lib/desc-lines";
+import { PackageSpec } from "@/components/quotes/package-spec";
+import { splitTerms } from "@/components/quotes/terms-editor";
+import { advanceWords } from "@/lib/quote-advance";
 
 interface QuoteItem { id: string; name: string; description?: string; qty: number; unitPrice: number; total: number; isPackageBase?: boolean; kind?: string; days?: string[]; }
 interface QuoteDay { id: string; eventType: string; date: string; location: string }
@@ -23,7 +26,7 @@ interface Quote {
   id: string; quoteNumber: string; status: string; version: number;
   eventType?: string; eventDate?: string; venue?: string; currency: string; eventDays?: QuoteDay[]; coverageSide?: string | null;
   subtotal: number; discountAmount: number; taxAmount: number; grandTotal: number;
-  advanceRequired: number; validUntil?: string; notes?: string; termsAndConditions?: string;
+  advanceRequired: number; advanceMode?: string | null; advanceNote?: string | null; validUntil?: string; notes?: string; termsAndConditions?: string;
   items: QuoteItem[];
   client: { firstName: string; lastName?: string; phone?: string; email?: string };
   program?: { name: string; category?: string };
@@ -110,11 +113,16 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     ...(quote.validUntil ? [["Valid until", <span key="v" className={String(quote.validUntil).slice(0, 10) < today && !["accepted", "converted"].includes(quote.status) ? "text-[#C2304F]" : ""}>{fmtDate(quote.validUntil)}</span>] as [string, React.ReactNode]] : []),
   ];
 
+  const adv = advanceWords(quote.advanceMode, quote.advanceNote);
+  const hasAdvance = Number(quote.advanceRequired) > 0;
+  const afterAccept = !hasAdvance ? "The studio will be in touch to confirm your booking."
+    : adv.required ? "The studio will confirm your booking once the advance is paid."
+    : "Your date is held. The studio will tell you about the advance.";
   const banner = done === "accepted"
-    ? { tone: "green", icon: CheckCircle2, title: "Thank you — you accepted this quote", text: "The studio will confirm your booking once the advance is paid." }
+    ? { tone: "green", icon: CheckCircle2, title: "Thank you — you accepted this quote", text: afterAccept }
     : done === "rejected" ? { tone: "ink", icon: XCircle, title: "You declined this quote", text: "Your answer was sent to the studio. Ask them any time for a new quote." }
     : quote.status === "converted" ? { tone: "green", icon: CheckCircle2, title: "Your booking is confirmed", text: "The studio will be in touch with you soon." }
-    : quote.status === "accepted" ? { tone: "green", icon: CheckCircle2, title: "You accepted this quote", text: "The booking is confirmed once the advance is paid." }
+    : quote.status === "accepted" ? { tone: "green", icon: CheckCircle2, title: "You accepted this quote", text: afterAccept }
     : quote.status === "rejected" ? { tone: "ink", icon: XCircle, title: "You declined this quote", text: "Ask the studio if you'd like a new one." }
     : isExpired ? { tone: "amber", icon: AlertTriangle, title: "This quote has expired", text: "Please ask the studio for a fresh quote." }
     : null;
@@ -167,7 +175,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
               )}
               {quote.status === "accepted" && (
                 <>
-                  {Number(quote.advanceRequired) > 0 && <p className="mt-2 text-[14px]">Advance to confirm: <b className="tabular-nums">{money(quote.advanceRequired)}</b></p>}
+                  {hasAdvance && <p className="mt-2 text-[14px]">{adv.label}: <b className="tabular-nums">{money(quote.advanceRequired)}</b></p>}
                   {quote.company.phone && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       <a href={`tel:${quote.company.phone.replace(/[^\d+]/g, "")}`} className="h-10 px-4 rounded-full bg-white text-[#14613F] text-[13.5px] font-bold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" />Call {quote.company.name}</a>
@@ -249,15 +257,18 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
                   <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_56px_110px_110px] gap-x-3 gap-y-0.5 px-4 py-3 text-[14px]">
                     <span className="min-w-0">
                       <span className="block font-semibold text-[#17151F]">{item.name}{item.kind === "extra" && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-1.5 py-0.5 rounded-full">Extra</span>}</span>
-                      {descLines(item.description).length > 1 ? (
-                        <span className="block mt-1 space-y-0.5">{descLines(item.description).map((d, i) => <span key={i} className="flex items-start gap-1.5 text-[12.5px] text-[#6B6680] leading-relaxed"><CheckCircle2 className="w-3.5 h-3.5 text-[#1F8A5B] mt-[3px] flex-shrink-0" />{d}</span>)}</span>
-                      ) : item.description ? <span className="block text-[12.5px] text-[#6B6680] mt-0.5 leading-relaxed">{item.description}</span> : null}
+                      {!(descLines(item.description).length > 1 || item.kind === "package" || item.isPackageBase) && item.description ? <span className="block text-[12.5px] text-[#6B6680] mt-0.5 leading-relaxed">{item.description}</span> : null}
                       {!!item.days?.length && <span className="block text-[12.5px] text-[#5B3FD0] mt-0.5">{item.days.map(id => dayNames.get(id)).filter(Boolean).join(" · ")}</span>}
                       <span className="sm:hidden block text-[12.5px] text-[#6B6680] mt-0.5 tabular-nums">{item.qty} × {money(item.unitPrice)}</span>
                     </span>
                     <span className="hidden sm:block text-center text-[#4A4658] tabular-nums">{item.qty}</span>
                     <span className="hidden sm:block text-right text-[#4A4658] tabular-nums">{money(item.unitPrice)}</span>
                     <span className="text-right font-semibold text-[#17151F] tabular-nums">{money(item.total)}</span>
+                    {(descLines(item.description).length > 1 || item.kind === "package" || item.isPackageBase) && item.description && (
+                      <div className="col-span-2 sm:col-span-4 mt-2.5 mb-0.5">
+                        <PackageSpec text={item.description} dayNames={(quote.eventDays ?? []).map(d => d.eventType)} />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -271,8 +282,9 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
                 <span className="font-bold text-[#17151F]">Total</span><span className="text-[22px] font-extrabold text-[#17151F] tabular-nums">{money(quote.grandTotal)}</span>
               </div>
               {Number(quote.advanceRequired) > 0 && (
-                <div className="flex justify-between rounded-[12px] bg-[#EEE8FD] px-3.5 py-2.5 font-semibold text-[#5B3FD0]">
-                  <span>Advance to confirm</span><span className="tabular-nums">{money(quote.advanceRequired)}</span>
+                <div className="rounded-[12px] bg-[#EEE8FD] px-3.5 py-2.5 text-[#5B3FD0]">
+                  <div className="flex justify-between gap-3 font-semibold"><span>{adv.label}</span><span className="tabular-nums">{money(quote.advanceRequired)}</span></div>
+                  {adv.note && <p className="mt-0.5 text-[12.5px] leading-snug opacity-85">{adv.note}</p>}
                 </div>
               )}
             </div>
@@ -287,11 +299,14 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
             {quote.termsAndConditions && (
               <section className="mt-7">
                 <h2 className="text-[15px] font-bold text-[#17151F] mb-2">Terms</h2>
-                <div className="space-y-1.5">
-                  {quote.termsAndConditions.split("\n").filter(l => l.trim()).map((l, i) => (
-                    <p key={i} className="text-[13.5px] text-[#33303F] leading-relaxed">{l}</p>
+                <ol className="space-y-2">
+                  {splitTerms(quote.termsAndConditions).filter(t => t.trim()).map((t, i) => (
+                    <li key={i} className="flex items-start gap-3 text-[13.5px] leading-[21px] text-[#33303F]">
+                      <span className="mt-px w-5 h-5 rounded-full bg-[#F1EFF6] text-[11px] font-bold text-[#4A4658] flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span>
+                      <span className="min-w-0">{t}</span>
+                    </li>
                   ))}
-                </div>
+                </ol>
               </section>
             )}
           </div>

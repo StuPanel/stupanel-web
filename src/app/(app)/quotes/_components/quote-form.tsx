@@ -9,10 +9,10 @@ import { Hint } from "@/components/ui/hint";
 import { TypePicker } from "@/components/ui/type-picker";
 import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Pencil, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { CURRENCY_OPTIONS, currencyPad, currencySymbol, fmtDate, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
+import { CURRENCY_OPTIONS, currencySymbol, fmtDate, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
 import { loadDraft, useFormDraft } from "@/lib/form-draft";
 import { Tile } from "@/components/ui/apple";
@@ -23,6 +23,11 @@ import { countsDays, extraLook, unitLabel, type Extra } from "@/lib/extras";
 import { Card, ClientPicker, Section, dayName, saveNewClient } from "../../programs/_components/program-drawer";
 import { planTeamLines, summaryLines, twoPlaceDays, type Pkg } from "../../packages/_components/summary";
 import { loadExtras } from "../../packages/_components/extras";
+import { PackageSpec } from "@/components/quotes/package-spec";
+import { MoneyInput } from "@/components/quotes/money-input";
+import { TermsEditor, tidyTerms } from "@/components/quotes/terms-editor";
+import { ExtrasPicker } from "@/components/quotes/extras-picker";
+import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, type AdvanceMode } from "@/lib/quote-advance";
 
 export type QClient = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
 export type QDay = { id: string; programType?: string; eventType: string; date: string; location: string };
@@ -38,6 +43,7 @@ export type QuoteForForm = {
   programId?: string | null; items: QLine[];
   discountType?: string | null; discountValue?: number | string; taxPercent?: number | string; advanceRequired: number | string;
   validUntil?: string | null; notes?: string | null; termsAndConditions?: string | null;
+  advanceMode?: string | null; advanceNote?: string | null;
   client: QClient;
 };
 export type QuotePrefill = { client: QClient; eventType?: string; eventDates?: string[]; venue?: string };
@@ -89,6 +95,13 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const [advance, setAdvance] = useState(isEdit ? String(num(quote!.advanceRequired)) : "");
   const [advanceTouched, setAdvanceTouched] = useState(isEdit);
   const [advancePct, setAdvancePct] = useState(50);
+  /** How the client sees the advance (lib/quote-advance.ts); a new quote takes the studio's choice. */
+  const [advanceMode, setAdvanceMode] = useState<AdvanceMode>(cleanMode(quote?.advanceMode));
+  const [advanceNote, setAdvanceNote] = useState(quote?.advanceNote ?? "");
+  const [showExtras, setShowExtras] = useState(false);
+  /** Lines whose wording is open for editing (a package shows its laid-out details until then). */
+  const [editingText, setEditingText] = useState<Set<string>>(new Set());
+  const [studioTerms, setStudioTerms] = useState("");
   // ── terms ──
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? String(quote.validUntil).slice(0, 10) : "");
   const [notes, setNotes] = useState(quote?.notes ?? "");
@@ -101,8 +114,8 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
   // ── Unfinished quote: kept on the server while a new one is typed ──
   const snapshot = useMemo(
-    () => JSON.stringify({ client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, validUntil, notes, terms }),
-    [client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, validUntil, notes, terms],
+    () => JSON.stringify({ client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, advanceMode, advanceNote, validUntil, notes, terms }),
+    [client, clientMode, newClient, days, programType, side, packageId, lines, currency, discountType, discountValue, taxPercent, advance, advanceTouched, advanceMode, advanceNote, validUntil, notes, terms],
   );
   const draft = useFormDraft("quote", snapshot, { enabled: !isEdit, what: "quote" });
   const close = () => draft.requestClose(onClose, saving);
@@ -111,7 +124,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     let alive = true;
     loadDraft<Record<string, unknown>>("quote").then(async d => {
       if (!alive || !d) return;
-      const o = d.data as Partial<{ client: QClient | null; clientMode: "search" | "new"; newClient: ClientFormData; days: QDay[]; programType: string; side: Side | null; packageId: string; lines: QLine[]; currency: string; discountType: "" | "percent" | "fixed"; discountValue: string; taxPercent: string; advance: string; advanceTouched: boolean; validUntil: string; notes: string; terms: string }>;
+      const o = d.data as Partial<{ client: QClient | null; clientMode: "search" | "new"; newClient: ClientFormData; days: QDay[]; programType: string; side: Side | null; packageId: string; lines: QLine[]; currency: string; discountType: "" | "percent" | "fixed"; discountValue: string; taxPercent: string; advance: string; advanceTouched: boolean; advanceMode: AdvanceMode; advanceNote: string; validUntil: string; notes: string; terms: string }>;
       const name = (o.client ? fullName(o.client) : o.newClient?.firstName) || "No name yet";
       if (!resume && !(await askConfirm({ title: "Continue your unfinished quote?", message: `${name}${d.when ? ` — saved ${d.when}` : ""}.\nStarting a new one replaces it once you begin typing.`, confirmLabel: "Continue", cancelLabel: "Start new" }))) return;
       if (!alive) return;
@@ -123,6 +136,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       if (o.currency) setCurrency(o.currency);
       setDiscountType(o.discountType ?? "percent"); setDiscountValue(o.discountValue ?? ""); setTaxPercent(o.taxPercent ?? "");
       setAdvance(o.advance ?? ""); setAdvanceTouched(!!o.advanceTouched);
+      if (o.advanceMode) { setAdvanceMode(cleanMode(o.advanceMode)); setAdvanceNote(o.advanceNote ?? ""); }
       setValidUntil(o.validUntil ?? ""); setNotes(o.notes ?? ""); if (o.terms) setTerms(o.terms);
       draft.reset();
     }).catch(() => {});
@@ -132,6 +146,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   useEffect(() => {
     apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
       const types: WorkType[] = (d?.workTypes ?? []).filter((w: WorkType) => w.active !== false);
+      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); setAdvanceNote(d.quotes.advanceNote ?? ""); }
       setWorkTypes(types);
       // An old quote / a lead knows the type by name ("Muslim wedding", "Wedding"); unnamed days take its parts in order.
       const known = types.find(w => w.id === initialType) ?? types.find(w => w.name.toLowerCase() === typeText.trim().toLowerCase());
@@ -142,18 +157,32 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     }).catch(() => {});
     apiFetch(`${API}/packages`).then(r => (r.ok ? r.json() : [])).then(d => setPkgs(Array.isArray(d) ? d : (d?.data ?? []))).catch(() => {});
     loadExtras().then(setExtras).catch(() => {});
+    apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
+      if (d?.defaultTerms) setStudioTerms(d.defaultTerms);
+      if (isEdit && d?.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
+    }).catch(() => {});
     if (!isEdit) {
       apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
         if (!d || fromDraft.current) return;
         if (d.defaultTerms) setTerms(d.defaultTerms);
         if (d.defaultValidityDays) { const dt = new Date(); dt.setDate(dt.getDate() + Number(d.defaultValidityDays)); setValidUntil(localDateStr(dt)); }
-        if (d.defaultAdvancePercent) setAdvancePct(Number(d.defaultAdvancePercent));
+        if (d.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
         // The studio's one tax setting (Settings → Tax).
         const vat = d.invoiceDesign?.vat;
         if (vat?.on && Number(vat.percent) > 0) setTaxPercent(String(vat.percent));
       }).catch(() => {});
     }
   }, [isEdit, typeText, initialType]);
+
+  // Back from Settings (opened in another tab): pick up a changed usual advance %.
+  useEffect(() => {
+    const onFocus = () => apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
+      if (d?.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
+      if (d?.defaultTerms) setStudioTerms(d.defaultTerms);
+    }).catch(() => {});
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   // ── type, package, days ──
   const type = workTypes.find(w => w.id === programType);
@@ -239,14 +268,16 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
   // ── lines ──
   const offeredExtras = extras.filter(x => x.isActive !== false);
-  function addExtra(x: Extra) {
+  const pickedExtras = new Set(lines.map(l => l.catalogId).filter((x): x is string => !!x));
+  /** `quiet`: added from the extras sheet — no scrolling behind it. */
+  function addExtra(x: Extra, quiet = false) {
     const have = lines.find(l => l.catalogId === x.id);
-    if (have) { jumpToField(`line-${have.id}`, { focus: false, tone: "info" }); return; }
+    if (have) { if (!quiet) jumpToField(`line-${have.id}`, { focus: false, tone: "info" }); return; }
     const perDay = countsDays(x.unit);
     const dayIds = perDay ? days.map(d => d.id) : [];
     const line = lineOf({ id: uid(), name: x.name, description: x.description ?? "", qty: perDay ? Math.max(1, dayIds.length) : 1, unitPrice: num(x.defaultPrice), total: 0, kind: "extra", catalogId: x.id, unit: x.unit, ...(dayIds.length ? { days: dayIds } : {}) });
     setLines(ls => [...ls, line]);
-    jumpToField(`line-${line.id}`, { focus: false, tone: "info" });
+    if (!quiet) jumpToField(`line-${line.id}`, { focus: false, tone: "info" });
   }
   function addCustom() {
     const line: QLine = { id: uid(), name: "", qty: 1, unitPrice: 0, total: 0, kind: "custom" };
@@ -304,7 +335,8 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
         items: named.map(l => ({ ...l, name: l.name.trim(), description: l.description?.trim() || undefined })),
         subtotal, discountType: discountType || undefined, discountValue: discountType ? dv : 0, taxPercent: tp,
         grandTotal: grand, advanceRequired: advanceAmt, currency,
-        validUntil: validUntil || undefined, notes: notes.trim() || undefined, termsAndConditions: terms.trim() || undefined,
+        validUntil: validUntil || undefined, notes: notes.trim() || undefined, termsAndConditions: tidyTerms(terms) || (isEdit ? "" : undefined),
+        advanceMode, advanceNote: advanceMode === "required" ? null : advanceNote.trim() || null,
       };
       const r = await apiFetch(isEdit ? `${API}/quotes/${quote!.id}` : `${API}/quotes`, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
@@ -432,26 +464,20 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
               <Section n={4} title="Price" sub="The package, extras and anything else" done={step4} name="lines">
                 {offeredExtras.length > 0 ? (
-                  <div className="mb-3">
-                    <p className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Add an extra</p>
-                    <div className="flex flex-wrap gap-2">
-                      {offeredExtras.map(x => {
-                        const L = extraLook(x.category);
-                        const on = lines.some(l => l.catalogId === x.id);
-                        return (
-                          <button key={x.id} type="button" onClick={() => addExtra(x)} aria-pressed={on}
-                            className={cn("h-10 pl-1.5 pr-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.06)]", on ? "bg-[#17151F] text-white" : "bg-white text-[#17151F] hover:bg-[#F7F4FE]")}>
-                            <Tile icon={L.icon} color={L.color} size={28} />{x.name}
-                            <span className={cn("tabular-nums", on ? "text-white/70" : "text-[#6B6680]")}>{formatCurrency(num(x.defaultPrice), x.currency)}</span>
-                            {on ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5 text-[#5B3FD0]" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <button type="button" onClick={() => setShowExtras(true)}
+                    className="mb-3 w-full flex items-center gap-3 p-2.5 pr-4 rounded-[18px] bg-white text-left shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE] transition-colors">
+                    <span className="w-10 h-10 rounded-[12px] bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center flex-shrink-0"><Plus className="w-5 h-5" /></span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14.5px] font-semibold text-[#17151F]">Add an extra</span>
+                      <span className="block text-[12.5px] text-[#6B6680] truncate">{pickedExtras.size ? `${pickedExtras.size} on this quote · ${offeredExtras.length} to choose from` : `Drone, album, extra photographer… ${offeredExtras.length} to choose from`}</span>
+                    </span>
+                    <span className="text-[13px] font-semibold text-[#5B3FD0]">Choose</span>
+                  </button>
                 ) : (
                   <p className="px-1 mb-3 text-[12.5px] text-[#6B6680] flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5 text-[#7D5CEF]" />Set extras (drone, album, extra photographer…) in Packages → Extras and they show here.</p>
                 )}
+                {showExtras && <ExtrasPicker extras={offeredExtras} picked={pickedExtras} onClose={() => setShowExtras(false)}
+                  onToggle={(x, on) => (on ? addExtra(x, true) : setLines(ls => ls.filter(l => l.catalogId !== x.id)))} />}
 
                 <Card className="divide-y divide-[#EEEBF4]">
                   {lines.length === 0 && <p className="p-4 text-sm text-[#A29DB3]">Pick a package or an extra above, or add a line.</p>}
@@ -468,9 +494,23 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                               {l.kind === "package" && <span className="hidden sm:inline text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-2 py-0.5 rounded-full">Package</span>}
                               {l.kind === "extra" && <span className="hidden sm:inline text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-2 py-0.5 rounded-full">Extra</span>}
                             </div>
-                            <textarea value={l.description ?? ""} onChange={e => setLine(l.id, { description: e.target.value })} placeholder="Details for the client (optional) — one point per line" aria-label="Line details"
-                              rows={Math.min(8, Math.max(1, (l.description ?? "").split("\n").length))}
-                              className={cn(smallIn, "w-full h-auto min-h-9 py-2 text-[13px] leading-relaxed resize-y")} />
+                            {l.kind === "package" && l.description && !editingText.has(l.id) ? (
+                              <div className="rounded-[14px] bg-[#FAF9FC] border border-[#EEEBF4] p-3">
+                                <PackageSpec text={l.description} dayNames={days.map(d => d.eventType)} dense />
+                                <button type="button" onClick={() => setEditingText(s => new Set(s).add(l.id))} className="mt-2.5 h-8 px-3 -ml-1 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 hover:bg-[#EEE8FD]"><Pencil className="w-3.5 h-3.5" />Change the wording</button>
+                              </div>
+                            ) : l.description || editingText.has(l.id) ? (
+                              <div>
+                                <textarea value={l.description ?? ""} onChange={e => setLine(l.id, { description: e.target.value })} placeholder="Details for the client — one point per line" aria-label="Line details"
+                                  rows={Math.min(10, Math.max(2, (l.description ?? "").split("\n").length))}
+                                  className={cn(smallIn, "w-full h-auto min-h-9 py-2 text-[13px] leading-relaxed resize-y")} />
+                                {l.kind === "package" && editingText.has(l.id) && (
+                                  <button type="button" onClick={() => setEditingText(s => { const n = new Set(s); n.delete(l.id); return n; })} className="mt-1 h-8 px-3 -ml-1 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 hover:bg-[#EEE8FD]"><Check className="w-3.5 h-3.5" />Done</button>
+                                )}
+                              </div>
+                            ) : (
+                              <button type="button" onClick={() => setEditingText(s => new Set(s).add(l.id))} className="h-7 px-2 -ml-1 rounded-full text-[12.5px] font-semibold text-[#6B6680] inline-flex items-center gap-1 hover:bg-[#F5F3FA]"><Plus className="w-3.5 h-3.5" />Details for the client</button>
+                            )}
                             {perDay && (
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                                 <span className="text-[12px] text-[#6B6680] mr-0.5">Which days:</span>
@@ -490,13 +530,9 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                                 <button type="button" aria-label="More" onClick={() => setLine(l.id, { qty: Math.min(9999, l.qty + 1) })} disabled={perDay} className="w-9 h-9 rounded-full flex items-center justify-center text-[#4A4658] disabled:opacity-40"><Plus className="w-3.5 h-3.5" /></button>
                               </div>
                               <span className="text-[13px] text-[#6B6680]">×</span>
-                              <div className="relative w-[130px]">
-                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-[#6B6680]">{sym}</span>
-                                <input inputMode="decimal" aria-label={`${l.name || "Line"} price`} value={priceDraft[l.id] ?? (l.unitPrice ? String(l.unitPrice) : "")} placeholder="0"
-                                  onChange={e => { const v = e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"); setPriceDraft(d => ({ ...d, [l.id]: v })); setLine(l.id, { unitPrice: num(v) }); }}
-                                  onBlur={() => setPriceDraft(d => { const n = { ...d }; delete n[l.id]; return n; })}
-                                  className={cn(smallIn, "w-full h-9 tabular-nums")} style={{ paddingLeft: currencyPad(currency) }} />
-                              </div>
+                              <MoneyInput small sym={sym} label={`${l.name || "Line"} price`} className="w-[132px]"
+                                value={priceDraft[l.id] ?? (l.unitPrice ? String(l.unitPrice) : "")}
+                                onChange={v => { setPriceDraft(d => ({ ...d, [l.id]: v })); setLine(l.id, { unitPrice: num(v) }); }} />
                               {l.unit && l.kind === "extra" && <span className="text-[12px] text-[#6B6680]">{unitLabel(l.unit)}</span>}
                               <span className="ml-auto text-[15px] font-bold text-[#17151F] tabular-nums">{money(l.total)}</span>
                             </div>
@@ -524,14 +560,10 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                     </>)}</Field>
                     <Field label="Tax (%)">{id => <input id={id} inputMode="decimal" value={taxPercent} onChange={e => setTaxPercent(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} />}</Field>
                   </div>
-                  <div className="grid grid-cols-[1fr_130px] border-t border-[#EEEBF4]">
-                    <Field label={<><Hint text="What the client must pay to confirm the booking. It is shown on the quote; nothing is recorded until they really pay." example="30% of 40,000 = 12,000 to book the date.">Advance to book</Hint> {grand > 0 && advanceAmt > 0 && <span className="font-normal text-[#6B6680]">({Math.round((advanceAmt / grand) * 100)}%)</span>}</>} name="advance">{id => (
-                      <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{sym}</span>
-                        <input id={id} inputMode="decimal" value={advanceTouched ? advance : String(advanceAmt || "")} placeholder="0"
-                          onChange={e => { setAdvanceTouched(true); setAdvance(e.target.value.replace(/[^\d.]/g, "")); }}
-                          className={inputCls} style={{ paddingLeft: currencyPad(currency) }} />
-                      </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_112px] border-t border-[#EEEBF4]">
+                    <Field label={<><Hint text="What the client pays to book. It is shown on the quote; nothing is recorded until they really pay." example="30% of 40,000 = 12,000 to book the date.">Advance</Hint> {grand > 0 && advanceAmt > 0 && <span className="font-normal text-[#6B6680]">({Math.round((advanceAmt / grand) * 100)}%)</span>}</>} name="advance">{id => (
+                      <MoneyInput id={id} sym={sym} label="Advance" value={advanceTouched ? advance : String(advanceAmt || "")}
+                        onChange={v => { setAdvanceTouched(true); setAdvance(v); }} />
                     )}</Field>
                     <Field label="Currency">{id => (
                       <select id={id} value={currency} onChange={e => setCurrency(e.target.value)} className={cn(inputCls, "cursor-pointer px-2.5")}>
@@ -539,6 +571,36 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                       </select>
                     )}</Field>
                   </div>
+                  <div className="px-4 -mt-1.5 pb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[#6B6680]">
+                    <span>Your usual advance is <b className="text-[#17151F]">{advancePct}%</b> of the total.</span>
+                    {advanceTouched && grand > 0 && Math.round((grand * advancePct) / 100) !== advanceAmt && (
+                      <button type="button" onClick={() => { setAdvanceTouched(false); setAdvance(""); }} className="font-semibold text-[#5B3FD0] hover:underline">Use {advancePct}%</button>
+                    )}
+                    <a href="/settings?pane=quotes&row=defaultAdvancePercent" target="_blank" rel="noopener" className="inline-flex items-center gap-1 font-semibold text-[#5B3FD0] hover:underline"><Settings2 className="w-3.5 h-3.5" />Change in Settings</a>
+                  </div>
+                  {advanceAmt > 0 && (
+                    <div className="px-4 pb-4 border-t border-[#EEEBF4] pt-3.5">
+                      <p className="text-[13px] font-semibold text-[#4A4658] mb-2"><Hint text="Some clients say no when they see they must pay first. Choose how the advance is put on their quote." example="Can pay later: “Advance (can be paid later) — Accept now to hold your date.”">How the client sees the advance</Hint></p>
+                      <div role="radiogroup" aria-label="How the client sees the advance" className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-[#F5F3FA]">
+                        {ADVANCE_CHOICES.map(c => (
+                          <button key={c.id} type="button" role="radio" aria-checked={advanceMode === c.id} onClick={() => setAdvanceMode(c.id)}
+                            className={cn("min-h-10 px-2 py-1.5 rounded-[11px] text-[13px] font-semibold leading-tight transition-colors", advanceMode === c.id ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>{c.label}</button>
+                        ))}
+                      </div>
+                      {advanceMode !== "required" && (
+                        <input value={advanceNote} onChange={e => setAdvanceNote(e.target.value.slice(0, 200))} aria-label="The line under the advance"
+                          placeholder={advanceMode === "later" ? LATER_NOTE : "e.g. Pay half now and the rest on the Holud day"}
+                          className={cn(inputCls, "mt-2 h-10 text-[14px]")} />
+                      )}
+                      {(() => { const w = advanceWords(advanceMode, advanceNote.trim()); return (
+                        <div className="mt-2.5 rounded-[12px] border border-dashed border-[#DCD6E8] px-3 py-2.5">
+                          <p className="text-[11.5px] font-semibold text-[#8A8599] mb-1">The client sees</p>
+                          <p className="flex items-baseline justify-between gap-3 text-[13.5px] font-semibold text-[#17151F]"><span>{w.label}</span><span className="tabular-nums">{money(advanceAmt)}</span></p>
+                          {w.note && <p className="text-[12.5px] text-[#6B6680] mt-0.5">{w.note}</p>}
+                        </div>
+                      ); })()}
+                    </div>
+                  )}
                   <div className="px-4 py-3.5 bg-[#FAF9FC] rounded-b-[20px] space-y-1 text-sm">
                     <SumRow l="Subtotal" v={money(subtotal)} />
                     {discAmt > 0 && <SumRow l="Discount" v={`− ${money(discAmt)}`} tone="green" />}
@@ -555,7 +617,10 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                     <p role="alert" className="px-4 -mt-1 pb-3 text-[12.5px] font-semibold text-[#C2304F]">This date has passed. The client could not accept the quote — pick a later date.</p>
                   )}
                   <Field label="Note for the client">{id => <textarea id={id} rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything special for this client…" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
-                  <Field label="Terms & conditions">{id => <textarea id={id} rows={4} value={terms} onChange={e => setTerms(e.target.value)} className={cn(inputCls, "h-auto py-2.5 resize-y text-[13.5px]")} />}</Field>
+                  <div className="px-4 pt-1 pb-4">
+                    <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Terms &amp; conditions</p>
+                    <TermsEditor value={terms} onChange={setTerms} studioDefault={studioTerms} />
+                  </div>
                 </Card>
               </Section>
             </div>

@@ -25,6 +25,9 @@ import { askConfirm, notify } from "@/components/feedback";
 import { Chips, DateBox, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
 import { jumpToField } from "@/lib/jump-to-field";
 import { descLines } from "@/lib/desc-lines";
+import { PackageSpec } from "@/components/quotes/package-spec";
+import { splitTerms } from "@/components/quotes/terms-editor";
+import { advanceWords } from "@/lib/quote-advance";
 import { UnfinishedCard, useUnfinished } from "@/components/ui/unfinished-card";
 import { QuoteForm, type QDay, type QLine, type QuoteForForm, type QuotePrefill } from "./_components/quote-form";
 
@@ -61,7 +64,7 @@ interface Quote {
   eventType?: string; eventDate?: string; eventEndDate?: string; venue?: string; currency: string; eventDays?: QDay[]; coverageSide?: string | null;
   programId?: string | null; discountType?: string | null; discountValue?: number; taxPercent?: number;
   subtotal: number; discountAmount: number; taxAmount: number; grandTotal: number;
-  advanceRequired: number; validUntil?: string; notes?: string; termsAndConditions?: string;
+  advanceRequired: number; advanceMode?: string | null; advanceNote?: string | null; validUntil?: string; notes?: string; termsAndConditions?: string;
   publicToken: string; sentAt?: string; viewedAt?: string; lastViewedAt?: string;
   viewCount: number; acceptedAt?: string; rejectedAt?: string; rejectedReason?: string | null; convertedAt?: string;
   convertedBookingId?: string; convertedBookingNumber?: string | null; items: QuoteItem[];
@@ -296,8 +299,8 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
                     {(item.kind === "package" || item.isPackageBase) && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-1.5 py-0.5 rounded-full">Package</span>}
                     {item.kind === "extra" && <span className="ml-1.5 align-middle text-[11px] font-bold text-[#126B66] bg-[#E3F2F1] px-1.5 py-0.5 rounded-full">Extra</span>}
                   </p>
-                  {descLines(item.description).length > 1 ? (
-                    <ul className="mt-1 space-y-0.5">{descLines(item.description).map((d, i) => <li key={i} className="text-[12.5px] text-[#6B6680] flex items-start gap-1.5"><Check className="w-3.5 h-3.5 text-[#1F8A5B] mt-0.5 flex-shrink-0" />{d}</li>)}</ul>
+                  {descLines(item.description).length > 1 || item.kind === "package" || item.isPackageBase ? (
+                    <PackageSpec text={item.description} dayNames={qDays.map(d => d.eventType)} dense className="mt-2.5" />
                   ) : item.description ? <p className="text-[12.5px] text-[#6B6680] mt-0.5">{item.description}</p> : null}
                   {!!item.days?.length && <p className="text-[12.5px] text-[#5B3FD0] mt-0.5">{item.days.map(id => dayNames.get(id)).filter(Boolean).join(" · ")}</p>}
                   <p className="text-[12.5px] text-[#8A8599] mt-0.5 tabular-nums">{item.qty} × {money(item.unitPrice)}</p>
@@ -310,9 +313,22 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
               {Number(q.discountAmount) > 0 && <DocLine label="Discount" value={`−${money(q.discountAmount)}`} tone="green" />}
               {Number(q.taxAmount) > 0 && <DocLine label="Tax" value={`+${money(q.taxAmount)}`} />}
               <DocLine label="Total" value={money(q.grandTotal)} strong className="pt-1.5 border-t border-[#EEEBF4]" />
-              {Number(q.advanceRequired) > 0 && <DocLine label="Advance to book" value={money(q.advanceRequired)} tone="amber" className="font-semibold" />}
+              {Number(q.advanceRequired) > 0 && <DocLine label={advanceWords(q.advanceMode, q.advanceNote).label.replace("Advance to confirm", "Advance to book")} value={money(q.advanceRequired)} tone="amber" className="font-semibold" />}
+              {Number(q.advanceRequired) > 0 && advanceWords(q.advanceMode, q.advanceNote).note && <p className="text-[12px] text-[#6B6680] -mt-0.5">Client sees: {advanceWords(q.advanceMode, q.advanceNote).note}</p>}
             </div>
           </DocCard>
+
+          {q.termsAndConditions?.trim() && (
+            <DocCard title="Terms">
+              <ol className="space-y-1.5">
+                {splitTerms(q.termsAndConditions).filter(t => t.trim()).map((t, i) => (
+                  <li key={i} className="flex items-start gap-2.5 text-[13px] leading-[19px] text-[#33303F]">
+                    <span className="w-5 h-5 rounded-full bg-[#F1EFF6] text-[11px] font-bold text-[#4A4658] flex items-center justify-center flex-shrink-0 tabular-nums">{i + 1}</span><span className="min-w-0">{t}</span>
+                  </li>
+                ))}
+              </ol>
+            </DocCard>
+          )}
 
           {/* Timeline */}
           {timeline.length > 0 && (

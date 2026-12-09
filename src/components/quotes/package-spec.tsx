@@ -79,8 +79,10 @@ function getIcon(text: string): LucideIcon {
 }
 const sideLabel = (s: SpecTeam["side"]) => (s === "bride" ? "Bride's side" : s === "groom" ? "Groom's side" : "");
 
-function Label({ children }: { children: React.ReactNode }) {
-  return <p className="text-[12px] font-semibold text-[#6B6680] mb-1.5">{children}</p>;
+function Label({ children, rule }: { children: React.ReactNode; rule?: boolean }) {
+  return rule
+    ? <p className="mb-2.5 flex items-center gap-2 text-[12.5px] font-bold text-[#6B6680] after:content-[''] after:flex-1 after:h-px after:bg-[#E9E5F1]">{children}</p>
+    : <p className="text-[12px] font-semibold text-[#6B6680] mb-1.5">{children}</p>;
 }
 
 /**
@@ -91,7 +93,19 @@ export function PackageSpec({ text, dayNames, dense, className }: { text?: strin
   const spec = parseSpec(text, dayNames);
   if (!spec.days.length && !spec.team.length && !spec.gets.length) return null;
   const onlyGets = !specHasShape(spec);
-  const gets = spec.gets.length > 0 && (
+  const gets = spec.gets.length > 0 && (!dense ? (
+    <ul className="grid gap-2 sm:grid-cols-2">
+      {spec.gets.map((g, i) => {
+        const I = getIcon(g);
+        return (
+          <li key={i} className="flex items-center gap-3 p-2.5 sm:p-3 rounded-[14px] bg-[#F7F6FA] text-[13.5px] font-semibold leading-snug text-[#33303F]">
+            <span className="w-8 h-8 rounded-[10px] bg-white text-[#5B3FD0] flex items-center justify-center flex-shrink-0 shadow-[0_1px_2px_rgba(22,18,40,.07)]"><I className="w-4 h-4" /></span>
+            <span className="min-w-0">{g}</span>
+          </li>
+        );
+      })}
+    </ul>
+  ) :
     <ul className={cn("grid gap-x-5 gap-y-1.5", !dense && spec.gets.length > 2 && "sm:grid-cols-2")}>
       {spec.gets.map((g, i) => {
         const I = getIcon(g);
@@ -110,10 +124,10 @@ export function PackageSpec({ text, dayNames, dense, className }: { text?: strin
     <div className={cn("space-y-3.5", className)}>
       {spec.team.length > 0 ? (
         <div>
-          <Label>Team</Label>
-          <div className="rounded-[14px] border border-[#E9E5F1] bg-[#FCFBFE] divide-y divide-[#EEEBF4] overflow-hidden">
+          <Label rule={!dense}>{dense ? "Team" : spec.team.length > 1 || spec.team.some(t => !t.everyDay) ? "Your team, day by day" : "Your team"}</Label>
+          <div className={cn("rounded-[14px] border border-[#E9E5F1] divide-y divide-[#EEEBF4] overflow-hidden", dense ? "bg-[#FCFBFE]" : "bg-white")}>
             {spec.team.map((t, i) => (
-              <div key={i} className={cn("px-3 py-2.5 flex flex-col gap-2", !dense && "sm:flex-row sm:items-center sm:gap-4")}>
+              <div key={i} className={cn("px-3 py-2.5 flex flex-col gap-2", !dense && "px-3.5 py-3 sm:flex-row sm:items-center sm:gap-4")}>
                 <div className={cn("min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1", !dense && "sm:block sm:w-[170px] sm:flex-shrink-0")}>
                   <p className="text-[13px] font-semibold text-[#17151F] leading-tight">
                     {t.everyDay ? (spec.team.length > 1 ? "Every day" : t.days.length > 1 ? "Every day" : t.days[0] ?? "Team") : t.days.join(" · ")}
@@ -146,7 +160,7 @@ export function PackageSpec({ text, dayNames, dense, className }: { text?: strin
       )}
       {gets && (
         <div>
-          <Label>What you get</Label>
+          <Label rule={!dense}>What you get</Label>
           {gets}
         </div>
       )}

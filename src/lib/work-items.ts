@@ -44,6 +44,12 @@ export function videoLabel(day: string, name: string) {
   const d = cleanSlot(day), n = cleanSlot(name);
   if (!d) return n;
   if (!n) return d;
+  // A day at two places ("Holud · Bride's side"): the side goes at the end, "Holud Trailer (Bride)" (same rule as the server).
+  const side = /^(.+?) · (Bride|Groom)'s side$/.exec(d);
+  if (side) {
+    const core = n.toLowerCase().startsWith(side[1].toLowerCase()) ? n : `${side[1]} ${n}`;
+    return cleanSlot(/\((bride|groom)\)$/i.test(core) ? core : `${core} (${side[2]})`);
+  }
   return n.toLowerCase().startsWith(d.toLowerCase()) ? n : cleanSlot(`${d} ${n}`);
 }
 export function videoKey(day: string, name: string, as?: "photo") {

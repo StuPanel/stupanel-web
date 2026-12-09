@@ -396,7 +396,7 @@ function KeysMenu({ st, busy, onKey, onRemoveKey, onCheckKey }: {
             : (
               <div className="px-4 py-3 border-t border-slate-800 flex items-center gap-3">
                 <button type="button" disabled={keys.length >= max} onClick={() => setAdding(true)}
-                  className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40">
+                  className="h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 disabled:opacity-40">
                   <Plus className="w-4 h-4" />Add a key
                 </button>
                 <p className="text-[11px] text-slate-500 leading-snug">{keys.length >= max ? `${max} keys at most. Remove one to add another.` : "Used from top to bottom. When one runs out, the next takes over at once."}</p>

@@ -114,7 +114,7 @@ export default function EarningsPage() {
                   className="w-full flex items-center gap-3 px-4 sm:px-5 py-3.5 text-left hover:bg-[#F7F5FB] transition-colors">
                   <span className="flex-1 min-w-0">
                     <span className="block text-[15px] font-semibold text-[#17151F] truncate">{p.eventName || "Program"}</span>
-                    <span className="block text-xs text-[#6B6680] truncate">{p.clientName} · {fmtDate(p.eventDate)}{p.role ? ` · ${p.role.replace(/_/g, " ")}` : ""}</span>
+                    <span className="block text-xs text-[#6B6680] truncate">{p.clientName} · {fmtDate(p.eventDate)}{p.role ? ` · ${p.role.replace(/_/g, " ").replace(/^./, c => c.toUpperCase())}` : ""}</span>
                   </span>
                   <span className="text-right flex-shrink-0">
                     <span className="block text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(p.totalBill)}</span>

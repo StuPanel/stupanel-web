@@ -9,7 +9,7 @@
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Bot, Building2, Check, CheckCircle2, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
+import { AlertTriangle, Ban, Bot, Building2, Check, CheckCircle2, CopyX, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TEMPOS, VOCALS } from "@/lib/music";
 import { API_URL as API } from "@/lib/api";
@@ -19,6 +19,7 @@ import { ReviewPlayer, loadChecked, saveChecked, type ReviewSong } from "./revie
 import { SongTags, type SongTagValues } from "./song-tags";
 import { AiAudit } from "./ai-audit";
 import { TagOrganizer } from "./tag-organizer";
+import { Duplicates } from "./duplicates";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
 type Tag = { id: string; name: string };
@@ -44,14 +45,15 @@ const nameOf = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
 export default function AdminMusicPage() {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<"picks" | "community" | "removed" | "tags" | "ai">("picks");
+  const [tab, setTab] = useState<"picks" | "community" | "removed" | "dupes" | "tags" | "ai">("picks");
   const [aiCount, setAiCount] = useState(0);
+  const [dupeCount, setDupeCount] = useState(0);
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "picks", () => setTab("picks"));
   // A link like /admin/music?tab=tags (Settings → Music tags) opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t !== "picks" && t !== "community" && t !== "removed" && t !== "tags" && t !== "ai") return;
+    if (t !== "picks" && t !== "community" && t !== "removed" && t !== "dupes" && t !== "tags" && t !== "ai") return;
     const id = setTimeout(() => setTab(t), 0);
     return () => clearTimeout(id);
   }, []);
@@ -78,6 +80,9 @@ export default function AdminMusicPage() {
     if (r.ok) setData(await r.json());
     const t = await fetch(`${API}/admin/music/tags`, { headers: authH() });
     if (t.ok) setTags(await t.json());
+    // How many pairs of picks look like the same song (the Possible duplicates tab).
+    const du = await fetch(`${API}/admin/music/duplicates`, { headers: authH() });
+    if (du.ok) setDupeCount(((await du.json()).pairs ?? []).length);
   }, [router]);
 
   async function tagCall(path: string, body: Record<string, unknown>, text: string) {
@@ -185,10 +190,10 @@ export default function AdminMusicPage() {
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
-        {([["picks", `Picks (${picks.length})`, Sparkles], ["community", `Shared by studios (${data?.community.length ?? 0})`, Building2], ["removed", `Removed & merged (${removed.length})`, Ban], ["tags", `Tags${tags?.suggested.length ? ` (${tags.suggested.length} new)` : ""}`, Tags], ["ai", `AI audit${aiCount ? ` (${aiCount})` : ""}`, Bot]] as const).map(([id, label, Icon]) => (
+        {([["picks", `Picks (${picks.length})`, Sparkles], ["community", `Shared by studios (${data?.community.length ?? 0})`, Building2], ["removed", `Removed & merged (${removed.length})`, Ban], ["dupes", `Possible duplicates${dupeCount ? ` (${dupeCount})` : ""}`, CopyX], ["tags", `Tags${tags?.suggested.length ? ` (${tags.suggested.length} new)` : ""}`, Tags], ["ai", `AI audit${aiCount ? ` (${aiCount})` : ""}`, Bot]] as const).map(([id, label, Icon]) => (
           <button key={id} type="button" onClick={() => { setTab(id); setPlaying(null); setEventFilter(""); setUndo(null); }} className={cn("h-9 px-3.5 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5", tab === id ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}><Icon className="w-4 h-4" />{label}</button>
         ))}
-        <div className={cn("relative w-full sm:w-auto sm:ml-auto", (tab === "tags" || tab === "ai") && "hidden")}>
+        <div className={cn("relative w-full sm:w-auto sm:ml-auto", (tab === "tags" || tab === "ai" || tab === "dupes") && "hidden")}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or channel" className="h-9 w-full sm:w-64 pl-9 pr-3 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500" />
         </div>
@@ -213,7 +218,9 @@ export default function AdminMusicPage() {
         </div>
       )}
 
-      {tab === "ai" ? (
+      {tab === "dupes" ? (
+        <Duplicates onCount={setDupeCount} onChanged={load} />
+      ) : tab === "ai" ? (
         <AiAudit lists={{ EVENTS, VIDEOS, MOODS, LANGS, GROUPS: tags?.groups }} onCount={setAiCount} onTagsChanged={async () => { const t = await fetch(`${API}/admin/music/tags`, { headers: authH() }); if (t.ok) setTags(await t.json()); }} />
       ) : tab === "tags" ? (
         !tags ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div> : (
@@ -322,7 +329,8 @@ export default function AdminMusicPage() {
 
       {tagForm && tags && <TagForm kind={tagForm.kind} tag={tagForm.tag} suggestion={tagForm.suggestion} list={tags[KINDS.find(k => k.kind === tagForm.kind)!.key]} onClose={() => setTagForm(null)}
         onSave={async (path, body, text) => { if (await tagCall(path, body, text)) setTagForm(null); }} />}
-      {form && <PickForm tags={{ EVENTS, VIDEOS, MOODS, LANGS }} start={form} onClose={() => setForm(null)} onSave={async body => { if (await save(body, form.mergeInto !== undefined ? "Counted as the same song" : "Saved")) setForm(null); }} />}
+      {form && <PickForm key={form.youtubeId ?? "new"} tags={{ EVENTS, VIDEOS, MOODS, LANGS }} start={form} onClose={() => setForm(null)}
+        onOpenPick={id => { const row = picks.find(r => r.youtubeId === id); if (row) setForm({ ...row, url: row.url }); }} onSave={async body => { if (await save(body, form.mergeInto !== undefined ? "Counted as the same song" : "Saved")) setForm(null); }} />}
     </div>
   );
 }
@@ -427,7 +435,9 @@ function TagForm({ kind, tag, suggestion, list, onClose, onSave }: {
   );
 }
 
-function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[]; VIDEOS: FullTag[]; MOODS: FullTag[]; LANGS: FullTag[] }; start: Partial<Row> & { url?: string }; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void> }) {
+type Similar = { youtubeId: string; title: string; alreadyPick: boolean; matches: { score: number; why: string; song: { youtubeId: string; title: string; channel: string | null; thumb: string; tags: number } }[] };
+
+function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS: FullTag[]; VIDEOS: FullTag[]; MOODS: FullTag[]; LANGS: FullTag[] }; start: Partial<Row> & { url?: string }; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onOpenPick: (youtubeId: string) => void }) {
   const pick = (l: FullTag[], on: string[]) => l.filter(t => !t.hidden || on.includes(t.id));
   const merging = start.mergeInto !== undefined && !start.isPick;
   const [url, setUrl] = useState(start.url ?? "");
@@ -442,6 +452,24 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
   const [year, setYear] = useState(start.year ? String(start.year) : "");
   const [mergeInto, setMergeInto] = useState("");
   const [busy, setBusy] = useState(false);
+  // Add a pick: is this link another upload of a song already in the list? (Faisal 9-DEC-2026)
+  const isNew = !start.url && !start.youtubeId && !merging;
+  const [similar, setSimilar] = useState<Similar | null>(null);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    if (!isNew) return;
+    const link = url.trim();
+    if (!/youtu\.?be|^[\w-]{11}$/.test(link)) { const id0 = setTimeout(() => setSimilar(null), 0); return () => clearTimeout(id0); }
+    let gone = false;
+    const id = setTimeout(async () => {
+      setChecking(true);
+      const r = await fetch(`${API}/admin/music/similar`, { method: "POST", headers: authH(), body: JSON.stringify({ url: link }) }).catch(() => null);
+      if (gone) return;
+      setChecking(false);
+      setSimilar(r?.ok ? await r.json() : null);
+    }, 500);
+    return () => { gone = true; clearTimeout(id); };
+  }, [url, isNew]);
   const label = "block text-xs font-semibold text-slate-400 mb-1.5";
   const input = "w-full h-10 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500";
   return (
@@ -452,7 +480,38 @@ function PickForm({ tags, start, onClose, onSave }: { tags: { EVENTS: FullTag[];
           <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 rounded-lg hover:bg-slate-700 text-slate-400 inline-flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
         {start.title && <p className="text-sm text-slate-300">{start.title}</p>}
-        {!start.title && <div><label className={label}>YouTube link</label><input value={url} onChange={e => setUrl(e.target.value)} autoFocus placeholder="https://youtube.com/watch?v=…" className={input} /></div>}
+        {!start.title && (
+          <div>
+            <label className={label}>YouTube link</label>
+            <div className="relative">
+              <input value={url} onChange={e => setUrl(e.target.value)} autoFocus placeholder="https://youtube.com/watch?v=…" className={cn(input, "pr-9")} />
+              {checking && <Loader2 className="w-4 h-4 text-slate-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />}
+            </div>
+            {similar && !checking && (similar.alreadyPick || similar.matches.length > 0) && (
+              <div className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-2.5">
+                <p className="text-[13px] text-amber-100 flex gap-2 leading-snug">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-px text-amber-300" />
+                  {similar.alreadyPick
+                    ? <span>This link is already a StuPanel pick.</span>
+                    : <span><b>{similar.title}</b> looks like a song that is already in the list. Is it the same song?</span>}
+                </p>
+                {similar.matches.map(m => (
+                  <div key={m.song.youtubeId} className="flex items-center gap-2.5 bg-slate-900/60 rounded-lg p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={m.song.thumb} alt="" className="w-16 h-9 rounded object-cover flex-shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm text-white truncate" title={m.song.title}>{m.song.title}</p>
+                      <p className="text-[11px] text-slate-400 truncate">{m.song.channel ?? ""}{m.song.tags ? ` · ${m.song.tags} tags` : ""} · {m.score}% alike</p>
+                    </div>
+                    <button type="button" onClick={() => onOpenPick(m.song.youtubeId)}
+                      className="h-8 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold whitespace-nowrap flex-shrink-0">Edit that one</button>
+                  </div>
+                ))}
+                {!similar.alreadyPick && <p className="text-[11px] text-amber-200/70">Another song with a similar name? Fill in the tags and save as usual.</p>}
+              </div>
+            )}
+          </div>
+        )}
         {merging ? (
           <div>
             <label className={label}>YouTube link of the song this is the same as</label>

@@ -7,7 +7,7 @@
  * when one player starts, every other one on the page pauses.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ExternalLink, Loader2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { ExternalLink, Loader2, Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MusicSong } from "@/lib/music";
 
@@ -196,7 +196,7 @@ export function PlayerDock({ p, brand, action, labels }: {
   p: PlayerApi; brand: string;
   /** A button at the end of the controls (the client's page puts "Next part" here). */
   action?: React.ReactNode;
-  labels: { close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string; cantPlay: string; youtube: string };
+  labels: { close: string; play: string; pause: string; prev: string; next: string; back10: string; fwd10: string; seek: string; failed: string; cantPlay: string; youtube: string; full?: string; exitFull?: string };
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const { host, ...q } = p;
@@ -210,11 +210,11 @@ export function PlayerDock({ p, brand, action, labels }: {
     <div className={cn("border-t border-[#ECEAF1] bg-white px-3 sm:px-4 pt-3 pb-2 space-y-2", !q.song && "hidden")} role="region" aria-label="Player">
       <div className="flex gap-3 items-start">
         {/* The YouTube player stays on screen (as YouTube asks) — a small picture of the song. */}
-        <div className="relative w-[148px] sm:w-[200px] aspect-video rounded-[10px] overflow-hidden bg-black flex-shrink-0">
-          <div ref={host} className="absolute inset-0 [&>iframe]:w-full [&>iframe]:h-full" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {q.broken && song.thumb && <img src={song.thumb} alt="" className="absolute inset-0 w-full h-full object-cover" />}
-          {q.state === "loading" && !q.broken && <span className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none"><Loader2 className="w-5 h-5 text-white animate-spin" /></span>}
+        {/* Space kept in the row while the picture is full screen, so nothing jumps. */}
+        <div className="relative w-[148px] sm:w-[200px] aspect-video flex-shrink-0">
+          <CleanVideo q={q} host={host} brand={brand} thumb={song.thumb}
+            labels={{ full: labels.full ?? "Full screen", exitFull: labels.exitFull ?? "Exit full screen", play: labels.play, pause: labels.pause, seek: labels.seek }}
+            className="absolute inset-0 rounded-[10px]" />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[11.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color: q.broken ? "#C2304F" : brand }}>
@@ -256,6 +256,124 @@ export function PlayerDock({ p, brand, action, labels }: {
         <button type="button" aria-label={labels.next} disabled={!q.hasNext} onClick={q.next} className={iconBtn}><SkipForward className="w-5 h-5" fill="currentColor" /></button>
         {action && <div className="ml-auto min-w-0">{action}</div>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A clean video picture (Faisal 9-DEC-2026): YouTube's own buttons, title, share and logo never show over it.
+ * The YouTube frame is three times taller than the box and centred, so its top and bottom bars sit outside the box,
+ * and a clear layer on top takes every tap (tap = play / pause), so YouTube's hover buttons never come up.
+ * One small button in the corner opens it full screen, with our own play, bar and close there.
+ */
+function useCleanVideo() {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [full, setFull] = useState(false);
+  const [chrome, setChrome] = useState(true);
+  const hideAt = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wake = useCallback(() => {
+    setChrome(true);
+    if (hideAt.current) clearTimeout(hideAt.current);
+    hideAt.current = setTimeout(() => setChrome(false), 2800);
+  }, []);
+  const enter = useCallback(() => {
+    setFull(true); wake();
+    const el = box.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    try {
+      // Real full screen where the browser allows it (computer, Android, iPad); on iPhone the box fills the screen instead.
+      if (el?.requestFullscreen) el.requestFullscreen().then(() => {
+        try { (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {}); } catch { /* not allowed */ }
+      }).catch(() => {});
+      else el?.webkitRequestFullscreen?.();
+    } catch { /* stays as the screen-filling box */ }
+  }, [wake]);
+  const exit = useCallback(() => {
+    setFull(false);
+    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* none */ }
+    try { screen.orientation?.unlock?.(); } catch { /* none */ }
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const onFs = () => { if (!document.fullscreenElement && !(document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); exit(); } };
+    document.addEventListener("fullscreenchange", onFs);
+    document.addEventListener("webkitfullscreenchange", onFs);
+    window.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); window.removeEventListener("keydown", onKey, true); };
+  }, [full, exit]);
+  useEffect(() => () => { if (hideAt.current) clearTimeout(hideAt.current); }, []);
+  return { box, full, chrome, wake, enter, exit };
+}
+
+function CleanVideo({ q, host, brand, thumb, labels, className }: {
+  q: Omit<PlayerApi, "host">; host: (el: HTMLDivElement | null) => void; brand: string; thumb: string;
+  labels: { full: string; exitFull: string; play: string; pause: string; seek: string }; className?: string;
+}) {
+  const { box, full: fullOn, chrome: chromeOn, wake, enter, exit } = useCleanVideo();
+  const [drag, setDrag] = useState<number | null>(null);
+  const shown = drag ?? q.time, max = Math.max(q.dur, 1), pct = Math.min(100, (shown / max) * 100);
+  const commit = () => { if (drag !== null) { q.seek(drag); setDrag(null); } };
+  const playing = q.state === "playing";
+  const full = fullOn && !!q.song;
+  // Paused or loading: the controls stay up.
+  const chrome = chromeOn || !playing;
+  const v = { full, chrome, wake, enter, exit };
+  const tap = () => {
+    if (q.broken) return;
+    if (v.full && !v.chrome) { v.wake(); return; }
+    q.toggle(); if (v.full) v.wake();
+  };
+  return (
+    <div ref={box} className={cn("overflow-hidden bg-black isolate", v.full ? "fixed inset-0 z-[300] rounded-none sp-fs-in" : className)}>
+      {/* The frame is 3× taller than the box, so YouTube's top and bottom bars fall outside it. */}
+      <div ref={host} className="absolute inset-x-0 top-[-100%] h-[300%] pointer-events-none [&>iframe]:w-full [&>iframe]:h-full" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {q.broken && thumb && <img src={thumb} alt="" className="absolute inset-0 w-full h-full object-cover" />}
+      {/* Takes every tap, so YouTube's own buttons never appear. */}
+      <button type="button" onClick={tap} aria-label={playing ? labels.pause : labels.play} tabIndex={v.full ? 0 : -1}
+        className={cn("absolute inset-0 z-10 cursor-pointer", v.full && !v.chrome && "cursor-none")} />
+      {q.state === "loading" && !q.broken && <span className="absolute inset-0 z-20 flex items-center justify-center bg-black/25 pointer-events-none"><Loader2 className={cn("text-white animate-spin", v.full ? "w-9 h-9" : "w-5 h-5")} /></span>}
+
+      {!v.full && !q.broken && (
+        <button type="button" onClick={v.enter} aria-label={labels.full}
+          className="sp-press absolute z-20 right-1.5 bottom-1.5 w-7 h-7 rounded-full bg-black/55 backdrop-blur-sm text-white flex items-center justify-center ring-1 ring-white/15 hover:bg-black/75 transition-colors
+            before:absolute before:-inset-2 before:content-['']">
+          <Maximize2 className="w-3.5 h-3.5" aria-hidden />
+        </button>
+      )}
+
+      {v.full && (
+        <div className={cn("absolute inset-0 z-20 pointer-events-none transition-opacity duration-300", v.chrome ? "opacity-100" : "opacity-0")}>
+          <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/75 to-transparent" />
+          <div className="absolute top-[max(14px,env(safe-area-inset-top))] inset-x-4 flex items-start gap-3">
+            <p className="flex-1 min-w-0 text-white text-[15px] font-semibold leading-snug line-clamp-2 drop-shadow">{q.song?.title}</p>
+            <button type="button" onClick={v.exit} aria-label={labels.exitFull} tabIndex={v.chrome ? 0 : -1}
+              className="sp-press pointer-events-auto w-11 h-11 rounded-full bg-white/15 backdrop-blur-md text-white flex items-center justify-center ring-1 ring-white/20 hover:bg-white/25 flex-shrink-0">
+              <Minimize2 className="w-5 h-5" aria-hidden />
+            </button>
+          </div>
+          {!playing && q.state !== "loading" && (
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="w-[72px] h-[72px] rounded-full bg-white/15 backdrop-blur-md ring-1 ring-white/25 flex items-center justify-center sp-pop">
+                <Play className="w-8 h-8 text-white ml-1" fill="currentColor" aria-hidden />
+              </span>
+            </span>
+          )}
+          <div className="absolute inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] flex items-center gap-3 pointer-events-auto">
+            <button type="button" onClick={() => { q.toggle(); v.wake(); }} aria-label={playing ? labels.pause : labels.play} tabIndex={v.chrome ? 0 : -1}
+              className="sp-press w-12 h-12 rounded-full text-white flex items-center justify-center flex-shrink-0 shadow-lg" style={{ backgroundColor: brand }}>
+              {playing ? <Pause className="w-5 h-5" fill="currentColor" aria-hidden /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" aria-hidden />}
+            </button>
+            <span className="w-10 text-right text-[12.5px] tabular-nums text-white/85">{clock(shown)}</span>
+            <input type="range" min={0} max={max} step={0.5} value={Math.min(shown, max)} aria-label={labels.seek} aria-valuetext={`${clock(shown)} of ${clock(q.dur)}`} tabIndex={v.chrome ? 0 : -1}
+              onChange={e => { setDrag(Number(e.target.value)); v.wake(); }} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+              className="sp-seek flex-1 min-w-0 h-6 cursor-pointer touch-none"
+              style={{ ["--sp-seek" as string]: "#fff", background: `linear-gradient(to right, #fff ${pct}%, rgba(255,255,255,.28) ${pct}%) center / 100% 4px no-repeat` }} />
+            <span className="w-10 text-[12.5px] tabular-nums text-white/85">{clock(q.dur)}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

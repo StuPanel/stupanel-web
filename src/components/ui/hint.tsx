@@ -47,7 +47,8 @@ export function Hint({ children, text, example, className, compact, tone }: {
     const width = Math.min(MAX_W, Math.max(260, box.width), vw - 24);
     const left = Math.max(12, Math.min(box.left, vw - width - 12));
     const up = window.innerHeight - r.bottom < 190 && r.top > 190;
-    setPos({ left, width, top: up ? r.top - 8 : r.bottom + 8, up });
+    // Above: over the whole line it belongs to (a note of two lines stays readable), not just the button.
+    setPos({ left, width, top: up ? Math.min(r.top, box.top) - 8 : r.bottom + 8, up });
   }, []);
 
   // The page moved under it: the panel follows its label; once the label is off the screen it closes.

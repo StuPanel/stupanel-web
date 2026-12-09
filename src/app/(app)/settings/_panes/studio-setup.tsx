@@ -355,12 +355,12 @@ function MusicRules() {
           <Switch label="Music selection" on={f.musicSelection} onChange={v => patchStudio("features", { ...f, musicSelection: v })} />
         </Row>
       </Group>
-      <Group title="Song lists" note="Your own songs are always suggested first. “Only for me” shows a list in your Music Library. “Suggest to clients” also offers it to your clients.">
+      <Group title="Song lists" note={<>Your own songs are always suggested first.<Hint text="“Only for me” shows a list in your Music Library. “Suggest to clients” also offers it to your clients." /></>}>
         {source("mu-picks", "picks", "StuPanel picks", "Songs chosen by StuPanel for each kind of video")}
         {source("mu-community", "community", "Popular in studios", "What other studios use, your country first. No studio is named.")}
         {source("mu-clients", "fromClients", "From my clients", "Songs your own clients brought (pasted a YouTube link) when they chose music")}
         <Row id="mu-limit" label="Extra songs for each video" stack disabled={!anyForClients}
-          hint="Your own songs always show. This is how many more a client sees from the lists above, for one video.">
+          hint={<>Your own songs always show.<Hint text="This is how many more a client sees from the lists above, for one video." /></>}>
           <div className="flex flex-wrap items-center gap-2">
             <Segmented<string> label="Extra songs for each video" value={limitMode} onChange={v => { if (v === "custom") { setCustom(true); if (LIMITS.includes(m.outsideLimit)) set({ outsideLimit: 100 }); } else { setCustom(false); set({ outsideLimit: Number(v) }); } }}
               options={[{ value: "10", label: "10" }, { value: "30", label: "30" }, { value: "50", label: "50" }, { value: String(ALL_SONGS), label: "All" }, { value: "custom", label: "Custom" }]} />
@@ -369,7 +369,7 @@ function MusicRules() {
         </Row>
       </Group>
       <Group title="Sharing" note="Only the song (YouTube link and name) and its tags are shared. Never your studio's name or anything about your clients.">
-        <Row id="mu-share" label="Share my songs with other studios" hint="Your songs count in “Popular in studios”. Off: your library stays private, and you still see the other lists.">
+        <Row id="mu-share" label="Share my songs with other studios" hint={<>Your songs count in “Popular in studios”.<Hint text="Off: your library stays private, and you still see the other lists." /></>}>
           <Switch label="Share my songs with other studios" on={m.share} onChange={v => set({ share: v })} />
         </Row>
         <Row id="mu-hidden" label="Hidden songs" hint={m.hidden.length ? `${m.hidden.length} song${m.hidden.length === 1 ? "" : "s"} hidden. To bring back one at a time, open Music Library → Hidden` : "Songs hidden from the Music Library. One by one: Music Library → Hidden tab"} disabled={!m.hidden.length}>

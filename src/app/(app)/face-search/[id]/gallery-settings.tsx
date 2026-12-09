@@ -285,7 +285,7 @@ function Journey({ g, s, go }: { g: FaceDetail; s: FaceSettings; go: (id: PageId
           </li>
         ))}
       </ol>
-      {draft && <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">Taking photos now and sending them later? Print the Guests QR (Share tab) for the event and keep the gallery unpublished. When the edited photos are in, press Publish: every guest on the list gets their own photos.</p>}
+      {draft && <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">Taking photos now and sending them later?<Hint text="Print the Guests QR (Share tab) for the event and keep the gallery unpublished. When the edited photos are in, press Publish: every guest on the list gets their own photos." /></p>}
     </section>
   );
 }

@@ -5,6 +5,7 @@
  * program by program, biggest first — with the folders whose program was deleted or that no program uses — and a way
  * to remove a folder that says first which program loses it. Only folders StuPanel made are listed.
  */
+import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ExternalLink, FolderOpen, HardDrive, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -129,7 +130,7 @@ export function DriveStorage({ accountId, email, onClose, onChanged }: { account
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-[12.5px] leading-[18px] text-[#6B6680]">&ldquo;Everything else&rdquo; is your own files, Gmail and Google Photos, and what is in Drive&apos;s trash. StuPanel cannot see or remove those; open Google Drive to clear them.</p>
+            <p className="mt-3 text-[12.5px] leading-[18px] text-[#6B6680]">&ldquo;Everything else&rdquo; is your own files, Gmail and Google Photos, and what is in Drive&apos;s trash.<Hint text="StuPanel cannot see or remove those; open Google Drive to clear them." /></p>
           </DocCard>
 
           {(data.shared || data.truncated) && (

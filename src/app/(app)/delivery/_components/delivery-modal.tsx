@@ -657,7 +657,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                   <div className="flex justify-center"><Tile icon={Cloud} color="violet" size={48} /></div>
                   <span className="mt-3 h-6 px-2.5 rounded-full bg-[#EFEAFE] text-[#5B3FD0] text-[12px] font-bold inline-flex items-center">Coming soon</span>
                   <p className="text-[16px] font-bold text-[#17151F] mt-2">StuPanel Storage is on its way</p>
-                  <p className="text-[13px] text-[#6B6680] leading-relaxed mt-1">Soon you will be able to keep delivery files with StuPanel and let clients download them without Google Drive. Until then, use Google Drive. It is free.</p>
+                  <p className="text-[13px] text-[#6B6680] leading-relaxed mt-1">Soon you will be able to keep delivery files with StuPanel and let clients download them without Google Drive.<Hint text="Until then, use Google Drive. It is free." /></p>
                   <button type="button" onClick={() => setTab("drive")} className="mt-4 w-full h-11 rounded-full bg-[#1F8A5B] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2"><UploadCloud className="w-4 h-4" />Upload to Google Drive</button>
                 </div>
               </div>

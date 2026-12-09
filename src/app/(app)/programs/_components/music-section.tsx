@@ -1,4 +1,5 @@
 "use client";
+import { Hint } from "@/components/ui/hint";
 import { SearchInline } from "@/components/ui/apple";
 
 /**
@@ -512,7 +513,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
           <span className="inline-flex items-center gap-1.5"><Library className="w-4 h-4 text-[#9E3A8C]" />Your earlier suggestions</span>
           <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{s.suggestions.length} suggested</span>
         </p>
-        <p className="text-[12px] text-[#6B6680] mt-0.5 mb-2">The client sees your suggestions first when they choose. Pick the part, then paste a YouTube link or take a song from your library. Library songs that fit a part are also shown by themselves.</p>
+        <p className="text-[12px] text-[#6B6680] mt-0.5 mb-2">The client sees your suggestions first when they choose.<Hint text="Pick the part, then paste a YouTube link or take a song from your library. Library songs that fit a part are also shown by themselves." /></p>
         <div className="flex gap-2">
           <select value={forPart} onChange={e => setForPart(e.target.value)} aria-label="Suggest for" className="h-10 px-2.5 rounded-[12px] bg-white text-[13px] text-[#17151F] outline-none flex-shrink-0 max-w-[40%]">
             <option value="">Every part</option>

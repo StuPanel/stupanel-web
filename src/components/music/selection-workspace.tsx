@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Lock, LockOpen, Minus, Play, Plus, Send, Trash2, TriangleAlert, X,
+  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Music2, Lock, LockOpen, Minus, Play, Plus, Send, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -484,6 +484,15 @@ export function SelectionWorkspace({ id }: { id: string }) {
             {chosen.map((s, i) => (
               <li key={s.youtubeId} className="flex items-start gap-2.5 rounded-xl bg-white px-2.5 py-2">
                 <span className="w-6 h-6 rounded-full bg-[#E9F7F0] text-[#17603F] text-[12px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+                {/* The song's picture, so the studio knows it at a glance (Faisal 9-DEC-2026). */}
+                {s.byName || !s.youtubeId ? (
+                  <span className="w-[72px] h-[42px] rounded-lg bg-[#F1EFF6] text-[#8A8599] flex items-center justify-center flex-shrink-0" aria-hidden><Music2 className="w-4 h-4" /></span>
+                ) : (
+                  <a href={s.url} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden className="relative w-[72px] h-[42px] rounded-lg overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={s.thumb || `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`} alt="" className="w-full h-full object-cover" loading="lazy" />
+                  </a>
+                )}
                 <span className="min-w-0 flex-1">
                   <a href={s.url} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#17151F] hover:text-[#5B3FD0] break-words">{s.title}</a>
                   {s.from === "client" && <span className="ml-1.5 align-middle inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">{s.byName ? "Client wrote this name · no link" : "Client\u2019s own song"}</span>}

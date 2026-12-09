@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { unitLabel } from "@/lib/extras";
 
-type ReadyPkg = { key: string; name: string; group: string; category: string; description: string; price: number; days: number; hours: number; has: boolean };
+type ReadyPkg = { key: string; name: string; group: string; category: string; description: string; price: number; days: number; hours: number; has: boolean; twoHomes?: boolean };
 type ReadyExtra = { key: string; name: string; category: string; unit: string; price: number; has: boolean };
 type Ready = { currency: string; groups: string[]; packages: ReadyPkg[]; extras: ReadyExtra[] };
 
@@ -91,7 +91,7 @@ export function ReadyDrawer({ open, onClose, onAdded }: { open: boolean; onClose
                       <span className="flex-1 min-w-0">
                         <span className="block text-[14.5px] font-semibold text-[#17151F]">{p.name}</span>
                         <span className="block text-[12.5px] text-[#6B6680] line-clamp-2">{p.description}</span>
-                        <span className="block text-[12px] text-[#8A859A] mt-0.5">{[p.category, p.days > 1 ? `${p.days} days` : `${p.hours} hours`].filter(Boolean).join(" · ")}</span>
+                        <span className="block text-[12px] text-[#8A859A] mt-0.5">{[p.category, p.days > 1 ? `${p.days} days` : `${p.hours} hours`, p.twoHomes ? "Bride's and groom's home" : ""].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className="text-right flex-shrink-0">
                         <span className="block text-[14px] font-bold tabular-nums text-[#17151F]">{formatCurrency(p.price, data.currency)}</span>

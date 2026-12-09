@@ -26,6 +26,8 @@ interface Quote {
   items: QuoteItem[];
   client: { firstName: string; lastName?: string; phone?: string; email?: string };
   program?: { name: string; category?: string };
+  /** Days the package covers at two homes at the same time ("Holud"). */
+  twoPlaces?: string[];
   company: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string } & StudioLinkFields;
   acceptedAt?: string; rejectedAt?: string;
 }
@@ -194,6 +196,9 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
                       <span className="flex-1 min-w-0">
                         <span className="block font-semibold text-[#17151F]">{d.eventType || `Day ${i + 1}`}</span>
                         {d.location && <span className="block text-[12.5px] text-[#6B6680]">{d.location}</span>}
+                        {(quote.twoPlaces ?? []).some(n => n.toLowerCase() === (d.eventType ?? "").trim().toLowerCase()) && (
+                          <span className="block text-[12.5px] text-[#5B3FD0] font-medium">At the bride&apos;s home and the groom&apos;s home, at the same time</span>
+                        )}
                       </span>
                       <span className="font-semibold text-[#17151F] tabular-nums flex-shrink-0">{d.date ? fmtDate(d.date) : "Date to be set"}</span>
                     </li>

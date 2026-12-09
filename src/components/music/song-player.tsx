@@ -210,7 +210,7 @@ export function PlayerDock({ p, brand, action, labels }: {
   const iconBtn = "w-11 h-11 rounded-full flex items-center justify-center text-[#17151F] hover:bg-[#F1EFF6] disabled:opacity-30";
   return (
     // On a computer the player is one low row (picture and name | bar and buttons), so the songs keep the room.
-    <div className={cn("border-t border-[#ECEAF1] bg-white px-3 sm:px-4 pt-3 pb-2 space-y-2 lg:space-y-0 lg:flex lg:items-center lg:gap-6 lg:px-7 lg:py-2.5", !q.song && "hidden")} role="region" aria-label="Player">
+    <div className={cn("border-t border-[#ECEAF1] bg-white px-3 sm:px-4 pt-3 pb-2 space-y-2 lg:space-y-0 lg:items-center lg:gap-6 lg:px-7 lg:py-2.5", q.song ? "lg:flex" : "hidden")} role="region" aria-label="Player">
       <div className="flex gap-3 items-start lg:items-center lg:w-[40%] lg:flex-shrink-0">
         {/* The YouTube player stays on screen (as YouTube asks) — a small picture of the song. */}
         {/* Space kept in the row while the picture is full screen, so nothing jumps. */}

@@ -40,6 +40,9 @@ const T = {
 
 const fmt = (d: string | null) => d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d)) : "";
 
+/** Folder colours on the client's music page, after the studio's own colour for the first folder. */
+const FOLDER_TONES = ["#9B3F72", "#A9640F", "#2F5DA8", "#0E7C86", "#B5473A", "#6B4FA8"];
+
 function Thumb({ song, onPlay, playing, label }: { song: MusicSong; onPlay: () => void; playing: boolean; label: string }) {
   return (
     <button type="button" onClick={onPlay} aria-label={`${label}: ${song.title}`}
@@ -666,9 +669,9 @@ function MusicSheet({ api, music, brand, onClose }: {
                         searched.length ? <ul className="space-y-1.5">{searched.map(s => ideaRow(s, searched, "search"))}</ul>
                           : <p className="text-[13px] text-[#6B6680] px-1 py-2">{t.noIdea}</p>
                       ) : (
-                        <div className="space-y-3">
+                        <div className="space-y-5">
                           {/* One section per folder: hand-picked first, each showing a few songs until "See all". */}
-                          {sections.map(g => {
+                          {sections.map((g, gi) => {
                             // A song the client chose moves up to their choices; it comes back here when they remove it.
                             const all = keep(g.songs).filter(x => pickedAt(x.youtubeId) < 0);
                             if (!all.length) return null;
@@ -676,16 +679,21 @@ function MusicSheet({ api, music, brand, onClose }: {
                             const open = opened.includes(g.id) || (player.place === g.id && all.findIndex(x => x.youtubeId === player.song?.youtubeId) >= FIRST);
                             const shown = open ? all : all.slice(0, FIRST);
                             const picked = g.kind === "picked";
+                            // Each folder is a chapter with its own colour (Faisal 9-DEC-2026, style C): a mark, a fading rule, a line holding its songs.
+                            const ni = sections.filter(x => x.kind !== "picked").indexOf(g);
+                            const tone = picked ? "#B07A10" : ni <= 0 ? brand : FOLDER_TONES[(ni - 1) % FOLDER_TONES.length];
                             return (
-                              <div key={g.id} className={cn("rounded-[20px] border p-2.5", picked ? "bg-[#FFFBF1] border-[#F3E3BC]" : "bg-white/70 border-[#ECEAF1]")}>
-                                <div className="flex items-center gap-2.5 px-1 pt-0.5 pb-2">
-                                  <span className={cn("w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0", picked ? "bg-[#FFF1D0] text-[#9A6400]" : "text-white")} style={picked ? undefined : { backgroundColor: brand }}>
-                                    {picked ? <Star className="w-4 h-4" fill="currentColor" aria-hidden /> : <Music2 className="w-4 h-4" aria-hidden />}
+                              <div key={g.id} className="sp-chapter" style={{ animationDelay: `${Math.min(gi, 6) * 60}ms` }}>
+                                <div className="flex items-center gap-3 px-0.5 pt-1 pb-2">
+                                  <span className="w-[38px] h-[38px] rounded-[12px] flex items-center justify-center flex-shrink-0 text-white"
+                                    style={{ backgroundColor: tone, boxShadow: `0 8px 18px -10px ${tone}` }}>
+                                    {picked ? <Star className="w-[18px] h-[18px]" fill="currentColor" aria-hidden /> : <Music2 className="w-[18px] h-[18px]" aria-hidden />}
                                   </span>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-[14.5px] font-bold text-[#17151F] truncate">{g.name}</p>
-                                    <p className="text-[12px] text-[#6B6680]">{picked ? `${t.forYou}${g.by ? ` · ${g.by}` : ""}` : t.songs(all.length)}</p>
+                                  <div className="min-w-0">
+                                    <p className="text-[15.5px] font-bold text-[#17151F] truncate leading-tight">{g.name}</p>
+                                    <p className="text-[12px] text-[#6B6680] truncate">{picked ? `${t.forYou}${g.by ? ` · ${g.by}` : ""}` : t.songs(all.length)}</p>
                                   </div>
+                                  <span className="flex-1 min-w-[12px] h-px" aria-hidden style={{ background: "linear-gradient(90deg,#DAD6E3,transparent)" }} />
                                   {all.length > FIRST && (
                                     <button type="button" aria-expanded={open} onClick={() => setOpened(o => (open ? o.filter(x => x !== g.id) : [...o, g.id]))}
                                       className="h-9 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1 flex-shrink-0 bg-white border border-[#ECEAF1]" style={{ color: brand }}>
@@ -693,12 +701,14 @@ function MusicSheet({ api, music, brand, onClose }: {
                                     </button>
                                   )}
                                 </div>
-                                <ul className="space-y-1.5">{shown.map(s => ideaRow(s, all, g.id))}</ul>
-                                {open && all.length > FIRST && (
-                                  <button type="button" onClick={() => setOpened(o => o.filter(x => x !== g.id))} className="mt-2 w-full h-10 rounded-full text-[13px] font-semibold" style={{ color: brand }}>
-                                    {t.less}
-                                  </button>
-                                )}
+                                <div className="ml-[18px] pl-3 border-l-[3px]" style={{ borderColor: `${tone}33` }}>
+                                  <ul className="space-y-1.5">{shown.map(s => ideaRow(s, all, g.id))}</ul>
+                                  {open && all.length > FIRST && (
+                                    <button type="button" onClick={() => setOpened(o => o.filter(x => x !== g.id))} className="mt-2 w-full h-10 rounded-full text-[13px] font-semibold" style={{ color: brand }}>
+                                      {t.less}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             );
                           })}

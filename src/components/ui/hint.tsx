@@ -66,7 +66,7 @@ export function Hint({ children, text, example, className }: {
       <span ref={anchor} role="button" tabIndex={0} aria-describedby={open ? id : undefined} aria-expanded={open}
         onPointerEnter={e => { if (e.pointerType === "mouse") { wait(); timer.current = setTimeout(show, REST_MS); } }}
         onPointerLeave={e => { if (e.pointerType === "mouse") hide(); }}
-        onClick={e => { e.stopPropagation(); if (open) hide(); else show(); }}
+        onClick={e => { e.stopPropagation(); e.preventDefault(); if (open) hide(); else show(); }}
         onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (open) hide(); else show(); } }}
         onBlur={hide}
         className={cn("cursor-help underline decoration-dotted decoration-[#B9B2CC] decoration-[1.5px] underline-offset-[5px] rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", open && "decoration-[#7D5CEF]", className)}>

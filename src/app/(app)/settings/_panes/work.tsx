@@ -63,7 +63,7 @@ export function PortalPane() {
 // ─── Notifications ────────────────────────────────────────────────────────────
 type Prefs = { studio: Record<string, boolean>; client: Record<string, boolean>; team: Record<string, boolean> };
 const DEF: Prefs = {
-  studio: { onWebsiteEnquiry: true, onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
+  studio: { onWebsiteEnquiry: true, onQuoteAnswered: true, onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
   client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, askFirst: true },
   team: { onAssigned: true, onEditorAssigned: true },
 };
@@ -73,6 +73,7 @@ const TEAM_ROWS = [
 ];
 const STUDIO_ROWS = [
   { key: "onWebsiteEnquiry", label: "New enquiry from your website", hint: "Who asked, their phone, dates and package — so you can call them back fast" },
+  { key: "onQuoteAnswered", label: "A client accepts or declines a quote", hint: "Accepted: confirm the booking. Declined: their reason, so you can send a better one" },
   { key: "onNewBooking", label: "New program created" },
   { key: "onBookingConfirmed", label: "Program confirmed" },
   { key: "onBookingCancelled", label: "Program cancelled" },

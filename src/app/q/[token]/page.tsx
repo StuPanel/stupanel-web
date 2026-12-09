@@ -7,8 +7,9 @@ import { StudioLinks, type StudioLinkFields } from "@/components/public/studio-l
 import { useState, useEffect, use } from "react";
 import {
   CheckCircle2, XCircle, Printer, Loader2, AlertTriangle,
-  Phone, Mail,
+  Phone, Mail, MessageCircle,
 } from "lucide-react";
+import { waLink } from "@/lib/portal-session";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { currencySymbol, fmtDate } from "@/lib/format";
@@ -52,6 +53,8 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   const [rejectReason, setRejectReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
+  /** Accept / decline did not go through: say so (it failed silently before). */
+  const [failed, setFailed] = useState("");
 
   // The studio's own Preview (?viewer=studio): not counted as the client opening it, and no Accept / Reject.
   const [studio] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("viewer") === "studio");
@@ -65,21 +68,25 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   async function accept() {
     // One tap on a phone is easy to do by mistake: ask once.
     if (!(await askConfirm({ title: "Accept this quote?", message: `You are saying yes to ${quote?.quoteNumber ?? "this quote"}. The studio will then confirm your date.`, confirmLabel: "Yes, accept" }))) return;
-    setSubmitting(true);
-    const r = await fetch(`${API}/public/quotes/${token}/accept`, { method: "POST", headers: { "Content-Type": "application/json" } });
+    setSubmitting(true); setFailed("");
+    const r = await fetch(`${API}/public/quotes/${token}/accept`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => null);
     setSubmitting(false);
-    if (r.ok) { setDone("accepted"); setQuote(q => q ? { ...q, status: "accepted" } : q); }
+    if (r?.ok) { setDone("accepted"); setQuote(q => q ? { ...q, status: "accepted" } : q); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setFailed((Array.isArray(d.message) ? d.message[0] : d.message) || "It didn't go through. Check your internet and try again.");
   }
 
   async function reject() {
-    setSubmitting(true);
+    setSubmitting(true); setFailed("");
     const r = await fetch(`${API}/public/quotes/${token}/reject`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: rejectReason }),
-    });
+    }).catch(() => null);
     setSubmitting(false);
     setShowRejectModal(false);
-    if (r.ok) { setDone("rejected"); setQuote(q => q ? { ...q, status: "rejected" } : q); }
+    if (r?.ok) { setDone("rejected"); setQuote(q => q ? { ...q, status: "rejected" } : q); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setFailed((Array.isArray(d.message) ? d.message[0] : d.message) || "It didn't go through. Check your internet and try again.");
   }
 
   if (loading) return <PublicLoading />;
@@ -93,6 +100,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
   const clientName = `${quote.client.firstName} ${quote.client.lastName ?? ""}`.trim();
   const contact = [quote.company.phone, quote.company.email].filter(Boolean).join(" · ");
   const qDays = quote.eventDays ?? [];
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const dayNames = new Map(qDays.map((d, i) => [d.id, d.eventType || `Day ${i + 1}`]));
   const facts: [string, React.ReactNode][] = [
     ...(quote.eventType ? [["Event", quote.eventType] as [string, React.ReactNode]] : []),
@@ -100,7 +108,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     ...(!qDays.length && quote.eventDate ? [["Date", fmtDate(quote.eventDate)] as [string, React.ReactNode]] : []),
     ...(!qDays.length && quote.venue ? [["Venue", quote.venue] as [string, React.ReactNode]] : []),
     ...(quote.program ? [["Package", quote.program.name] as [string, React.ReactNode]] : []),
-    ...(quote.validUntil ? [["Valid until", <span key="v" className={new Date(quote.validUntil) < new Date() && !["accepted", "converted"].includes(quote.status) ? "text-[#C2304F]" : ""}>{fmtDate(quote.validUntil)}</span>] as [string, React.ReactNode]] : []),
+    ...(quote.validUntil ? [["Valid until", <span key="v" className={String(quote.validUntil).slice(0, 10) < today && !["accepted", "converted"].includes(quote.status) ? "text-[#C2304F]" : ""}>{fmtDate(quote.validUntil)}</span>] as [string, React.ReactNode]] : []),
   ];
 
   const banner = done === "accepted"
@@ -147,9 +155,26 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
         {banner && (
           <div className={cn("no-print mb-4 rounded-[18px] px-4 py-3.5 flex items-start gap-3", toneCls[banner.tone as keyof typeof toneCls])} role="status">
             <banner.icon className="w-5 h-5 flex-shrink-0 mt-0.5" />
-            <div><p className="text-[15px] font-bold">{banner.title}</p><p className="text-[13px] opacity-85 mt-0.5">{banner.text}</p></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-bold">{banner.title}</p><p className="text-[13px] opacity-85 mt-0.5">{banner.text}</p>
+              {/* Accepted: what to pay and how to reach the studio, right here (Faisal 9-DEC-2026 audit). */}
+              {quote.status === "accepted" && (
+                <>
+                  {Number(quote.advanceRequired) > 0 && <p className="mt-2 text-[14px]">Advance to confirm: <b className="tabular-nums">{money(quote.advanceRequired)}</b></p>}
+                  {quote.company.phone && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <a href={`tel:${quote.company.phone.replace(/[^\d+]/g, "")}`} className="h-10 px-4 rounded-full bg-white text-[#14613F] text-[13.5px] font-bold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" />Call {quote.company.name}</a>
+                      {waLink(quote.company.phone, `Hi, I accepted quote ${quote.quoteNumber}. How do I pay the advance?`) && (
+                        <a href={waLink(quote.company.phone, `Hi, I accepted quote ${quote.quoteNumber}. How do I pay the advance?`)!} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-[13.5px] font-bold inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4" />WhatsApp</a>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
+        {failed && <p role="alert" className="no-print mb-4 rounded-[14px] bg-[#FDECEF] px-4 py-3 text-[13.5px] font-semibold text-[#9C2340]">{failed}</p>}
         {studio && <p className="no-print mb-4 px-3.5 py-2.5 rounded-[12px] bg-[#EEE8FD] text-[13px] font-semibold text-[#5B3FD0]">Your preview — this is what the client sees. Opening it here doesn&apos;t count as the client seeing it.</p>}
         {canAct && <p className="no-print mb-4 px-1 text-[13.5px] text-[#6B6680]">Please look over your quote, then accept it or tell the studio it&apos;s not right.</p>}
 

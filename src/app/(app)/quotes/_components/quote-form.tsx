@@ -547,6 +547,9 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
               <Section n={5} title="Terms">
                 <Card>
                   <Field label={<Hint text="After this day the quote turns Expired and the client can no longer accept it. Pick a later date to open it again.">Valid until</Hint>}>{id => <input id={id} type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className={inputCls} />}</Field>
+                  {validUntil && validUntil < localDateStr(new Date()) && (
+                    <p role="alert" className="px-4 -mt-1 pb-3 text-[12.5px] font-semibold text-[#C2304F]">This date has passed. The client could not accept the quote — pick a later date.</p>
+                  )}
                   <Field label="Note for the client">{id => <textarea id={id} rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything special for this client…" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
                   <Field label="Terms & conditions">{id => <textarea id={id} rows={4} value={terms} onChange={e => setTerms(e.target.value)} className={cn(inputCls, "h-auto py-2.5 resize-y text-[13.5px]")} />}</Field>
                 </Card>
@@ -556,7 +559,12 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
           </div>
         </div>
 
-        <div className="px-4 sm:px-5 py-4 bg-white/80 backdrop-blur border-t border-[#EEEBF4] flex items-center gap-3">
+        <div className="px-4 sm:px-5 py-3 sm:py-4 bg-white/80 backdrop-blur border-t border-[#EEEBF4] flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2">
+          {/* A phone sees the total too while it types (the summary card shows only on a computer). */}
+          <p className="sm:hidden w-full flex items-baseline justify-between text-[13px] text-[#6B6680]">
+            <span>Total <span className="font-extrabold text-[16px] text-[#17151F] tabular-nums">{money(grand)}</span></span>
+            {advanceAmt > 0 && <span>Advance <span className="font-bold text-[#9A5B00] tabular-nums">{money(advanceAmt)}</span></span>}
+          </p>
           <p className="hidden sm:block flex-1 min-w-0 text-[13px] text-[#6B6680] truncate">Total <span className="font-bold text-[#17151F] tabular-nums">{money(grand)}</span>{advanceAmt > 0 && <> · Advance <span className="font-bold text-[#9A5B00] tabular-nums">{money(advanceAmt)}</span></>}{datedDays.length > 0 && <> · {fmtDate(datedDays[0].date)}{datedDays.length > 1 ? ` – ${fmtDate(datedDays[datedDays.length - 1].date)}` : ""}</>}</p>
           <button type="button" onClick={close} className="h-12 px-6 rounded-full bg-[#EEEBF4] hover:bg-[#E4E0EC] text-[#17151F] text-[15px] font-semibold">Cancel</button>
           <button type="button" onClick={save} disabled={saving} className="flex-1 sm:flex-none sm:min-w-[200px] h-12 px-6 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">

@@ -6,14 +6,14 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle, Bell, CalendarDays, FileSignature, Clock, DollarSign, Film, Images, Music2, PhoneCall, Plus, ShieldAlert, Users,
+  AlertTriangle, Bell, CalendarDays, FileSignature, FileText, Clock, DollarSign, Film, Images, Music2, PhoneCall, Plus, ShieldAlert, Users,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import type { TileColor } from "@/components/ui/apple";
 
 export interface Notif {
   id: string; type: string; priority: "high" | "medium" | "low";
-  title: string; body: string; bookingId?: string; bookingNumber?: string; leadId?: string; galleryId?: string; contractId?: string; /** a team member (rate change asked) */ memberId?: string; createdAt: string;
+  title: string; body: string; bookingId?: string; bookingNumber?: string; leadId?: string; galleryId?: string; contractId?: string; quoteId?: string; /** a team member (rate change asked) */ memberId?: string; createdAt: string;
   client?: { firstName: string; lastName?: string | null; phone?: string | null };
 }
 
@@ -27,6 +27,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   music: { icon: Music2, color: "orchid", label: "Music" },
   photos: { icon: Images, color: "red", label: "Photos" },
   contract: { icon: FileSignature, color: "green", label: "Contract" },
+  quote: { icon: FileText, color: "deep", label: "Quote" },
   lead: { icon: PhoneCall, color: "deep", label: "Lead" },
   backup: { icon: ShieldAlert, color: "red", label: "Backup" },
   team: { icon: Users, color: "blue", label: "Team" },
@@ -44,6 +45,7 @@ export function notifHref(n: Notif) {
   if (n.memberId) return `/team/${n.memberId}?tab=prices`;
   if (n.type === "team") return "/team";
   if (n.contractId) return `/contracts/${n.contractId}`;
+  if (n.quoteId) return `/quotes?view=${n.quoteId}`;
   if (n.galleryId) return `/photo-selection/${n.galleryId}`;
   if (n.leadId) return `/leads?open=${n.leadId}`;
   if (n.bookingId) return `/programs/${n.bookingId}${PROGRAM_TAB[n.type] ? `?tab=${PROGRAM_TAB[n.type]}` : ""}`;

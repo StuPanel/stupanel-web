@@ -229,7 +229,7 @@ function StatusCard({ st, busy, onAct, onLimit, onKey, onRemoveKey, onCheckKey }
   ];
 
   return (
-    <div className={cn("bg-slate-800 border rounded-xl overflow-hidden", keyBad ? "border-rose-500/60" : "border-slate-700")}>
+    <div className={cn("bg-slate-800 border rounded-xl", keyBad ? "border-rose-500/60" : "border-slate-700")}>
       <div className="p-4 flex items-start gap-3 flex-wrap">
         <div className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-300 flex items-center justify-center flex-shrink-0"><Bot className="w-5 h-5" /></div>
         <div className="min-w-0 flex-1 basis-56">

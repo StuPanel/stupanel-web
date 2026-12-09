@@ -27,6 +27,7 @@ export interface Package {
   durationHours?: number | string | null;
   durationDays?: number | null;
   photoEditCount?: number | null;
+  photoEditAll?: boolean | null;
   trailerCount?: number | null;
   fullVideoCount?: number | null;
   ritualsIncluded?: string[];

@@ -26,7 +26,7 @@ type Program = {
   id: string; name: string; description?: string | null; category?: string | null; basePrice: string | number; priceIsNegotiable?: boolean;
   durationHours?: string | number | null; durationDays?: number | null; durationUnit?: string | null; deliveryDays?: number | null;
   deliverablesDescription?: string | null; eventTypesIncluded?: string[]; staffing?: { role: string; level?: string; count: number }[];
-  photoEditCount?: number | null; trailerCount?: number | null; fullVideoCount?: number | null; ritualsIncluded?: string[];
+  photoEditCount?: number | null; photoEditAll?: boolean | null; trailerCount?: number | null; fullVideoCount?: number | null; ritualsIncluded?: string[];
   deliveryMethod?: string | null; isActive?: boolean; updatedAt: string; deletedAt?: string | null;
   /** A team for each day (same shape as the package form saves). */
   dayPlan?: { days?: { name?: string; places?: PlanPlace[] }[] } | null;
@@ -120,7 +120,8 @@ function fromProgram(p: Program, keep?: SiteOffer): SiteOffer {
   if (days > 1) facts.push({ v: String(days), l: "days" }); else if (hours) facts.push({ v: String(hours), l: "hours" });
   if (people) facts.push({ v: String(people), l: people > 1 ? "people" : "person" });
   if (films) facts.push({ v: String(films), l: films > 1 ? "films" : "film" });
-  if (num(p.photoEditCount)) facts.push({ v: String(num(p.photoEditCount)), l: "photos" });
+  if (p.photoEditAll) facts.push({ v: "All", l: "photos edited" });
+  else if (num(p.photoEditCount)) facts.push({ v: String(num(p.photoEditCount)), l: "photos" });
   if (num(p.deliveryDays)) facts.push({ v: String(num(p.deliveryDays)), l: "days delivery" });
   // Days: the events the package covers (Holud, Wedding…), one per day when they match the number of days.
   const events = (p.eventTypesIncluded?.length ? p.eventTypesIncluded : p.ritualsIncluded ?? []).filter(Boolean);
@@ -129,7 +130,8 @@ function fromProgram(p: Program, keep?: SiteOffer): SiteOffer {
     ? events.slice(0, 7).map(e => ({ name: e, hours: hours ? `${hours} hours` : "", team }))
     : days > 1 ? Array.from({ length: Math.min(days, 7) }, (_, i) => ({ name: `Day ${i + 1}`, hours: hours ? `${hours} hours` : "", team })) : [];
   const gets: SiteOffer["gets"] = [];
-  if (num(p.photoEditCount)) gets.push({ t: `${num(p.photoEditCount)} edited photos`, d: "" });
+  if (p.photoEditAll) gets.push({ t: "All photos edited", d: "" });
+  else if (num(p.photoEditCount)) gets.push({ t: `${num(p.photoEditCount)} edited photos`, d: "" });
   const vid = [num(p.trailerCount) ? `${num(p.trailerCount) > 1 ? `${num(p.trailerCount)} trailers` : "Trailer"}` : "", num(p.fullVideoCount) ? `${num(p.fullVideoCount) > 1 ? `${num(p.fullVideoCount)} full films` : "full film"}` : ""].filter(Boolean).join(" and ");
   if (vid) gets.push({ t: vid.charAt(0).toUpperCase() + vid.slice(1), d: "" });
   if (team) gets.push({ t: "The team", d: team.charAt(0).toUpperCase() + team.slice(1) });

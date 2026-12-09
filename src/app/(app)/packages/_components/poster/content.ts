@@ -34,7 +34,8 @@ export function teamRows(p: Pkg): TeamRow[] {
 /** "200 edited photos · 2 trailers and 1 full video · ready in 30 days". */
 export function getsText(p: Pkg) {
   const out: string[] = [];
-  if (p.photoEditCount) out.push(`${p.photoEditCount} edited photo${p.photoEditCount > 1 ? "s" : ""}`);
+  if (p.photoEditAll) out.push("all photos edited");
+  else if (p.photoEditCount) out.push(`${p.photoEditCount} edited photo${p.photoEditCount > 1 ? "s" : ""}`);
   const v = [
     p.trailerCount ? `${p.trailerCount} trailer${p.trailerCount > 1 ? "s" : ""}` : "",
     p.fullVideoCount ? `${p.fullVideoCount} full video${p.fullVideoCount > 1 ? "s" : ""}` : "",

@@ -302,6 +302,13 @@ function useCleanVideo() {
     return () => { document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs); window.removeEventListener("keydown", onKey, true); };
   }, [full, exit]);
   useEffect(() => () => { if (hideAt.current) clearTimeout(hideAt.current); }, []);
+  // A sheet that slid in keeps a transform, which would hold the full-screen box inside it: lift that while full.
+  useEffect(() => {
+    if (!full) return;
+    const sheet = box.current?.closest<HTMLElement>(".sp-drawer");
+    sheet?.classList.add("sp-fs-host");
+    return () => sheet?.classList.remove("sp-fs-host");
+  }, [full]);
   return { box, full, chrome, wake, enter, exit };
 }
 

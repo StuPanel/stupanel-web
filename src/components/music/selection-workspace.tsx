@@ -498,7 +498,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
       <div className="flex flex-col gap-2">
         <h3 className="text-[13px] font-bold text-[#4A4658]">1 · Suggest songs from</h3>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-          {(pv?.sources.allowed ?? SOURCE_ORDER).slice().sort((a, b) => SOURCE_ORDER.indexOf(a) - SOURCE_ORDER.indexOf(b)).map(s => {
+          {(pv?.sources.allowed ?? preview?.data.sources.allowed ?? SOURCE_ORDER).slice().sort((a, b) => SOURCE_ORDER.indexOf(a) - SOURCE_ORDER.indexOf(b)).map(s => {
             const on = sources.includes(s);
             return (
               <button key={s} type="button" aria-pressed={on} disabled={!pv} onClick={() => toggleSource(s)}
@@ -506,7 +506,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
                   on ? "bg-[#EEE8FD] border-[#7D5CEF] text-[#5B3FD0]" : "bg-white border-[#E6E2EE] text-[#4A4658] hover:bg-[#F5F3FA]")}>
                 <span className={cn("w-5 h-5 rounded-full border-[1.5px] flex items-center justify-center flex-shrink-0", on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3 h-3" strokeWidth={4} /></span>
                 <span className="min-w-0 flex-1">{SOURCE_NAME[s]}</span>
-                {pv && <span className="text-[12.5px] font-semibold opacity-75 tabular-nums">{many(pv.sources.counts[s] ?? 0)}</span>}
+                {/* Kept while the counts reload, so the chips don't change width and move the folders under the finger. */}
+                <span className="min-w-[2ch] text-right text-[12.5px] font-semibold opacity-75 tabular-nums">{pv ? many(pv.sources.counts[s] ?? 0) : "…"}</span>
               </button>
             );
           })}

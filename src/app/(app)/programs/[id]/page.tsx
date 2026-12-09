@@ -5,6 +5,7 @@
  * Left: what it is + quick actions, where it stands (status), and the money at a glance.
  * Right: what to do next, then tabs — Overview, Money, Team, Editing, Delivery, Documents.
  */
+import { Hint } from "@/components/ui/hint";
 import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { askStatusEmail, emailAsks } from "@/lib/ask-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
@@ -532,7 +533,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
               {(refunds.length > 0 || paid > 0.009) && (
                 <Section title="Money given back" action={paid > 0.009 ? <button type="button" onClick={() => setRefundOpen("refund")} className={linkBtn}><RotateCcw className="w-3.5 h-3.5" />Give money back</button> : undefined}>
                   {refunds.length ? <List>{refunds.map(refundRow)}</List> : (
-                    <p className="text-[13px] text-[#6B6680] px-1">Nothing given back. If the client gets money back (a cancelled program, paid too much, a later discount), record it here: the payments stay as they were.</p>
+                    <p className="text-[13px] text-[#6B6680] px-1">Nothing given back.<Hint text="If the client gets money back (a cancelled program, paid too much, a later discount), record it here: the payments stay as they were." /></p>
                   )}
                 </Section>
               )}

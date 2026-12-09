@@ -333,7 +333,7 @@ function DateBoard() {
           })}
         </div>
       )}
-      {anyGear && <p className="px-1 text-xs text-[#6B6680] leading-relaxed mb-6">Counted from the shifts of your programs. A person who works with their own setup takes all of their own gear. Gear rented from a shop is not counted. A member&apos;s gear is free for others only when its owner allows renting it — and renting it is never free: the rent goes to the owner on the team bill.</p>}
+      {anyGear && <p className="px-1 text-xs text-[#6B6680] leading-relaxed mb-6">Counted from the shifts of your programs.<Hint text="A person who works with their own setup takes all of their own gear. Gear rented from a shop is not counted. A member&apos;s gear is free for others only when its owner allows renting it — and renting it is never free: the rent goes to the owner on the team bill." /></p>}
     </div>
   );
 }

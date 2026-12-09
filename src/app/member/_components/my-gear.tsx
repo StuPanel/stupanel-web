@@ -5,6 +5,7 @@
  * its state, where it is going (with me or rented to someone) and the rent it earned on my bills.
  * Rent prices are the studio's; the member only decides whether to rent it out and marks it in service.
  */
+import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Loader2 } from "lucide-react";
@@ -119,7 +120,7 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
           </section>
         );
       })}
-      <p className="text-[12.5px] text-[#6B6680] px-1">When someone else uses your gear, the studio pays you the rent on that program&apos;s team bill. The studio may take it from that person&apos;s pay — you are paid either way.</p>
+      <p className="text-[12.5px] text-[#6B6680] px-1">When someone else uses your gear, the studio pays you the rent on that program&apos;s team bill.<Hint text="The studio may take it from that person&apos;s pay — you are paid either way." /></p>
     </div>
   );
 }

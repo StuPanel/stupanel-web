@@ -213,6 +213,15 @@ function LeadsBoard() {
     }).catch(() => {});
   }, []);
 
+  // Opening a lead takes it off "Waiting on you" on Home.
+  useEffect(() => {
+    const l = drawer.lead;
+    if (!drawer.open || !l || l.openedAt) return;
+    apiFetch(`${API}/leads/${l.id}/opened`, { method: "POST" })
+      .then(r => { if (r.ok) { const at = new Date().toISOString(); setLeads(ls => ls.map(x => (x.id === l.id ? { ...x, openedAt: at } : x))); } })
+      .catch(() => {});
+  }, [drawer.open, drawer.lead]);
+
   // ?open=<leadId> (from notifications) and ?new=1
   useEffect(() => {
     const id = params.get("open");

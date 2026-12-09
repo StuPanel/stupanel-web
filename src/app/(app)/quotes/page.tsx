@@ -3,6 +3,7 @@
 import { askEmail } from "@/lib/ask-email";
 import { sideLabel } from "@/lib/coverage-side";
 import { apiFetch } from "@/lib/api";
+import { waLink } from "@/lib/portal-session";
 
 import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -38,7 +39,6 @@ function fmtDateTime(d: string | Date | null | undefined) {
   const hh = h % 12 || 12;
   return `${fmtDate(dt)}  ${hh}:${String(m).padStart(2,"0")} ${ampm}`;
 }
-const currSym = (c?: string) => currencySymbol(c || getStudioCurrency());
 
 // ─── Status config ─────────────────────────────────────────────────────────────
 const STATUS: Record<string, { label: string; badge: string; dot: string; icon: typeof Clock }> = {
@@ -63,12 +63,28 @@ interface Quote {
   subtotal: number; discountAmount: number; taxAmount: number; grandTotal: number;
   advanceRequired: number; validUntil?: string; notes?: string; termsAndConditions?: string;
   publicToken: string; sentAt?: string; viewedAt?: string; lastViewedAt?: string;
-  viewCount: number; acceptedAt?: string; rejectedAt?: string; convertedAt?: string;
+  viewCount: number; acceptedAt?: string; rejectedAt?: string; rejectedReason?: string | null; convertedAt?: string;
   convertedBookingId?: string; convertedBookingNumber?: string | null; items: QuoteItem[];
   client: Client; program?: { name: string; category?: string };
   viewLogs?: ViewLog[];
   versions?: { id: string; version: number; createdAt: string }[];
   company?: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string };
+}
+
+/** The message of a failed request, for the notice. */
+async function errOf(r: Response | null, fallback: string) {
+  if (!r) return fallback;
+  const d = await r.json().catch(() => ({}));
+  return (Array.isArray(d.message) ? d.message[0] : d.message) || fallback;
+}
+/** Send a quote (asks first, as Settings say). True when it went. */
+async function sendQuoteNow(q: Quote) {
+  const n = await askEmail("sendQuoteEmail", { to: q.client?.email, name: [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || null, only: "Mark as sent only", both: "Mark as sent and email" });
+  if (n === null) return false;
+  const r = await apiFetch(`${API}/quotes/${q.id}/send${n}`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => null);
+  if (!r || !r.ok) { notify(await errOf(r, "Couldn't send the quote — try again"), { error: true }); return false; }
+  notify(n ? "Marked as sent" : (q.client?.email ? `Sent to ${q.client.email}` : "Marked as sent"));
+  return true;
 }
 
 // ─── View Drawer ───────────────────────────────────────────────────────────────
@@ -85,22 +101,21 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
     if (!quote) return;
     setLoading(true);
     apiFetch(`${API}/quotes/${quote.id}`)
-      .then(r => r.json()).then(setDetail).finally(() => setLoading(false));
+      .then(r => (r.ok ? r.json() : null)).then(d => { if (d) setDetail(d); }).catch(() => {}).finally(() => setLoading(false));
   }, [quote]);
 
   if (!quote) return null;
   const q = detail ?? quote;
   const sc = STATUS[q.status] ?? STATUS.draft;
-  const sym = currSym(q.currency);
   const publicUrl = `${SITE}/q/${q.publicToken}`;
 
   async function sendQuote() {
     // Settings → Notifications → "Ask before emailing a client".
-    const n = await askEmail("sendQuoteEmail", { to: q.client?.email, name: [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || null, only: "Mark as sent only", both: "Mark as sent and email" });
-    if (n === null) return;
     setSending(true);
-    await apiFetch(`${API}/quotes/${q.id}/send${n}`, { method: "POST", headers: { "Content-Type": "application/json" } });
-    setSending(false); onRefresh();
+    const ok = await sendQuoteNow(q);
+    setSending(false);
+    if (!ok) return;
+    onRefresh();
     setDetail(d => d ? { ...d, status: "sent", sentAt: new Date().toISOString() } : d);
   }
 
@@ -111,13 +126,20 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
   }
 
   function copyLink() {
-    navigator.clipboard.writeText(publicUrl);
-    setCopiedLink(true); setTimeout(() => setCopiedLink(false), 2000);
+    navigator.clipboard.writeText(publicUrl).then(() => { setCopiedLink(true); setTimeout(() => setCopiedLink(false), 2000); })
+      .catch(() => notify("Couldn't copy — press and hold the link to copy it", { error: true }));
   }
 
+  // Straight to the client's own WhatsApp chat when their number is known.
   function shareWA() {
-    const msg = `Hi ${q.client.firstName},\n\nYour quotation is ready.\n\nQuote: ${q.quoteNumber}\nAmount: ${sym}${Number(q.grandTotal).toLocaleString()}\n\nView here:\n${publicUrl}`;
-    window.open(`https://wa.me?text=${encodeURIComponent(msg)}`, "_blank");
+    const msg = `Hi ${q.client.firstName},\n\nYour quotation is ready.\n\nQuote: ${q.quoteNumber}\nAmount: ${formatCurrency(Number(q.grandTotal), q.currency)}\n\nView here:\n${publicUrl}`;
+    window.open(waLink(q.client.phone, msg) ?? `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+  }
+
+  // A sent quote can be changed: the client sees the new version on the same link.
+  async function editSent() {
+    if (["sent", "viewed"].includes(q.status) && !(await askConfirm({ title: "Change a sent quote?", message: "The client sees the new version on the same link. Tell them it changed.", confirmLabel: "Edit" }))) return;
+    onEdit();
   }
 
   const chip = STATUS_HEX[q.status] ?? STATUS_HEX.draft;
@@ -167,7 +189,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
               <PillButton tone="green" icon={CheckCircle2} onClick={() => setConverting(true)}>Confirm booking</PillButton>
             )}
             {q.status === "draft" && <PillButton tone="primary" icon={sending ? Loader2 : Send} onClick={sendQuote} disabled={sending}>Send</PillButton>}
-            {["draft","rejected","expired"].includes(q.status) && <PillButton icon={Edit2} onClick={onEdit}>Edit</PillButton>}
+            {["draft","sent","viewed","rejected","expired"].includes(q.status) && <PillButton icon={Edit2} onClick={editSent}>Edit</PillButton>}
             {q.status !== "draft" && <PillButton icon={MessageCircle} onClick={shareWA}>WhatsApp</PillButton>}
             {q.convertedBookingId && <PillButton tone="primary" icon={ArrowRight} href={`/programs?view=${q.convertedBookingId}`}>{q.convertedBookingNumber ? `Open ${q.convertedBookingNumber}` : "Open program"}</PillButton>}
             <PillButton icon={Eye} href={`${publicUrl}?viewer=studio`} external>Preview</PillButton>
@@ -193,7 +215,12 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
           {q.status === "rejected" && (
             <div className="rounded-[18px] bg-[#FDECEF] px-4 py-3.5 flex items-start gap-3">
               <XCircle className="w-5 h-5 text-[#C2304F] flex-shrink-0 mt-0.5" />
-              <div><p className="text-[14px] font-bold text-[#9C2340]">The client declined</p><p className="text-[12.5px] text-[#C2304F] mt-0.5">{fmtDateTime(q.rejectedAt)}</p></div>
+              <div className="min-w-0">
+                <p className="text-[14px] font-bold text-[#9C2340]">The client declined</p>
+                <p className="text-[12.5px] text-[#C2304F] mt-0.5">{fmtDateTime(q.rejectedAt)}</p>
+                {q.rejectedReason && <p className="mt-1.5 text-[13px] text-[#7A1F35] break-words">“{q.rejectedReason}”</p>}
+                <p className="text-[12.5px] text-[#9C2340] mt-1.5">Edit it and it becomes a draft again, ready to send.</p>
+              </div>
             </div>
           )}
 
@@ -406,8 +433,6 @@ function QuoteRow({ q, onView, onEdit, onDuplicate, onDelete, onSend }: {
   const menuRef = useRef<HTMLDivElement>(null);
   const sc = STATUS[q.status] ?? STATUS.draft;
   const h = STATUS_HEX[q.status] ?? STATUS_HEX.draft;
-  const sym = currSym(q.currency);
-  const expired = q.status === "expired";
 
 
   const item = "w-full flex items-center gap-2.5 px-3 h-10 rounded-[12px] text-sm text-[#17151F] hover:bg-[#F5F3FA]";
@@ -420,12 +445,13 @@ function QuoteRow({ q, onView, onEdit, onDuplicate, onDelete, onSend }: {
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           <span className="font-mono">{q.quoteNumber}</span>{q.eventType ? ` · ${q.eventType}` : ""}{q.venue ? ` · ${q.venue}` : ""}
           {q.viewCount > 0 && <span className="text-[#5B3FD0]"> · <Eye className="inline w-3 h-3 -mt-0.5" /> {q.viewCount}</span>}
-          {expired && <span className="sm:hidden text-[#9E3A8C] font-semibold"> · Expired</span>}
         </p>
       </div>
       <div className="text-right flex-shrink-0">
-        <p className="text-sm font-bold text-[#17151F] tabular-nums">{sym}{Number(q.grandTotal).toLocaleString()}</p>
-        {Number(q.advanceRequired) > 0 && <p className="text-xs text-[#6B6680] tabular-nums">Advance {sym}{Number(q.advanceRequired).toLocaleString()}</p>}
+        <p className="text-sm font-bold text-[#17151F] tabular-nums">{formatCurrency(Number(q.grandTotal), q.currency)}</p>
+        {/* A phone has no room for the status column: it sits under the amount (Faisal 9-DEC-2026 audit). */}
+        <span className="sm:hidden mt-1 inline-flex h-5 px-2 items-center rounded-full text-[11px] font-bold whitespace-nowrap" style={{ background: h.bg, color: h.text }}>{sc.label}</span>
+        {Number(q.advanceRequired) > 0 && <p className="hidden sm:block text-xs text-[#6B6680] tabular-nums">Advance {formatCurrency(Number(q.advanceRequired), q.currency)}</p>}
       </div>
       <span className="hidden sm:inline-flex w-[88px] justify-center px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap" style={{ background: h.bg, color: h.text }}>{sc.label}</span>
       <div className="relative flex-shrink-0" ref={menuRef} onClick={e => e.stopPropagation()}>
@@ -435,7 +461,7 @@ function QuoteRow({ q, onView, onEdit, onDuplicate, onDelete, onSend }: {
         </button>
         <FloatMenu anchor={menuRef} open={menuOpen} onClose={() => setMenuOpen(false)} width={192}>
             <button role="menuitem" onClick={() => { onView(); setMenuOpen(false); }} className={item}><Eye className="w-4 h-4 text-[#6B6680]" />Open</button>
-            {["draft", "rejected", "expired"].includes(q.status) && <button role="menuitem" onClick={() => { onEdit(); setMenuOpen(false); }} className={item}><Edit2 className="w-4 h-4 text-[#6B6680]" />Edit</button>}
+            {["draft", "sent", "viewed", "rejected", "expired"].includes(q.status) && <button role="menuitem" onClick={() => { onEdit(); setMenuOpen(false); }} className={item}><Edit2 className="w-4 h-4 text-[#6B6680]" />Edit</button>}
             {q.status === "draft" && <button role="menuitem" onClick={() => { onSend(); setMenuOpen(false); }} className={item}><Send className="w-4 h-4 text-[#5B3FD0]" />Send quote</button>}
             <button role="menuitem" onClick={() => { onDuplicate(); setMenuOpen(false); }} className={item}><Copy className="w-4 h-4 text-[#6B6680]" />Duplicate</button>
             {["draft", "rejected", "expired"].includes(q.status) && <button role="menuitem" onClick={() => { onDelete(); setMenuOpen(false); }} className={cn(item, "text-[#C2304F] hover:bg-[#FDECEF]")}><Trash2 className="w-4 h-4" />Delete</button>}
@@ -505,20 +531,22 @@ function QuotesPageInner() {
   useEffect(() => { load(); }, [load]);
 
   async function sendQuote(q: Quote) {
-    const n = await askEmail("sendQuoteEmail", { to: q.client?.email, name: [q.client.firstName, q.client.lastName].filter(Boolean).join(" ") || null, only: "Mark as sent only", both: "Mark as sent and email" });
-    if (n === null) return;
-    await apiFetch(`${API}/quotes/${q.id}/send${n}`, { method: "POST", headers: { "Content-Type": "application/json" } });
-    load();
+    if (await sendQuoteNow(q)) load();
   }
 
   async function duplicateQuote(q: Quote) {
-    const r = await apiFetch(`${API}/quotes/${q.id}/duplicate`, { method: "POST", headers: { "Content-Type": "application/json" } });
-    if (r.ok) load();
+    const r = await apiFetch(`${API}/quotes/${q.id}/duplicate`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => null);
+    if (!r || !r.ok) { notify(await errOf(r, "Couldn't copy the quote"), { error: true }); return; }
+    const d = await r.json().catch(() => null);
+    notify(d?.quoteNumber ? `Copied as ${d.quoteNumber} (draft)` : "Copied as a new draft");
+    load();
   }
 
   async function deleteQuote(q: Quote) {
-    if (!(await askConfirm({ message: `Delete ${q.quoteNumber}?`, danger: true }))) return;
-    await apiFetch(`${API}/quotes/${q.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+    if (!(await askConfirm({ title: `Delete ${q.quoteNumber}?`, message: "The client's link stops working.", confirmLabel: "Delete", danger: true }))) return;
+    const r = await apiFetch(`${API}/quotes/${q.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => null);
+    if (!r || !r.ok) { notify(await errOf(r, "Couldn't delete the quote"), { error: true }); return; }
+    notify(`${q.quoteNumber} deleted`);
     load();
   }
 
@@ -547,7 +575,22 @@ function QuotesPageInner() {
       <UnfinishedCard kind="quote" what="quote" kept={unfinished.kept} onDeleted={unfinished.clear}
         onContinue={() => { setPrefill(null); setEditTarget(null); setResume(true); setShowCreate(true); }} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
+      {/* A phone gets one short row of numbers (tap one to see those quotes), so the list starts high (Faisal 9-DEC-2026 audit). */}
+      <div className="sm:hidden grid grid-cols-4 gap-2 mb-5">
+        {([
+          ["waiting", "Waiting", (sc.sent ?? 0) + (sc.viewed ?? 0), "#1F5C99"],
+          ["accepted", "Accepted", sc.accepted ?? 0, "#1F8A5B"],
+          ["converted", "Booked", sc.converted ?? 0, "#126B66"],
+          ["rejected", "Declined", sc.rejected ?? 0, "#C2304F"],
+        ] as const).map(([key, label, n, color]) => (
+          <button key={key} type="button" onClick={() => { setStatusFilter(statusFilter === key ? "all" : key); setPage(1); }} aria-pressed={statusFilter === key}
+            className={cn("rounded-[16px] bg-white px-2 py-2.5 text-center shadow-[0_1px_2px_rgba(22,18,40,.06)] active:scale-[.98] transition", statusFilter === key && "ring-2 ring-[#16141D]")}>
+            <span className="block text-[20px] font-extrabold tabular-nums leading-none" style={{ color }}>{n}</span>
+            <span className="block mt-1 text-[11.5px] font-semibold text-[#4A4658] truncate">{label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="hidden sm:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
         <StatCard icon={Send} color="blue" label="Sent" value={String((sc.sent ?? 0) + (sc.viewed ?? 0))} sub="Waiting for an answer" />
         <StatCard icon={CheckCircle2} color="green" label="Accepted" value={String(sc.accepted ?? 0)} />
         <StatCard icon={RefreshCw} color="teal" label="Became programs" value={String(sc.converted ?? 0)} sub={`${conversionRate}% of all quotes`} />

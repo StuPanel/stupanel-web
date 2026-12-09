@@ -354,6 +354,11 @@ function MusicRules() {
         <Row id="f-musicSelection" label="Music selection" hint="Clients choose songs for their video from your list or a YouTube link.">
           <Switch label="Music selection" on={f.musicSelection} onChange={v => patchStudio("features", { ...f, musicSelection: v })} />
         </Row>
+        {/* Off by default: the client already sees "Sent to the studio" on screen (Faisal 9-DEC-2026). */}
+        <Row id="mu-clientCopy" label="Email the client a copy" disabled={!f.musicSelection}
+          hint={<>After the client sends their songs, they get a “We got your songs” email.<Hint text="Off: they only see “Sent to the studio” on screen. You still get your own email either way." /></>}>
+          <Switch label="Email the client a copy" on={!!m.clientCopy} onChange={v => set({ clientCopy: v })} />
+        </Row>
       </Group>
       <Group title="Song lists" note={<>Your own songs are always suggested first.<Hint text="“Only for me” shows a list in your Music Library. “Suggest to clients” also offers it to your clients." /></>}>
         {source("mu-picks", "picks", "StuPanel picks", "Songs chosen by StuPanel for each kind of video")}

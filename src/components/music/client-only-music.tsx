@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { ChevronRight, Loader2, Music2, Plus, UserRound, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, Music2, Plus, UserRound } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -94,8 +94,10 @@ export function ClientOnlyMusic() {
   );
 }
 
-export function NewClientMusic({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const [client, setClient] = useState<{ id: string; firstName: string; lastName: string | null } | null>(null);
+export function NewClientMusic({ onClose, onCreated, initialClient = null }: { onClose: () => void; onCreated: (id: string) => void;
+  /** Starts with this client chosen (opened from the client's "Start music selection"). */
+  initialClient?: { id: string; firstName: string; lastName: string | null; phone?: string | null } | null }) {
+  const [client, setClient] = useState<{ id: string; firstName: string; lastName: string | null; phone?: string | null } | null>(initialClient);
   const [mode, setMode] = useState<"search" | "new">("search");
   const [newClient, setNewClient] = useState<ClientFormData>(blankClientForm);
   const [parts, setParts] = useState<string[]>([]);
@@ -156,7 +158,8 @@ export function NewClientMusic({ onClose, onCreated }: { onClose: () => void; on
               <button key={l} type="button" onClick={() => toggle(l)} aria-pressed={on}
                 className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[.97]",
                   on ? "bg-[#9E3A8C] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>
-                {l}{on && <X className="w-3.5 h-3.5 opacity-80" />}
+                {/* Same width ticked or not, so the chips never move under the finger (Faisal 9-DEC-2026 audit). */}
+                {on ? <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden /> : <Plus className="w-3.5 h-3.5 opacity-60" aria-hidden />}{l}
               </button>
             );
           })}

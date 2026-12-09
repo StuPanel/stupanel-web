@@ -22,7 +22,7 @@ import { PartGroups, PartTags } from "./music-parts";
 import { limitOf, musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
 
-type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
+type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
 
 const FOLD_KEY = "sp-music-folded";
 const chip = "h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5";
@@ -137,6 +137,11 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     const r = await apiFetch(`${API}/music/booking/${booking.id}/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset: !!reset }) });
     if (!r.ok) { notify(await err(r), { error: true }); return false; }
     const d = await r.json(); setShareLink(d.link ?? null);
+    return true;
+  }
+  async function emailLink() {
+    const r = await apiFetch(`${API}/music/booking/${booking.id}/link/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+    if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't send the email", { error: true }); return false; }
     return true;
   }
 
@@ -570,7 +575,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
         <SelectLinkModal title="Share music choosing" what={booking.bookingNumber ? "this program's music" : "this music"} client={client} link={shareLink}
           onSet={setLinkOn}
           message={url => `Hi ${client.firstName}, please choose the songs for ${program} here — no code needed:\n${url}`}
-          onPortal={member ? undefined : () => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
+          onEmail={member ? undefined : emailLink} onPortal={member ? undefined : () => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
       )}
       {portal && client && <PortalAccessModal client={client} onClose={() => setPortal(false)} />}
     </div>

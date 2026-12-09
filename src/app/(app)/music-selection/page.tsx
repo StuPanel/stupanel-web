@@ -37,6 +37,16 @@ export default function MusicSelectionPage() {
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const [pick, setPick] = useState<"" | "program" | "client">("");
+  /** Opened from a client's "Start music selection" (?forClient=id): the form starts with that client. */
+  const [forClient, setForClient] = useState<{ id: string; firstName: string; lastName: string | null; phone?: string | null } | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("forClient");
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    apiFetch(`${API}/clients/${id}`).then(r => (r.ok ? r.json() : null)).then(c => {
+      if (c?.id) { setForClient({ id: c.id, firstName: c.firstName, lastName: c.lastName ?? null, phone: c.phone ?? null }); setPick("client"); }
+    }).catch(() => {});
+    window.history.replaceState(null, "", "/music-selection");
+  }, []);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/music/selections`).catch(() => null);
@@ -109,7 +119,7 @@ export default function MusicSelectionPage() {
         )}
 
       {pick === "program" && <ProgramPicker onClose={() => setPick("")} onPicked={id => router.push(`/music-selection/${id}`)} />}
-      {pick === "client" && <NewClientMusic onClose={() => setPick("")} onCreated={id => router.push(`/music-selection/${id}`)} />}
+      {pick === "client" && <NewClientMusic initialClient={forClient} onClose={() => { setPick(""); setForClient(null); }} onCreated={id => router.push(`/music-selection/${id}`)} />}
     </div>
   );
 }

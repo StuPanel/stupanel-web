@@ -57,8 +57,12 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
     const { parts, total } = music.counts;
     return (
       <ClientWelcome fixed showBrand={!brand.noBrand} studio={brand.studio} logo={brand.logoUrl} pic={at(1600)} picSmall={at(480)} focus={c?.focus} art={<RecordArt studio={brand.studio} logo={brand.logoUrl} />}
-        label="Choose your music" title={music.program}
-        chips={[
+        label={sent ? "Your music" : "Choose your music"} title={music.program}
+        chips={sent ? [
+          // Sent: what they sent, not what to do (Faisal 9-DEC-2026 audit)
+          { icon: Music2, text: `${parts} video${parts === 1 ? "" : "s"}` },
+          { icon: Check, text: `${total} song${total === 1 ? "" : "s"} sent` },
+        ] : [
           { icon: Music2, text: `${parts} video${parts === 1 ? "" : "s"}` },
           ...(caps.length === 1 && caps[0] ? [{ icon: Check, text: `Pick ${caps[0]} each` }] : []),
         ]}

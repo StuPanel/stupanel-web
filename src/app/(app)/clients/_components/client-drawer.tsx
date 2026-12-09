@@ -4,7 +4,7 @@
 import type { Referrer } from "@/components/ui/referrer-picker";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Camera, Check, Loader2, Plus, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Camera, Check, Loader2, Music2, Plus, Trash2, Users } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { ClientFormFields, blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { FormDrawer } from "@/components/ui/form-kit";
@@ -154,6 +154,11 @@ export function ClientDrawer({
             <button type="button" onClick={() => router.push(`/programs?newFor=${added.id}`)}
               className="h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">
               <Camera className="w-4 h-4" />Create a program for them
+            </button>
+            {/* Music or photo choosing need no program (Faisal 9-DEC-2026 audit). */}
+            <button type="button" onClick={() => router.push(`/music-selection?forClient=${added.id}`)}
+              className="h-12 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#17151F] text-[15px] font-semibold inline-flex items-center justify-center gap-2">
+              <Music2 className="w-4 h-4" />Start a music selection
             </button>
             <button type="button" onClick={() => { setAdded(null); setForm(blankClientForm); }}
               className="h-12 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#17151F] text-[15px] font-semibold inline-flex items-center justify-center gap-2">

@@ -1236,7 +1236,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       <span aria-hidden className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center flex-shrink-0"><Check className="w-[18px] h-[18px]" /></span>
                       <div className="flex-1 min-w-0">
                         <p className="text-[15px] font-extrabold leading-tight">{chosenPkg ? `Set up from ${chosenPkg.name}` : "Seats from the package"}</p>
-                        <p className="text-[13px] text-white/70">{seatTotals.filled >= seatTotals.all ? "Every seat has a person." : <>Days, shifts and <Hint text="A seat is one person the package needs on one shift. Put a team member on each seat. An empty seat only warns you; you can still save." className="decoration-white/40">seats</Hint> are ready. Just choose the people.</>}</p>
+                        <p className="text-[13px] text-white/70">{seatTotals.filled >= seatTotals.all ? "Every seat has a person." : <>Days, shifts and seats are ready. Just choose the people.<Hint compact tone="dark" text="A seat is one person the package needs on one shift. Put a team member on each seat. An empty seat only warns you; you can still save." /></>}</p>
                       </div>
                       <span className="text-[20px] font-extrabold tabular-nums flex-shrink-0">{seatTotals.filled}<span className="text-[13px] font-semibold text-white/60"> of {seatTotals.all}</span></span>
                     </div>

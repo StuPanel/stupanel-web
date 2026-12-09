@@ -63,7 +63,7 @@ function WorkTypes() {
 
   return (
     <>
-      <Group title="Program types" note={<>Pick a type when you add a program and its <Hint text="The days a program of this type usually has. Renaming a part here renames it in your packages and in quotes not yet booked. Programs already booked keep their day names." example="Muslim wedding: Holud, Akd / Nikah, Wedding, Reception.">parts</Hint> fill in as days. Turn off the ones you don&apos;t do.</>}>
+      <Group title="Program types" note={<>Pick a type when you add a program and its parts fill in as days. Turn off the ones you don&apos;t do.<Hint text="Parts are the days a program of this type usually has. Renaming a part here renames it in your packages and in quotes not yet booked. Programs already booked keep their day names." example="Muslim wedding: Holud, Akd / Nikah, Wedding, Reception." /></>}>
         <div id="set-workTypes" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
           {types.map((t, i) => (
             <TypeCard key={t.id} type={t} open={open === t.id} onToggle={() => setOpen(o => o === t.id ? null : t.id)}
@@ -280,7 +280,7 @@ function DeliveryRules() {
           onChange={v => patchStudio("delivery", { ...d, managerCanUnlock: v })} />
       </Row>
     </Group>
-    <Group title="Changes after delivery" note={<>This is the <Hint text="A package can say “Included” or “Not included”, and every program has its own switch on its Editing tab.">starting point</Hint>.</>}>
+    <Group title="Changes after delivery" note={<>This is the starting point.<Hint text="A package can say “Included” or “Not included”, and every program has its own switch on its Editing tab." /></>}>
       <Row id="d-clientCorrections" label={<Hint text="Each delivered video or photo set gets an “Ask for a change” button on the client's page. What the client writes goes to the editors and to you.">Clients can ask for changes</Hint>} hint="A button on the client's page for each delivered video or photo set.">
         <Switch label="Clients can ask for changes" on={!!d.clientCorrections} onChange={v => patchStudio("delivery", { ...d, clientCorrections: v })} />
       </Row>
@@ -402,7 +402,7 @@ export function ShiftsGroup() {
   const timeCls = "h-10 w-[132px] rounded-full bg-[#F5F3FA] px-3 text-sm text-[#17151F] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40 disabled:opacity-60";
 
   return (
-    <Group title="Shifts" note={<>A <Hint text="A part of a day with its own start and end time. People are put on shifts, and a price per shift counts each one they work. Its time fills in when you pick it for a day, and the team sees it." example="Day 10 AM – 5 PM, Evening 6 PM – 11 PM.">shift</Hint> that is off isn&apos;t offered in new programs. Programs that already have it keep it.</>}>
+    <Group title="Shifts" note={<>A shift that is off isn&apos;t offered in new programs. Programs that already have it keep it.<Hint text="A shift is a part of a day with its own start and end time. People are put on shifts, and a price per shift counts each one they work. Its time fills in when you pick it for a day, and the team sees it." example="Day 10 AM – 5 PM, Evening 6 PM – 11 PM." /></>}>
       <div id="set-shifts" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
         <div className="px-4 sm:px-5 py-2.5 flex items-center gap-2 bg-[#FAF9FC] text-[12px] text-[#6B6680]">
           <Clock className="w-3.5 h-3.5" />

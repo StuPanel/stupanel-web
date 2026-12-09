@@ -129,7 +129,7 @@ function PlaceBox({ day, place, onChange, roles, shifts }: {
 function Switch({ on, onChange, label, hint, example }: { on: boolean; onChange: (v: boolean) => void; label: string; hint: string; example?: string }) {
   return (
     <span className={cn("h-11 pl-3.5 pr-1.5 rounded-full border text-[13px] font-bold inline-flex items-center gap-2.5 flex-shrink-0 transition-colors", on ? "bg-[#EEE8FD] border-[#D9CFFA] text-[#5B3FD0]" : "bg-white border-[#E4E0EC] text-[#4A4658]")}>
-      <Hint text={hint} example={example}>{label}</Hint>
+      <Hint compact text={hint} example={example}>{label}</Hint>
       <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
         className={cn("relative w-10 h-8 rounded-full flex items-center outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40")}>
         <span aria-hidden className={cn("relative block w-10 h-6 rounded-full transition-colors", on ? "bg-[#7D5CEF]" : "bg-[#D5D0E0]")}>
@@ -194,9 +194,9 @@ export function DayPlanEditor({ days, onChange, roles, shifts }: {
       )}
       <div className="rounded-[18px] bg-gradient-to-br from-[#17151F] to-[#2B2250] px-4 py-3.5 flex items-center gap-5 text-white">
         {([[t.days, t.days === 1 ? "day" : "days", ""], [t.shifts, t.shifts === 1 ? "shift" : "shifts", ""], [t.seats, t.seats === 1 ? "seat" : "seats", "A seat is one person on one shift. In a program you put a team member on each seat."]] as const).map(([n, l, h]) => (
-          <span key={l} className="flex flex-col"><span className="text-[20px] leading-6 font-extrabold tabular-nums">{n}</span><span className="text-[12px] font-semibold text-white/70">{h ? <Hint text={h} className="decoration-white/40">{l}</Hint> : l}</span></span>
+          <span key={l} className="flex flex-col"><span className="text-[20px] leading-6 font-extrabold tabular-nums">{n}</span><span className="text-[12px] font-semibold text-white/70">{h ? <Hint compact tone="dark" text={h}>{l}</Hint> : l}</span></span>
         ))}
-        <span className="ml-auto text-right"><span className="block text-[12px] font-semibold text-white/70"><Hint text="The biggest team you need working at the same moment. Check that you have this many people free." className="decoration-white/40">Most people at one time</Hint></span><span className="block text-[20px] leading-6 font-extrabold tabular-nums">{t.peak}</span></span>
+        <span className="ml-auto text-right"><span className="block text-[12px] font-semibold text-white/70"><Hint text="The biggest team you need working at the same moment. Check that you have this many people free." compact tone="dark">Most people at one time</Hint></span><span className="block text-[20px] leading-6 font-extrabold tabular-nums">{t.peak}</span></span>
       </div>
     </div>
   );

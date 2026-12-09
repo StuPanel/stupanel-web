@@ -823,3 +823,10 @@ html[data-backdrop="teal"] {
 @keyframes sp-hint-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes sp-hint-in-up { from { opacity: 0; transform: translateY(calc(-100% + 6px)) scale(.98); } to { opacity: 1; transform: translateY(-100%); } }
 @media (prefers-reduced-motion: reduce) { .sp-hint { animation-duration: .01s; } }
+
+/* Smart hint panel, style C (components/ui/hint.tsx): opens just under the label, above it when there is no room. */
+.sp-hintc { animation: sp-hintc-in .16s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-hintc-up { transform: translateY(-100%); animation-name: sp-hintc-in-up; }
+@keyframes sp-hintc-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes sp-hintc-in-up { from { opacity: 0; transform: translateY(calc(-100% + 4px)); } to { opacity: 1; transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { .sp-hintc { animation-duration: .01s; } }

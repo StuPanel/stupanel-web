@@ -1,84 +1,111 @@
 "use client";
 
 /**
- * Smart hint (Faisal 8-DEC-2026): a label that explains itself.
- * The words get a soft dotted line. On a computer, resting the mouse on them for a moment brings up a small card;
- * on a phone, a tap does. No extra button, nothing to press to get work done.
+ * Smart hint (Faisal 9-DEC-2026, style C): the label stays as it is and a small "What's this?" sits after it.
+ * Tapping it opens the explanation as a panel right under the label, as wide as the field it belongs to;
+ * "Close", a tap anywhere else or Escape puts it away. No dotted lines or symbols to guess.
+ * `compact` (tight spots: a pill, a number strip) shows a small round "?" instead of the words.
+ * `tone="dark"` for labels on dark cards.
  * Keep a warning that must be read (e.g. "this cannot be undone") on the screen, never in a hint.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const REST_MS = 450;
-const WIDTH = 280;
+const MAX_W = 520;
 
-export function Hint({ children, text, example, className }: {
-  /** The words on the screen. */
-  children: React.ReactNode;
+export function Hint({ children, text, example, className, compact, tone }: {
+  /** The words on the screen (the label). Leave out for a "What's this?" alone after a sentence. */
+  children?: React.ReactNode;
   /** One or two plain sentences: what this is. */
   text: string;
   /** A short "for example" line (optional). */
   example?: string;
   className?: string;
+  /** A small round "?" instead of "What's this?" — for tight spots. */
+  compact?: boolean;
+  /** "dark" on dark cards. */
+  tone?: "dark";
 }) {
   const id = useId();
-  const anchor = useRef<HTMLSpanElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Where the card is (null = put away): under the words, above them when there is no room; never off the screen. */
-  const [pos, setPos] = useState<{ left: number; top: number; up: boolean; arrow: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  /** Where the panel is (null = closed): under the label, as wide as its field; above it when there is no room below. */
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean } | null>(null);
   const open = !!pos;
+  const dark = tone === "dark";
 
-  const wait = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
-  const hide = useCallback(() => { wait(); setPos(null); }, []);
+  const hide = useCallback(() => setPos(null), []);
   const show = useCallback(() => {
-    wait();
-    const r = anchor.current?.getBoundingClientRect();
-    if (!r) return;
-    const w = Math.min(WIDTH, window.innerWidth - 24);
-    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 12));
-    const up = window.innerHeight - r.bottom < 150 && r.top > 150;
-    setPos({ left, top: up ? r.top - 8 : r.bottom + 8, up, arrow: Math.max(16, Math.min(r.left + r.width / 2 - left, w - 16)) });
+    const b = btn.current;
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    // The field this label belongs to: its row, field or card; the panel lines up with it.
+    const box = (b.closest("[data-field], .sp-set-row, label, [data-hint-box]") ?? b.parentElement)?.getBoundingClientRect() ?? r;
+    const vw = window.innerWidth;
+    const width = Math.min(MAX_W, Math.max(260, box.width), vw - 24);
+    const left = Math.max(12, Math.min(box.left, vw - width - 12));
+    const up = window.innerHeight - r.bottom < 190 && r.top > 190;
+    setPos({ left, width, top: up ? r.top - 8 : r.bottom + 8, up });
   }, []);
 
-  // The page moved under it: put it away.
+  // The page moved under it: the panel follows its label; once the label is off the screen it closes.
   useEffect(() => {
     if (!open) return;
-    window.addEventListener("scroll", hide, true);
-    window.addEventListener("resize", hide);
-    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
-  }, [open, hide]);
+    let frame = 0;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const r = btn.current?.getBoundingClientRect();
+        if (!r || r.bottom < 0 || r.top > window.innerHeight) hide(); else show();
+      });
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", follow); };
+  }, [open, hide, show]);
 
-  // A tap or a click anywhere else, or Escape, puts it away.
+  // A tap anywhere else, or Escape, puts it away (Escape closes only the panel, not the form it sits in).
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => { if (!anchor.current?.contains(e.target as Node)) hide(); };
-    // Escape closes only the hint, not the form it sits in (so it is caught first and goes no further).
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); hide(); } };
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!btn.current?.contains(t) && !panel.current?.contains(t)) hide();
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); hide(); btn.current?.focus(); } };
     document.addEventListener("pointerdown", away);
     window.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("pointerdown", away); window.removeEventListener("keydown", key, true); };
   }, [open, hide]);
-  useEffect(() => wait, []);
 
+  const label = typeof children === "string" ? children : "";
   return (
     <>
-      <span ref={anchor} role="button" tabIndex={0} aria-describedby={open ? id : undefined} aria-expanded={open}
-        onPointerEnter={e => { if (e.pointerType === "mouse") { wait(); timer.current = setTimeout(show, REST_MS); } }}
-        onPointerLeave={e => { if (e.pointerType === "mouse") hide(); }}
-        onClick={e => { e.stopPropagation(); e.preventDefault(); if (open) hide(); else show(); }}
-        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (open) hide(); else show(); } }}
-        onBlur={hide}
-        className={cn("cursor-help underline decoration-dotted decoration-[#B9B2CC] decoration-[1.5px] underline-offset-[5px] rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]/40", open && "decoration-[#7D5CEF]", className)}>
-        {children}
-      </span>
+      {children}
+      <button ref={btn} type="button" aria-expanded={open} aria-controls={open ? id : undefined}
+        aria-label={compact ? `What is ${label || "this"}?` : open ? "Close explanation" : undefined}
+        // Inside a <label> a tap must not also jump into the field.
+        onClick={e => { e.preventDefault(); e.stopPropagation(); if (open) hide(); else show(); }}
+        className={cn(
+          "align-middle outline-none focus-visible:ring-2 rounded-full transition-colors normal-case tracking-normal",
+          dark ? "focus-visible:ring-white/50" : "focus-visible:ring-[#7D5CEF]/40",
+          compact
+            ? cn("ml-1.5 inline-flex items-center justify-center w-[18px] h-[18px] text-[11px] font-extrabold leading-none relative before:absolute before:-inset-3 before:content-['']",
+                dark ? (open ? "bg-white text-[#17151F]" : "bg-white/20 text-white") : (open ? "bg-[#5B3FD0] text-white" : "bg-[#EEE8FD] text-[#5B3FD0]"))
+            : cn("ml-2 inline-flex items-center gap-0.5 h-6 px-1.5 -mx-0.5 text-[12px] font-bold whitespace-nowrap",
+                dark ? "text-white/85 hover:text-white" : "text-[#5B3FD0] hover:bg-[#F1ECFE]"),
+          className,
+        )}>
+        {compact ? "?" : <>{open ? "Close" : "What's this?"}{open ? <ChevronUp aria-hidden className="w-3.5 h-3.5" /> : <ChevronDown aria-hidden className="w-3.5 h-3.5" />}</>}
+      </button>
       {pos && typeof document !== "undefined" && createPortal(
-        <div id={id} role="tooltip" style={{ left: pos.left, top: pos.top, width: Math.min(WIDTH, window.innerWidth - 24) }}
-          className={cn("sp-hint fixed z-[200] pointer-events-none", pos.up && "sp-hint-up")}>
-          <div className="relative rounded-[16px] border border-[#EEEBF4] bg-white/[.97] px-3.5 py-3 text-left shadow-[0_18px_40px_-18px_rgba(23,21,31,.45),0_2px_6px_rgba(23,21,31,.06)] backdrop-blur-xl">
-            <span aria-hidden style={{ left: pos.arrow - 5 }} className={cn("absolute w-2.5 h-2.5 rotate-45 bg-white border-[#EEEBF4]", pos.up ? "-bottom-[5px] border-r border-b" : "-top-[5px] border-l border-t")} />
-            <p className="text-[13px] leading-[19px] font-medium text-[#17151F] normal-case tracking-normal">{text}</p>
-            {example && <p className="mt-1.5 text-[12px] leading-[17px] font-medium text-[#6B6680] normal-case tracking-normal"><span className="font-bold text-[#5B3FD0]">Example: </span>{example}</p>}
+        <div ref={panel} id={id} role="region" aria-label={label ? `About ${label}` : "About this"}
+          style={{ left: pos.left, top: pos.top, width: pos.width }}
+          className={cn("sp-hintc fixed z-[200]", pos.up && "sp-hintc-up")}>
+          <div className="rounded-[16px] border border-[#E2DCF5] bg-[#F7F4FE] px-4 py-3 text-left shadow-[0_18px_40px_-20px_rgba(23,21,31,.45),0_2px_6px_rgba(23,21,31,.06)]">
+            <p className="text-[13.5px] leading-[20px] font-medium text-[#17151F] normal-case tracking-normal">{text}</p>
+            {example && <p className="mt-1.5 text-[12.5px] leading-[18px] font-medium text-[#4A4658] normal-case tracking-normal"><span className="font-bold text-[#5B3FD0]">Example: </span>{example}</p>}
           </div>
         </div>,
         document.body,

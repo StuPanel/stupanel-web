@@ -74,6 +74,8 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const [days, setDays] = useState<QDay[]>(initialDays);
   const [initialType] = useState(quote?.eventDays?.find(d => d.programType)?.programType ?? "");
   const [programType, setProgramType] = useState(initialType);
+  /** The type came from the package picked (not chosen by hand): another package may change it. */
+  const typeFromPackage = useRef(false);
   const [side, setSide] = useState<Side | null>(cleanSide(quote?.coverageSide));
   const [typeText] = useState(quote?.eventType ?? prefill?.eventType ?? ""); // matched to a type once types load
   const [packageId, setPackageId] = useState(quote?.programId ?? "");
@@ -172,6 +174,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   /** Pick a type: while no day has a date or venue yet, its parts become the days. */
   function pickType(id: string) {
     const next = programType === id ? "" : id;
+    typeFromPackage.current = false;
     setProgramType(next);
     // A type that does not ask "Whose side?" keeps none.
     if (!typeHasSides(workTypes.find(x => x.id === next))) setSide(null);
@@ -191,7 +194,12 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     const p = pkgs.find(x => x.id === id);
     if (!p) { setLines(ls => ls.filter(l => l.kind !== "package")); return; }
     const w = p.category ? workTypes.find(x => x.name.toLowerCase() === p.category!.trim().toLowerCase()) : undefined;
-    if (w && !programType) setProgramType(w.id);
+    // The package's type, unless the studio picked a type itself.
+    if (w && (!programType || (typeFromPackage.current && w.id !== programType))) {
+      typeFromPackage.current = true;
+      setProgramType(w.id);
+      if (!typeHasSides(w)) setSide(null);
+    }
     const names = (p.eventTypesIncluded ?? []).map(dayName).filter(Boolean);
     const fromType = !names.length && w ? partsOf(w.id) : [];
     const want = names.length ? names : fromType;

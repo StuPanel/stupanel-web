@@ -114,12 +114,12 @@ export function PackageSpec({ text, dayNames, dense, className }: { text?: strin
           <div className="rounded-[14px] border border-[#E9E5F1] bg-[#FCFBFE] divide-y divide-[#EEEBF4] overflow-hidden">
             {spec.team.map((t, i) => (
               <div key={i} className={cn("px-3 py-2.5 flex flex-col gap-2", !dense && "sm:flex-row sm:items-center sm:gap-4")}>
-                <div className={cn("min-w-0", !dense && "sm:w-[170px] sm:flex-shrink-0")}>
+                <div className={cn("min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1", !dense && "sm:block sm:w-[170px] sm:flex-shrink-0")}>
                   <p className="text-[13px] font-semibold text-[#17151F] leading-tight">
                     {t.everyDay ? (spec.team.length > 1 ? "Every day" : t.days.length > 1 ? "Every day" : t.days[0] ?? "Team") : t.days.join(" · ")}
                   </p>
-                  {t.everyDay && t.days.length > 1 && <p className="text-[12px] text-[#6B6680] leading-tight mt-0.5">{t.days.join(" · ")}</p>}
-                  {t.side && <span className={cn("mt-1 inline-flex h-5 px-2 rounded-full text-[11px] font-semibold items-center", t.side === "bride" ? "bg-[#FBF2FA] text-[#9E3A8C]" : "bg-[#E8F0FA] text-[#1F5C99]")}>{sideLabel(t.side)}</span>}
+                  {t.everyDay && t.days.length > 1 && <p className="w-full text-[12px] text-[#6B6680] leading-tight sm:mt-0.5">{t.days.join(" · ")}</p>}
+                  {t.side && <span className={cn("sm:mt-1 inline-flex h-5 px-2 rounded-full text-[11px] font-semibold items-center", t.side === "bride" ? "bg-[#FBF2FA] text-[#9E3A8C]" : "bg-[#E8F0FA] text-[#1F5C99]")}>{sideLabel(t.side)}</span>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {t.crew.map((c, j) => {

@@ -126,6 +126,7 @@ export const ENTRIES: Entry[] = [
 
   // Team
   { id: "teamPay", pane: "team", section: "Pay", label: "Pay team by", keywords: "per shift per program rate salary" },
+  { id: "clientContact", pane: "team", section: "What the team sees", label: "Client's phone and address", keywords: "client phone email address privacy freelancer team lead contact" },
   { id: "studio-rates", pane: "team", section: "Studio prices", label: "Studio prices for each kind of work", keywords: "rate price photographer cinematographer drone editor setup gear" },
 
   // Referrals

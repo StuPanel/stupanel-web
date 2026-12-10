@@ -59,7 +59,7 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
       {(lead.client || lead.quote || lead.booking) && (
         <div className="mt-2 flex items-center gap-1 text-[11.5px] font-semibold min-w-0">
           {lead.client && <span className="h-6 px-2 rounded-full bg-[#E3EEF9] text-[#1F5C99] inline-flex items-center gap-1 flex-shrink-0"><UserRound className="w-3 h-3" />Client</span>}
-          {lead.quote && !lead.booking && <span className="h-6 px-2 rounded-full bg-[#F7E6F3] text-[#9E3A8C] inline-flex items-center gap-1 min-w-0"><FileText className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.quote.quoteNumber} · {lead.quote.status}</span></span>}
+          {lead.quote && !lead.booking && <span className="h-6 px-2 rounded-full bg-[#F7E6F3] text-[#9E3A8C] inline-flex items-center gap-1 min-w-0"><FileText className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.quote.quoteNumber} · {({ draft: "draft", sent: "sent", viewed: "seen", accepted: "accepted", converted: "booked", rejected: "declined", expired: "expired" } as Record<string, string>)[lead.quote.status] ?? lead.quote.status}</span></span>}
           {lead.booking && <span className="h-6 px-2 rounded-full bg-[#E2F4EA] text-[#1F8A5B] inline-flex items-center gap-1 min-w-0"><Camera className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.booking.eventName || lead.booking.bookingNumber}</span></span>}
         </div>
       )}
@@ -330,7 +330,7 @@ function LeadsBoard() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
           <StatCard icon={Wallet} color="violet" label="In the pipeline" value={fmtMoneyShort(st.openValue)} sub={`${st.open} open lead${st.open === 1 ? "" : "s"}`} />
           <button type="button" onClick={() => setFilter(f => (f === "due" ? "all" : "due"))} className={cn("text-left rounded-[20px] transition-shadow", filter === "due" && "ring-2 ring-[#B4690E]")}>
-            <StatCard icon={BellRing} color={st.overdue ? "red" : "orchid"} label="Follow up today" value={st.followUpsDue}
+            <StatCard icon={BellRing} color={st.overdue ? "red" : "orchid"} label="Follow up" value={st.followUpsDue}
               sub={st.overdue ? `${st.overdue} overdue` : filter === "due" ? "Showing these only" : "Tap to see them"} />
           </button>
           <StatCard icon={Trophy} color="green" label="Win rate" value={st.winRate == null ? "—" : `${st.winRate}%`} sub={`${st.won} booked · ${st.lost} lost`} />

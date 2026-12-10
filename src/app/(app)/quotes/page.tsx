@@ -532,7 +532,12 @@ function QuotesPageInner() {
       leadId ? apiFetch(`${API}/leads/${leadId}`).then(r => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
     ]).then(([client, lead]) => {
       if (!client) return;
-      setPrefill({ client, eventType: lead?.eventType ?? undefined, eventDates: Array.isArray(lead?.eventDates) ? lead.eventDates : undefined, venue: lead?.venue ?? undefined });
+      // A website lead knows each event (name, date, package): the quote starts with them (Leads audit 10-DEC-2026).
+      const asked: { kind?: string | null; date?: string | null; packageName?: string | null }[] = Array.isArray(lead?.eventDays) ? lead.eventDays : [];
+      setPrefill({
+        client, eventType: lead?.eventType ?? undefined, eventDates: Array.isArray(lead?.eventDates) ? lead.eventDates : undefined, venue: lead?.venue ?? undefined,
+        ...(asked.length ? { days: asked.map(e => ({ name: e.kind ?? "", date: e.date ?? "" })), packageName: asked.find(e => e.packageName)?.packageName ?? undefined } : {}),
+      });
       setShowCreate(true);
     }).catch(() => {});
   }, [params, router]);

@@ -43,6 +43,9 @@ const stepBtn = "h-9 px-3.5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-wh
 const stepLink = "h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0";
 
 /** One step of the lead's journey: a tick when done, the thing to do when not. */
+/** The quote's state in the words the Quotes page uses ("Booked", not "converted"). */
+const QUOTE_WORD: Record<string, string> = { draft: "Draft", sent: "Sent", viewed: "Seen", accepted: "Accepted", converted: "Booked", rejected: "Declined", expired: "Expired" };
+
 function Step({ done, icon: Icon, title, sub, action, last }: {
   done: boolean; icon: React.ElementType; title: string; sub: React.ReactNode; action?: React.ReactNode; last: boolean;
 }) {
@@ -53,8 +56,9 @@ function Step({ done, icon: Icon, title, sub, action, last }: {
         {done ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
       </span>
       <div className="flex-1 min-w-0">
-        <p className="text-[14px] font-bold text-[#17151F] truncate">{title}<span className="sr-only">{done ? " — done" : " — not yet"}</span></p>
-        <p className="text-[12.5px] text-[#4A4658] truncate">{sub}</p>
+        {/* Wraps instead of cutting off ("Not booked y…" on a phone, Leads audit 10-DEC-2026) */}
+        <p className="text-[14px] font-bold text-[#17151F] leading-snug break-words">{title}<span className="sr-only">{done ? " — done" : " — not yet"}</span></p>
+        <p className="text-[12.5px] text-[#4A4658] leading-snug break-words">{sub}</p>
       </div>
       {action}
     </li>
@@ -367,7 +371,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                   : <button type="button" onClick={saveClient} disabled={!!busy} className={stepBtn}>
                       {busy === "client" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}Save as client</button>} />
               <Step done={!!l.quote} icon={FileText} title={l.quote ? `Quote ${l.quote.quoteNumber}` : "No quote yet"} last={false}
-                sub={l.quote ? <><span className="capitalize">{l.quote.status}</span> · {fmtMoney(money(l.quote.grandTotal))}</> : "Send a price they can say yes to."}
+                sub={l.quote ? <>{QUOTE_WORD[l.quote.status] ?? l.quote.status} · {fmtMoney(money(l.quote.grandTotal))}</> : "Send a price they can say yes to."}
                 action={l.quote
                   ? <a href={`/quotes?view=${l.quote.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
                   : !l.booking && <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className={stepBtn}>

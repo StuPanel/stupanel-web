@@ -114,7 +114,7 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
                 ) : (
                 <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => setRecording(c)}
                   className="flex-1 h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] disabled:opacity-50 text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5">
-                  <Check className="w-4 h-4" />Got it — record <span className="tabular-nums">{formatCurrency(c.amount, c.currency)}</span>
+                  <Check className="w-4 h-4 flex-shrink-0" /><span className="whitespace-nowrap">Got it<span className="hidden sm:inline"> — record</span> · <span className="tabular-nums">{formatCurrency(c.amount, c.currency)}</span></span>
                 </button>)}
                 <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => notReceived(c)}
                   className="h-11 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] disabled:opacity-50 text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">

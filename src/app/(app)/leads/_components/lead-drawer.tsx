@@ -377,9 +377,13 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                   : !l.booking && <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className={stepBtn}>
                       {busy === "quote" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}Make a quote</button>} />
               <Step done={!!l.booking} icon={Camera} title={l.booking ? (l.booking.eventName || l.booking.bookingNumber) : l.stage === "booked" ? "Booked — no program made yet" : "Not booked yet"} last
-                sub={l.booking ? <>Program booked · {fmtMoney(money(l.booking.grandTotal))}</> : "Book the program when they say yes."}
+                sub={l.booking ? <>Program booked · {fmtMoney(money(l.booking.grandTotal))}</> : l.quote?.status === "accepted" ? `They accepted ${l.quote.quoteNumber}: book it from the quote.` : "Book the program when they say yes."}
                 action={l.booking
                   ? <a href={`/programs?view=${l.booking.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
+                  // An accepted quote is booked from the quote (its price, days and advance go with it, and it is marked Booked);
+                  // a new empty program here would leave the quote waiting and could be booked twice (Leads audit 10-DEC-2026).
+                  : l.quote?.status === "accepted"
+                  ? <a href={`/quotes?view=${l.quote.id}`} className={cn(stepBtn, "bg-[#1F8A5B] hover:bg-[#19744C]")}><CalendarPlus className="w-4 h-4" />Confirm booking</a>
                   : <button type="button" onClick={() => goTo("program")} disabled={!!busy} className={cn(stepBtn, "bg-[#1F8A5B] hover:bg-[#19744C]")}>
                       {busy === "program" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarPlus className="w-4 h-4" />}Book program</button>} />
             </ol>

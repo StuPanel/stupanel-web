@@ -90,8 +90,8 @@ export function DeliverySection({ delivery, dueAmount, currency, brand, token, b
         )}
         {!hidePay && (ways.length > 0 || paid) && (
           <div className="px-4 pb-4 space-y-2">
-            {ways.length > 0 && <HowToPay accounts={ways} />}
-            {paid && (
+            {ways.length > 0 && <HowToPay accounts={ways} paid={{ source: "portal", token, bookingId, due: dueAmount, currency, studioName: studio.name, studioPhone: studio.phone }} />}
+            {ways.length === 0 && paid && (
               <a href={paid} target="_blank" rel="noopener noreferrer"
                 className="h-10 rounded-full text-white text-sm font-semibold flex items-center justify-center gap-2 hover:opacity-90" style={{ backgroundColor: brand }}>
                 <MessageCircle className="w-4 h-4" />I&apos;ve paid — tell {studio.name}

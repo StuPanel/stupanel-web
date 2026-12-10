@@ -208,7 +208,7 @@ function FolderView({ files, path, onPath, zip }: { files: PortalDriveFile[]; pa
 
 // ─── Money due: the lock ─────────────────────────────────────────────────────
 
-export function LockedFiles({ b, studio, due }: { b: PortalBooking; studio: Studio; due: number }) {
+export function LockedFiles({ b, token, studio, due }: { b: PortalBooking; token: string; studio: Studio; due: number }) {
   const preview = b.delivery?.preview ?? [];
   const photos = preview.reduce((s, g) => s + g.photos, 0);
   const videos = preview.reduce((s, g) => s + g.videos, 0);
@@ -231,8 +231,8 @@ export function LockedFiles({ b, studio, due }: { b: PortalBooking; studio: Stud
         <p className="text-[13px] font-semibold text-[#6B6680]">Pay the rest and they open here</p>
         <p className="mt-1 text-[32px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums">{money(due, b.currency)}</p>
         <p className="text-[13px] text-[#6B6680] tabular-nums">{money(b.paidAmount, b.currency)} of {money(b.grandTotal, b.currency)} paid</p>
-        {ways.length > 0 && <HowToPay accounts={ways} className="mt-4" />}
-        {told && (
+        {ways.length > 0 && <HowToPay accounts={ways} className="mt-4" paid={{ source: "portal", token, bookingId: b.id, due, currency: b.currency, studioName: studio.name, studioPhone: studio.phone }} />}
+        {ways.length === 0 && told && (
           <a href={told} target="_blank" rel="noopener noreferrer"
             className="mt-4 h-12 rounded-2xl bg-[#17151F] hover:bg-[#2A2733] text-white text-[14.5px] font-bold flex items-center justify-center gap-2">
             <MessageCircle className="w-4 h-4" />I&apos;ve paid — tell {studio.name}

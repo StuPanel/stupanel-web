@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/auth-context";
 import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { DuesView, type DueProgram } from "./_components/dues";
+import { ClaimsToCheck } from "./_components/claims";
 import { AccountPicker } from "@/components/account-picker";
 import { ProgramPicker, toPickProgram, type PickProgram } from "@/components/program-picker";
 import { API_URL as API } from "@/lib/api";
@@ -509,6 +510,8 @@ function Payments() {
         <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder={view === "due" ? "Search client or program" : "Search payments"} />
         <MainButton icon={Plus} onClick={openNew}>Record payment</MainButton>
       </PageHeader>
+
+      <ClaimsToCheck refreshKey={duesKey} focus={params.get("claim")} onRecorded={onSaved} />
 
       <div role="tablist" aria-label="Payments" className="mb-6 inline-flex p-1 rounded-full bg-white/80 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
         {([["received", "Received", Banknote], ["due", "Due", Clock]] as const).map(([id, label, Icon]) => (

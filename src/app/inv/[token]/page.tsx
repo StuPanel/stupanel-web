@@ -37,7 +37,7 @@ export default function PublicInvoicePage({ params }: { params: Promise<{ token:
     <DocViewer data={data} design={design} fileName={`${title}-${data.number}`} shareText={share} noBrand={!!raw.noBrand} backdrop={raw.backdrop}
       extra={(receipts.length > 0 || (data.kind === "invoice" && data.state !== "cancelled" && data.due > 0 && (raw.company?.payAccounts?.length ?? 0) > 0)) && (<div className="space-y-6">
         {/* Still due: how to pay, with the studio's QR codes and copy buttons (Settings → Payment accounts). */}
-        {data.kind === "invoice" && data.state !== "cancelled" && data.due > 0 && (raw.company?.payAccounts?.length ?? 0) > 0 && <HowToPay accounts={raw.company.payAccounts} />}
+        {data.kind === "invoice" && data.state !== "cancelled" && data.due > 0 && (raw.company?.payAccounts?.length ?? 0) > 0 && <HowToPay accounts={raw.company.payAccounts} paid={{ source: "invoice", token, due: data.due, currency: data.currency, studioName: data.studio.name, studioPhone: raw.company?.phone }} />}
         {receipts.length > 0 && (
         <div className="bg-white rounded-[20px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">
           <p className="px-5 pt-4 pb-2 text-[13px] font-bold text-[#4A4658]">Money receipts</p>

@@ -223,6 +223,7 @@ export const ENTRIES: Entry[] = [
   { id: "pr-maxAfter", pane: "reminders", section: "Payment reminders", label: "Reminders after the program", keywords: "payment reminder times" },
   { id: "n-sendBookingConfirmation", pane: "notifications", section: "Emails to clients", label: "Program confirmation", keywords: "booking client email" },
   { id: "n-sendQuoteEmail", pane: "notifications", section: "Emails to clients", label: "Quotation sent", keywords: "client email" },
+  { id: "n-sendQuoteAccepted", pane: "notifications", section: "Emails to clients", label: "Quote accepted", keywords: "client email thank you advance pay accept" },
   { id: "n-sendInvoiceEmail", pane: "notifications", section: "Emails to clients", label: "Invoice sent", keywords: "client email" },
   { id: "n-sendPaymentReceipt", pane: "notifications", section: "Emails to clients", label: "Payment receipt", keywords: "client email money" },
   { id: "n-sendDeliveryReady", pane: "notifications", section: "Emails to clients", label: "Delivery ready", keywords: "client email photos" },

@@ -9,6 +9,7 @@ import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { bankText, providerOf, showNumber, type PayAccount } from "@/lib/pay-accounts";
 import { ProviderMark } from "./account-form";
+import { IPaid, type PaidTarget } from "./i-paid";
 
 async function copyText(t: string) {
   try { await navigator.clipboard.writeText(t); return true; }
@@ -40,7 +41,7 @@ function BankLines({ a }: { a: PayAccount }) {
   );
 }
 
-export function HowToPay({ accounts, title = "How to pay", className }: { accounts: PayAccount[]; title?: string; className?: string }) {
+export function HowToPay({ accounts, title = "How to pay", className, paid }: { accounts: PayAccount[]; title?: string; className?: string; /** Shows "I've paid — tell the studio" under the accounts. */ paid?: PaidTarget }) {
   if (!accounts?.length) return null;
   const [main, ...rest] = accounts;
   const p = providerOf(main.provider);
@@ -51,7 +52,7 @@ export function HowToPay({ accounts, title = "How to pay", className }: { accoun
       <div className="bg-white rounded-[22px] border border-[#E8EFED] p-4">
         <div className="flex items-center gap-2.5">
           <ProviderMark provider={main.provider} size={40} />
-          <div className="flex-1 min-w-0"><p className="text-[16px] font-bold text-[#0F2E2A]">{main.title}{main.how && !bank ? ` ${main.how}` : ""}</p>{subOf(main) && <p className="text-[13px] text-[#4A6762] truncate">{subOf(main)}</p>}</div>
+          <div className="flex-1 min-w-0"><p className="text-[16px] font-bold text-[#0F2E2A]">{main.title}{main.how && !bank ? ` ${main.how}` : ""}</p>{(bank ? subOf(main) : main.accountName) && <p className="text-[13px] text-[#4A6762] truncate">{bank ? subOf(main) : main.accountName}</p>}</div>
           {rest.length > 0 && <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-[#E3F4EE] text-[#0A7259]">Main</span>}
         </div>
         {main.qrUrl && (
@@ -107,6 +108,7 @@ export function HowToPay({ accounts, title = "How to pay", className }: { accoun
           </ul>
         </>
       )}
+      {paid && <IPaid accounts={accounts} target={paid} />}
     </section>
   );
 }

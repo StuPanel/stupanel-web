@@ -172,7 +172,7 @@ export function ProgramPage({
           )}
 
           {current === "payment" && (
-            <Payment b={b} due={due} cancelled={cancelled} studio={studio} invoices={invoices} payments={payments} refunds={refunds} />
+            <Payment b={b} token={token} due={due} cancelled={cancelled} studio={studio} invoices={invoices} payments={payments} refunds={refunds} />
           )}
         </div>
       </div>
@@ -284,7 +284,7 @@ function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number
     }
     return <FilesSoon b={b} studio={studio} />;
   }
-  if (!d.fullyPaid) return <LockedFiles b={b} studio={studio} due={due} />;
+  if (!d.fullyPaid) return <LockedFiles b={b} token={token} studio={studio} due={due} />;
   const drive = d.driveFiles ?? [];
   return (
     <div className="space-y-4">
@@ -300,8 +300,8 @@ function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number
   );
 }
 
-function Payment({ b, due, cancelled, studio, invoices, payments, refunds }: {
-  b: PortalBooking; due: number; cancelled: boolean; studio: Studio; invoices: PortalInvoice[]; payments: PortalPayment[]; refunds: PortalRefund[];
+function Payment({ b, token, due, cancelled, studio, invoices, payments, refunds }: {
+  b: PortalBooking; token: string; due: number; cancelled: boolean; studio: Studio; invoices: PortalInvoice[]; payments: PortalPayment[]; refunds: PortalRefund[];
 }) {
   const ways = studio.payAccounts ?? [];
   const told = waLink(studio.phone, `Hi ${studio.name}, I've paid ${money(due, b.currency)} for ${programName(b)}.`);
@@ -312,8 +312,7 @@ function Payment({ b, due, cancelled, studio, invoices, payments, refunds }: {
           <PaymentBar grandTotal={b.grandTotal} paidAmount={b.paidAmount} currency={b.currency} />
           {due > 0 && !cancelled && (ways.length > 0 || told) && (
             <div className="mt-4 pt-4 border-t border-[#F0EEF3] space-y-3">
-              {ways.length > 0 && <HowToPay accounts={ways} />}
-              {told && (
+              {ways.length > 0 ? <HowToPay accounts={ways} paid={{ source: "portal", token, bookingId: b.id, due, currency: b.currency, studioName: studio.name, studioPhone: studio.phone }} /> : told && (
                 <a href={told} target="_blank" rel="noopener noreferrer"
                   className="h-12 rounded-2xl bg-[#17151F] hover:bg-[#2A2733] text-white text-[14.5px] font-bold flex items-center justify-center gap-2">
                   <MessageCircle className="w-4 h-4" />I&apos;ve paid — tell {studio.name}

@@ -32,6 +32,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   backup: { icon: ShieldAlert, color: "red", label: "Backup" },
   team: { icon: Users, color: "blue", label: "Team" },
   rates: { icon: DollarSign, color: "green", label: "Rate change" },
+  pay_claim: { icon: DollarSign, color: "green", label: "Payment to check" },
 };
 export const metaOf = (type: string) => TYPE_META[type] ?? { icon: Bell, color: "violet" as TileColor, label: "Notice" };
 
@@ -42,6 +43,7 @@ const PROGRAM_TAB: Record<string, string> = {
 
 /** Where a notification opens — straight to the thing it is about. */
 export function notifHref(n: Notif) {
+  if (n.type === "pay_claim") return `/payments?claim=${n.id.replace(/^pay_claim-/, "")}`;
   if (n.memberId) return `/team/${n.memberId}?tab=prices`;
   if (n.type === "team") return "/team";
   if (n.contractId) return `/contracts/${n.contractId}`;

@@ -129,7 +129,7 @@ export function AccountForm({ account, onDone, onClose }: { account?: StudioAcco
                 const on = f.type === o.id;
                 const locked = !!account && !on;
                 return (
-                  <button key={o.id} type="button" aria-pressed={on} disabled={locked} title={locked ? "An account keeps its kind. Add a new one instead." : undefined}
+                  <button key={o.id} type="button" aria-pressed={on} disabled={locked} aria-label={o.label} title={locked ? "An account keeps its kind. Add a new one instead." : undefined}
                     onClick={() => set({ type: o.id, kind: "" })}
                     className={cn("h-[72px] rounded-[16px] flex flex-col items-center justify-center gap-1.5 text-[13px] font-bold transition-colors", on ? "bg-[#E3F4EE] ring-2 ring-[#0B7F60] text-[#0F2E2A]" : "bg-[#EEF4F2] text-[#1F3F3A] hover:bg-[#E6EFEC]", locked && "opacity-40 cursor-not-allowed hover:bg-[#EEF4F2]")}>
                     <ProviderMark provider={o.id} size={28} />{o.label}
@@ -178,7 +178,7 @@ export function AccountForm({ account, onDone, onClose }: { account?: StudioAcco
                   : <ImagePlus className="w-7 h-7 text-[#9AADA9]" aria-hidden="true" />}
               </div>
               <div className="flex-1 min-w-0 flex flex-col gap-2">
-                <p className="text-[13px] font-bold text-[#1F3F3A]">{mobile ? "Merchant QR code" : "QR code"} <span className="font-medium text-[#6B8580]">— optional</span></p>
+                <p className="text-[13px] font-bold text-[#1F3F3A]">{mobile && f.kind === "merchant" ? "Merchant QR code" : "QR code"} <span className="font-medium text-[#6B8580]">— optional</span></p>
                 <p className="text-[13px] leading-[19px] text-[#4A6762]">A photo or screenshot of the QR from your {mobile ? `${p.label} app` : "bank app"}. Clients scan it, or save it on a phone.</p>
                 <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
                 <div className="flex gap-2 flex-wrap">

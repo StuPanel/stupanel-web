@@ -48,7 +48,9 @@ export type QuoteForForm = {
   advanceMode?: string | null; advanceNote?: string | null;
   client: QClient;
 };
-export type QuotePrefill = { client: QClient; eventType?: string; eventDates?: string[]; venue?: string };
+export type QuotePrefill = { client: QClient; eventType?: string; eventDates?: string[]; venue?: string;
+  /** From a website lead: each day as asked (name + date), and the package they chose. */
+  days?: { name: string; date: string }[]; packageName?: string };
 type WorkType = { id: string; name: string; active?: boolean; events?: { id: string; name: string }[]; sides?: boolean };
 
 const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2));
@@ -76,6 +78,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const initialDays = (): QDay[] => {
     if (quote?.eventDays?.length) return quote.eventDays.map(d => ({ ...d, location: d.location ?? "" }));
     if (quote?.eventDate) return [{ id: uid(), eventType: quote.eventType ?? "", date: String(quote.eventDate).slice(0, 10), location: quote.venue ?? "" }];
+    if (prefill?.days?.length) return prefill.days.slice(0, 15).map(d => ({ id: uid(), eventType: d.name ?? "", date: (d.date ?? "").slice(0, 10), location: prefill.venue ?? "" }));
     if (prefill?.eventDates?.length) return prefill.eventDates.slice(0, 15).map(d => ({ id: uid(), eventType: "", date: d.slice(0, 10), location: prefill.venue ?? "" }));
     return [];
   };
@@ -280,8 +283,13 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     const want = names.length ? names : fromType;
     if (want.length) setDays(ds => {
       if (untouched(ds)) return want.map(n => makeDay(n, ds[0]?.location ?? ""));
+      // Days the studio already has keep their dates: unnamed ones take the package's missing day names in order,
+      // and only the names still missing are added (a lead's 5 Mar / 6 Mar become Holud / Wedding, not two extra days).
       const have = new Set(ds.map(d => d.eventType.trim().toLowerCase()));
-      return [...ds, ...want.filter(n => !have.has(n.toLowerCase())).map(n => makeDay(n, ds[ds.length - 1]?.location ?? ""))];
+      const missing = want.filter(n => !have.has(n.toLowerCase()));
+      let k = 0;
+      const named = ds.map(d => (!d.eventType.trim() && k < missing.length ? { ...d, eventType: missing[k++] } : d));
+      return [...named, ...missing.slice(k).map(n => makeDay(n, ds[ds.length - 1]?.location ?? ""))];
     });
     // A team that differs by day or by home is told day by day; one team for every day stays one list.
     const byDay = planTeamLines(p.dayPlan);
@@ -292,6 +300,15 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     setLines(ls => [line, ...ls.filter(l => l.kind !== "package")]);
     if (p.currency) setCurrency(p.currency);
   }
+  /** A website lead chose a package: pick it once the packages and types have loaded (the studio can change it). */
+  const leadPackage = useRef(isEdit ? "" : (prefill?.packageName ?? "").trim().toLowerCase());
+  useEffect(() => {
+    if (!leadPackage.current || !pkgs.length || !workTypes.length || packageId) return;
+    const p = pkgs.find(x => x.name.trim().toLowerCase() === leadPackage.current && x.isActive !== false);
+    leadPackage.current = "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one time, when the lead's package is known
+    if (p) choosePackage(p.id);
+  }, [pkgs, workTypes, packageId]); // eslint-disable-line react-hooks/exhaustive-deps -- choosePackage reads the latest state
   /** Days the chosen package covers at two homes at once (shown under the day). */
   const twoHome = twoPlaceDays(pkgs.find(x => x.id === packageId)?.dayPlan);
   const setDay = (id: string, patch: Partial<QDay>) => setDays(ds => ds.map(d => (d.id === id ? { ...d, ...patch } : d)));

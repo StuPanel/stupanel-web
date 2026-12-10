@@ -841,7 +841,14 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   const send = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    // The message shows by the button; the box that needs fixing gets the cursor (on a phone it is far up the page).
+    const bad = (field: string, msg: string) => {
+      setErr(msg);
+      const el = form.elements.namedItem(field) as HTMLInputElement | null;
+      if (el?.focus) { el.focus({ preventScroll: true }); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    };
     const list = events.map((ev, i) => ({
       kind: (ev.kind === OTHER ? ev.other.trim() : ev.kind).slice(0, 60) || undefined,
       date: ev.date || undefined, shift: ev.shift || undefined, packageName: (i === 0 ? ask : ev.pkg) || undefined,
@@ -853,9 +860,12 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
       message: String(f.get("message") || "").trim() || undefined, website: String(f.get("website") || "") || undefined,
       ...(pkgInfo && ask ? { offerId: pkgInfo.id, extras: pkgInfo.extras.length ? pkgInfo.extras : undefined, extraDays: pkgInfo.extraDays && Object.keys(pkgInfo.extraDays).length ? pkgInfo.extraDays : undefined } : {}),
     };
-    if (!body.name) return setErr("Please write your name.");
-    if (body.phone.replace(/\D/g, "").length < 7) return setErr("Please write a phone number we can reach you on.");
-    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return setErr("Please check the email address.");
+    if (!body.name) return bad("name", "Please write your name.");
+    if (body.phone.replace(/\D/g, "").length < 7) return bad("phone", "Please write a phone number we can reach you on.");
+    // A Bangladesh mobile has 11 digits (01712345678); the studio needs it right to call back.
+    const pd = body.phone.replace(/\D/g, "");
+    if (!/^\s*(\+|00)(?!\s*880)/.test(body.phone) && ((pd.startsWith("01") && pd.length !== 11) || (pd.startsWith("8801") && pd.length !== 13))) return bad("phone", "Please write the 11-digit mobile number, like 01712345678.");
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return bad("email", "Please check the email address.");
     setErr("");
     const finish = () => { try { sessionStorage.removeItem(buildKey(slug)); } catch { /* private window */ } if (onDone) onDone(); else setDone(true); };
     if (preview) return finish();
@@ -869,7 +879,12 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
         finish();
       }
       else if (res.status === 429) setErr("Too many tries. Please wait a minute and send again.");
-      else setErr("That did not go through. Please check the phone number and send again.");
+      else {
+        // The server says what is wrong (for example the phone number); otherwise a plain message.
+        const j = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+        const m = Array.isArray(j?.message) ? j?.message[0] : j?.message;
+        setErr(res.status === 400 && m ? m : "That did not go through. Please check the phone number and send again.");
+      }
     } catch {
       setErr("No internet connection. Please try again.");
     } finally {
@@ -894,7 +909,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
         <h2 className="cz h2" style={{ marginBottom: 14, letterSpacing: ".1em" }}>Your date</h2>
         <p style={{ margin: "0 auto 40px", maxWidth: 460 }}>Tell us the date and we will get back to you with a quote.</p>
       </>}
-      <form onSubmit={send} style={{ textAlign: "left" }} noValidate>
+      <form onSubmit={send} onInput={() => { if (err) setErr(""); }} style={{ textAlign: "left" }} noValidate>
         <div className="fm2" style={{ marginTop: 0 }}>
           <label><span className="cap" style={{ fontSize: 11.5 }}>Your name</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
           <label><span className="cap" style={{ fontSize: 11.5 }}>Phone or WhatsApp</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>

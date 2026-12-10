@@ -216,8 +216,13 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
       title: "Mark this program Confirmed?", message: "The client is told their program is confirmed, if that email is on in Settings → Notifications.", confirmLabel: "Mark confirmed",
     }))) return;
     // Work that comes after the program, on a program that hasn't happened yet — most likely a slip.
-    if (tooEarly(s) && !(await askConfirm({
+    // Asked once: when it was already moved on early by hand, the next steps don't ask again (Leads audit 10-DEC-2026).
+    if (tooEarly(s) && !tooEarly(b!.status) && !(await askConfirm({
       title: "This program hasn't happened yet", message: `Its date is ${fmtDate(firstDate)}. Mark it ${label} anyway? It will not move by itself after that.`, confirmLabel: `Mark ${label}`,
+    }))) return;
+    // Completed with money still due from the client: say so (it never blocks; "Completed" usually means all settled).
+    if (s === "completed" && due > 0.009 && !(await askConfirm({
+      title: "Money is still due", message: `${b!.client ? `${b!.client.firstName} still owes` : "The client still owes"} ${formatCurrency(due, b!.currency)}. Mark it Completed anyway? The due stays on the program and in Payments → Due.`, confirmLabel: "Mark Completed",
     }))) return;
     // Settings → Notifications → "Ask before emailing a client".
     const q = await askStatusEmail(b!.status, s, b!.client, `Mark ${label}`);

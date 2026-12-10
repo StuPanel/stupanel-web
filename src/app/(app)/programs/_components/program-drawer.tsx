@@ -424,7 +424,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
             </div>
           </FormGroup>
 
-          <FormGroup title="Whose gear?" note={rate ? <>Price: <strong>{formatCurrency(rate.rate)}</strong> work only{rate.withSetup != null && <> · <strong>{formatCurrency(rate.withSetup)}</strong> with own setup</>} ({rate.rateType.replace(/^per_/, "per ").replace("_", " ")})</> : "No price set for this work yet — you can type the amount in Team pay."}>
+          <FormGroup title="Whose gear?" note={rate ? <>Price: <strong>{formatCurrency(rate.rate)}</strong> work only{rate.withSetup != null && <> · <strong>{formatCurrency(rate.withSetup)}</strong> with own setup</>} ({rate.rateType.replace(/^per_/, "per ").replace("_", " ")}){setup === "own" && rate.withSetup == null && <span className="block mt-1 text-[#9A5B00]">No “with own setup” price for this person yet, so the work-only price is used. Add one in Team → their prices.</span>}</> : "No price set for this work yet — you can type the amount in Team pay."}>
             <div className="p-3 grid grid-cols-3 gap-2">
               {([
                 { v: "own", l: "Own setup", d: "Brings their gear", icon: Camera },

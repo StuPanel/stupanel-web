@@ -371,7 +371,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                   : <button type="button" onClick={saveClient} disabled={!!busy} className={stepBtn}>
                       {busy === "client" ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}Save as client</button>} />
               <Step done={!!l.quote} icon={FileText} title={l.quote ? `Quote ${l.quote.quoteNumber}` : "No quote yet"} last={false}
-                sub={l.quote ? <>{QUOTE_WORD[l.quote.status] ?? l.quote.status} · {fmtMoney(money(l.quote.grandTotal))}</> : "Send a price they can say yes to."}
+                sub={l.quote ? <>{l.quote.status === "converted" && !l.booking ? "Its program was deleted" : QUOTE_WORD[l.quote.status] ?? l.quote.status} · {fmtMoney(money(l.quote.grandTotal))}</> : "Send a price they can say yes to."}
                 action={l.quote
                   ? <a href={`/quotes?view=${l.quote.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
                   : !l.booking && <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className={stepBtn}>

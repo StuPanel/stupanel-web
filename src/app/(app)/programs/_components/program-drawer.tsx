@@ -236,7 +236,28 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   // The shifts this form is for → who and what another program has at the same hours.
   const slotKeys = slots.length ? slots : start ? [`${start.dayId}|${start.shiftId}`] : [];
   const busyAt = (id: string) => { for (const k of slotKeys) { const w = check?.slots[k]?.busyPeople[id]; if (w) return w; } return ""; };
-  const gearOut = (key: string) => { for (const k of slotKeys) { const w = check?.slots[k]?.busyGear[key]; if (w) return w; } return null; };
+  // This program's other people at the same hours (two places on one day, or two shifts that overlap) and the gear they take.
+  const mins = (t?: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const sameHours = (a: { d: EventDay; sh: Shift }, b: { d: EventDay; sh: Shift }) => {
+    if (!a.d.date || a.d.date !== b.d.date) return false;
+    if (a.d.id === b.d.id && a.sh.id === b.sh.id) return true;
+    const [as, ae, bs, be] = [mins(a.sh.start), mins(a.sh.end), mins(b.sh.start), mins(b.sh.end)];
+    return as != null && ae != null && bs != null && be != null && as < be && bs < ae;
+  };
+  const mySlots = slotKeys.map(k => { const [dId, sId] = k.split("|"); const d = days.find(x => x.id === dId); const sh = d?.shifts.find(x => x.id === sId); return d && sh ? { d, sh } : null; }).filter(Boolean) as { d: EventDay; sh: Shift }[];
+  const hereOut = (key: string): { usedBy: string; where: string } | null => {
+    const [ownerId, itemId] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    for (const d of days) for (const sh of d.shifts) {
+      if (!mySlots.some(m => sameHours(m, { d, sh }))) continue;
+      for (const a of sh.assignments) {
+        if (a.id === memberId) continue;
+        const takes = ((a.setup ?? "own") === "own" && a.id === ownerId) || (a.setup === "other" && (a.gear ?? []).some(g => g.ownerId === ownerId && g.itemId === itemId));
+        if (takes) return { usedBy: a.name || fullName(team.find(t => t.id === a.id) ?? { firstName: "Someone", lastName: "" }), where: `this program · ${d.eventType || "this day"}${sh.label ? ` — ${sh.label}` : ""}` };
+      }
+    }
+    return null;
+  };
+  const gearOut = (key: string) => { for (const k of slotKeys) { const w = check?.slots[k]?.busyGear[key]; if (w) return w; } return hereOut(key); };
   const gearState = (key: string) => check?.memberGear.find(g => g.key === key)?.state ?? "ok";
   // With the shift check loaded, "busy" means the same hours; before it loads, the same day.
   const isBusy = (id: string) => (check ? !!busyAt(id) : busyIds.has(id));
@@ -417,6 +438,23 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                 );
               })}
             </div>
+            {setup === "own" && member && (() => {
+              // Their own gear is out with someone else at these hours (Faisal 10-DEC-2026): warn, never block.
+              const mine = (member.setup ?? []).map(g => ({ g, o: gearOut(`${member.id}:${g.id}`) }));
+              const out = mine.filter(v => v.o);
+              if (!out.length) return null;
+              const all = out.length === mine.length;
+              return (
+                <div role="status" className="mx-4 mb-4 -mt-1 flex gap-2.5 rounded-[12px] bg-[#FFF3E0] px-3 py-2.5 text-[12.5px] text-[#7A4800]">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-px" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{all ? `${member.firstName}'s gear is out at this time` : `Some of ${member.firstName}'s gear is out at this time`}</p>
+                    {out.map(v => <p key={v.g.id} className="mt-0.5">{v.g.name} — with {v.o!.usedBy} ({v.o!.where})</p>)}
+                    <p className="mt-1 text-[#8A5A10]">{all ? "They may not have a camera for this shift." : "Check they have what they need."} You can still save.</p>
+                  </div>
+                </div>
+              );
+            })()}
             {setup === "other" && (
               <div className="px-4 pb-4 space-y-3">
                 {otherGear.map(owner => (

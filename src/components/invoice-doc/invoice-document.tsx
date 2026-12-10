@@ -5,6 +5,7 @@
  * Used by Settings → Invoice designer (live preview) and the public client pages.
  * Plain inline styles so it looks the same on screen, in print and in the PDF.
  */
+import { showNumber, type PayAccount } from "@/lib/pay-accounts";
 import { currencySymbol } from "@/lib/format";
 import type { CSSProperties, ReactNode } from "react";
 import { BN_FONT, FONTS, HAND_FONT, PAPER, colorsOf, type InvoiceDesign, type SectionKey } from "./design";
@@ -16,6 +17,8 @@ export interface DocStudio {
   address?: string | null; city?: string | null; website?: string | null;
   bankName?: string | null; bankBranch?: string | null; bankAccountName?: string | null; bankAccountNumber?: string | null; bankRoutingNumber?: string | null;
   bkashNumber?: string | null; nagadNumber?: string | null; rocketNumber?: string | null;
+  /** The studio's payment accounts as they are now (Settings → Payment accounts); used before the single fields. */
+  payAccounts?: PayAccount[];
 }
 export interface DocData {
   kind: "invoice" | "quotation" | "receipt";
@@ -267,7 +270,9 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   ));
 
   const s = data.studio;
-  const payLines = [
+  const payLines = s.payAccounts?.length ? s.payAccounts.map(a => a.provider === "bank"
+    ? `${a.bankName ?? "Bank"}${a.branch ? `, ${a.branch}` : ""} — A/C ${a.number}${a.accountName ? ` (${a.accountName})` : ""}${a.routing ? ` · Routing ${a.routing}` : ""}`
+    : `${a.title}${a.how ? ` (${a.how})` : ""}: ${showNumber(a.number)}${a.payLink ? ` · ${a.payLink}` : ""}`) : [
     s.bkashNumber && `bKash: ${s.bkashNumber}`,
     s.nagadNumber && `Nagad: ${s.nagadNumber}`,
     s.rocketNumber && `Rocket: ${s.rocketNumber}`,

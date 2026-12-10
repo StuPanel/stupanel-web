@@ -8,7 +8,9 @@
 import { fmtDate, formatCurrency } from "@/lib/format";
 
 export type ReminderProgram = { name: string; number: string; date: string | null; total: number; paid: number; due: number; overdue: boolean };
-export type PayTo = { bkash?: string | null; nagad?: string | null; phone?: string | null };
+export type PayTo = { bkash?: string | null; nagad?: string | null; phone?: string | null;
+  /** Every payment account shown to clients, Main first (Settings → Payment accounts): "bKash (Payment)" → "01866364168". */
+  lines?: { label: string; value: string }[] };
 
 export const DUE_CATEGORY = "due_reminder";
 
@@ -73,7 +75,9 @@ export function dueReminderText(o: {
     ...(overdue > 0 && overdue < due ? [`_(${m(overdue)} of it is overdue)_`] : []),
   ].join("\n") : "";
 
-  const ways = [o.payTo?.bkash && `bKash: ${o.payTo.bkash}`, o.payTo?.nagad && `Nagad: ${o.payTo.nagad}`].filter(Boolean) as string[];
+  const ways = o.payTo?.lines?.length
+    ? o.payTo.lines.map(l => `${l.label}: ${l.value}`)
+    : [o.payTo?.bkash && `bKash: ${o.payTo.bkash}`, o.payTo?.nagad && `Nagad: ${o.payTo.nagad}`].filter(Boolean) as string[];
   const howToPay = ways.length ? ["💳 *How to pay*", ...ways].join("\n") : "";
 
   const vars: Record<string, string> = {

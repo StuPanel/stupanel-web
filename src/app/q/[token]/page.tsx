@@ -1,5 +1,7 @@
 "use client";
 
+import { HowToPay } from "@/components/pay-accounts/how-to-pay";
+import type { PayAccount } from "@/lib/pay-accounts";
 import { LinkFailed } from "@/components/public/link-failed";
 import { askConfirm } from "@/components/feedback";
 import { sideLabel } from "@/lib/coverage-side";
@@ -32,7 +34,7 @@ interface Quote {
   program?: { name: string; category?: string };
   /** Days the package covers at two homes at the same time ("Holud"). */
   twoPlaces?: string[];
-  company: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string } & StudioLinkFields;
+  company: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string; payAccounts?: PayAccount[] } & StudioLinkFields;
   acceptedAt?: string; rejectedAt?: string;
 }
 
@@ -206,6 +208,10 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
               )}
             </div>
           </div>
+        )}
+        {/* Accepted with an advance: how to pay it, from the studio's payment accounts as they are now. */}
+        {quote.status === "accepted" && hasAdvance && (quote.company.payAccounts?.length ?? 0) > 0 && (
+          <HowToPay accounts={quote.company.payAccounts!} title="How to pay the advance" className="no-print mb-5" />
         )}
         {failed && <p role="alert" className="no-print mb-4 rounded-[14px] bg-[#FDECEF] px-4 py-3 text-[13.5px] font-semibold text-[#9C2340]">{failed}</p>}
         {studio && <p className="no-print mb-4 px-3.5 py-2.5 rounded-[12px] bg-[#EEE8FD] text-[13px] font-semibold text-[#5B3FD0]">Your preview — this is what the client sees. Opening it here doesn&apos;t count as the client seeing it.</p>}

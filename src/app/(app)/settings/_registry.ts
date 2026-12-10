@@ -49,7 +49,7 @@ export const GROUPS: { title: string; panes: Pane[] }[] = [
   {
     title: "Money",
     panes: [
-      { id: "payment", title: "How clients pay you", sub: "bKash, Nagad, Rocket and bank, shown on quotes and invoices", icon: CreditCard, color: C.green, keywords: "payment methods bank bkash nagad rocket" },
+      { id: "payment", title: "Payment accounts", sub: "bKash, Nagad, Rocket, Upay and banks: where money comes in and how clients pay", icon: CreditCard, color: C.green, keywords: "payment methods how clients pay bank bkash nagad rocket upay merchant qr accounts" },
       { id: "quotes", title: "Quotes", sub: "What every new quote starts with", icon: FileText, color: C.deep, keywords: "quote quotation" },
       { id: "invoices", title: "Invoices & receipts", sub: "Invoice design and payment due date", icon: Receipt, color: C.orchid, keywords: "invoice receipt" },
       { id: "tax", title: "Tax", sub: "Tax added to programs, quotes and invoices", icon: Percent, color: C.red, keywords: "vat gst" },
@@ -159,14 +159,6 @@ export const ENTRIES: Entry[] = [
   { id: "otherLinks", pane: "online", section: "Other links", label: "Other links", keywords: "portfolio link" },
 
   // Payment
-  { id: "bankName", pane: "payment", section: "Bank transfer", label: "Bank name", keywords: "bank" },
-  { id: "bankBranch", pane: "payment", section: "Bank transfer", label: "Branch", keywords: "bank branch" },
-  { id: "bankAccountName", pane: "payment", section: "Bank transfer", label: "Account holder name" },
-  { id: "bankAccountNumber", pane: "payment", section: "Bank transfer", label: "Account number", keywords: "a/c" },
-  { id: "bankRoutingNumber", pane: "payment", section: "Bank transfer", label: "Routing number" },
-  { id: "bkashNumber", pane: "payment", section: "Mobile banking", label: "bKash", keywords: "bikash mobile banking" },
-  { id: "nagadNumber", pane: "payment", section: "Mobile banking", label: "Nagad", keywords: "mobile banking" },
-  { id: "rocketNumber", pane: "payment", section: "Mobile banking", label: "Rocket", keywords: "mobile banking" },
 
   // Quotes
   { id: "defaultValidityDays", pane: "quotes", section: "Defaults", label: "Quote valid for", keywords: "validity expire days" },

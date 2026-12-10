@@ -4,6 +4,7 @@
  * A program's files for the client: locked with what is waiting while money is due,
  * then links, Drive files and uploaded files (by folder) with view / download.
  */
+import { HowToPay } from "@/components/pay-accounts/how-to-pay";
 import { useState } from "react";
 import {
   ChevronDown, ChevronUp, Download, ExternalLink, File, FileArchive, FileImage, FileVideo, Folder, FolderOpen,
@@ -54,7 +55,7 @@ export function DeliverySection({ delivery, dueAmount, currency, brand, token, b
     const kind = (g: { count: number; videos: number; photos: number }) =>
       g.videos === g.count ? `${g.count} video${g.count > 1 ? "s" : ""}` : g.photos === g.count ? `${g.count} photo${g.count > 1 ? "s" : ""}` : `${g.count} file${g.count > 1 ? "s" : ""}`;
     const paid = waLink(studio.phone, `Hi ${studio.name}, I've paid ${cs}${num(dueAmount)} for ${programName}. Please unlock my files.`);
-    const ways = [studio.bkashNumber && { label: "bKash", n: studio.bkashNumber }, studio.nagadNumber && { label: "Nagad", n: studio.nagadNumber }].filter(Boolean) as { label: string; n: string }[];
+    const ways = studio.payAccounts ?? [];
     return (
       <div className="rounded-2xl border border-[#E4DCFB] bg-[#F7F5FB] overflow-hidden">
         <div className="px-4 py-3 flex items-start gap-3">
@@ -89,11 +90,7 @@ export function DeliverySection({ delivery, dueAmount, currency, brand, token, b
         )}
         {!hidePay && (ways.length > 0 || paid) && (
           <div className="px-4 pb-4 space-y-2">
-            {ways.length > 0 && (
-              <p className="text-xs text-[#4A4658]">
-                Pay by {ways.map((w, i) => <span key={w.label}>{i > 0 && " or "}<b>{w.label}</b> {w.n}</span>)}
-              </p>
-            )}
+            {ways.length > 0 && <HowToPay accounts={ways} />}
             {paid && (
               <a href={paid} target="_blank" rel="noopener noreferrer"
                 className="h-10 rounded-full text-white text-sm font-semibold flex items-center justify-center gap-2 hover:opacity-90" style={{ backgroundColor: brand }}>

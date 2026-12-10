@@ -198,6 +198,7 @@ export function TeamPayPane() {
 function TeamPay() {
   const { studio, patchStudio } = useSettings();
   const mode = studio!.teamPay.mode;
+  const contact = studio!.teamView?.clientContact ?? "hidden";
   return (
     <>
       <Group title="Pay" note={mode === "per_shift"
@@ -206,6 +207,12 @@ function TeamPay() {
         <Row id="teamPay" label="Pay team by" hint="New prices start with this unit — you can pick another for each price">
           <Segmented label="Pay team by" value={mode} onChange={v => patchStudio("teamPay", { mode: v })}
             options={[{ value: "per_shift", label: "Per shift" }, { value: "per_program", label: "Per program" }]} />
+        </Row>
+      </Group>
+      <Group title="What the team sees" note="The team always sees the client's name and each day's venue. Phone, email and address can stay with the studio, so nobody takes your clients.">
+        <Row id="clientContact" label="Client's phone and address" hint={contact === "hidden" ? "Only you and your managers see them" : contact === "lead" ? "The day's team lead sees them; the rest of the team does not" : "Everyone on the program sees them"}>
+          <Segmented label="Client's phone and address" value={contact} onChange={v => patchStudio("teamView", { clientContact: v })}
+            options={[{ value: "hidden", label: "Studio only" }, { value: "lead", label: "Team lead" }, { value: "all", label: "Whole team" }]} />
         </Row>
       </Group>
       <StudioRates />

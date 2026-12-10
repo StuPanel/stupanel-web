@@ -46,7 +46,9 @@ type ProgramHub = {
     lines: { label: string; amount: number; kind: string; note?: string }[];
     payments: { id: string; amount: number; method: string; date: string }[];
   } | null;
-  client: { firstName: string; lastName?: string; phone?: string; email?: string; address?: string };
+  client: { firstName: string; lastName?: string; phone?: string | null; email?: string | null; address?: string | null };
+  /** The studio keeps the client's phone, email and address (Settings → Team). */
+  clientContactHidden?: boolean;
   team: { id: string; userId: string; roleInBooking: string; user: { firstName: string; lastName?: string; phone?: string } }[];
   editorAssignments: {
     id: string; userId: string; role: string; status: string;
@@ -164,7 +166,9 @@ export default function ProgramHubPage() {
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1 mt-5">
-              <QuickAction icon={Phone} label="Client" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={hub.client.phone ? wa(hub.client.phone) : undefined} disabled={!hub.client.phone} />
+              {hub.clientContactHidden
+                ? <QuickAction icon={MessageCircle} label="Ask studio" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => router.push("/member/chat")} />
+                : <QuickAction icon={Phone} label="Client" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={hub.client.phone ? wa(hub.client.phone) : undefined} disabled={!hub.client.phone} />}
               <QuickAction icon={HardDrive} label="Raw files" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => go("raw")} />
               <QuickAction icon={MessageCircle} label="Studio chat" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => router.push("/member/chat")} />
             </div>
@@ -273,7 +277,7 @@ export default function ProgramHubPage() {
             <Section title="Client">
               <List>
                 <Row href={hub.client.phone ? wa(hub.client.phone) : undefined} external lead={<Initial name={clientName} size={38} />}
-                  title={clientName} sub={hub.client.phone ? `${hub.client.phone} · WhatsApp` : "No phone number"} />
+                  title={clientName} sub={hub.clientContactHidden ? "The studio keeps the client's contact — ask the studio if you need it" : hub.client.phone ? `${hub.client.phone} · WhatsApp` : "No phone number"} />
                 {hub.client.email && <Row href={`mailto:${hub.client.email}`} external icon={Mail} color="blue" title={hub.client.email} sub="Email" />}
                 {hub.client.address && <Row icon={MapPin} color="red" title={hub.client.address} sub="Address" />}
               </List>

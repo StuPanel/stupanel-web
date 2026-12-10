@@ -264,9 +264,12 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   const isBusy = (id: string) => (check ? !!busyAt(id) : busyIds.has(id));
   const seatLevel = !editing && start?.role && start.level ? start.level : "";
   const fitsSeat = (m: TeamMember) => !!seatLevel && m.memberRoles.includes(start!.role!) && m.roleLevels?.[start!.role!] === seatLevel;
+  // Opened from a seat: people who do that work come first (and those with the seat's level before them).
+  const seatRole = !editing && start?.role ? start.role : "";
+  const seatScore = (m: TeamMember) => (fitsSeat(m) ? 2 : 0) + (seatRole && m.memberRoles.includes(seatRole) ? 1 : 0);
   const shown = team.filter(m => m.isActive !== false && (!q.trim() || fullName(m).toLowerCase().includes(q.toLowerCase()) || (m.phone ?? "").includes(q)))
-    // Free people first; on a seat that asks for a level ("Lead Photographer"), the people with that level lead the list.
-    .sort((a, b) => Number(isBusy(a.id)) - Number(isBusy(b.id)) || Number(fitsSeat(b)) - Number(fitsSeat(a)));
+    // Free people first; then, on a seat, people who do its work (those with its level, like "Lead Photographer", first).
+    .sort((a, b) => Number(isBusy(a.id)) - Number(isBusy(b.id)) || seatScore(b) - seatScore(a));
 
   async function addFreelancer() {
     if (!fl.name.trim() || !fl.phone.trim()) { setFl(f => ({ ...f, err: "Name and phone please." })); return; }

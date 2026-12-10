@@ -41,7 +41,8 @@ import { DeliveryModal } from "../../delivery/_components/delivery-modal";
 import { PortalCoverCard } from "../_components/portal-cover-card";
 import type { Booking, Package, ShiftAssignment, TeamMember } from "../_components/types";
 import { managerPeople, notePeople } from "../_components/types";
-import { LEVEL_LABELS } from "../../packages/_components/summary";
+import { LEVEL_LABELS, crewLabel } from "../../packages/_components/summary";
+import { shiftSeats } from "../_components/seats";
 
 const TABS = ["overview", "money", "team", "raw", "editing", "delivery", "documents"] as const;
 type Tab = (typeof TABS)[number];
@@ -93,6 +94,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const [waOpen, setWaOpen] = useState(false);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  /** An empty package seat tapped on this page: the edit form opens straight into choosing its person. */
+  const [seatFill, setSeatFill] = useState<{ dayId: string; shiftId: string; role: string; level?: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
   /** Invoice or receipt shown in the in-app viewer */
@@ -167,6 +170,9 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const peopleOf = (day: Booking["eventDays"][number]) =>
     day.shifts.flatMap(s => (s.assignments ?? (s as unknown as { memberIds?: ShiftAssignment[] }).memberIds ?? []).map(a => ({ a, shift: s.label })));
   const crew = new Set(days.flatMap(d => peopleOf(d).map(p => p.a.id))).size;
+  /** Seats the package asks for on this day that have nobody yet. */
+  const emptyOf = (day: Booking["eventDays"][number]) =>
+    day.shifts.flatMap(s => shiftSeats({ needs: s.needs, assignments: s.assignments ?? [] }).filter(n => n.left > 0).map(n => ({ ...n, shiftId: s.id, shift: s.label })));
 
   // ── Status ──
   const cancelled = b.status === "cancelled" || b.status === "refunded";
@@ -299,6 +305,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             {day.location && <span className="inline-flex items-center gap-0.5 min-w-0"><MapPin className="w-3 h-3 flex-shrink-0" /><span className="truncate">{day.location}</span></span>}
             {isMapLink(day.mapUrl) && <a href={day.mapUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1F8A5B] hover:underline">Map</a>}
             {!full && <span>· {people.length ? `${people.length} on the team` : "nobody yet"}</span>}
+            {!full && emptyOf(day).length > 0 && <span className="font-semibold text-[#9A6412]">· {emptyOf(day).reduce((n, x) => n + x.left, 0)} empty</span>}
           </p>
           {day.shifts.some(s => timeRange(s.start, s.end)) && (
             <p className="mt-1 flex flex-wrap gap-1.5">
@@ -324,7 +331,23 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 </span>
               ))}
             </div>
-          ) : <p className="mt-1.5 text-[12.5px] text-[#A29DB3]">Nobody on this day yet.</p>)}
+          ) : emptyOf(day).length === 0 && <p className="mt-1.5 text-[12.5px] text-[#A29DB3]">Nobody on this day yet.</p>)}
+          {full && !cancelled && emptyOf(day).length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {emptyOf(day).map(n => (
+                <button key={`${n.shiftId}-${n.role}-${n.level ?? ""}`} type="button"
+                  onClick={() => { setSeatFill({ dayId: day.id, shiftId: n.shiftId, role: n.role, level: n.level }); setEditing(true); }}
+                  aria-label={`Add a person: ${crewLabel(n.role, n.level)}${day.shifts.length > 1 ? `, ${n.shift}` : ""}`}
+                  className="inline-flex items-center gap-2 max-w-full min-w-0 pl-1.5 pr-3 py-1.5 rounded-[12px] border-[1.5px] border-dashed border-[#E9C98A] bg-[#FFF9EE] text-left hover:bg-[#FFF2DA] transition-colors">
+                  <span aria-hidden className="w-6 h-6 rounded-full bg-white border border-[#E9C98A] text-[#9A6412] flex items-center justify-center flex-shrink-0"><Plus className="w-3.5 h-3.5" /></span>
+                  <span className="min-w-0 flex flex-col leading-tight">
+                    <span className="text-[12px] font-semibold text-[#17151F] truncate">{crewLabel(n.role, n.level)}{n.left > 1 ? ` × ${n.left}` : ""}</span>
+                    <span className="text-[11px] text-[#9A6412]">Not given yet{day.shifts.length > 1 ? ` · ${n.shift}` : ""}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -658,7 +681,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         booking={deliveryOpen ? (b as any) : null}
         onClose={() => setDeliveryOpen(false)} onSaved={() => { load(); setDeliveryOpen(false); }} />
-      <ProgramDrawer open={editing} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} packages={packages} teamMembers={team} initialBooking={editing ? b : null} />
+      <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); }} onSaved={() => { setEditing(false); setSeatFill(null); load(); }} packages={packages} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
       <DeleteDialog booking={deleting ? b : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace("/programs")} />
       {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={b.client.phone} onClose={() => setSheet(null)} />}
     </div>

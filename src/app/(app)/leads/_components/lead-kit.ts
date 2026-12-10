@@ -35,7 +35,9 @@ export interface Lead {
   quoteId: string | null;
   createdAt: string;
   quote?: { id: string; quoteNumber: string; status: string; grandTotal: string } | null;
-  booking?: { id: string; bookingNumber: string; eventName: string | null; grandTotal: string } | null;
+  booking?: { id: string; bookingNumber: string; eventName: string | null; grandTotal: string; paidAmount?: string; status?: string } | null;
+  /** The client pressed "I've paid" and the studio has not checked it yet. */
+  claim?: { id: string; amount: number; currency: string; trxId: string } | null;
 }
 
 /** A booking from a website package page: priced from the published site by the server. */

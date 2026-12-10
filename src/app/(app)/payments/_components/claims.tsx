@@ -16,7 +16,9 @@ import { Field, FormDrawer, inputCls } from "@/components/ui/form-kit";
 type Claim = {
   id: string; status: string;
   /** The same transaction ID is already on this payment (recorded by hand): recording would count it twice. */
-  trxUsedOn?: string | null; source: "quote" | "portal" | "invoice"; amount: number; currency: string; trxId: string; sentTo: string; createdAt: string;
+  trxUsedOn?: string | null;
+  /** Not booked yet, but this client already has this program on one of the quote's days. */
+  sameClientProgram?: { id: string; number: string } | null; source: "quote" | "portal" | "invoice"; amount: number; currency: string; trxId: string; sentTo: string; createdAt: string;
   client: { firstName: string; lastName?: string | null; phone?: string | null } | null;
   booking: { id: string; bookingNumber: string; eventName?: string | null; eventDate?: string | null; grandTotal: number; paidAmount: number } | null;
   quote: { id: string; quoteNumber: string; eventType?: string | null; advanceRequired: number; grandTotal: number; convertedBookingId?: string | null } | null;
@@ -103,6 +105,7 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
                 <dt className="font-semibold text-[#6B6680]">Sent to</dt><dd className="font-semibold text-[#17151F] break-words">{c.sentTo}</dd>
                 <dt className="font-semibold text-[#6B6680]">Transaction ID</dt><dd className="font-bold text-[#17151F] tabular-nums tracking-wide break-all">{c.trxId}</dd>
               </dl>
+              {c.sameClientProgram && !c.trxUsedOn && <p role="alert" className="mt-2.5 text-[12.5px] font-semibold text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2">{who(c)} already has <a href={`/programs?view=${c.sameClientProgram.id}`} className="underline">{c.sameClientProgram.number}</a> on these days. Recording this makes another program — if it is for that one, record it there instead.</p>}
               {c.trxUsedOn && <p role="alert" className="mt-2.5 text-[12.5px] font-semibold text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2">This transaction ID is already on payment {c.trxUsedOn}. If it is the same money, tap “Already recorded” — recording it again would count it twice.</p>}
               {c.amount > due + 0.009 && <p className="mt-2.5 text-[12.5px] font-semibold text-[#9A4A08] bg-[#FFF5E8] rounded-[10px] px-3 py-2">This is more than is due now ({formatCurrency(due, c.currency)}) — maybe it was already recorded.</p>}
               <div className="mt-3.5 flex gap-2">

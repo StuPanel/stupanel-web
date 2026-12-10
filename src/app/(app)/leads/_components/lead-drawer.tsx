@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   CalendarCheck2, CalendarPlus, CalendarX2, Camera, Check, ExternalLink, FileText, Globe, Loader2, Mail, MessageCircle, NotebookPen,
   Phone, PhoneCall, Plus, Target, Trash2, UserPlus, UserRound, Users, X, XCircle,
+  BellRing,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -65,7 +66,20 @@ function Step({ done, icon: Icon, title, sub, action, last }: {
   );
 }
 
-type DayCheck = { date: string; programs: { id: string; name: string }[]; leads?: { id: string; name: string }[]; busyMembers: number; freeMembers: number };
+const BOOKING_WORD: Record<string, string> = {
+  inquiry: "Inquiry", quote_sent: "Quote sent", confirmed: "Confirmed", in_progress: "Shooting", editing: "Editing",
+  ready_for_delivery: "Ready", delivered: "Delivered", completed: "Completed", cancelled: "Cancelled", refunded: "Refunded",
+};
+/** "Completed · fully paid" / "Confirmed · ৳10,500 of ৳35,000 paid" (it only said "Program booked" before). */
+function bookingLine(b: { grandTotal: string; paidAmount?: string; status?: string }) {
+  const total = Number(b.grandTotal) || 0;
+  const paid = Number(b.paidAmount ?? 0) || 0;
+  const word = (b.status && BOOKING_WORD[b.status]) || "Program booked";
+  if (b.status === "cancelled" || b.status === "refunded") return `${word} · ${fmtMoney(total)}`;
+  return `${word} · ${paid >= total - 0.009 && total > 0 ? "fully paid" : `${fmtMoney(paid)} of ${fmtMoney(total)} paid`}`;
+}
+
+type DayCheck = { date: string; programs: { id: string; name: string; number?: string; sameClient?: boolean }[]; leads?: { id: string; name: string }[]; busyMembers: number; freeMembers: number };
 
 const ACT_ICON: Record<string, React.ElementType> = {
   call: PhoneCall, whatsapp: MessageCircle, email: Mail, meeting: Users, note: NotebookPen,
@@ -73,7 +87,7 @@ const ACT_ICON: Record<string, React.ElementType> = {
 };
 
 /** Is the studio free on these dates? Shown while adding the lead, before you promise anything. */
-function DateCheck({ dates, notId }: { dates: string[]; notId?: string }) {
+function DateCheck({ dates, notId, who, onSame }: { dates: string[]; notId?: string; who?: string; onSame?: (p: { id: string; number?: string; name: string } | null) => void }) {
   const key = dates.filter(Boolean).sort().join(",");
   const [data, setData] = useState<{ team: number; dates: DayCheck[] } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -83,11 +97,15 @@ function DateCheck({ dates, notId }: { dates: string[]; notId?: string }) {
     setLoading(true);
     const t = setTimeout(() => {
       apiFetch(`${API}/leads/availability?dates=${encodeURIComponent(key)}${notId ? `&not=${notId}` : ""}`)
-        .then(r => (r.ok ? r.json() : null)).then(d => { if (alive) setData(d); })
+        .then(r => (r.ok ? r.json() : null)).then(d => {
+          if (!alive) return;
+          setData(d);
+          onSame?.((d?.dates as DayCheck[] | undefined)?.flatMap(x => x.programs).find(p => p.sameClient) ?? null);
+        })
         .catch(() => {}).finally(() => alive && setLoading(false));
     }, 350);
     return () => { alive = false; clearTimeout(t); };
-  }, [key, notId]);
+  }, [key, notId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!key) return null;
   return (
     <div className="px-4 py-3 space-y-2">
@@ -103,6 +121,11 @@ function DateCheck({ dates, notId }: { dates: string[]; notId?: string }) {
                 {!free && <>{d.programs.slice(0, 2).map(p => p.name).join(", ")}{d.programs.length > 2 ? ` +${d.programs.length - 2}` : ""} · </>}
                 {data.team ? `${d.freeMembers} of ${data.team} team free` : "No team added yet"}
               </p>
+              {d.programs.filter(p => p.sameClient).map(p => (
+                <p key={p.id} className="text-[#9C2340] font-semibold">
+                  {who || "This client"} already has <a href={`/programs?view=${p.id}`} className="underline">{p.number || p.name}</a> on this day — maybe the same booking.
+                </p>
+              ))}
               {!!d.leads?.length && <p className="text-[#7A4A0B] font-semibold">{d.leads.length === 1 ? `${d.leads[0].name} also asked for this day` : `${d.leads.length} other leads also asked for this day`}</p>}
             </div>
           </div>
@@ -121,6 +144,8 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
   const [f, setF] = useState<Form>(blank);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<"" | "quote" | "program" | "log" | "lost" | "client" | "follow">("");
+  /** The same client already has a program on these days (from the date check). */
+  const [same, setSame] = useState<{ id: string; number?: string; name: string } | null>(null);
   const [error, setError] = useState("");
   /** Same phone/email is already an open lead — open it, or add anyway. */
   const [dup, setDup] = useState<{ id: string; name: string; stage: string } | null>(null);
@@ -377,7 +402,10 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                   : !l.booking && <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className={stepBtn}>
                       {busy === "quote" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}Make a quote</button>} />
               <Step done={!!l.booking} icon={Camera} title={l.booking ? (l.booking.eventName || l.booking.bookingNumber) : l.stage === "booked" ? "Booked — no program made yet" : "Not booked yet"} last
-                sub={l.booking ? <>Program booked · {fmtMoney(money(l.booking.grandTotal))}</> : l.quote?.status === "accepted" ? `They accepted ${l.quote.quoteNumber}: book it from the quote.` : "Book the program when they say yes."}
+                sub={l.booking
+                  ? <>{bookingLine(l.booking)}</>
+                  : <>{l.quote?.status === "accepted" ? `They accepted ${l.quote.quoteNumber}: book it from the quote.` : "Book the program when they say yes."}
+                      {same && <span className="block mt-1 text-[#9C2340] font-semibold">{l.client?.name || "This client"} already has {same.number || same.name} on these days. Check it before booking again.</span>}</>}
                 action={l.booking
                   ? <a href={`/programs?view=${l.booking.id}`} className={stepLink}>Open<ExternalLink className="w-3.5 h-3.5" /></a>
                   // An accepted quote is booked from the quote (its price, days and advance go with it, and it is marked Booked);
@@ -387,6 +415,12 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
                   : <button type="button" onClick={() => goTo("program")} disabled={!!busy} className={cn(stepBtn, "bg-[#1F8A5B] hover:bg-[#19744C]")}>
                       {busy === "program" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarPlus className="w-4 h-4" />}Book program</button>} />
             </ol>
+            {l.claim && (
+              <a href={`/payments?claim=${l.claim.id}`} className="mt-2 flex items-start gap-2.5 rounded-[14px] bg-[#FFF5E8] px-3.5 py-3 text-[13px] leading-snug text-[#7A4A0B] hover:bg-[#FFEFD9]">
+                <BellRing className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span><b>They say they paid {fmtMoney(l.claim.amount)}</b> (Trx ID {l.claim.trxId}). Check your account, then record it in Payments →</span>
+              </a>
+            )}
             {l.quote && !l.booking && (
               <button type="button" onClick={() => goTo("quote")} disabled={!!busy} className="mt-2 px-1 text-[12.5px] font-semibold text-[#5B3FD0] disabled:opacity-60">+ Make another quote</button>
             )}
@@ -482,7 +516,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
             </div>
           )}
         </Field>
-        <DateCheck dates={f.eventDates} notId={l?.id} />
+        <DateCheck dates={f.eventDates} notId={l?.id} who={l?.client?.name} onSame={setSame} />
         <div className="grid grid-cols-1 sm:grid-cols-2 sm:divide-x divide-[#EEEBF4]">
           <Field label="Venue">{id => <input id={id} value={f.venue} onChange={e => set("venue", e.target.value)} placeholder="Hall / area" className={inputCls} />}</Field>
           <Field label={`Budget (${currencySymbol().trim()})`} name="budget">{id => <input id={id} value={f.budget} onChange={e => set("budget", e.target.value.replace(/[^\d.]/g, ""))} inputMode="numeric" placeholder="e.g. 60000" className={inputCls} />}</Field>

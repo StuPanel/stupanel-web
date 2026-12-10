@@ -254,6 +254,8 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         phone: form.phone || undefined, email: form.email || undefined,
         bio: form.bio || undefined, memberRoles: form.memberRoles,
         payRate: payRateVal, payRateType: payRateVal ? form.payRateType : undefined,
+        // Had a monthly salary and now it is off or empty: save 0, else the old amount would quietly stay.
+        ...(isEdit && editing?.payRateType === "monthly" && Number(editing.payRate) > 0 && !payRateVal ? { payRate: 0, payRateType: form.payRateType } : {}),
         roleRates: cleanRoleRates,
         roleLevels: Object.fromEntries(Object.entries(levels).filter(([r, l]) => l && form.memberRoles.includes(r))),
         setup: cleanSetup,
@@ -466,6 +468,13 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                   </div>
                 )}
               </Field>
+            )}
+            {form.payRateType === "monthly" && !(Number(form.payRate) > 0) && (
+              // On with ৳0 counts nothing (Faisal 10-DEC-2026): say so, never block.
+              <p role="status" className="mx-4 mb-4 -mt-1 flex gap-2 rounded-[12px] bg-[#FFF3E0] px-3 py-2.5 text-[12.5px] text-[#7A4800]">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-px" />
+                <span><b>The salary is {currencySymbol().trim()}0.</b> No salary will be counted for {form.firstName.trim() || "them"} until you type the monthly amount. Or switch this off if they don&rsquo;t get one.</span>
+              </p>
             )}
           </FormGroup>
         )}

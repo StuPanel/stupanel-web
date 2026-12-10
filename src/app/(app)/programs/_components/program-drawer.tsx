@@ -37,6 +37,7 @@ import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
 import { crewLabel } from "../../packages/_components/summary";
 import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
 import { managerPeople, notePeople } from "./types";
+import { packageGroups } from "@/lib/package-groups";
 import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
 import { EditingPicker } from "./editing-picker";
@@ -916,10 +917,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   }
   /** Offered packages, plus the one this program already uses even if it is hidden now. */
   const offered = pkgs.filter(p => p.isActive !== false || p.id === packageId);
-  /** The chosen type's packages first, the rest after (Faisal 2-DEC-2026). */
-  const sameType = (p: Package) => !!typeName && (p.category ?? "").trim().toLowerCase() === typeName.trim().toLowerCase();
-  const forType = offered.filter(sameType);
-  const otherPkgs = offered.filter(p => !sameType(p));
+  /** The chosen type's packages first, then the rest by type (Faisal 2-DEC and 10-DEC-2026): lib/package-groups.ts. */
   const chosenPkg = pkgs.find(p => p.id === packageId);
   const pkgOption = (p: Package) => <option key={p.id} value={p.id}>{p.name}{p.basePrice ? ` — ${formatCurrency(p.basePrice, p.currency)}` : ""}</option>;
 
@@ -1275,12 +1273,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                         <select id={id} value={packageId} onChange={e => choosePackage(e.target.value)}
                           className={cn(inputCls, "cursor-pointer")}>
                           <option value="">No package</option>
-                          {forType.length > 0 ? (
-                            <>
-                              <optgroup label={`For ${typeName}`}>{forType.map(pkgOption)}</optgroup>
-                              {otherPkgs.length > 0 && <optgroup label="Other packages">{otherPkgs.map(pkgOption)}</optgroup>}
-                            </>
-                          ) : offered.map(pkgOption)}
+                          {packageGroups(offered, typeName, studio.workTypes.map(w => w.name)).map(g => <optgroup key={g.label} label={g.label}>{g.list.map(pkgOption)}</optgroup>)}
                         </select>
                         {chosenPkg && (
                           <button type="button" onClick={() => setPkgInfo(true)}

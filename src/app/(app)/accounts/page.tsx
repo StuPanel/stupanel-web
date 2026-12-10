@@ -12,6 +12,8 @@ import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { EditableSelect } from "@/components/ui/editable-select";
+import { AccountForm as PayAccountForm } from "@/components/pay-accounts/account-form";
+import type { StudioAccount } from "@/lib/pay-accounts";
 import { Chips, EmptyState, Group, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
 
 const TYPES = [
@@ -19,6 +21,7 @@ const TYPES = [
   { key: "bkash", label: "bKash", tile: "orchid", icon: Smartphone },
   { key: "nagad", label: "Nagad", tile: "red", icon: Smartphone },
   { key: "rocket", label: "Rocket", tile: "deep", icon: Smartphone },
+  { key: "upay", label: "Upay", tile: "blue", icon: Smartphone },
   { key: "bank", label: "Bank", tile: "blue", icon: Landmark },
   { key: "other", label: "Other", tile: "ink", icon: Wallet },
 ] as const;
@@ -176,8 +179,9 @@ function AccountsInner() {
       </Group>
       <div className="mt-4"><Pager page={page} pages={pages} onChange={p => loadLines(p)} /></div>
 
-      {drawer && <DrawerShell onClose={() => setDrawer(null)}>
-        {drawer.kind === "account" && <AccountForm account={drawer.account} onDone={() => { setDrawer(null); reload(); }} />}
+      {/* The same form as Settings → Payment accounts (one list, Faisal 10-DEC-2026). */}
+      {drawer?.kind === "account" && <PayAccountForm account={drawer.account as StudioAccount | undefined} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} />}
+      {drawer && drawer.kind !== "account" && <DrawerShell onClose={() => setDrawer(null)}>
         {drawer.kind === "entry" && <EntryForm dir={drawer.dir} line={drawer.line} accounts={active} onDone={() => { setDrawer(null); reload(); }} />}
         {drawer.kind === "transfer" && <TransferForm accounts={active} onDone={() => { setDrawer(null); reload(); }} />}
       </DrawerShell>}
@@ -215,57 +219,6 @@ function SaveBar({ saving, label: l, disabled, onClick }: { saving: boolean; lab
         {saving && <Loader2 className="w-4 h-4 animate-spin" />}{l}
       </button>
     </div>
-  );
-}
-
-function AccountForm({ account, onDone }: { account?: Account; onDone: () => void }) {
-  const [f, setF] = useState({
-    name: account?.name ?? "", type: account?.type ?? "bkash", accountNumber: account?.accountNumber ?? "",
-    bankName: account?.bankName ?? "", branch: account?.branch ?? "", openingBalance: account ? String(account.openingBalance) : "",
-    isDefault: account?.isDefault ?? false, isActive: account?.isActive ?? true,
-  });
-  const [saving, setSaving] = useState(false);
-  async function save() {
-    setSaving(true);
-    const body = { ...f, name: f.name.trim(), openingBalance: Number(f.openingBalance) || 0 };
-    const r = await apiFetch(`${API}/accounts${account ? `/${account.id}` : ""}`, { method: account ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(account ? body : { ...body, isActive: undefined }) });
-    setSaving(false);
-    if (!r.ok) { const b = await r.json().catch(() => ({})); notify(Array.isArray(b.message) ? b.message[0] : b.message || "Could not save", { error: true }); return; }
-    notify(account ? "Account saved" : "Account added"); onDone();
-  }
-  async function archive() {
-    if (!account || !(await askConfirm({ title: `Remove ${account.name}?`, message: "Only possible when the balance is 0. Its history is kept.", danger: true, confirmLabel: "Remove" }))) return;
-    const r = await apiFetch(`${API}/accounts/${account.id}/archive`, { method: "POST" });
-    if (!r.ok) { const b = await r.json().catch(() => ({})); notify(b.message || "Could not remove", { error: true }); return; }
-    notify("Account removed"); onDone();
-  }
-  return (
-    <>
-      <FormHead icon={TYPE[f.type]?.icon ?? Wallet} color={TYPE[f.type]?.tile ?? "ink"} title={account ? "Edit account" : "New account"} sub="Cash box, mobile wallet or bank account" />
-      <div className="px-6 pb-6 space-y-4">
-        <div className="grid grid-cols-3 gap-2">
-          {TYPES.map(t => (
-            <button key={t.key} type="button" onClick={() => setF({ ...f, type: t.key })}
-              className={cn("h-16 rounded-2xl bg-white flex flex-col items-center justify-center gap-1 text-[13px] font-semibold border-2 transition-colors", f.type === t.key ? "border-[#7D5CEF] text-[#5B3FD0]" : "border-transparent text-[#4A4658]")}>
-              <Tile icon={t.icon} color={t.tile} size={22} />{t.label}
-            </button>
-          ))}
-        </div>
-        <Field label="Name"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder={f.type === "bank" ? "e.g. DBBL — Studio" : f.type === "cash" ? "e.g. Studio Cash" : "e.g. bKash Merchant"} className={inputCls} /></Field>
-        {f.type !== "cash" && <Field label={f.type === "bank" ? "Account number" : "Number"}><input value={f.accountNumber} onChange={e => setF({ ...f, accountNumber: e.target.value })} inputMode="numeric" className={inputCls} /></Field>}
-        {f.type === "bank" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Bank"><input value={f.bankName} onChange={e => setF({ ...f, bankName: e.target.value })} className={inputCls} /></Field>
-            <Field label="Branch"><input value={f.branch} onChange={e => setF({ ...f, branch: e.target.value })} className={inputCls} /></Field>
-          </div>
-        )}
-        <Field label="Money already in it (opening balance)" hint="What this account had before you started using StuPanel."><input value={f.openingBalance} onChange={e => setF({ ...f, openingBalance: e.target.value.replace(/[^\d.-]/g, "") })} inputMode="decimal" placeholder="0" className={inputCls} /></Field>
-        <label className="flex items-center gap-2 text-[14px] text-[#4A4658]"><input type="checkbox" checked={f.isDefault} onChange={e => setF({ ...f, isDefault: e.target.checked })} className="accent-[#7D5CEF] w-4 h-4" />Main account (picked first)</label>
-        {account && !account.isDefault && <label className="flex items-center gap-2 text-[14px] text-[#4A4658]"><input type="checkbox" checked={f.isActive} onChange={e => setF({ ...f, isActive: e.target.checked })} className="accent-[#7D5CEF] w-4 h-4" />In use (turn off to hide it from pickers)</label>}
-        {account && !account.isDefault && <button type="button" onClick={archive} className="text-[13px] font-semibold text-[#C2304F]">Remove this account</button>}
-      </div>
-      <SaveBar saving={saving} disabled={f.name.trim().length < 2} label={account ? "Save" : "Add account"} onClick={save} />
-    </>
   );
 }
 

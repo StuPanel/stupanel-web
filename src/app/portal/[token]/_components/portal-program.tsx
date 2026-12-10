@@ -6,6 +6,7 @@
  *  • ProgramPage — the cover, then one part at a time in tabs: Overview · Files · Album · Music · Payment.
  *    On a computer the cover, the next step and the summary stay on the left; the tab fills the right.
  */
+import { HowToPay } from "@/components/pay-accounts/how-to-pay";
 import { Corrections } from "./portal-corrections";
 import { SideBadge, cleanSide } from "@/lib/coverage-side";
 import { ArrowLeft, CheckCircle, RotateCcw, ChevronRight, ExternalLink, FileSignature, Images, MapPin, MessageCircle, Music2, Package, Receipt } from "lucide-react";
@@ -302,7 +303,7 @@ function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number
 function Payment({ b, due, cancelled, studio, invoices, payments, refunds }: {
   b: PortalBooking; due: number; cancelled: boolean; studio: Studio; invoices: PortalInvoice[]; payments: PortalPayment[]; refunds: PortalRefund[];
 }) {
-  const ways = [studio.bkashNumber && { label: "bKash", n: studio.bkashNumber }, studio.nagadNumber && { label: "Nagad", n: studio.nagadNumber }].filter(Boolean) as { label: string; n: string }[];
+  const ways = studio.payAccounts ?? [];
   const told = waLink(studio.phone, `Hi ${studio.name}, I've paid ${money(due, b.currency)} for ${programName(b)}.`);
   return (
     <div className="space-y-4">
@@ -311,9 +312,7 @@ function Payment({ b, due, cancelled, studio, invoices, payments, refunds }: {
           <PaymentBar grandTotal={b.grandTotal} paidAmount={b.paidAmount} currency={b.currency} />
           {due > 0 && !cancelled && (ways.length > 0 || told) && (
             <div className="mt-4 pt-4 border-t border-[#F0EEF3] space-y-3">
-              {ways.length > 0 && (
-                <p className="text-[13.5px] text-[#33303F]">Pay by {ways.map((w, i) => <span key={w.label}>{i > 0 && " or "}<b>{w.label}</b> <span className="tabular-nums">{w.n}</span></span>)}</p>
-              )}
+              {ways.length > 0 && <HowToPay accounts={ways} />}
               {told && (
                 <a href={told} target="_blank" rel="noopener noreferrer"
                   className="h-12 rounded-2xl bg-[#17151F] hover:bg-[#2A2733] text-white text-[14.5px] font-bold flex items-center justify-center gap-2">

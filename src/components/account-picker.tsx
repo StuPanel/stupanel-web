@@ -9,16 +9,17 @@ import { fmtMoney } from "@/lib/format";
 export interface AccountOption { id: string; name: string; type: string; accountNumber?: string | null; isDefault: boolean }
 
 const ICON: Record<string, React.ComponentType<{ className?: string }>> = {
-  cash: Banknote, bkash: Smartphone, nagad: Smartphone, rocket: Smartphone, bank: Building2, other: Wallet,
+  cash: Banknote, bkash: Smartphone, nagad: Smartphone, rocket: Smartphone, upay: Smartphone, bank: Building2, other: Wallet,
 };
 
 /** Which account a payment method most likely lands in. */
 function suggest(list: AccountOption[], method?: string) {
   const want =
     method === "cash" ? ["cash"] :
-    method === "mobile_banking" ? ["bkash", "nagad", "rocket"] :
+    method === "mobile_banking" ? ["bkash", "nagad", "rocket", "upay"] :
     method && ["bank_transfer", "cheque", "credit_card", "debit_card", "online_gateway"].includes(method) ? ["bank"] : [];
-  return list.find(a => want.includes(a.type)) ?? list.find(a => a.isDefault) ?? list[0];
+  // The Main account when it fits the method, else the first that fits (Settings → Payment accounts order).
+  return list.find(a => want.includes(a.type) && a.isDefault) ?? list.find(a => want.includes(a.type)) ?? list.find(a => a.isDefault) ?? list[0];
 }
 
 let cache: AccountOption[] | null = null;

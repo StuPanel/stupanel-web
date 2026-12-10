@@ -18,7 +18,7 @@ export const SETUP: SetupStep[] = [
   { id: "details", title: "Studio details", sub: "Name, phone, address, currency and time zone", panes: ["general"], minutes: 2 },
   { id: "look", title: "Logo & look", sub: "Your logo on quotes, invoices and client pages", panes: ["branding"], minutes: 1 },
   { id: "types", title: "Program types", sub: "The kinds of programs you do and their days", panes: ["worktypes"], minutes: 2 },
-  { id: "pay", title: "How clients pay you", sub: "bKash, Nagad, Rocket or bank, shown on invoices", panes: ["payment"], minutes: 2 },
+  { id: "pay", title: "Payment accounts", sub: "bKash, Nagad, Rocket or bank — how clients pay you", panes: ["payment"], minutes: 2 },
   { id: "shifts", title: "Shifts & team pay", sub: "Shift times, and how your team is paid", panes: ["shifts", "team"], minutes: 3 },
   { id: "docs", title: "Quotes & invoices", sub: "Advance, how long a quote is valid, invoice look", panes: ["quotes", "invoices"], minutes: 2 },
   { id: "delivery", title: "Delivery & Google Drive", sub: "Connect Drive, and lock files while money is due", panes: ["delivery", "integrations"], minutes: 2 },
@@ -32,7 +32,8 @@ export function setupDone(data: Company | null, studio: StudioSettings | null): 
   if (data) {
     if (has(data.name) && has(data.phone)) done.add("details");
     if (has(data.logoUrl)) done.add("look");
-    if (["bkashNumber", "nagadNumber", "rocketNumber", "bankAccountNumber"].some(k => has(data[k]))) done.add("pay");
+    // Payment accounts shown to clients (the old single fields follow the same list).
+    if ((Array.isArray(data.payAccounts) && data.payAccounts.length) || ["bkashNumber", "nagadNumber", "rocketNumber", "bankAccountNumber"].some(k => has(data[k]))) done.add("pay");
   }
   return done;
 }

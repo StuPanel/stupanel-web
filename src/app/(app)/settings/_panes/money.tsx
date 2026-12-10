@@ -13,32 +13,13 @@ import { CURRENCY_OPTIONS, fmtMoney } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
 import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { advanceMismatch, loadStudioAdvancePct, retuneAdvance } from "@/lib/studio-advance";
+import { PayAccountsPane } from "@/components/pay-accounts/pay-accounts-pane";
 import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, laterTerms } from "@/lib/quote-advance";
 
-// ─── Payment methods ──────────────────────────────────────────────────────────
+// ─── Payment accounts ─────────────────────────────────────────────────────────
+// One list for "where money comes in" and "how clients pay" (Faisal 10-DEC-2026): components/pay-accounts.
 export function PaymentPane() {
-  const { data, patch } = useSettings();
-  const f = (k: string, label: string, ph: string, opts: { mono?: boolean; type?: string } = {}) => (
-    <Row id={k} label={label}>
-      <TextField label={label} value={data[k] ?? ""} placeholder={ph} mono={opts.mono} type={opts.type} onCommit={v => patch({ [k]: v })} />
-    </Row>
-  );
-  return (
-    <>
-      <Group title="Mobile banking" note="Leave a number empty to hide it.">
-        {f("bkashNumber", "bKash", "01XXXXXXXXX", { type: "tel", mono: true })}
-        {f("nagadNumber", "Nagad", "01XXXXXXXXX", { type: "tel", mono: true })}
-        {f("rocketNumber", "Rocket", "01XXXXXXXXX", { type: "tel", mono: true })}
-      </Group>
-      <Group title="Bank transfer" note="These details print at the bottom of every quote and invoice so clients know how to pay you.">
-        {f("bankName", "Bank name", "e.g. Dutch-Bangla Bank")}
-        {f("bankBranch", "Branch", "Branch name")}
-        {f("bankAccountName", "Account holder name", "Name on the account")}
-        {f("bankAccountNumber", "Account number", "1234567890", { mono: true })}
-        {f("bankRoutingNumber", "Routing number", "Optional", { mono: true })}
-      </Group>
-    </>
-  );
+  return <PayAccountsPane />;
 }
 
 // ─── Quotations ───────────────────────────────────────────────────────────────

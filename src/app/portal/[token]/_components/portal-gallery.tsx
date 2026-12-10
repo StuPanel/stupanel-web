@@ -7,14 +7,14 @@
  *  • Money due → the cover softened behind a lock, how much is left, how to pay, and what is waiting.
  * Deliveries without Drive files (links, older uploads) keep the simple list (DeliverySection).
  */
+import { HowToPay } from "@/components/pay-accounts/how-to-pay";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, Copy, Download, ExternalLink, Folder, Lock, MessageCircle, Play } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Folder, Lock, MessageCircle, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
 import { API_URL as API } from "@/lib/api";
 import { thumbAt } from "@/components/file-thumb";
 import { waLink, withPortalSession } from "@/lib/portal-session";
-import { notify } from "@/components/feedback";
 import { Cover, CoverTitle } from "./portal-cover";
 import { money, programName, type PortalBooking, type Studio } from "./portal-data";
 import type { PortalDriveFile } from "./portal-files";
@@ -209,19 +209,14 @@ function FolderView({ files, path, onPath, zip }: { files: PortalDriveFile[]; pa
 // ─── Money due: the lock ─────────────────────────────────────────────────────
 
 export function LockedFiles({ b, studio, due }: { b: PortalBooking; studio: Studio; due: number }) {
-  const [copied, setCopied] = useState("");
   const preview = b.delivery?.preview ?? [];
   const photos = preview.reduce((s, g) => s + g.photos, 0);
   const videos = preview.reduce((s, g) => s + g.videos, 0);
   const other = preview.reduce((s, g) => s + g.count - g.photos - g.videos, 0);
   const links = b.delivery?.links.length ?? 0;
   const what = kindOf(photos, videos, other) || (links ? plural(links, "link") : "");
-  const ways = [studio.bkashNumber && { label: "bKash", n: studio.bkashNumber }, studio.nagadNumber && { label: "Nagad", n: studio.nagadNumber }].filter(Boolean) as { label: string; n: string }[];
+  const ways = studio.payAccounts ?? [];
   const told = waLink(studio.phone, `Hi ${studio.name}, I've paid ${money(due, b.currency)} for ${programName(b)}. Please open my files.`);
-  async function copy(n: string) {
-    try { await navigator.clipboard.writeText(n.replace(/\s/g, "")); setCopied(n); setTimeout(() => setCopied(""), 1800); }
-    catch { notify("Couldn't copy", { error: true }); }
-  }
   return (
     <div>
       <Cover cover={b.cover} studio={studio.name} blur dim="all" className="h-[300px] sm:h-[320px] rounded-[26px]">
@@ -236,22 +231,7 @@ export function LockedFiles({ b, studio, due }: { b: PortalBooking; studio: Stud
         <p className="text-[13px] font-semibold text-[#6B6680]">Pay the rest and they open here</p>
         <p className="mt-1 text-[32px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums">{money(due, b.currency)}</p>
         <p className="text-[13px] text-[#6B6680] tabular-nums">{money(b.paidAmount, b.currency)} of {money(b.grandTotal, b.currency)} paid</p>
-        {ways.length > 0 && (
-          <div className="mt-4 space-y-2">
-            {ways.map(w => (
-              <div key={w.label} className="flex items-center gap-3 pl-4 pr-1.5 py-1.5 rounded-2xl border border-[#ECEAF0]">
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[12px] font-semibold text-[#6B6680]">{w.label}</span>
-                  <span className="block text-[16px] font-bold text-[#17151F] tabular-nums">{w.n}</span>
-                </span>
-                <button type="button" onClick={() => copy(w.n)} aria-label={`Copy the ${w.label} number`}
-                  className="h-10 px-3.5 rounded-xl bg-[#F3F3F1] hover:bg-[#ECEAF0] text-[13px] font-bold text-[#17151F] inline-flex items-center gap-1.5">
-                  {copied === w.n ? <><Check className="w-4 h-4 text-[#1F8A5B]" />Copied</> : <><Copy className="w-4 h-4" />Copy</>}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        {ways.length > 0 && <HowToPay accounts={ways} className="mt-4" />}
         {told && (
           <a href={told} target="_blank" rel="noopener noreferrer"
             className="mt-4 h-12 rounded-2xl bg-[#17151F] hover:bg-[#2A2733] text-white text-[14.5px] font-bold flex items-center justify-center gap-2">

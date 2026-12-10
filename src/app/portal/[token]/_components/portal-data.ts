@@ -1,3 +1,4 @@
+import type { PayAccount } from "@/lib/pay-accounts";
 /**
  * Client portal data: the shapes the API sends, small helpers, and the "what you need to do"
  * list. Everything is grouped by program so a client with many programs sees each one on its own.
@@ -23,7 +24,9 @@ export interface BookingDelivery {
   /** Locked (money due): what is waiting, by top folder. */
   preview?: { name: string; count: number; bytes: number; videos: number; photos: number }[];
 }
-export type Studio = { name: string; phone?: string; bkashNumber?: string | null; nagadNumber?: string | null };
+export type Studio = { name: string; phone?: string; bkashNumber?: string | null; nagadNumber?: string | null;
+  /** The studio's payment accounts as they are now (Settings → Payment accounts). */
+  payAccounts?: PayAccount[] };
 export type PortalDay = { name: string; date: string | null; location: string | null; side?: string | null };
 export type PortalBooking = {
   id: string; bookingNumber: string; eventName?: string;
@@ -73,7 +76,7 @@ export interface PortalData {
   company: {
     name: string; email?: string; phone?: string; address?: string;
     city?: string; logoUrl?: string; primaryColor?: string; currency: string;
-    portalWelcomeMessage?: string; bkashNumber?: string | null; nagadNumber?: string | null;
+    portalWelcomeMessage?: string; bkashNumber?: string | null; nagadNumber?: string | null; payAccounts?: PayAccount[];
     portalShowQuotes?: boolean; portalShowInvoices?: boolean;
     portalShowPayments?: boolean; portalShowMessages?: boolean;
     website?: string | null; facebookUrl?: string | null; instagramUrl?: string | null; youtubeUrl?: string | null; tiktokUrl?: string | null;
@@ -89,7 +92,7 @@ export interface PortalData {
 }
 
 export const studioOf = (d: PortalData): Studio => ({
-  name: d.company.name, phone: d.company.phone, bkashNumber: d.company.bkashNumber, nagadNumber: d.company.nagadNumber,
+  name: d.company.name, phone: d.company.phone, bkashNumber: d.company.bkashNumber, nagadNumber: d.company.nagadNumber, payAccounts: d.company.payAccounts ?? [],
 });
 export const programName = (b: PortalBooking) => b.eventName || b.bookingNumber;
 export const dueOf = (b: PortalBooking) => Math.max(0, Number(b.grandTotal) - Number(b.paidAmount));

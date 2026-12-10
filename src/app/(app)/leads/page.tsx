@@ -59,7 +59,7 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
       {(lead.client || lead.quote || lead.booking) && (
         <div className="mt-2 flex items-center gap-1 text-[11.5px] font-semibold min-w-0">
           {lead.client && <span className="h-6 px-2 rounded-full bg-[#E3EEF9] text-[#1F5C99] inline-flex items-center gap-1 flex-shrink-0"><UserRound className="w-3 h-3" />Client</span>}
-          {lead.quote && !lead.booking && <span className="h-6 px-2 rounded-full bg-[#F7E6F3] text-[#9E3A8C] inline-flex items-center gap-1 min-w-0"><FileText className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.quote.quoteNumber} · {({ draft: "draft", sent: "sent", viewed: "seen", accepted: "accepted", converted: "booked", rejected: "declined", expired: "expired" } as Record<string, string>)[lead.quote.status] ?? lead.quote.status}</span></span>}
+          {lead.quote && !lead.booking && <span className="h-6 px-2 rounded-full bg-[#F7E6F3] text-[#9E3A8C] inline-flex items-center gap-1 min-w-0"><FileText className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.quote.quoteNumber} · {({ draft: "draft", sent: "sent", viewed: "seen", accepted: "accepted", converted: lead.booking ? "booked" : "program deleted", rejected: "declined", expired: "expired" } as Record<string, string>)[lead.quote.status] ?? lead.quote.status}</span></span>}
           {lead.booking && <span className="h-6 px-2 rounded-full bg-[#E2F4EA] text-[#1F8A5B] inline-flex items-center gap-1 min-w-0"><Camera className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.booking.eventName || lead.booking.bookingNumber}</span></span>}
         </div>
       )}

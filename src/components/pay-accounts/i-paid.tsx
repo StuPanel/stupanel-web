@@ -119,7 +119,7 @@ export function IPaid({ accounts, target, className }: { accounts: PayAccount[];
       </label>
       <label className="block">
         <span className="block text-[13px] font-semibold text-[#1F3F3A] mb-1">Transaction ID</span>
-        <input className={cn(field, "uppercase tracking-wide")} value={trx} onChange={(e) => setTrx(e.target.value.slice(0, 40))} placeholder="From your SMS or app" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+        <input className={cn(field, "uppercase tracking-wide placeholder:normal-case placeholder:tracking-normal")} value={trx} onChange={(e) => setTrx(e.target.value.slice(0, 40))} placeholder="From your SMS or app" autoCapitalize="characters" autoComplete="off" spellCheck={false} />
       </label>
       {error && <p role="alert" className="text-[13px] font-semibold text-[#B42318] bg-[#FEF3F2] rounded-[12px] px-3 py-2">{error}</p>}
       <div className="flex gap-2">

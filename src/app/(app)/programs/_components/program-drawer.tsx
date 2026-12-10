@@ -571,7 +571,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
 /** A new program started from a lead: event, dates, place and price filled in. */
 export type ProgramDraft = { eventName?: string; dates?: string[]; location?: string; total?: number; notes?: string };
 
-export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, initialBooking, initialClient, initialDraft, resume }: {
+export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, initialBooking, initialClient, initialDraft, resume, seat }: {
   open: boolean; onClose: () => void; onSaved: () => void;
   packages: Package[]; teamMembers: TeamMember[];
   initialBooking?: Booking | null;
@@ -580,6 +580,11 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   initialDraft?: ProgramDraft | null;
   /** New program: open straight into the unfinished one kept on the server (no question). */
   resume?: boolean;
+  /**
+   * Program page "+ add" on an empty package seat: open straight into choosing the person for it,
+   * save the program as soon as they are added, and close again if the choice is cancelled.
+   */
+  seat?: (SlotRef & { role: string; level?: string }) | null;
 }) {
   const isEdit = !!initialBooking;
   const [client, setClient] = useState<Client | null>(null);
@@ -636,6 +641,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const [team, setTeam] = useState<TeamMember[]>(teamMembers);
   const [busy, setBusy] = useState<Record<string, string[]>>({});
   const [assign, setAssign] = useState<{ open: boolean; start: SlotRef | null; editing: { slot: SlotRef; a: ShiftAssignment } | null }>({ open: false, start: null, editing: null });
+  /** Quick seat fill from the program page: idle → waiting (picker open) → save (person added, save the program). */
+  const quick = useRef<"idle" | "waiting" | "save" | "done">("idle");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Settings → Programs → "Warn about double booking": other programs on the same dates.
@@ -967,6 +974,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     }) }),
   }));
   function savePerson(a: ShiftAssignment, slots: SlotRef[], replace?: { slot: SlotRef; a: ShiftAssignment }) {
+    if (quick.current === "waiting") quick.current = "save";
     setDays(ds => ds.map(d => ({ ...d, shifts: d.shifts.map(s => {
       let list = s.assignments;
       if (replace && replace.slot.dayId === d.id && replace.slot.shiftId === s.id) list = list.filter(x => !(x.id === replace.a.id && x.role === replace.a.role));
@@ -1037,6 +1045,21 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const step2 = !!eventName.trim();
   const step3 = days.length > 0 && days.every(d => d.date);
   const step4 = total > 0;
+
+  // Quick seat fill: open the picker for that seat once the program's days are in the form…
+  useEffect(() => {
+    if (!open || !seat || quick.current !== "idle" || assign.open) return;
+    if (!days.some(d => d.id === seat.dayId && d.shifts.some(s => s.id === seat.shiftId))) return;
+    quick.current = "waiting";
+    setAssign({ open: true, start: seat, editing: null });
+  }, [open, seat, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  // …and save the program as soon as the person is added.
+  useEffect(() => {
+    if (quick.current !== "save") return;
+    quick.current = "done"; // once per opening
+    void submit();
+  }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) quick.current = "idle"; }, [open]);
 
   async function submit() {
     setError("");
@@ -1622,7 +1645,10 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         </div>
       </div>
 
-      <AssignDrawer open={assign.open} onClose={() => setAssign({ open: false, start: null, editing: null })} days={typedDays}
+      <AssignDrawer open={assign.open} onClose={() => {
+        setAssign({ open: false, start: null, editing: null });
+        if (quick.current === "waiting") { quick.current = "idle"; onClose(); } // cancelled: back to the program page
+      }} days={typedDays}
         start={assign.start} editing={assign.editing} team={team} studio={studio}
         busyIds={new Set(assignDay?.date ? busy[assignDay.date] ?? [] : [])} check={gearCheck}
         onSave={savePerson} onNewFreelancer={m => setTeam(t => [...t, m])} />

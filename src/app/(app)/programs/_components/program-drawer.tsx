@@ -14,7 +14,7 @@ import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
-  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2, Star,
+  Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2, Star, MailWarning, Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -27,6 +27,7 @@ import { Field, FormDrawer, FormGroup, inputCls, phoneKey } from "@/components/u
 import { ClientFormFields, blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { ReferrerPicker, type Referrer } from "@/components/ui/referrer-picker";
 import { TEAM_ROLES } from "../../team/_components/rate-card";
+import { resendInvite } from "../../team/_components/member-drawer";
 import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
 import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem } from "./pricing";
@@ -201,6 +202,8 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   const [slots, setSlots] = useState<string[]>([]);
   const [lead, setLead] = useState(false);
   const [q, setQ] = useState("");
+  /** Invite sent again from here: "sending" while it goes, then the member's id. */
+  const [reinvite, setReinvite] = useState<"" | "sending" | string>("");
   const [fl, setFl] = useState<{ open: boolean; name: string; phone: string; saving: boolean; err: string }>({ open: false, name: "", phone: "", saving: false, err: "" });
 
   useEffect(() => {
@@ -305,6 +308,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                     </span>
                     {fitsSeat(m) && <span className="text-[11px] font-bold text-[#1F6B4A] bg-[#E7F5EE] px-2 py-0.5 rounded-full whitespace-nowrap">{levelLabel(seatLevel)}</span>}
                     {off && <span title={off.note ? `Day off: ${off.note}` : "Said they can't work this day"} className="text-[11px] font-bold text-[#7A4800] bg-[#FFF3E0] px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap"><CalendarOff className="w-3 h-3" />Day off</span>}
+                    {m.login?.invitePending && <span title="Hasn't accepted the invite — won't get notified" className="text-[11px] font-bold text-[#7A4800] bg-[#FFF3E0] px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap"><MailWarning className="w-3 h-3" />No invite yet</span>}
                     {busy && <span title={busyAt(m.id) || "On another program that day"} className="text-[11px] font-bold text-[#C2304F] bg-[#FDECEF] px-2 py-0.5 rounded-full inline-flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Busy</span>}
                   </button>
                 );
@@ -341,6 +345,23 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
             </div>
             {!editing && <button type="button" onClick={() => setMemberId("")} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#5B3FD0]">Change</button>}
           </Card>
+          {member.login?.invitePending && (
+            <div role="status" className="-mt-3 mb-5 rounded-[14px] bg-[#FFF3E0] text-[#7A4800] text-[13px] px-4 py-3 flex gap-2.5">
+              <MailWarning className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p><b>{member.firstName} hasn&rsquo;t accepted the invite{member.login.inviteExpired ? " (it has expired)" : ""}.</b> They won&rsquo;t get an email or app notice about this program until they do. You can still add them.</p>
+                {reinvite === member.id ? (
+                  <p className="mt-2 inline-flex items-center gap-1.5 font-semibold text-[#1F6B4A]"><Check className="w-3.5 h-3.5" />Invite sent again{member.email ? ` to ${member.email}` : ""}</p>
+                ) : (
+                  <button type="button" disabled={reinvite === "sending"}
+                    onClick={async () => { setReinvite("sending"); const ok = await resendInvite({ id: member.id, email: member.email ?? "", firstName: member.firstName }); setReinvite(ok ? member.id : ""); }}
+                    className="mt-2 h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#7A4800] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(122,72,0,0.12)] disabled:opacity-60">
+                    {reinvite === "sending" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}Send invite again
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {busyAt(member.id) && (
             <p role="alert" className="-mt-3 mb-5 rounded-[14px] bg-[#FDECEF] text-[#C2304F] text-[13px] px-4 py-3 flex gap-2">
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />

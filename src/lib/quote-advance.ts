@@ -16,3 +16,28 @@ export function advanceWords(mode: string | null | undefined, note: string | nul
   if (mode === "custom") return { label: "Advance", ...(note ? { note } : {}), required: false };
   return { label: "Advance to confirm", required: true };
 }
+
+/** A terms line that says the advance must be paid first ("50% advance payment required to confirm booking"). */
+const MUST_PAY = /(advance|অগ্রিম)/i;
+const MUST_WORDS = /(requir|confirm|must|needed|to book|before|নিশ্চিত|বাধ্যতামূলক|দিতে হবে|লাগবে)/i;
+const LEAD = /^(\s*(?:\d+|[০-৯]+)[.)]\s*|\s*[-•*]\s*)?/;
+
+/**
+ * "Can pay later" (Faisal 10-DEC-2026): the terms must not still say the advance is needed to book.
+ * Rewrites each such line, keeping its number and the advance %. `changed` is empty when nothing needed changing.
+ */
+export function laterTerms(terms: string): { text: string; changed: string[] } {
+  const changed: string[] = [];
+  const text = terms.split("\n").map(line => {
+    if (!MUST_PAY.test(line) || !MUST_WORDS.test(line) || /later|পরে/i.test(line)) return line;
+    const lead = line.match(LEAD)?.[0] ?? "";
+    const bn = /[ঀ-৿]/.test(line);
+    const pct = line.match(/([\d০-৯]{1,3})\s?%/)?.[1];
+    const out = bn
+      ? `${lead}${pct ? `${pct}% ` : ""}অগ্রিম পরে দেওয়া যাবে। এখন কোটেশন অ্যাকসেপ্ট করলেই আপনার তারিখ রাখা হবে।`
+      : `${lead}${pct ? `${pct}% ` : "The "}advance can be paid later. Accept the quote now to hold your date.`;
+    changed.push(out.slice(lead.length));
+    return out;
+  }).join("\n");
+  return { text, changed };
+}

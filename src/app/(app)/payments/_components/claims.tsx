@@ -67,6 +67,15 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
     load();
   }
 
+  async function already(c: Claim) {
+    setBusy(c.id);
+    const r = await apiFetch(`${API}/pay-claims/${c.id}/already-recorded`, { method: "POST" }).catch(() => null);
+    setBusy(null);
+    if (!r?.ok) { const j = await r?.json().catch(() => ({})); notify(j?.message || "Could not save. Try again.", { error: true }); return; }
+    notify(`Closed. It is the same money as ${c.trxUsedOn} — nothing was counted again.`);
+    load();
+  }
+
   if (!list.length) return null;
   return (
     <section aria-label="Payments to check" className="mb-6">
@@ -94,13 +103,19 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
                 <dt className="font-semibold text-[#6B6680]">Sent to</dt><dd className="font-semibold text-[#17151F] break-words">{c.sentTo}</dd>
                 <dt className="font-semibold text-[#6B6680]">Transaction ID</dt><dd className="font-bold text-[#17151F] tabular-nums tracking-wide break-all">{c.trxId}</dd>
               </dl>
-              {c.trxUsedOn && <p role="alert" className="mt-2.5 text-[12.5px] font-semibold text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2">This transaction ID is already on payment {c.trxUsedOn}. If it is the same money, tap Not received — recording it again would count it twice.</p>}
+              {c.trxUsedOn && <p role="alert" className="mt-2.5 text-[12.5px] font-semibold text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2">This transaction ID is already on payment {c.trxUsedOn}. If it is the same money, tap “Already recorded” — recording it again would count it twice.</p>}
               {c.amount > due + 0.009 && <p className="mt-2.5 text-[12.5px] font-semibold text-[#9A4A08] bg-[#FFF5E8] rounded-[10px] px-3 py-2">This is more than is due now ({formatCurrency(due, c.currency)}) — maybe it was already recorded.</p>}
               <div className="mt-3.5 flex gap-2">
-                <button type="button" disabled={!!busy || c.status !== "pending" || !!c.trxUsedOn} onClick={() => setRecording(c)}
+                {c.trxUsedOn ? (
+                  <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => already(c)}
+                    className="flex-1 h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] disabled:opacity-50 text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5">
+                    {busy === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Already recorded — {c.trxUsedOn}
+                  </button>
+                ) : (
+                <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => setRecording(c)}
                   className="flex-1 h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] disabled:opacity-50 text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5">
                   <Check className="w-4 h-4" />Got it — record <span className="tabular-nums">{formatCurrency(c.amount, c.currency)}</span>
-                </button>
+                </button>)}
                 <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => notReceived(c)}
                   className="h-11 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] disabled:opacity-50 text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
                   {busy === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}Not received

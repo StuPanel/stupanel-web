@@ -120,9 +120,9 @@ export function PayAccountsPane() {
                 const k = kindLabel(a.kind);
                 const clientSide = a.type !== "cash" && a.type !== "other";
                 return (
-                  <li key={a.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-5 sm:px-6 py-4", a.isDefault && "bg-[#FBFDFC]")}>
+                  <li key={a.id} className={cn("grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-3 px-5 sm:px-6 py-4", a.isDefault && "bg-[#FBFDFC]")}>
                     <ProviderMark provider={a.type} />
-                    <div className="flex-1 min-w-[180px]">
+                    <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-1.5 text-[16px] font-bold text-[#0F2E2A]">
                         {a.type === "bank" ? a.bankName || a.name : a.name}
                         {k && <span className={cn("text-[12px] font-bold px-2 py-0.5 rounded-full", a.kind === "merchant" ? "bg-[#E6F0FB] text-[#1F5C99]" : a.kind === "agent" ? "bg-[#FFF3E0] text-[#9A5B00]" : "bg-[#EEF4F2] text-[#1F3F3A]")}>{k}</span>}
@@ -138,8 +138,10 @@ export function PayAccountsPane() {
                         {a.type === "cash" && <span className="text-[13px] font-medium text-[#4A6762]">Never shown to clients</span>}
                       </p>
                     </div>
-                    <p className="text-right text-[16px] font-bold text-[#0F2E2A] tabular-nums">{formatCurrency(a.balance)}<span className="block text-[12px] font-semibold text-[#6B8580]">balance</span></p>
-                    {clientSide && (
+                    <p className="self-start sm:self-center text-right text-[16px] font-bold text-[#0F2E2A] tabular-nums">{formatCurrency(a.balance)}<span className="block text-[12px] font-semibold text-[#6B8580]">balance</span></p>
+                    {/* Phone: the switch and buttons always sit on their own line, the same for every account. */}
+                    <div className="col-span-3 sm:col-span-1 flex items-center justify-between sm:justify-end gap-4 pl-[60px] sm:pl-0">
+                    {clientSide ? (
                       <label className="flex items-center gap-2.5 text-[13px] font-semibold text-[#1F3F3A]">
                         <span>Show to clients</span>
                         <button type="button" role="switch" aria-checked={!!a.showToClients} aria-label={`Show ${a.name} to clients`} disabled={busy === a.id}
@@ -148,13 +150,14 @@ export function PayAccountsPane() {
                           <span className={cn("absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow transition-transform", a.showToClients ? "translate-x-[21px]" : "translate-x-[3px]")} />
                         </button>
                       </label>
-                    )}
+                    ) : <span />}
                     <div className="flex items-center gap-1">
                       {rows.length > 1 && <>
                         <button type="button" aria-label={`Move ${a.name} up`} disabled={i === 0 || !!busy} onClick={() => move(rows, i, -1)} className="w-9 h-9 rounded-full text-[#4A6762] hover:bg-[#EEF4F2] disabled:opacity-30 flex items-center justify-center"><ArrowUp className="w-4 h-4" /></button>
                         <button type="button" aria-label={`Move ${a.name} down`} disabled={i === rows.length - 1 || !!busy} onClick={() => move(rows, i, 1)} className="w-9 h-9 rounded-full text-[#4A6762] hover:bg-[#EEF4F2] disabled:opacity-30 flex items-center justify-center"><ArrowDown className="w-4 h-4" /></button>
                       </>}
                       <button type="button" aria-label={`Edit ${a.name}`} onClick={() => setEdit({ account: a })} className="w-9 h-9 rounded-full text-[#4A6762] hover:bg-[#EEF4F2] flex items-center justify-center"><Pencil className="w-4 h-4" /></button>
+                    </div>
                     </div>
                   </li>
                 );

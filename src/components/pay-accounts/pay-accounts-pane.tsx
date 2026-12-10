@@ -143,7 +143,7 @@ export function PayAccountsPane() {
                     <div className="col-span-3 sm:col-span-1 flex items-center justify-between sm:justify-end gap-4 pl-[60px] sm:pl-0">
                     {clientSide ? (
                       <label className="flex items-center gap-2.5 text-[13px] font-semibold text-[#1F3F3A]">
-                        <span>Show to clients</span>
+                        <span className="whitespace-nowrap">Show to clients</span>
                         <button type="button" role="switch" aria-checked={!!a.showToClients} aria-label={`Show ${a.name} to clients`} disabled={busy === a.id}
                           onClick={() => patch(a, { showToClients: !a.showToClients }, a.showToClients ? `${a.name} is hidden from clients` : `${a.name} is shown to clients`)}
                           className={cn("relative inline-flex w-[46px] h-[28px] rounded-full transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B7F60] focus-visible:ring-offset-2", a.showToClients ? "bg-[#0B7F60]" : "bg-[#DCE6E3]")}>

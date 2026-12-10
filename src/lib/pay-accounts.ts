@@ -43,7 +43,9 @@ export const kindLabel = (k?: string | null) => [...MOBILE_KINDS, ...BANK_KINDS]
 /** "01866364168" → "01866-364168" (mobile numbers only; anything else as it is). */
 export function showNumber(n?: string | null): string {
   const d = (n ?? "").replace(/\D/g, "");
-  return /^01\d{9}$/.test(d) ? `${d.slice(0, 5)}-${d.slice(5)}` : (n ?? "");
+  if (/^01\d{9}$/.test(d)) return `${d.slice(0, 5)}-${d.slice(5)}`;
+  // Rocket: the mobile number and one more digit — 01866-364168-9
+  return /^01\d{10}$/.test(d) ? `${d.slice(0, 5)}-${d.slice(5, 11)}-${d.slice(11)}` : (n ?? "");
 }
 
 /** The words a client copies for a bank account. */

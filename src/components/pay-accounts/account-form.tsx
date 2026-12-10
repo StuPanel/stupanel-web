@@ -155,8 +155,8 @@ export function AccountForm({ account, onDone, onClose }: { account?: StudioAcco
 
           {!cash && (
             <div className="grid sm:grid-cols-2 gap-3">
-              <div><label htmlFor="pa-num" className="block mb-1.5 text-[13px] font-bold text-[#1F3F3A]">{f.type === "bank" ? "Account number" : "Number"}</label>
-                <input id="pa-num" value={f.accountNumber} onChange={e => set({ accountNumber: e.target.value })} inputMode={mobile ? "tel" : "text"} placeholder={mobile ? "01712-345678" : ""} className={cn(inputCls, "tabular-nums")} /></div>
+              <div><label htmlFor="pa-num" className="block mb-1.5 text-[13px] font-bold text-[#1F3F3A]">{f.type === "bank" ? "Account number" : f.type === "rocket" ? "Rocket number (12 digits)" : "Number"}</label>
+                <input id="pa-num" value={f.accountNumber} onChange={e => set({ accountNumber: e.target.value })} inputMode={mobile ? "tel" : "text"} placeholder={mobile ? (f.type === "rocket" ? "01712-345678-9" : "01712-345678") : ""} className={cn(inputCls, "tabular-nums")} /></div>
               <div><label htmlFor="pa-holder" className="block mb-1.5 text-[13px] font-bold text-[#1F3F3A]">Account name</label>
                 <input id="pa-holder" value={f.accountName} onChange={e => set({ accountName: e.target.value })} placeholder="Name on the account" className={inputCls} /></div>
             </div>

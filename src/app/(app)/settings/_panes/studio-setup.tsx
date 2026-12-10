@@ -198,7 +198,7 @@ export function TeamPayPane() {
 function TeamPay() {
   const { studio, patchStudio } = useSettings();
   const mode = studio!.teamPay.mode;
-  const contact = studio!.teamView?.clientContact ?? "hidden";
+  const contact = studio!.teamView?.clientContact ?? "all";
   return (
     <>
       <Group title="Pay" note={mode === "per_shift"
@@ -209,10 +209,10 @@ function TeamPay() {
             options={[{ value: "per_shift", label: "Per shift" }, { value: "per_program", label: "Per program" }]} />
         </Row>
       </Group>
-      <Group title="What the team sees" note="The team always sees the client's name and each day's venue. Phone, email and address can stay with the studio, so nobody takes your clients.">
-        <Row id="clientContact" label="Client's phone and address" hint={contact === "hidden" ? "Only you and your managers see them" : contact === "lead" ? "The day's team lead sees them; the rest of the team does not" : "Everyone on the program sees them"}>
+      <Group title="What the team sees" note="The team always sees the client's name and each day's venue. Worried a freelancer may take your clients? Keep the phone, email and address with the studio or the team lead.">
+        <Row id="clientContact" label="Client's phone and address" hint={contact === "hidden" ? "Only you and your managers see them" : contact === "lead" ? "Only the day's team lead sees them" : "Everyone on the program sees them"}>
           <Segmented label="Client's phone and address" value={contact} onChange={v => patchStudio("teamView", { clientContact: v })}
-            options={[{ value: "hidden", label: "Studio only" }, { value: "lead", label: "Team lead" }, { value: "all", label: "Whole team" }]} />
+            options={[{ value: "all", label: "Whole team" }, { value: "lead", label: "Team lead only" }, { value: "hidden", label: "Studio only" }]} />
         </Row>
       </Group>
       <StudioRates />

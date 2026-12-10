@@ -64,7 +64,7 @@ export function PortalPane() {
 type Prefs = { studio: Record<string, boolean>; client: Record<string, boolean>; team: Record<string, boolean> };
 const DEF: Prefs = {
   studio: { onWebsiteEnquiry: true, onQuoteAnswered: true, onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
-  client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, askFirst: true },
+  client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, sendQuoteAccepted: true, askFirst: true },
   team: { onAssigned: true, onEditorAssigned: true },
 };
 const TEAM_ROWS = [
@@ -85,6 +85,7 @@ const STUDIO_ROWS = [
 const CLIENT_ROWS = [
   { key: "sendBookingConfirmation", label: "Program confirmation", hint: "When their program is confirmed" },
   { key: "sendQuoteEmail", label: "Quotation sent", hint: "When you share a quote" },
+  { key: "sendQuoteAccepted", label: "Quote accepted", hint: "A short thank-you with the advance and how to pay it" },
   { key: "sendInvoiceEmail", label: "Invoice sent", hint: "When you issue an invoice" },
   { key: "sendPaymentReceipt", label: "Payment receipt", hint: "After each payment" },
   { key: "sendDeliveryReady", label: "Delivery ready", hint: "Once, when the program is Ready (all editing complete) or you press Tell the client" },

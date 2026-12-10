@@ -109,7 +109,7 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
                 {c.trxUsedOn ? (
                   <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => already(c)}
                     className="flex-1 h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] disabled:opacity-50 text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5">
-                    {busy === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Already recorded — {c.trxUsedOn}
+                    {busy === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Already recorded
                   </button>
                 ) : (
                 <button type="button" disabled={!!busy || c.status !== "pending"} onClick={() => setRecording(c)}

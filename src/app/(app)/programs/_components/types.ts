@@ -52,6 +52,9 @@ export interface TeamMember {
   setup?: { id: string; category: string; name: string; rent: number; rentUnit: string; rents?: Record<string, number> }[];
   /** Days the member said they can't work (set in their panel). */
   daysOff?: { id: string; from: string; to: string; note?: string }[];
+  email?: string;
+  /** Login state from GET team: an invite not accepted yet means they get no email or app notice. */
+  login?: { invitePending?: boolean; inviteExpired?: boolean };
 }
 
 /** Whose gear a person uses on a shift. */

@@ -116,7 +116,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const [terms, setTerms] = useState(quote?.termsAndConditions ?? DEFAULT_TERMS);
   /** "Can pay later" changed the terms' advance line (Faisal 10-DEC-2026): what it was, so it can be undone. */
   const [termsSwap, setTermsSwap] = useState<{ before: string; after: string; lines: string[] } | null>(null);
-  /** Terms the studio chose to keep as they were (Undo) — never changed again by itself. */
+  /** Terms the studio chose to keep as they were (Undo): not changed again by itself, only when "Can pay later" is picked again. */
   const keptTerms = useRef<Set<string>>(new Set());
   /** A new quote: the studio's advance choice and terms come from two requests; whichever lands last fixes the terms. */
   const startUp = useRef<{ mode?: AdvanceMode; terms?: string }>({});
@@ -136,7 +136,8 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     if (advanceMode !== "required") noteByMode.current[advanceMode] = advanceNote;
     setAdvanceMode(mode);
     setAdvanceNote(mode === "required" ? "" : noteByMode.current[mode] ?? "");
-    if (mode === "later") swapTerms(terms);
+    // Picked by hand: fix the terms again even if an earlier Undo kept them (only the automatic start respects Undo).
+    if (mode === "later") { keptTerms.current.delete(terms); swapTerms(terms); }
     else if (termsSwap) { if (terms === termsSwap.after) setTerms(termsSwap.before); setTermsSwap(null); }
   };
   const undoSwap = () => {

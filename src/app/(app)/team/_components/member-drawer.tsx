@@ -255,7 +255,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         bio: form.bio || undefined, memberRoles: form.memberRoles,
         payRate: payRateVal, payRateType: payRateVal ? form.payRateType : undefined,
         // Had a monthly salary and now it is off or empty: save 0, else the old amount would quietly stay.
-        ...(isEdit && editing?.payRateType === "monthly" && Number(editing.payRate) > 0 && !payRateVal ? { payRate: 0, payRateType: form.payRateType } : {}),
+        ...(isEdit && editing?.payRateType === "monthly" && !payRateVal ? { payRate: 0, payRateType: form.payRateType } : {}),
         roleRates: cleanRoleRates,
         roleLevels: Object.fromEntries(Object.entries(levels).filter(([r, l]) => l && form.memberRoles.includes(r))),
         setup: cleanSetup,

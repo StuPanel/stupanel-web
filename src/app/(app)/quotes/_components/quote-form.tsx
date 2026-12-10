@@ -9,7 +9,7 @@ import { Hint } from "@/components/ui/hint";
 import { TypePicker } from "@/components/ui/type-picker";
 import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-side";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Pencil, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
+import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Pencil, Plus, ScrollText, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { CURRENCY_OPTIONS, currencySymbol, fmtDate, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
@@ -28,7 +28,7 @@ import { MoneyInput } from "@/components/quotes/money-input";
 import { TermsEditor, tidyTerms } from "@/components/quotes/terms-editor";
 import { ExtrasPicker } from "@/components/quotes/extras-picker";
 import { AdvanceMismatch } from "@/components/advance-mismatch";
-import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, type AdvanceMode } from "@/lib/quote-advance";
+import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, laterTerms, type AdvanceMode } from "@/lib/quote-advance";
 
 export type QClient = { id: string; firstName: string; lastName?: string | null; phone?: string | null };
 export type QDay = { id: string; programType?: string; eventType: string; date: string; location: string };
@@ -105,11 +105,6 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     noteByMode.current = { [mode === "later" ? "later" : "custom"]: note };
     setAdvanceNote(mode === "required" ? "" : note);
   };
-  const pickMode = (mode: AdvanceMode) => {
-    if (advanceMode !== "required") noteByMode.current[advanceMode] = advanceNote;
-    setAdvanceMode(mode);
-    setAdvanceNote(mode === "required" ? "" : noteByMode.current[mode] ?? "");
-  };
   const [showExtras, setShowExtras] = useState(false);
   /** Lines whose wording is open for editing (a package shows its laid-out details until then). */
   const [editingText, setEditingText] = useState<Set<string>>(new Set());
@@ -118,6 +113,37 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? String(quote.validUntil).slice(0, 10) : "");
   const [notes, setNotes] = useState(quote?.notes ?? "");
   const [terms, setTerms] = useState(quote?.termsAndConditions ?? DEFAULT_TERMS);
+  /** "Can pay later" changed the terms' advance line (Faisal 10-DEC-2026): what it was, so it can be undone. */
+  const [termsSwap, setTermsSwap] = useState<{ before: string; after: string; lines: string[] } | null>(null);
+  /** Terms the studio chose to keep as they were (Undo) — never changed again by itself. */
+  const keptTerms = useRef<Set<string>>(new Set());
+  /** A new quote: the studio's advance choice and terms come from two requests; whichever lands last fixes the terms. */
+  const startUp = useRef<{ mode?: AdvanceMode; terms?: string }>({});
+  const startWith = (part: { mode?: AdvanceMode; terms?: string }) => {
+    startUp.current = { ...startUp.current, ...part };
+    const { mode, terms: t } = startUp.current;
+    if (mode === "later" && t != null && !fromDraft.current) swapTerms(t);
+  };
+  const swapTerms = (from: string) => {
+    if (keptTerms.current.has(from)) return;
+    const { text, changed } = laterTerms(from);
+    if (!changed.length) return;
+    setTerms(text);
+    setTermsSwap({ before: from, after: text, lines: changed });
+  };
+  const pickMode = (mode: AdvanceMode) => {
+    if (advanceMode !== "required") noteByMode.current[advanceMode] = advanceNote;
+    setAdvanceMode(mode);
+    setAdvanceNote(mode === "required" ? "" : noteByMode.current[mode] ?? "");
+    if (mode === "later") swapTerms(terms);
+    else if (termsSwap) { if (terms === termsSwap.after) setTerms(termsSwap.before); setTermsSwap(null); }
+  };
+  const undoSwap = () => {
+    if (!termsSwap) return;
+    keptTerms.current.add(termsSwap.before);
+    if (terms === termsSwap.after) setTerms(termsSwap.before);
+    setTermsSwap(null);
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -166,7 +192,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   useEffect(() => {
     apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
       const types: WorkType[] = (d?.workTypes ?? []).filter((w: WorkType) => w.active !== false);
-      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); putNote(cleanMode(d.quotes.advanceMode), d.quotes.advanceNote ?? ""); }
+      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); putNote(cleanMode(d.quotes.advanceMode), d.quotes.advanceNote ?? ""); startWith({ mode: cleanMode(d.quotes.advanceMode) }); }
       setWorkTypes(types);
       // An old quote / a lead knows the type by name ("Muslim wedding", "Wedding"); unnamed days take its parts in order.
       const known = types.find(w => w.id === initialType) ?? types.find(w => w.name.toLowerCase() === typeText.trim().toLowerCase());
@@ -185,6 +211,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
         if (!d || fromDraft.current) return;
         if (d.defaultTerms) setTerms(d.defaultTerms);
+        startWith({ terms: d.defaultTerms || DEFAULT_TERMS });
         if (d.defaultValidityDays) { const dt = new Date(); dt.setDate(dt.getDate() + Number(d.defaultValidityDays)); setValidUntil(localDateStr(dt)); }
         if (d.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
         // The studio's one tax setting (Settings → Tax).
@@ -192,7 +219,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
         if (vat?.on && Number(vat.percent) > 0) setTaxPercent(String(vat.percent));
       }).catch(() => {});
     }
-  }, [isEdit, typeText, initialType]);
+  }, [isEdit, typeText, initialType]); // eslint-disable-line react-hooks/exhaustive-deps -- startWith only touches refs and setters
 
   // Back from Settings (opened in another tab): pick up a changed usual advance %.
   useEffect(() => {
@@ -611,6 +638,16 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                         <input value={advanceNote} onChange={e => setAdvanceNote(e.target.value.slice(0, 200))} aria-label="The line under the advance"
                           placeholder={advanceMode === "later" ? LATER_NOTE : "e.g. Pay half now and the rest on the Holud day"}
                           className={cn(inputCls, "mt-2 h-10 text-[14px]")} />
+                      )}
+                      {termsSwap && advanceMode === "later" && terms === termsSwap.after && (
+                        <div role="status" className="mt-2.5 flex items-start gap-2.5 rounded-[12px] bg-[#E8F6F1] px-3 py-2.5 text-[12.5px] text-[#0F5C47]">
+                          <ScrollText className="w-4 h-4 flex-shrink-0 mt-px" />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold">Terms changed to match</p>
+                            {termsSwap.lines.map(l => <p key={l} className="mt-0.5 text-[#2F6E5C]">&ldquo;{l}&rdquo;</p>)}
+                          </div>
+                          <button type="button" onClick={undoSwap} className="h-7 px-2.5 rounded-full bg-white font-semibold text-[#0F5C47] hover:bg-[#F3FBF8] flex-shrink-0">Undo</button>
+                        </div>
                       )}
                       {(() => { const w = advanceWords(advanceMode, advanceNote.trim()); return (
                         <div className="mt-2.5 rounded-[12px] border border-dashed border-[#DCD6E8] px-3 py-2.5">

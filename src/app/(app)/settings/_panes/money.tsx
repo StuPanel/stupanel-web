@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookOpen, ChevronRight, Loader2, Paintbrush, Pencil, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronRight, Loader2, Paintbrush, Pencil, Plus, ScrollText, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
@@ -13,7 +13,7 @@ import { CURRENCY_OPTIONS, fmtMoney } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
 import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { advanceMismatch, loadStudioAdvancePct, retuneAdvance } from "@/lib/studio-advance";
-import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode } from "@/lib/quote-advance";
+import { ADVANCE_CHOICES, LATER_NOTE, advanceWords, cleanMode, laterTerms } from "@/lib/quote-advance";
 
 // ─── Payment methods ──────────────────────────────────────────────────────────
 export function PaymentPane() {
@@ -55,6 +55,24 @@ export function QuotesPane() {
   const qs = studio?.quotes ?? { advanceMode: "required" as const, advanceNote: "" };
   const mode = cleanMode(qs.advanceMode);
   const words = advanceWords(mode, qs.advanceNote);
+  /** "Can pay later" also fixes the terms' advance line (Faisal 10-DEC-2026); kept here for Undo. */
+  const [termsSwap, setTermsSwap] = useState<{ before: string; after: string; lines: string[] } | null>(null);
+  const pickMode = (v: "required" | "later" | "custom") => {
+    patchStudio("quotes", { ...qs, advanceMode: v });
+    const now = data.defaultTerms ?? DEFAULT_TERMS;
+    if (v === "later") {
+      const { text, changed } = laterTerms(now);
+      if (changed.length) { patch({ defaultTerms: text }); setTermsSwap({ before: now, after: text, lines: changed }); }
+    } else if (termsSwap) {
+      if (now === termsSwap.after) patch({ defaultTerms: termsSwap.before });
+      setTermsSwap(null);
+    }
+  };
+  const undoSwap = () => {
+    if (!termsSwap) return;
+    if ((data.defaultTerms ?? DEFAULT_TERMS) === termsSwap.after) patch({ defaultTerms: termsSwap.before });
+    setTermsSwap(null);
+  };
   return (
     <>
       <Group title="Defaults" note="You can still change these on each quotation.">
@@ -74,7 +92,17 @@ export function QuotesPane() {
         {studio && (
           <Row id="quoteAdvanceMode" label="How the client sees the advance" hint="Some clients say no when they must pay first. You can still change it on each quote." stack>
             <Segmented label="How the client sees the advance" value={mode} options={ADVANCE_CHOICES.map(c => ({ value: c.id, label: c.label }))}
-              onChange={v => patchStudio("quotes", { ...qs, advanceMode: v })} />
+              onChange={pickMode} />
+            {termsSwap && mode === "later" && (data.defaultTerms ?? DEFAULT_TERMS) === termsSwap.after && (
+              <div role="status" className="mt-2.5 flex items-start gap-2.5 rounded-[12px] bg-[#E8F6F1] px-3 py-2.5 text-[12.5px] text-[#0F5C47]">
+                <ScrollText className="w-4 h-4 flex-shrink-0 mt-px" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold">Your terms were changed to match</p>
+                  {termsSwap.lines.map(l => <p key={l} className="mt-0.5 text-[#2F6E5C]">&ldquo;{l}&rdquo;</p>)}
+                </div>
+                <button type="button" onClick={undoSwap} className="h-7 px-2.5 rounded-full bg-white font-semibold text-[#0F5C47] hover:bg-[#F3FBF8] flex-shrink-0">Undo</button>
+              </div>
+            )}
             {mode !== "required" && (
               <div className="mt-2.5">
                 <TextField label="The line under the advance" wide maxLength={200} value={qs.advanceNote ?? ""}

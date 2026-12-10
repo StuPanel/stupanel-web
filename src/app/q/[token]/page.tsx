@@ -34,6 +34,8 @@ interface Quote {
   program?: { name: string; category?: string };
   /** Days the package covers at two homes at the same time ("Holud"). */
   twoPlaces?: string[];
+  /** Booked already: what is still due on the program. */
+  booking?: { number: string; due: number; paid: number; cancelled: boolean };
   company: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string; payAccounts?: PayAccount[] } & StudioLinkFields;
   acceptedAt?: string; rejectedAt?: string;
 }
@@ -210,6 +212,11 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
           </div>
         )}
         {/* Accepted with an advance: how to pay it, from the studio's payment accounts as they are now. */}
+        {/* Booked: the rest still due on the program, paid the same way. */}
+        {quote.status === "converted" && quote.booking && !quote.booking.cancelled && quote.booking.due > 0 && (quote.company.payAccounts?.length ?? 0) > 0 && (
+          <HowToPay accounts={quote.company.payAccounts!} title={quote.booking.paid > 0 ? "How to pay the rest" : "How to pay"} className="no-print mb-5"
+            paid={studio ? undefined : { source: "quote", token, due: quote.booking.due, suggest: quote.booking.paid > 0 ? quote.booking.due : Number(quote.advanceRequired) || quote.booking.due, currency: quote.currency || quote.company.currency, studioName: quote.company.name, studioPhone: phone }} />
+        )}
         {quote.status === "accepted" && hasAdvance && (quote.company.payAccounts?.length ?? 0) > 0 && (
           <HowToPay accounts={quote.company.payAccounts!} title="How to pay the advance" className="no-print mb-5"
             paid={studio ? undefined : { source: "quote", token, due: grand, suggest: Number(quote.advanceRequired), currency: quote.currency || quote.company.currency, studioName: quote.company.name, studioPhone: phone }} />

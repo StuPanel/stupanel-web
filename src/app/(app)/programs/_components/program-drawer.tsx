@@ -12,6 +12,7 @@
 import { askEmail } from "@/lib/ask-email";
 import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { confirmEditorChanges, editorChanges } from "./editor-confirm";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
   Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2, Star, MailWarning, Send,
@@ -679,6 +680,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const [teamNote, setTeamNote] = useState("");
   const [kept, setKept] = useState<CostEntry[]>([]);
   const [editors, setEditors] = useState<EditorDraft[]>([]);
+  /** The editors as saved (null while they load): only a real change is sent, and never a list that has not loaded yet. */
+  const editorsBefore = useRef<(EditorDraft & { sent: number })[] | null>(null);
   const [studio, setStudio] = useState<StudioSetup>({ workTypes: [], shiftTemplates: [], studioRates: [], payMode: "per_shift", shifts: DEFAULT_SHIFTS });
   const [team, setTeam] = useState<TeamMember[]>(teamMembers);
   const [busy, setBusy] = useState<Record<string, string[]>>({});
@@ -811,14 +814,18 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       });
       setPlaceCostsOpen(placeTravel + placeFood > 0);
       setNotes(b.internalNotes ?? ""); setTeamNote(b.teamNotes ?? "");
-      apiFetch(`${API}/bookings/${b.id}/editors`).then(r => r.ok ? r.json() : []).then((rows: EditorDraft[]) => setEditors(rows.map(r => ({ userId: r.userId, role: r.role })))).catch(() => {});
+      editorsBefore.current = null;
+      apiFetch(`${API}/bookings/${b.id}/editors`).then(r => r.ok ? r.json() : Promise.reject()).then((rows: (EditorDraft & { submissions?: unknown[] })[]) => {
+        editorsBefore.current = rows.map(r => ({ userId: r.userId, role: r.role, sent: r.submissions?.length ?? 0 }));
+        setEditors(rows.map(r => ({ userId: r.userId, role: r.role })));
+      }).catch(() => {});
     } else {
       const dr = initialDraft;
       setReferrer(null); setRefTouched(false); setOfferNo(null);
       setRefOwn(false); setRefNone(false); setRefType("percent"); setRefValue(""); setRefRateTouched(false);
       setClient(initialClient ?? null); setEventName(dr?.eventName ?? ""); setNameTouched(!!dr?.eventName); setProgramType(""); setSide(null); setPackageId("");
       setDays((dr?.dates ?? []).filter(Boolean).map(date => ({ ...makeDay(""), date, location: dr?.location ?? "" })));
-      setKept([]); setEditors([]); setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
+      setKept([]); setEditors([]); editorsBefore.current = []; setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
       setMoney({ total: dr?.total ? String(dr.total) : "", discount: "", advance: "", method: "cash", transport: "", album: "", equipExtra: "", other: "" });
       // An unfinished program kept earlier: carry on with it, or start a new one.
       apiFetch(`${API}/drafts/program`).then(r => (r.ok ? r.json() : null)).then(async d => {
@@ -1134,6 +1141,16 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       if (q === null) return;
       quiet = q;
     }
+    // Editors added or taken off are told: say who first (Faisal 12-DEC-2026).
+    const before = editorsBefore.current;
+    if (before) {
+      const name = (id: string) => { const m = team.find(x => x.id === id); return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : ""; };
+      const ok = await confirmEditorChanges(before, editors, {
+        nameOf: name, sentBy: e => before.find(x => x.userId === e.userId && x.role === e.role)?.sent ?? 0,
+        also: isEdit ? "The program is saved too." : undefined,
+      });
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       let clientId = client?.id;
@@ -1162,7 +1179,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       const d = await r.json();
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the program."); return; }
       const id = isEdit ? initialBooking!.id : d.id;
-      if (id) await apiFetch(`${API}/bookings/${id}/editors`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
+      // Only when the editors loaded and changed: an unloaded list would take every editor off (and delete their work).
+      const ch = before ? editorChanges(before, editors) : null;
+      if (id && ch && (ch.added.length || ch.removed.length)) await apiFetch(`${API}/bookings/${id}/editors`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
       notify(isEdit ? "Program saved" : "Program created");
       if (!isEdit) await dropDraft(); // it is a real program now
       onSaved(); onClose();

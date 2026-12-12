@@ -267,7 +267,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     if (days.length === 0 && !done) todos.push({ tone: "amber", icon: CalendarDays, title: "No days added yet", sub: "Add the date and place of the shoot", run: () => setEditing(true) });
     else if (undated > 0 && !done) todos.push({ tone: "amber", icon: CalendarDays, title: undated === 1 ? "One day has no date" : `${undated} days have no date`, sub: "Set the date so it shows on the calendar", run: () => setEditing(true) });
     if (empty.length > 0 && !done && b.status !== "editing" && b.status !== "ready_for_delivery")
-      todos.push({ tone: "amber", icon: Users, title: empty.length === 1 ? `Nobody on ${empty[0].eventType || "one day"} yet` : `${empty.length} days have no team`, sub: "Put photographers and cinematographers on the shift", run: () => setEditing(true) });
+      todos.push({ tone: "amber", icon: Users, title: empty.length === days.length ? "Nobody on the team yet" : `Nobody on ${[...new Set(empty.map(d => d.eventType || "a day"))].join(", ")} yet`, sub: "Put photographers and cinematographers on the shift", run: () => setEditing(true) });
     if (early && Number(b.advanceAmount) > 0 && paid + 0.009 < Number(b.advanceAmount))
       todos.push({ tone: "violet", icon: Wallet, title: "Advance not received yet", sub: `${formatCurrency(Number(b.advanceAmount) - paid, b.currency)} of ${formatCurrency(Number(b.advanceAmount), b.currency)} to collect`, run: () => setPaymentOpen(true) });
     if (early && lastDate && lastDate < today()) {
@@ -312,7 +312,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             {!full && <span>· {people.length ? `${people.length} on the team` : "nobody yet"}</span>}
             {!full && emptyOf(day).length > 0 && <span className="font-semibold text-[#9A6412]">· {emptyOf(day).reduce((n, x) => n + x.left, 0)} empty</span>}
           </p>
-          {day.shifts.some(s => timeRange(s.start, s.end)) && (
+          {/* A shift with a name but no time yet (e.g. the client's "Morning") still shows its name. */}
+          {day.shifts.some(s => timeRange(s.start, s.end) || s.label?.trim()) && (
             <p className="mt-1 flex flex-wrap gap-1.5">
               {day.shifts.map(s => (
                 <span key={s.id} className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-[#EEE8FD] text-[11.5px] font-semibold text-[#5B3FD0]">

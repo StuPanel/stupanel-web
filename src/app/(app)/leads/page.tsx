@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BarChart3, BellRing, CalendarDays, CalendarX2, Camera, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, Plus, Sparkles, Target, Trophy, Undo2, UserRound, Wallet } from "lucide-react";
+import { BarChart3, BellRing, CalendarDays, CalendarX2, Camera, ChevronDown, ChevronLeft, ChevronUp, FileText, MessageCircle, Phone, Plus, Sparkles, Target, Trophy, Undo2, UserRound, Wallet } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
@@ -175,6 +175,8 @@ function LeadsBoard() {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Long columns show the first few cards; the rest wait in a pile. */
   const [openCols, setOpenCols] = useState<Set<LeadStage>>(new Set());
+  /** Booked and Lost sit as slim rails so the open stages fit the screen (Faisal 12-DEC-2026); a click opens one. */
+  const [railOpen, setRailOpen] = useState<Set<LeadStage>>(new Set());
   /** Booked / Lost older than 30 days stay off the board until asked for. */
   const [older, setOlder] = useState(false);
   const [hidden, setHidden] = useState<{ booked: number; lost: number }>({ booked: 0, lost: 0 });
@@ -377,7 +379,7 @@ function LeadsBoard() {
       {showInsights && st && <Insights stats={st} />}
 
       {loading ? (
-        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 4).map(s => <div key={s.key} className="w-[272px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
+        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 5).map(s => <div key={s.key} className="flex-1 basis-0 min-w-[188px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
       ) : leads.length === 0 ? (
         <EmptyState icon={Target} title="No leads yet"
           text="When someone asks about a shoot — on Facebook, WhatsApp or a call — add them here. Follow up on time and turn them into bookings."
@@ -421,7 +423,19 @@ function LeadsBoard() {
               const cards = piled ? list.slice(0, PILE) : list;
               const gone = s.key === "booked" ? hidden.booked : s.key === "lost" ? hidden.lost : 0;
               return (
-                <div key={s.key} className={cn("w-[272px] flex-shrink-0 rounded-[20px] p-2 transition-colors", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
+                (s.key === "booked" || s.key === "lost") && !railOpen.has(s.key) ? (
+                  <button key={s.key} type="button" aria-label={`${s.label}: ${list.length}. Open the column`}
+                    onClick={() => setRailOpen(r => new Set(r).add(s.key))}
+                    onDragOver={e => { if (!dragId) return; e.preventDefault(); if (over?.stage !== s.key) setOver({ stage: s.key, index: 0 }); }}
+                    onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
+                    onDrop={e => { e.preventDefault(); const id = dragId; setDragId(null); setOver(null); if (id) move(id, s.key, 0); }}
+                    className={cn("w-14 flex-shrink-0 self-stretch min-h-[220px] rounded-[20px] py-3 flex flex-col items-center gap-2 transition-colors hover:bg-[#E6E2EE]", isOver ? "bg-[#EEE8FD] ring-2 ring-[#7D5CEF]" : "bg-[#EFEDF5]")}>
+                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: s.color }} />
+                    <span className="text-[12px] font-semibold text-[#6B6680] bg-white rounded-full px-1.5 min-w-[20px] text-center">{list.length}</span>
+                    <span className="text-[13.5px] font-bold text-[#17151F] [writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{s.label}{value > 0 ? ` · ${fmtMoneyShort(value)}` : ""}</span>
+                  </button>
+                ) :
+                <div key={s.key} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[188px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
                   onDragOver={e => { if (!dragId) return; e.preventDefault(); const index = dropIndex(s.key, e.clientY); if (over?.stage !== s.key || over.index !== index) setOver({ stage: s.key, index }); }}
                   onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                   onDrop={e => {
@@ -436,6 +450,10 @@ function LeadsBoard() {
                     <span className="text-[12px] font-semibold text-[#6B6680] bg-white rounded-full px-1.5 min-w-[20px] text-center">{list.length}</span>
                     <span className="flex-1" />
                     {value > 0 && <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{fmtMoneyShort(value)}</span>}
+                    {(s.key === "booked" || s.key === "lost") && (
+                      <button type="button" aria-label={`Fold ${s.label}`} onClick={() => setRailOpen(r => { const n = new Set(r); n.delete(s.key); return n; })}
+                        className="w-7 h-7 -mr-1 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-white"><ChevronLeft className="w-4 h-4 rotate-180" /></button>
+                    )}
                   </div>
                   <div ref={el => { colRefs.current[s.key] = el; }} className="space-y-2 min-h-[80px]">
                     {cards.map((l, i) => (

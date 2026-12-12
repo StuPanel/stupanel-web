@@ -424,20 +424,22 @@ function LeadsBoard() {
               const piled = !openCols.has(s.key) && !search.trim() && list.length > PILE + 1;
               const cards = piled ? list.slice(0, PILE) : list;
               const gone = s.key === "booked" ? hidden.booked : s.key === "lost" ? hidden.lost : 0;
-              return (
-                (s.key === "booked" || s.key === "lost") && !railOpen.has(s.key) ? (
+              const side = s.key === "booked" || s.key === "lost";
+              const isRail = side && !railOpen.has(s.key);
+              const body = (
+                isRail ? (
                   <button key={s.key} type="button" aria-label={`${s.label}: ${list.length}. Open the column`}
-                    onClick={() => { setRailOpen(r => new Set(r).add(s.key)); requestAnimationFrame(() => { const col = document.getElementById(`lead-col-${s.key}`), board = document.getElementById("lead-board"); if (col && board) board.scrollTo({ left: col.offsetLeft + col.offsetWidth - board.clientWidth + 8, behavior: "smooth" }); }); }}
+                    onClick={() => { setRailOpen(r => new Set(r).add(s.key)); window.setTimeout(() => { const col = document.getElementById(`lead-col-${s.key}`), board = document.getElementById("lead-board"); if (col && board) board.scrollTo({ left: col.offsetLeft + col.offsetWidth - board.clientWidth + 8, behavior: "smooth" }); }, 320); }}
                     onDragOver={e => { if (!dragId) return; e.preventDefault(); if (over?.stage !== s.key) setOver({ stage: s.key, index: 0 }); }}
                     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                     onDrop={e => { e.preventDefault(); const id = dragId; setDragId(null); setOver(null); if (id) move(id, s.key, 0); }}
-                    className={cn("w-14 flex-shrink-0 self-stretch min-h-[220px] rounded-[20px] py-3 flex flex-col items-center gap-2 transition-colors hover:bg-[#E6E2EE]", isOver ? "bg-[#EEE8FD] ring-2 ring-[#7D5CEF]" : "bg-[#EFEDF5]")}>
+                    className={cn("w-14 h-full min-h-[220px] rounded-[20px] py-3 flex flex-col items-center gap-2 transition-colors hover:bg-[#E6E2EE]", isOver ? "bg-[#EEE8FD] ring-2 ring-[#7D5CEF]" : "bg-[#EFEDF5]")}>
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: s.color }} />
                     <span className="text-[12px] font-semibold text-[#6B6680] bg-white rounded-full px-1.5 min-w-[20px] text-center">{list.length}</span>
                     <span className="text-[13.5px] font-bold text-[#17151F] [writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{s.label}{value > 0 ? ` · ${fmtMoneyShort(value)}` : ""}</span>
                   </button>
                 ) :
-                <div key={s.key} id={`lead-col-${s.key}`} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[164px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
+                <div key={s.key} id={side ? undefined : `lead-col-${s.key}`} className={cn("rounded-[20px] p-2 transition-colors", side ? "w-[264px]" : "flex-1 basis-0 min-w-[164px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
                   onDragOver={e => { if (!dragId) return; e.preventDefault(); const index = dropIndex(s.key, e.clientY); if (over?.stage !== s.key || over.index !== index) setOver({ stage: s.key, index }); }}
                   onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                   onDrop={e => {
@@ -486,6 +488,14 @@ function LeadsBoard() {
                     )}
                     {list.length === 0 && s.key !== "new" && <p className="text-center text-[12px] text-[#A29DB3] py-6">Drag a lead here</p>}
                   </div>
+                </div>
+              );
+              if (!side) return body;
+              // Booked / Lost open and fold with a soft width animation (Faisal 12-DEC-2026); the content fades in.
+              return (
+                <div key={s.key} id={`lead-col-${s.key}`}
+                  className={cn("flex-shrink-0 self-stretch overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", isRail ? "w-14" : "w-[264px]")}>
+                  <div key={isRail ? "rail" : "open"} className={cn("sp-fade-in", isRail ? "h-full" : "w-[264px]")}>{body}</div>
                 </div>
               );
             })}

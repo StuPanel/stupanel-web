@@ -93,8 +93,9 @@ export function followUpInfo(at: string | null, now = new Date()) {
   const d = new Date(at);
   if (isNaN(d.getTime())) return null;
   const diff = Math.round((startOf(d).getTime() - startOf(now).getTime()) / DAY);
-  if (diff < 0) return { tone: "late" as const, text: diff === -1 ? "Overdue 1 day" : `Overdue ${-diff} days` };
-  if (diff === 0) return { tone: "today" as const, text: "Follow up today" };
+  // short: for the narrow desktop board columns (the full text shows on hover).
+  if (diff < 0) return { tone: "late" as const, text: diff === -1 ? "Overdue 1 day" : `Overdue ${-diff} days`, short: `${-diff}d overdue` };
+  if (diff === 0) return { tone: "today" as const, text: "Follow up today", short: "Today" };
   if (diff === 1) return { tone: "soon" as const, text: "Tomorrow" };
   return { tone: "later" as const, text: new Intl.DateTimeFormat("en-GB", { weekday: diff < 7 ? "short" : undefined, day: "numeric", month: "short" }).format(d) };
 }

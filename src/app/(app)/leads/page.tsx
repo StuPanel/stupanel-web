@@ -65,7 +65,7 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
       )}
       <div className="mt-2.5 flex items-center gap-1.5 lg:gap-1">
         {fu && <span className={cn("h-6 px-2 lg:px-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 min-w-0 whitespace-nowrap", FU_TONE[fu.tone])} title={fu.text}>
-          {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3 flex-shrink-0" />}<span className="truncate">{fu.text}</span>
+          {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3 flex-shrink-0" />}<span className="truncate lg:hidden">{fu.text}</span><span className="truncate hidden lg:inline">{("short" in fu && fu.short) || fu.text}</span>
         </span>}
         {!fu && lead.source && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[11px] font-semibold text-[#6B6680] inline-flex items-center">{sourceLabel(lead.source)}</span>}
         <span className="flex-1" />

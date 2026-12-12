@@ -438,7 +438,7 @@ export default function GalleryPage() {
             <p className="font-semibold">{g.newPhotos} new photo{g.newPhotos === 1 ? "" : "s"} since {g.client.firstName} last saw it</p>
             <p className="text-[12.5px] text-[#4A3F7A]">{g.client.firstName} sees them on the same link. Tell them, and the new ones are marked “New”{g.status === "submitted" ? " — their earlier choices stay" : ""}.</p>
           </div>
-          <button type="button" disabled={busy} onClick={async () => { if (await act("tell-new")) { notify(g.client.email ? `${g.client.firstName} got an email about the new photos` : `Marked as new — ${g.client.firstName} has no email, send it on WhatsApp`); openShare("new"); } }}
+          <button type="button" disabled={busy} onClick={async () => { const q = await askClientMail("an email about the new photos", { to: g.client.email ?? null, name: g.client.name, both: "Mark new and email", only: "Mark new only" }); if (q === null) return; if (await act("tell-new", undefined, q)) { notify(g.client.email && !q ? `${g.client.firstName} got an email about the new photos` : `Marked as new — send it on WhatsApp`); openShare("new"); } }}
             className="h-10 px-4 rounded-full bg-[#5B3FD0] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60"><Send className="w-3.5 h-3.5" />Tell {g.client.firstName}</button>
         </div>
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { askEmail } from "@/lib/ask-email";
+import { askEmail, confirmClientMail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -798,9 +798,9 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         {/* Actions */}
         <div className="flex flex-wrap gap-2">
           {canPay && <PillButton tone="green" icon={Wallet} onClick={() => setRecordingPayment(true)} disabled={acting}>Record payment</PillButton>}
-          {inv.status === "draft" && <PillButton tone="primary" icon={Send} onClick={() => doAction("send", "Marked as sent")} disabled={acting}>Mark as sent</PillButton>}
+          {inv.status === "draft" && <PillButton tone="primary" icon={Send} onClick={async () => { const q = await askEmail("sendInvoiceEmail", { to: inv.client.email, name: [inv.client.firstName, inv.client.lastName].filter(Boolean).join(" ") || null, what: "Mark as sent" }); if (q !== null) void doAction(`send${q}`, q ? "Marked as sent, no email" : "Marked as sent"); }} disabled={acting}>Mark as sent</PillButton>}
           {["sent","viewed","partially_paid","overdue"].includes(inv.status) && inv.client.email && (
-            <PillButton icon={Bell} onClick={() => doAction("reminder", "Reminder sent", "POST")} disabled={acting}>Send reminder</PillButton>
+            <PillButton icon={Bell} onClick={async () => { if (await confirmClientMail({ to: inv.client.email, name: [inv.client.firstName, inv.client.lastName].filter(Boolean).join(" ") || null, mail: "a payment reminder email for this invoice", confirmLabel: "Send reminder" })) void doAction("reminder", "Reminder sent", "POST"); }} disabled={acting}>Send reminder</PillButton>
           )}
           <PillButton icon={Eye} onClick={() => setViewing(true)}>Preview</PillButton>
           {/* Sent by mistake: cancel it (keeps its number, no longer due). Only while no money was taken. */}

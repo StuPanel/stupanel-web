@@ -7,6 +7,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { waNumber } from "@/lib/phone";
 import { notify } from "@/components/feedback";
 import { clientFull, contractLink } from "@/lib/contracts";
+import { confirmClientMail } from "@/lib/ask-email";
 
 export function ShareDialog({ contract, studioName, onClose, signed }: {
   contract: { id: string; title: string; publicToken: string; client: { firstName: string; lastName: string | null; phone: string | null; email: string | null } };
@@ -27,6 +28,7 @@ export function ShareDialog({ contract, studioName, onClose, signed }: {
     catch { notify("Couldn't copy — select the link and copy it", { error: true }); }
   }
   async function email() {
+    if (!(await confirmClientMail({ to: contract.client.email, name: [contract.client.firstName, contract.client.lastName].filter(Boolean).join(" "), mail: `an email with "${contract.title}" to sign` }))) return;
     setMailing(true);
     try {
       const r = await apiFetch(`${API}/contracts/${contract.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: true }) });

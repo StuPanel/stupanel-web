@@ -12,6 +12,7 @@ import { waNumber } from "@/lib/phone";
 import { notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import { clientFull, contractLink, fmtDayTime } from "@/lib/contracts";
+import { confirmClientMail } from "@/lib/ask-email";
 
 export interface RemindTarget {
   id: string; title: string; publicToken: string; status: string;
@@ -50,7 +51,10 @@ export function RemindBox({ contract, studioName, onReminded, className }: {
     const at = await sendReminder(contract.id, channel);
     if (at) { setLast(at); onReminded?.(at); if (channel === "email") notify(`Reminder emailed to ${contract.client.email}`); }
   }
-  async function email() { setMailing(true); try { await done("email"); } finally { setMailing(false); } }
+  async function email() {
+    if (!(await confirmClientMail({ to: contract.client.email, name: [contract.client.firstName, contract.client.lastName].filter(Boolean).join(" "), mail: "a reminder email to sign", confirmLabel: "Send reminder" }))) return;
+    setMailing(true); try { await done("email"); } finally { setMailing(false); }
+  }
 
   return (
     <section className={cn("rounded-[20px] p-4", urgent ? "bg-[#FFF3E0]" : "bg-[#F5F3FA]", className)} aria-label="Reminder">

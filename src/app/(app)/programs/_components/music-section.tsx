@@ -21,6 +21,7 @@ import { inputCls } from "@/components/ui/form-kit";
 import { PartGroups, PartTags } from "./music-parts";
 import { limitOf, musicAsText, partSlug, type LibrarySong, type MusicPart, type MusicSelection, type MusicSuggestion, type MusicTag } from "@/lib/music";
 import type { Booking } from "./types";
+import { confirmClientMail } from "@/lib/ask-email";
 
 type Client = { id: string; firstName: string; lastName?: string | null; phone?: string | null; email?: string | null };
 
@@ -140,6 +141,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     return true;
   }
   async function emailLink() {
+    // A stray tap must not email the client (Faisal 12-DEC-2026).
+    if (!(await confirmClientMail({ to: client?.email ?? null, name: [client?.firstName, client?.lastName].filter(Boolean).join(" ") || null, mail: "an email with the link to choose their songs" }))) return false;
     const r = await apiFetch(`${API}/music/booking/${booking.id}/link/email`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't send the email", { error: true }); return false; }
     return true;

@@ -7,7 +7,7 @@
  * when one player starts, every other one on the page pauses.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ExternalLink, Loader2, Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { ExternalLink, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MusicSong } from "@/lib/music";
 
@@ -443,8 +443,10 @@ export function InlinePlayer({ p, color = "#0B7F60" }: { p: PlayerApi; color?: s
  * The player bar at the bottom of the page while a song is on: back / pause / next, the song's name, and a bar to drag
  * to any moment. The video itself stays in the song's card, so no card changes its size.
  * Used by the Music Library and by Music Selection.
+ * Faisal 12-DEC-2026: two more buttons — find the song that plays on the page (after scrolling away or opening
+ * another folder), and open it on YouTube.
  */
-export function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
+export function PlayerBar({ p, onFind }: { p: Omit<PlayerApi, "host">; /** Take the page to the playing song's card */ onFind?: () => void }) {
   const [drag, setDrag] = useState<number | null>(null);
   if (!p.song) return null;
   const shown = drag ?? p.time, max = Math.max(p.dur, 1), pct = Math.min(100, (shown / max) * 100);
@@ -474,6 +476,9 @@ export function PlayerBar({ p }: { p: Omit<PlayerApi, "host"> }) {
           <p className="text-[13.5px] font-bold truncate flex items-center gap-2"><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></p>
           <div className="hidden sm:block">{seek}</div>
         </div>
+        {onFind && <button type="button" aria-label="Show this song on the page" title="Show this song on the page" onClick={onFind} className={btn}><LocateFixed className="w-4 h-4" /></button>}
+        <a href={p.song.url} target="_blank" rel="noreferrer" aria-label="Open on YouTube" title="Open on YouTube" className={btn}><ExternalLink className="w-4 h-4" /></a>
+        <span className="w-px h-6 bg-white/15 mx-0.5 flex-shrink-0" aria-hidden />
         <button type="button" aria-label="Close the player" onClick={p.stop} className={btn}><X className="w-4 h-4" /></button>
       </div>
       <div className="sm:hidden px-1 pt-1">{seek}</div>

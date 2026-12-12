@@ -351,6 +351,52 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const asSong = (s: LibrarySong | OutsideSong) => ({ youtubeId: s.youtubeId, title: s.title, channel: s.channel ?? undefined, thumb: s.thumb, url: s.url });
   /** The songs on the page, in order: when one ends the next plays. */
   const queue = shown.slice(0, pages * PAGE).map(asSong);
+
+  // ── Find the playing song (Faisal 12-DEC-2026) ──
+  // Where a song was started from (list, folder, filters, search), so "Show this song" can take the page back there.
+  type Place = { tab: typeof tab; freshPick: typeof freshPick; world: boolean; q: string; event: string; shots: string[]; video: string; sound: typeof sound; mood: string; tempo: string; voice: string; era: string };
+  const placeOf = useRef(new Map<string, Place>());
+  const here = (): Place => ({ tab, freshPick, world, q, event, shots, video, sound, mood, tempo, voice, era });
+  const playFrom = (s: Parameters<typeof asSong>[0]) => {
+    // The whole queue comes from this place too (next / back play its songs).
+    const at = here();
+    for (const x of queue) placeOf.current.set(x.youtubeId, at);
+    placeOf.current.set(s.youtubeId, at);
+    player.play(asSong(s), queue);
+  };
+  const [seek, setSeek] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const findSong = () => {
+    const id = player.song?.youtubeId;
+    if (!id) return;
+    if (!shown.some(s => s.youtubeId === id)) {
+      // Not in what the page shows now: back to the list and folder it was started from.
+      const at = placeOf.current.get(id);
+      if (at) {
+        setTabTouched(true); setTab(at.tab); setFreshPick(at.freshPick); setWorld(at.world); setQ(at.q); setEvent(at.event); setShots(at.shots);
+        setVideo(at.video); setSound(at.sound); setMood(at.mood); setTempo(at.tempo); setVoice(at.voice); setEra(at.era);
+      } else {
+        // Started elsewhere (a song from the next button…): show every song of the list, searched by its name.
+        setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); setTempo(""); setVoice(""); setEra(""); setQ(player.song?.title ?? "");
+      }
+    }
+    setSeek(id);
+  };
+  // After the page shows the right list: open enough pages, then bring the card to the middle and make it shine.
+  useEffect(() => {
+    if (!seek) return;
+    const i = shown.findIndex(s => s.youtubeId === seek);
+    const id = requestAnimationFrame(() => {
+      if (i >= pages * PAGE) { setPg({ k: pageKey, n: Math.ceil((i + 1) / PAGE) }); return; }
+      const card = root.current?.querySelector<HTMLElement>(`[data-song-pic="${seek}"]`)?.closest("li");
+      setSeek(null);
+      if (!card) { if (i < 0) notify("This song is not in this list any more"); return; }
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      setFlash(seek);
+      setTimeout(() => setFlash(f => (f === seek ? null : f)), 1800);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [seek, shown, pages, pageKey]);
   const menus = (
     <>
       {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
@@ -548,10 +594,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 const on = player.isOn(s.youtubeId);
                 return (
                   <li key={key} className={cn("@container relative min-w-0 flex sp-pop-in", !on && "hover:z-20 focus-within:z-20")} style={{ animationDelay: `${Math.min(i % PAGE, 10) * 35}ms` }}>
-                  <div className={cn("bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full", !on && "sp-lift", on && "ring-2 ring-[#7D5CEF]", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
+                  <div className={cn("bg-white rounded-[22px] p-2.5 flex flex-col min-w-0 w-full transition-shadow", !on && "sp-lift", on && "ring-2 ring-[#7D5CEF]", flash === s.youtubeId && "ring-4 ring-[#3CCB9C] animate-pulse", m2 && "max-sm:rounded-[18px] max-sm:p-2", CARD_SHADOW)}>
                     <div data-song-pic={s.youtubeId} className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17151F]">
                       {on ? null : (
-                        <button type="button" onClick={() => player.play(asSong(s), queue)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
+                        <button type="button" onClick={() => playFrom(s)} aria-label={`Play ${s.title}`} className="group absolute inset-0">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={s.thumb} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
                           <span className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
@@ -673,7 +719,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         </div>
       </div>
 
-      <PlayerBar p={player} />
+      <PlayerBar p={player} onFind={findSong} />
 
       {form && <SongDrawer cat={cat} songs={songs} song={form.song} url={form.url} from={form.from} onClose={() => setForm(null)}
         onSaved={(s, text) => { setSongs(p => (p.some(x => x.id === s.id) ? p.map(x => (x.id === s.id ? s : x)) : [s, ...p])); setCat(c => ({ ...c, own: [...new Set([...c.own, ...s.tags])].sort((a, b) => a.localeCompare(b)) })); notify(text); setForm(null); }} />}

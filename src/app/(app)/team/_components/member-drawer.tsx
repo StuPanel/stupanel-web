@@ -21,6 +21,7 @@ import { AREAS, FEATURE_GROUPS, RISKY, SAFE_AREAS } from "@/lib/access";
 import { jumpToField } from "@/lib/jump-to-field";
 import { MEMBER_LEVELS } from "@/lib/member-levels";
 import { Hint } from "@/components/ui/hint";
+import { confirmTeamMail } from "@/lib/ask-email";
 
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -80,6 +81,7 @@ const shortDate = (iso: string | null | undefined) => {
 
 /** Email the member's invite again (new 7-day link). */
 export async function resendInvite(m: Pick<Member, "id" | "email" | "firstName">) {
+  if (!(await confirmTeamMail({ name: `${m.firstName} (${m.email})`, mail: "a new invite email", confirmLabel: "Send invite" }))) return false;
   const r = await apiFetch(`${API}/team/${m.id}/resend-invite`, { method: "POST" }).catch(() => null);
   const d = await r?.json().catch(() => ({}));
   if (r?.ok) notify(`Invite sent again to ${m.email}`);
@@ -239,6 +241,8 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
     if (lines.some(l => l.unit === "custom" && !l.label.trim() && (l.rate || l.withSetup))) return fail("Please name each \"Other\" price.", "pay");
     if (setup.some(g => !g.name.trim() && gearHasRent(g))) return fail("Please write a name for each piece of gear.", "setup");
     if (known?.inThisStudio) return fail("This email is already used by another member in your studio.", "who");
+    // Saving sends an invite email (new member, or a corrected email on an open invite): say so first (Faisal 12-DEC-2026).
+    if ((sendInvite || emailFixed) && !(await confirmTeamMail({ name: `${form.firstName.trim()} (${form.email.trim()})`, mail: "an invite email to join your studio", confirmLabel: "Save and send invite" }))) return;
     if (!freelancer && !sendInvite && !(isEdit && lockedLogin)) {
       if (!form.username.trim()) return fail(hasEmail || isEdit ? "Please choose a username for their login." : "Add their email to send an invite, or choose a username and password.", "login");
       if (unCheck.available === false) return fail("That username is taken — pick another.", "login");
@@ -657,6 +661,7 @@ export function ResetPassDialog({ member, onClose, onDone }: { member: Member | 
   const own = !!member.login?.shared;
 
   async function sendLink() {
+    if (!(await confirmTeamMail({ name: `${member!.firstName} (${member!.email})`, mail: "an email with a link to set a new password", confirmLabel: "Send link" }))) return;
     setSending(true); setError("");
     const r = await apiFetch(`${API}/team/${member!.id}/send-reset-link`, { method: "POST" }).catch(() => null);
     const d = await r?.json().catch(() => ({}));

@@ -26,7 +26,7 @@ export const EMAIL_NAME: Record<ClientEmail, string> = {
   sendDeliveryReady: "“your photos & videos are ready”",
 };
 
-let cache: { at: number; prefs: Record<string, unknown> } | null = null;
+let cache: { at: number; prefs: Record<string, unknown>; team: Record<string, unknown> } | null = null;
 
 /** Call after the Notifications switches change. */
 export function forgetEmailPrefs() { cache = null; }
@@ -36,9 +36,34 @@ async function prefs(): Promise<Record<string, unknown>> {
   try {
     const r = await apiFetch(`${API}/companies/me`);
     const c = r.ok ? await r.json() : null;
-    cache = { at: Date.now(), prefs: (c?.notificationPrefs?.client ?? {}) as Record<string, unknown> };
-  } catch { cache = { at: Date.now(), prefs: {} }; }
+    cache = { at: Date.now(), prefs: (c?.notificationPrefs?.client ?? {}) as Record<string, unknown>, team: (c?.notificationPrefs?.team ?? {}) as Record<string, unknown> };
+  } catch { cache = { at: Date.now(), prefs: {}, team: {} }; }
   return cache.prefs;
+}
+
+/** Settings → Notifications → "Ask before emailing the team" (on unless switched off; Faisal 12-DEC-2026). */
+export async function teamMailAsks(): Promise<boolean> {
+  await prefs();
+  const v = cache?.team?.askFirst;
+  return typeof v === "boolean" ? v : true;
+}
+
+/**
+ * A click that would email team members: say who gets what, then "do it and email" or "do it only".
+ * "email" | "quiet" | null (cancelled). Without anyone to tell, or with the switch off: "email" (no question).
+ */
+export async function askTeamMail(mail: string, o: { names: string[]; both: string; only: string }): Promise<"email" | "quiet" | null> {
+  const names = o.names.filter(Boolean);
+  if (!names.length || !(await teamMailAsks())) return "email";
+  const who = names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+  const pick = await askMail({ title: "Email the team too?", message: `${who} will get ${mail}.`, both: o.both, only: o.only });
+  return pick;
+}
+
+/** A button whose only job is to email a team member (Resend invite…): one "are you sure?". */
+export async function confirmTeamMail(o: { name: string; mail: string; confirmLabel?: string }): Promise<boolean> {
+  if (!(await teamMailAsks())) return true;
+  return askConfirm({ title: "Email this team member?", message: `${o.name} will get ${o.mail}.`, confirmLabel: o.confirmLabel ?? "Send email" });
 }
 
 const on = (p: Record<string, unknown>, k: ClientEmail | "askFirst") => (typeof p[k] === "boolean" ? (p[k] as boolean) : DEFAULTS[k]);

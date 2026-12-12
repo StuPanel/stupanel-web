@@ -9,7 +9,7 @@
  * Saves the same booking fields as before; the team bill is written to costEntries
  * (with itemised lines), so profile / salary / reports / profit all stay in sync.
  */
-import { askEmail } from "@/lib/ask-email";
+import { askEmail, askTeamMail } from "@/lib/ask-email";
 import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmEditorChanges, editorChanges } from "./editor-confirm";
@@ -682,6 +682,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const [editors, setEditors] = useState<EditorDraft[]>([]);
   /** The editors as saved (null while they load): only a real change is sent, and never a list that has not loaded yet. */
   const editorsBefore = useRef<(EditorDraft & { sent: number })[] | null>(null);
+  /** The days as saved, to tell who on the team is added, moved or taken off by this save. */
+  const daysBefore = useRef<EventDay[]>([]);
   const [studio, setStudio] = useState<StudioSetup>({ workTypes: [], shiftTemplates: [], studioRates: [], payMode: "per_shift", shifts: DEFAULT_SHIFTS });
   const [team, setTeam] = useState<TeamMember[]>(teamMembers);
   const [busy, setBusy] = useState<Record<string, string[]>>({});
@@ -800,7 +802,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       { const rb = b as unknown as { referralType?: "percent" | "fixed" | null; referralValue?: number | string | null };
         const none = !!rb.referralType && Number(rb.referralValue) === 0;
         setRefNone(none); setRefOwn(!!rb.referralType && !none); setRefType(rb.referralType ?? "percent"); setRefValue(rb.referralValue != null && !none ? String(Number(rb.referralValue)) : ""); setRefRateTouched(false); }
-      setProgramType(d[0]?.programType ?? ""); setPackageId(b.program?.id ?? ""); setDays(d);
+      setProgramType(d[0]?.programType ?? ""); setPackageId(b.program?.id ?? ""); setDays(d); daysBefore.current = d;
       setKept((b.costEntries ?? []) as CostEntry[]);
       // Rent from rented gear is added again from the shifts, so only keep the rest as "extra"
       let rented = 0;
@@ -825,7 +827,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       setRefOwn(false); setRefNone(false); setRefType("percent"); setRefValue(""); setRefRateTouched(false);
       setClient(initialClient ?? null); setEventName(dr?.eventName ?? ""); setNameTouched(!!dr?.eventName); setProgramType(""); setSide(null); setPackageId("");
       setDays((dr?.dates ?? []).filter(Boolean).map(date => ({ ...makeDay(""), date, location: dr?.location ?? "" })));
-      setKept([]); setEditors([]); editorsBefore.current = []; setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
+      setKept([]); setEditors([]); editorsBefore.current = []; daysBefore.current = []; setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
       setMoney({ total: dr?.total ? String(dr.total) : "", discount: "", advance: "", method: "cash", transport: "", album: "", equipExtra: "", other: "" });
       // An unfinished program kept earlier: carry on with it, or start a new one.
       apiFetch(`${API}/drafts/program`).then(r => (r.ok ? r.json() : null)).then(async d => {
@@ -1151,6 +1153,30 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       });
       if (!ok) return;
     }
+    // Team members whose shifts this save changes get an email (about 10 minutes later): say who first (Faisal 12-DEC-2026).
+    let teamQ = "";
+    {
+      const slots = (ds: EventDay[]) => {
+        const m = new Map<string, Set<string>>();
+        for (const d of ds) for (const sh of d.shifts ?? []) for (const a of sh.assignments ?? []) {
+          if (!a.id || a.id.startsWith("fl_")) continue;
+          if (!m.has(a.id)) m.set(a.id, new Set());
+          m.get(a.id)!.add(`${d.date}|${sh.start ?? ""}|${sh.end ?? ""}|${a.role}|${d.location ?? ""}`);
+        }
+        return m;
+      };
+      const was = slots(daysBefore.current), now = slots(days);
+      const told = [...new Set([...was.keys(), ...now.keys()])].filter(id => {
+        const x = was.get(id), y = now.get(id);
+        return !x || !y || x.size !== y.size || [...x].some(k => !y.has(k));
+      });
+      if (told.length) {
+        const nameOf = (id: string) => { const m = team.find(t => t.id === id); return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : ""; };
+        const t = await askTeamMail("an email about their shifts on this program", { names: told.map(nameOf), both: isEdit ? "Save and email" : "Create and email", only: isEdit ? "Save only" : "Create only" });
+        if (t === null) return;
+        if (t === "quiet") teamQ = "team=0";
+      }
+    }
     setSaving(true);
     try {
       let clientId = client?.id;
@@ -1174,7 +1200,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         ...(billLocked ? {} : { costEntries: bill.entries.filter(e => e.memberName || e.totalBill), ...(unlocked ? { unlockBill: true } : {}) }),
         ...(isEdit ? {} : { status: "confirmed" }),
       };
-      const url = isEdit ? `${API}/bookings/${initialBooking!.id}` : `${API}/bookings${quiet}`;
+      const qs = [quiet.replace(/^\?/, ""), teamQ].filter(Boolean).join("&");
+      const url = isEdit ? `${API}/bookings/${initialBooking!.id}${teamQ ? `?${teamQ}` : ""}` : `${API}/bookings${qs ? `?${qs}` : ""}`;
       const r = await apiFetch(url, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the program."); return; }

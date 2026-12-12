@@ -1,4 +1,5 @@
 import { askConfirm } from "@/components/feedback";
+import { teamMailAsks } from "@/lib/ask-email";
 
 /**
  * Before editor changes are saved, say who gets new work and who is taken off (Faisal 12-DEC-2026:
@@ -27,8 +28,10 @@ export async function confirmEditorChanges(before: EditorKey[], after: EditorKey
 }): Promise<boolean> {
   const { added, removed } = editorChanges(before, after);
   if (!added.length && !removed.length) return true;
-  const who = (e: EditorKey) => `• ${opts.nameOf(e.userId) || "An editor"} — ${roleLabel(e.role)}`;
   const lost = removed.filter(e => (opts.sentBy?.(e) ?? 0) > 0);
+  // Settings → Notifications → "Ask before emailing the team" off: save straight away — unless sent work would be deleted.
+  if (!lost.length && !(await teamMailAsks())) return true;
+  const who = (e: EditorKey) => `• ${opts.nameOf(e.userId) || "An editor"} — ${roleLabel(e.role)}`;
   const parts: string[] = [];
   if (added.length) parts.push(`Gets this editing work (email and phone notification):\n${added.map(who).join("\n")}`);
   if (removed.length) parts.push(`Taken off this work (they are told):\n${removed.map(e => {

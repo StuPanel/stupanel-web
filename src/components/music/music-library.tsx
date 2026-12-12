@@ -447,7 +447,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
         <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1 mb-3 [scrollbar-width:none]" role="tablist" aria-label="Songs from">
           {/* A list with no songs is not shown (the first and the open one always stay). */}
           {tabs.filter((t, i) => loading || i === 0 || tab === t.id || lists[t.id].length > 0).map(t => { const on = tab === t.id; const n = (q ? foundIn : lists)[t.id].length; return (
-            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTabTouched(true); setTab(t.id); clearAll(); player.stop(); }}
+            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTabTouched(true); setTab(t.id); clearAll(); }}
               className={cn("h-11 pl-3.5 pr-4 rounded-full text-[13.5px] font-bold whitespace-nowrap inline-flex items-center gap-2 transition-all flex-shrink-0",
                 on ? "bg-[#7D5CEF] text-white shadow-[0_10px_22px_-12px_rgba(125,92,239,.9)]"
                   : t.id === "hidden" ? "bg-transparent border border-dashed border-[#CFC8DD] text-[#6B6680] hover:bg-white/60"
@@ -472,7 +472,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
           <p className="flex-1 min-w-[200px]">{freshMode === "trending" ? "Songs studios are using this month, and StuPanel's own choices. No studio is named." : "Songs StuPanel added in the last two weeks, and songs that came out this year or last."}</p>
           <div className="inline-flex p-1 rounded-full bg-[#F5F3FA]" role="radiogroup" aria-label="Which songs">
             {(["trending", "new"] as const).map(m => { const n = out?.fresh?.[m].length ?? 0; const on = freshMode === m; return (
-              <button key={m} type="button" role="radio" aria-checked={on} disabled={!n && !on} onClick={() => { setFreshPick(m); player.stop(); }}
+              <button key={m} type="button" role="radio" aria-checked={on} disabled={!n && !on} onClick={() => { setFreshPick(m); }}
                 className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40", on ? "bg-[#17151F] text-white" : "text-[#4A4658]")}>
                 {m === "trending" ? <Flame className="w-3.5 h-3.5" aria-hidden /> : <Sparkles className="w-3.5 h-3.5" aria-hidden />}{m === "trending" ? "Trending" : "New"}<span className="tabular-nums opacity-70">{n}</span>
               </button>

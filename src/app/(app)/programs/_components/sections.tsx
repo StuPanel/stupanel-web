@@ -497,7 +497,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
   }
 
   return (
-    <div className="rounded-2xl border border-[#E6E2EE] overflow-hidden">
+    <div className="rounded-2xl border border-[#E6E2EE] overflow-clip">
       <div className="flex items-center gap-3 p-3">
         <Tile icon={Clapperboard} color="violet" size={36} />
         <div className="flex-1 min-w-0">
@@ -576,8 +576,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
           <div className="sticky bottom-3 z-10 rounded-2xl bg-white/95 backdrop-blur border border-[#E6E2EE] shadow-[0_8px_24px_-12px_rgba(23,21,31,0.25)] p-2.5 flex items-center gap-3">
             <p className="flex-1 min-w-0 text-[12.5px] text-[#6B6680] pl-1.5" aria-live="polite">{(() => {
               const { added, removed } = editorChanges(assignments.map(a => ({ userId: a.userId, role: a.role })), draft);
-              if (!added.length && !removed.length) return "No editor added or taken off yet";
-              return [added.length ? `${added.length} new` : "", removed.length ? `${removed.length} taken off` : ""].filter(Boolean).join(" · ") + " — you confirm before anyone is told";
+              if (!added.length && !removed.length) return "No changes yet";
+              return [added.length ? `${added.length} new` : "", removed.length ? `${removed.length} taken off` : ""].filter(Boolean).join(" · ");
             })()}</p>
             <button type="button" onClick={() => { setEditing(false); reload(true); }} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">Cancel</button>
             <button type="button" onClick={save} disabled={saving}
@@ -592,7 +592,9 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
         <div className="divide-y divide-[#F1EFF6] border-t border-[#EEEBF4]">
           {assignments.map(a => {
             const name = `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim();
-            const statusCfg = ASSIGNMENT_STATUS_CFG[a.status] ?? { label: a.status, cls: "bg-[#F1EFF6] text-[#4A4658]" };
+            // "Approved" only means what was sent is approved: with work still to come it is "In Progress" (1/5 beside "Approved" read as done).
+            const left = (a.progress?.total ?? 0) > (a.progress?.done ?? 0);
+            const statusCfg = ASSIGNMENT_STATUS_CFG[a.status === "approved" && left ? "in_progress" : a.status] ?? { label: a.status, cls: "bg-[#F1EFF6] text-[#4A4658]" };
             const photo = a.role === "photo_editor";
             const toReview = (a.submissions ?? []).filter(x => x.reviewStatus === "pending" || x.reviewStatus === "submitted").length;
             const isOpen = edOpen[a.id] ?? toReview > 0;

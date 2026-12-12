@@ -128,7 +128,7 @@ export function NotificationBell() {
                                 <span className={cn("text-[14px] truncate", unreadRow ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
                                 {n.priority === "high" && <span className="flex-shrink-0 text-[10.5px] font-bold text-[#C2304F] bg-[#FDECEF] px-1.5 py-0.5 rounded-full">Important</span>}
                               </span>
-                              <span className="block text-[12.5px] text-[#6B6680] leading-snug mt-0.5 line-clamp-2">{n.body}</span>
+                              <span className="text-[12.5px] text-[#6B6680] leading-snug mt-0.5 line-clamp-2 [display:-webkit-box]">{n.body}</span>
                               <span className="block text-[11.5px] text-[#9893A8] mt-1">{m.label} · {timeAgo(n.createdAt)}</span>
                             </span>
                             {unreadRow && <span aria-label="Unread" className="absolute right-4 top-4 w-2 h-2 rounded-full bg-[#7D5CEF] group-hover:opacity-0 transition-opacity" />}
@@ -197,8 +197,8 @@ function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: bool
                 <KindChip n={n} className="h-5 px-2 text-[11px]" />
                 <span className="text-[11.5px] text-[#9893A8]">{noticeDate(n.startsAt)}{!n.live ? " · Ended" : ""}</span>
               </span>
-              <span className={cn("block mt-1 text-[14px] leading-snug line-clamp-2", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
-              <span className="block text-[12.5px] text-[#6B6680] leading-snug mt-0.5 line-clamp-1">{noticePlain(n.content)}</span>
+              <span className={cn("mt-1 text-[14px] leading-snug line-clamp-2 [display:-webkit-box]", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
+              <span className="text-[12.5px] text-[#6B6680] leading-snug mt-0.5 line-clamp-1 [display:-webkit-box]">{noticePlain(n.content)}</span>
             </span>
             {!n.seen && <span aria-label="New" className="absolute right-4 top-4 w-2 h-2 rounded-full bg-[#7D5CEF]" />}
           </button>

@@ -49,7 +49,7 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
       </div>
       {(lead.eventType || dates.length > 0) && (
         <p className="mt-1 text-[12.5px] text-[#4A4658] flex items-center gap-1.5 min-w-0">
-          {dates.length > 0 && <><CalendarDays className="w-3.5 h-3.5 text-[#7D5CEF] flex-shrink-0" /><span className="font-semibold">{shortDay(dates[0])}{dates.length > 1 ? ` +${dates.length - 1}` : ""}</span></>}
+          {dates.length > 0 && <><CalendarDays className="w-3.5 h-3.5 text-[#7D5CEF] flex-shrink-0" /><span className="font-semibold whitespace-nowrap flex-shrink-0">{shortDay(dates[0])}{dates.length > 1 ? ` +${dates.length - 1}` : ""}</span></>}
           {lead.eventType && <span className="truncate">{dates.length > 0 ? "· " : ""}{lead.eventType}</span>}
         </p>
       )}

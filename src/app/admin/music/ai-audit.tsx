@@ -6,7 +6,7 @@
  * The top card shows how the line is going and holds the Gemini key (only its last 4 characters are ever shown).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, CheckCheck, ChevronDown, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, CheckCheck, ChevronDown, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
@@ -37,7 +37,7 @@ type GeminiKey = {
   sameProject?: boolean;
 };
 type Suggestion = {
-  youtubeId: string; title: string; channel: string | null; url: string; thumb: string;
+  youtubeId: string; title: string; channel: string | null; url: string; thumb: string; doneAt?: string | null;
   now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
   ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null };
   confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
@@ -62,6 +62,17 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   const [st, setSt] = useState<AiStatus | null>(null);
   const [show, setShow] = useState<Show>("check");
   const [rows, setRows] = useState<Suggestion[] | null>(null);
+  // 12-DEC-2026: the list comes a page at a time, newest heard first (or surest first), and a song can be searched.
+  const [sort, setSort] = useState<"new" | "sure">("new");
+  const [q, setQ] = useState("");
+  const [qNow, setQNow] = useState("");
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [sureAll, setSureAll] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => { const id = setTimeout(() => setQNow(q.trim()), 350); return () => clearTimeout(id); }, [q]);
   const [busy, setBusy] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
 
@@ -69,14 +80,33 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
     const r = await fetch(`${API}/admin/music/ai`, { headers: authH() });
     if (r.ok) { const d: AiStatus = await r.json(); setSt(d); onCount(d.toCheck); }
   }, [onCount]);
-  const loadRows = useCallback(async (s: Show) => {
-    const r = await fetch(`${API}/admin/music/ai/suggestions?show=${s}`, { headers: authH() });
-    if (r.ok) setRows(await r.json());
-  }, []);
+  const loadRows = useCallback(async (s: Show, p = 1) => {
+    if (p > 1) setLoadingMore(true);
+    const qs = new URLSearchParams({ show: s, sort, page: String(p), ...(qNow ? { q: qNow } : {}) });
+    const r = await fetch(`${API}/admin/music/ai/suggestions?${qs}`, { headers: authH() }).catch(() => null);
+    setLoadingMore(false);
+    if (!r?.ok) return;
+    const d = await r.json();
+    // Older API answered with a plain list.
+    const got: Suggestion[] = Array.isArray(d) ? d : d.rows ?? [];
+    setRows(l => (p > 1 ? [...(l ?? []), ...got.filter(x => !(l ?? []).some(y => y.youtubeId === x.youtubeId))] : got));
+    setPage(p);
+    setMore(Array.isArray(d) ? false : !!d.more);
+    setTotal(Array.isArray(d) ? got.length : d.total ?? got.length);
+    setSureAll(Array.isArray(d) ? got.filter(x => (x.confidence ?? 0) >= 80).length : d.sure ?? 0);
+  }, [sort, qNow]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadStatus(); }, [loadStatus]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setRows(null); void loadRows(show); }, [show, loadRows]);
+  useEffect(() => { setRows(null); void loadRows(show, 1); }, [show, loadRows]);
+  // More songs come by themselves near the end of the list (no "Show more" button).
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !more || loadingMore) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void loadRows(show, page + 1); }, { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, loadingMore, page, show, loadRows, rows]);
   // While the page is open the card keeps itself fresh (new suggestions arrive every few minutes).
   useEffect(() => {
     const id = setInterval(() => { if (document.visibilityState === "visible") void loadStatus(); }, 30_000);
@@ -123,7 +153,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   }
 
   const list = useMemo(() => rows ?? [], [rows]);
-  const sureCount = useMemo(() => (show === "check" ? list.filter(r => (r.confidence ?? 0) >= 80).length : 0), [list, show]);
+  const sureCount = show === "check" ? sureAll : 0;
   const songs: ReviewSong[] = list.map(r => ({ youtubeId: r.youtubeId, title: r.title, channel: r.channel, url: r.url, tags: [] }));
   const nextAfter = (id: string) => { const i = list.findIndex(r => r.youtubeId === id); return list[i + 1]?.youtubeId ?? null; };
   const playingRow = playing ? list.find(r => r.youtubeId === playing) : undefined;
@@ -175,7 +205,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
               <button type="button" disabled={busy === "bulk"} onClick={async () => {
                 if (!(await askConfirm({ title: `Take AI's tags on ${sureCount} song${sureCount === 1 ? "" : "s"}?`, message: "Only songs the AI is at least 80% sure of. Their tags are replaced by the AI's sure tags. You can still change any pick's tags afterwards.", confirmLabel: "Take AI's tags" }))) return;
                 setBusy("bulk"); const r = await call("take-sure", { min: 80 }); setBusy(null);
-                if (r) { notify(`AI's tags taken on ${r.done} song${r.done === 1 ? "" : "s"}`); void loadRows("check"); void loadStatus(); }
+                if (r) { notify(`AI's tags taken on ${r.done} song${r.done === 1 ? "" : "s"}`); void loadRows("check", 1); void loadStatus(); }
               }} className="h-9 px-3.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center disabled:opacity-50">
                 {busy === "bulk" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}Take all 80%+ ({sureCount})
               </button>
@@ -184,11 +214,29 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
         )}
       </div>
 
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative flex-1 min-w-[12rem] sm:max-w-xs">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a song by name or channel" aria-label="Find a song"
+            className="h-9 w-full pl-9 pr-8 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500" />
+          {q && <button type="button" onClick={() => setQ("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded text-slate-500 hover:text-white inline-flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
+        </div>
+        {show === "check" && (
+          <div className="inline-flex p-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold">
+            {([["new", "Newest first"], ["sure", "Surest first"]] as const).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setSort(id)} aria-pressed={sort === id}
+                className={cn("h-7 px-2.5 rounded-md", sort === id ? "bg-slate-600 text-white" : "text-slate-400 hover:text-white")}>{label}</button>
+            ))}
+          </div>
+        )}
+        {rows && <span className="text-xs text-slate-500 tabular-nums sm:ml-auto">{qNow ? `${total} found` : `${Math.min(list.length, total)} of ${total}`}</span>}
+      </div>
+
       {!rows ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
         : list.length === 0 ? (
           <div className="text-center py-14 px-6 bg-slate-800 border border-slate-700 rounded-xl">
             <Bot className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-            <p className="text-slate-300 text-sm font-medium">{show === "check" ? "Nothing to check right now" : show === "failed" ? "Every song could be listened to" : "No decisions yet"}</p>
+            <p className="text-slate-300 text-sm font-medium">{qNow ? `No song here matches “${qNow}”` : show === "check" ? "Nothing to check right now" : show === "failed" ? "Every song could be listened to" : "No decisions yet"}</p>
             <p className="text-slate-500 text-xs mt-1 max-w-md mx-auto">{show === "check" ? (st.waiting ? `${st.waiting} song${st.waiting === 1 ? " is" : "s are"} waiting for the AI. Suggestions show up here as they come.` : !st.key.set ? "Put a Gemini key in above to start." : st.olderPicks ? "Add the older picks to the line above, and new picks go in by themselves." : "New picks go in the line by themselves.") : show === "failed" ? "Private, removed or region-locked videos end up here." : "Songs you take, add or keep move here."}</p>
           </div>
         ) : (
@@ -204,6 +252,8 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
                   notify(`“${t.name}” is now a tag for every studio`); await onTagsChanged();
                 }} />
             ))}
+            <div ref={sentinel} aria-hidden className="h-1" />
+            {loadingMore && <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>}
           </div>
         )}
 
@@ -473,7 +523,7 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-white truncate" title={s.title}>{s.title}</p>
-              {s.channel && <p className="text-xs text-slate-400 truncate">{s.channel}</p>}
+              <p className="text-xs text-slate-400 truncate">{s.channel}{s.channel && s.doneAt ? " · " : ""}{s.doneAt && <span className="text-slate-500">heard {ago(s.doneAt)}</span>}</p>
             </div>
             {s.status === "done" && <SureBadge c={conf} />}
             {s.status === "decided" && s.decision && <span className="h-6 px-2 rounded-md bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center flex-shrink-0">{s.decision === "take" ? "Took AI's" : s.decision === "merge" ? "Added AI's" : "Kept ours"}</span>}

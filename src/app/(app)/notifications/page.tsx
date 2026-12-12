@@ -4,18 +4,33 @@
  * All notifications, full page. Same list and read/dismissed state as the bell panel
  * (see lib/notifications): filter by kind, All / Unread, open marks it read, dismiss, WhatsApp.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell as HeaderIcon, CheckCheck, ChevronRight, MessageCircle, RefreshCw, X } from "lucide-react";
 import { CARD_SHADOW, PageHeader, Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
 import { dayGroup, goToNotif, metaOf, notifOrder, timeAgo, TYPE_META, useNotifications, type Notif } from "@/lib/notifications";
 import { WhatsAppModal } from "../programs/_components/whatsapp-modal";
+import { NoticesPane } from "./notices-pane";
+import { useNotices } from "@/lib/notices";
 
 const KIND_ORDER = ["review", "contract", "photos", "music", "lead", "backup", "upcoming", "overdue", "payment", "stuck", "new"];
 
 export default function NotificationsPage() {
   const router = useRouter();
+  const notices = useNotices();
+  // ?tab=notices opens StuPanel's notices (the bell's "See all" from its Notices tab).
+  const [pane, setPaneState] = useState<"activity" | "notices">("activity");
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (new URLSearchParams(window.location.search).get("tab") === "notices") setPaneState("notices");
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+  function setPane(p: "activity" | "notices") {
+    setPaneState(p);
+    window.history.replaceState(null, "", p === "notices" ? "/notifications?tab=notices" : "/notifications");
+  }
   const { items, unread, isRead, loading, refresh, markRead, dismiss, dismissedCount } = useNotifications();
   const [kind, setKind] = useState("all");
   const [show, setShow] = useState<"all" | "unread">("all");
@@ -31,6 +46,34 @@ export default function NotificationsPage() {
   const important = items.filter(n => n.priority === "high").length;
 
   async function reload() { setRefreshing(true); await refresh(); setRefreshing(false); }
+
+  const paneTabs = (
+    <div role="tablist" aria-label="Notifications or notices" className="flex gap-1 border-b border-[#E4E0EC]">
+      {(["activity", "notices"] as const).map(p => (
+        <button key={p} type="button" role="tab" aria-selected={pane === p} onClick={() => setPane(p)}
+          className={cn("h-10 px-4 -mb-px border-b-2 text-[14px] font-bold inline-flex items-center gap-1.5 transition-colors",
+            pane === p ? "border-[#5B3FD0] text-[#17151F]" : "border-transparent text-[#6B6680] hover:text-[#17151F]")}>
+          {p === "activity" ? "Activity" : "Notices from StuPanel"}
+          {(p === "activity" ? unread.length : notices.unseen.length) > 0 && (
+            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C2304F] text-white text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
+              {p === "activity" ? unread.length : notices.unseen.length}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (pane === "notices") {
+    return (
+      <div className="space-y-4">
+        <PageHeader icon={HeaderIcon} color="red" title="Notifications"
+          sub={<>{notices.unseen.length} new notice{notices.unseen.length === 1 ? "" : "s"} · {notices.items.length} in all</>} />
+        {paneTabs}
+        <NoticesPane />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -53,6 +96,8 @@ export default function NotificationsPage() {
           </button>
         </div>
       </PageHeader>
+
+      {paneTabs}
 
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" aria-label="Show" className="flex p-1 rounded-full bg-white shadow-[0_1px_2px_rgba(22,18,40,.06)]">

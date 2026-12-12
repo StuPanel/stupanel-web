@@ -13,6 +13,9 @@ import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import { dayGroup, goToNotif, metaOf, notifOrder, timeAgo, useNotifications, type Notif } from "@/lib/notifications";
 import { WhatsAppModal } from "@/app/(app)/programs/_components/whatsapp-modal";
+import { noticeActions, noticeDate, noticePlain, useNotices, type Notice } from "@/lib/notices";
+import { KindChip, NoticeArt } from "@/components/notices/notice-parts";
+import { NoticeView } from "@/components/notices/notice-view";
 
 export function NotificationBell() {
   const router = useRouter();
@@ -20,13 +23,16 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"all" | "unread">("all");
   const [waFor, setWaFor] = useState<Notif | null>(null);
+  const notices = useNotices();
+  const [pane, setPane] = useState<"activity" | "notices">("activity");
+  const [reading, setReading] = useState<Notice | null>(null);
 
   const list = tab === "unread" ? unread : items;
   // Unread first inside each day, then important, then newest
   const groups = (["Today", "Yesterday", "Earlier"] as const)
     .map(g => ({ g, rows: list.filter(n => dayGroup(n.createdAt) === g).sort(notifOrder(isRead)) }))
     .filter(x => x.rows.length);
-  const count = unread.length;
+  const count = unread.length + notices.unseen.length;
 
   function openOne(n: Notif) {
     markRead([n.id]);
@@ -36,7 +42,7 @@ export function NotificationBell() {
 
   return (
     <>
-      <Popover.Root open={open} onOpenChange={o => { setOpen(o); if (o) refresh(); }}>
+      <Popover.Root open={open} onOpenChange={o => { setOpen(o); if (o) { refresh(); notices.refresh(); if (notices.unseen.length && !unread.length) setPane("notices"); } }}>
         <Popover.Trigger asChild>
           <button aria-label={count ? `Notifications, ${count} unread` : "Notifications"}
             className={cn("relative w-10 h-10 rounded-xl bg-white border flex items-center justify-center transition-colors",
@@ -55,26 +61,48 @@ export function NotificationBell() {
             <div className="px-4 pt-4 pb-3">
               <div className="flex items-center gap-2">
                 <p className="flex-1 text-[17px] font-extrabold tracking-[-0.01em] text-[#17151F]">Notifications</p>
-                {count > 0 && (
+                {pane === "notices" && notices.unseen.length > 0 && (
+                  <button type="button" onClick={() => noticeActions.seenAll()}
+                    className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5">
+                    <CheckCheck className="w-3.5 h-3.5" />Mark all read
+                  </button>
+                )}
+                {pane === "activity" && unread.length > 0 && (
                   <button type="button" onClick={() => markRead(unread.map(n => n.id))}
                     className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5">
                     <CheckCheck className="w-3.5 h-3.5" />Mark all read
                   </button>
                 )}
               </div>
-              <div role="tablist" aria-label="Show" className="mt-3 grid grid-cols-2 p-1 rounded-full bg-[#F3F1F8]">
+              <div role="tablist" aria-label="Notifications or notices" className="mt-3 flex gap-1 border-b border-[#EEEBF4]">
+                {(["activity", "notices"] as const).map(p => (
+                  <button key={p} type="button" role="tab" aria-selected={pane === p} onClick={() => setPane(p)}
+                    className={cn("relative h-9 px-3 -mb-px border-b-2 text-[13.5px] font-bold inline-flex items-center gap-1.5 transition-colors",
+                      pane === p ? "border-[#5B3FD0] text-[#17151F]" : "border-transparent text-[#6B6680] hover:text-[#17151F]")}>
+                    {p === "activity" ? "Activity" : "Notices"}
+                    {(p === "activity" ? unread.length : notices.unseen.length) > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C2304F] text-white text-[10.5px] font-bold inline-flex items-center justify-center tabular-nums">
+                        {p === "activity" ? unread.length : notices.unseen.length}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {pane === "activity" && <div role="tablist" aria-label="Show" className="mt-3 grid grid-cols-2 p-1 rounded-full bg-[#F3F1F8]">
                 {(["all", "unread"] as const).map(t => (
                   <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
                     className={cn("h-8 rounded-full text-[13px] font-semibold transition-colors",
                       tab === t ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>
-                    {t === "all" ? `All (${items.length})` : `Unread (${count})`}
+                    {t === "all" ? `All (${items.length})` : `Unread (${unread.length})`}
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-              {loading && !items.length ? (
+              {pane === "notices" ? (
+                <NoticeList items={notices.items} loading={notices.loading} onOpen={n => { setOpen(false); setReading(n); }} />
+              ) : loading && !items.length ? (
                 <div className="space-y-2 p-2">{[0, 1, 2].map(i => <div key={i} className="h-16 rounded-2xl bg-[#F5F3FA] animate-pulse" />)}</div>
               ) : groups.length === 0 ? (
                 <div className="px-6 py-12 text-center">
@@ -126,12 +154,12 @@ export function NotificationBell() {
             </div>
 
             <div className="flex items-center gap-2 px-4 py-3 border-t border-[#EEEBF4]">
-              <p className="hidden sm:block flex-1 text-[11.5px] text-[#9893A8]">Click to open · hover to dismiss</p>
-              {items.length > 0 && (
+              <p className="hidden sm:block flex-1 text-[11.5px] text-[#9893A8]">{pane === "notices" ? "From the StuPanel team" : "Click to open · hover to dismiss"}</p>
+              {pane === "activity" && items.length > 0 && (
                 <button type="button" onClick={() => dismiss(items.map(n => n.id))}
                   className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#6B6680] hover:bg-[#F5F3FA]">Clear all</button>
               )}
-              <button type="button" onClick={() => { setOpen(false); router.push("/notifications"); }}
+              <button type="button" onClick={() => { setOpen(false); router.push(pane === "notices" ? "/notifications?tab=notices" : "/notifications"); }}
                 className="ml-auto sm:ml-0 h-8 pl-3 pr-2 rounded-full bg-[#17151F] text-white text-[12.5px] font-semibold inline-flex items-center gap-0.5">
                 See all<ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -139,8 +167,43 @@ export function NotificationBell() {
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+      <NoticeView notice={reading} onClose={() => setReading(null)} />
       <WhatsAppModal preferCategory={waFor?.type === "upcoming" ? "event_reminder" : "payment_reminder"} onClose={() => setWaFor(null)}
         booking={waFor ? { id: waFor.bookingId ?? "", bookingNumber: waFor.bookingNumber ?? "", client: waFor.client } : null} />
     </>
+  );
+}
+
+/** The bell's Notices tab: newest first, a dot on the ones not seen yet. */
+function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: boolean; onOpen: (n: Notice) => void }) {
+  if (loading && !items.length) return <div className="space-y-2 p-2">{[0, 1].map(i => <div key={i} className="h-20 rounded-2xl bg-[#F5F3FA] animate-pulse" />)}</div>;
+  if (!items.length) {
+    return (
+      <div className="px-6 py-12 text-center">
+        <p className="text-[15px] font-semibold text-[#17151F]">No notices yet</p>
+        <p className="mt-1 text-[13px] text-[#6B6680]">News, offers and updates from StuPanel will show here.</p>
+      </div>
+    );
+  }
+  return (
+    <ul className="pt-1">
+      {items.map(n => (
+        <li key={n.id}>
+          <button type="button" onClick={() => onOpen(n)}
+            className={cn("relative w-full flex items-start gap-3 p-3 pr-8 rounded-2xl text-left transition-colors", !n.seen ? "bg-[#F7F4FE] hover:bg-[#F0EBFD]" : "hover:bg-[#F7F5FB]")}>
+            <span className="w-14 h-14 rounded-[14px] overflow-hidden flex-shrink-0"><NoticeArt n={n} compact className="w-full h-full" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-2">
+                <KindChip n={n} className="h-5 px-2 text-[11px]" />
+                <span className="text-[11.5px] text-[#9893A8]">{noticeDate(n.startsAt)}{!n.live ? " · Ended" : ""}</span>
+              </span>
+              <span className={cn("block mt-1 text-[14px] leading-snug line-clamp-2", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
+              <span className="block text-[12.5px] text-[#6B6680] leading-snug mt-0.5 line-clamp-1">{noticePlain(n.content)}</span>
+            </span>
+            {!n.seen && <span aria-label="New" className="absolute right-4 top-4 w-2 h-2 rounded-full bg-[#7D5CEF]" />}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -36,7 +36,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { label: "Studios",   href: "/admin/studios",   icon: Building2, perm: "studios.view" },
     { label: "Users",     href: "/admin/users",     icon: Users,     perm: "users.view" },
     { label: "Account recovery", href: "/admin/recovery", icon: LifeBuoy, perm: "studios.view", wait: "recovery" },
-    { label: "Broadcast", href: "/admin/broadcast", icon: Megaphone, perm: "content.manage" },
+    { label: "Notices",   href: "/admin/notices",   icon: Megaphone, perm: "content.manage", also: ["/admin/broadcast"] },
   ] },
   { label: "Money", items: [
     { label: "Payments",        href: "/admin/billing", icon: Wallet,     perm: "billing.view", also: ["/admin/revenue"], wait: "payments" },

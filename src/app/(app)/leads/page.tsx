@@ -64,18 +64,18 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
         </div>
       )}
       <div className="mt-2.5 flex items-center gap-1.5">
-        {fu && <span className={cn("h-6 px-2 rounded-full text-[11px] font-bold inline-flex items-center gap-1", FU_TONE[fu.tone])}>
-          {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3" />}{fu.text}
+        {fu && <span className={cn("h-6 px-2 rounded-full text-[11px] font-bold inline-flex items-center gap-1 min-w-0 whitespace-nowrap", FU_TONE[fu.tone])} title={fu.text}>
+          {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3 flex-shrink-0" />}<span className="truncate">{fu.text}</span>
         </span>}
         {!fu && lead.source && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[11px] font-semibold text-[#6B6680] inline-flex items-center">{sourceLabel(lead.source)}</span>}
         <span className="flex-1" />
         {lead.phone && (
           <a href={`tel:${lead.phone}`} onClick={e => { e.stopPropagation(); onContact("call"); }} aria-label={`Call ${lead.name}`}
-            className="w-9 h-9 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4" /></a>
+            className="w-9 h-9 flex-shrink-0 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4" /></a>
         )}
         {wa && (
           <a href={wa} target="_blank" rel="noreferrer" onClick={e => { e.stopPropagation(); onContact("whatsapp"); }} aria-label={`WhatsApp ${lead.name}`}
-            className="w-9 h-9 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4" /></a>
+            className="w-9 h-9 flex-shrink-0 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4" /></a>
         )}
       </div>
       {lead.lastContactAt

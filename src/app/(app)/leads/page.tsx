@@ -379,7 +379,7 @@ function LeadsBoard() {
       {showInsights && st && <Insights stats={st} />}
 
       {loading ? (
-        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 5).map(s => <div key={s.key} className="flex-1 basis-0 min-w-[188px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
+        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 5).map(s => <div key={s.key} className="flex-1 basis-0 min-w-[196px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
       ) : leads.length === 0 ? (
         <EmptyState icon={Target} title="No leads yet"
           text="When someone asks about a shoot — on Facebook, WhatsApp or a call — add them here. Follow up on time and turn them into bookings."
@@ -425,7 +425,7 @@ function LeadsBoard() {
               return (
                 (s.key === "booked" || s.key === "lost") && !railOpen.has(s.key) ? (
                   <button key={s.key} type="button" aria-label={`${s.label}: ${list.length}. Open the column`}
-                    onClick={() => setRailOpen(r => new Set(r).add(s.key))}
+                    onClick={() => { setRailOpen(r => new Set(r).add(s.key)); requestAnimationFrame(() => document.getElementById(`lead-col-${s.key}`)?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "end" })); }}
                     onDragOver={e => { if (!dragId) return; e.preventDefault(); if (over?.stage !== s.key) setOver({ stage: s.key, index: 0 }); }}
                     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                     onDrop={e => { e.preventDefault(); const id = dragId; setDragId(null); setOver(null); if (id) move(id, s.key, 0); }}
@@ -435,7 +435,7 @@ function LeadsBoard() {
                     <span className="text-[13.5px] font-bold text-[#17151F] [writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{s.label}{value > 0 ? ` · ${fmtMoneyShort(value)}` : ""}</span>
                   </button>
                 ) :
-                <div key={s.key} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[188px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
+                <div key={s.key} id={`lead-col-${s.key}`} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[196px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
                   onDragOver={e => { if (!dragId) return; e.preventDefault(); const index = dropIndex(s.key, e.clientY); if (over?.stage !== s.key || over.index !== index) setOver({ stage: s.key, index }); }}
                   onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                   onDrop={e => {

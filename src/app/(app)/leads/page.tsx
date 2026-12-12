@@ -414,7 +414,7 @@ function LeadsBoard() {
           </div>
 
           {/* Desktop: the board */}
-          <div className="hidden lg:flex gap-2.5 overflow-x-auto pb-4 -mx-1 px-1 items-start">
+          <div id="lead-board" className="hidden lg:flex gap-2.5 overflow-x-auto pb-4 relative -mx-1 px-1 items-start">
             {STAGES.map(s => {
               const list = byStage[s.key];
               const value = list.reduce((n, l) => n + money(l.booking?.grandTotal ?? l.quote?.grandTotal ?? l.budget), 0);
@@ -425,7 +425,7 @@ function LeadsBoard() {
               return (
                 (s.key === "booked" || s.key === "lost") && !railOpen.has(s.key) ? (
                   <button key={s.key} type="button" aria-label={`${s.label}: ${list.length}. Open the column`}
-                    onClick={() => { setRailOpen(r => new Set(r).add(s.key)); requestAnimationFrame(() => document.getElementById(`lead-col-${s.key}`)?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "end" })); }}
+                    onClick={() => { setRailOpen(r => new Set(r).add(s.key)); requestAnimationFrame(() => { const col = document.getElementById(`lead-col-${s.key}`), board = document.getElementById("lead-board"); if (col && board) board.scrollTo({ left: col.offsetLeft + col.offsetWidth - board.clientWidth + 8, behavior: "smooth" }); }); }}
                     onDragOver={e => { if (!dragId) return; e.preventDefault(); if (over?.stage !== s.key) setOver({ stage: s.key, index: 0 }); }}
                     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                     onDrop={e => { e.preventDefault(); const id = dragId; setDragId(null); setOver(null); if (id) move(id, s.key, 0); }}

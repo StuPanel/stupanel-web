@@ -19,6 +19,7 @@ import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit
 import { isPicked, type GalleryDetail, type Handoff } from "@/lib/photos";
 import { canSortLocally, pickFolder, sortLocally, type SortProgress, type SortResult } from "@/lib/local-sort";
 import { jumpToField } from "@/lib/jump-to-field";
+import { askTeamMail } from "@/lib/ask-email";
 
 const errText = (d: { message?: string | string[] }, f: string) => (Array.isArray(d.message) ? d.message[0] : d.message) || f;
 const STATUS_TEXT: Record<string, string> = {
@@ -248,9 +249,13 @@ function DesignerDrawer({ g, current, pickedCount, onClose, onSaved }: {
 
   async function save() {
     if (!userId) { setError("Choose who designs the album."); jumpToField(); return; }
+    // The designer is emailed the album work: ask with or without (Faisal 12-DEC-2026).
+    const m = (members ?? []).find(x => x.id === userId);
+    const t = await askTeamMail("an email with the album to design", { names: [m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : "The designer"], both: "Give and email", only: "Give only" });
+    if (t === null) return;
     setSaving(true); setError("");
     try {
-      const r = await apiFetch(`${API}/photo-selection/${g.id}/designer`, {
+      const r = await apiFetch(`${API}/photo-selection/${g.id}/designer${t === "quiet" ? "?notify=0" : ""}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId, deadline: deadline || null, note: note.trim() || null }),
       });

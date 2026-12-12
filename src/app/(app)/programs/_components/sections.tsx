@@ -1,6 +1,6 @@
 "use client";
 
-import { askClientMail } from "@/lib/ask-email";
+import { askClientMail, askEmail, askTeamMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -249,9 +249,16 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
     }
     const q = status === "approved" ? await askChangeDone([keyOf(s)]) : "";
     if (q === null) return;
+    // The editor is emailed about the review: say so first (Faisal 12-DEC-2026).
+    const editor = `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim();
+    const t = await askTeamMail(status === "approved" ? `an email that ${titleOf(keyOf(s), s.title)} is approved` : "an email asking for changes, with your note", {
+      names: [editor || "The editor"], both: status === "approved" ? "Approve and email" : "Ask and email", only: status === "approved" ? "Approve only" : "Ask only",
+    });
+    if (t === null) return;
+    const qs = [q.replace(/^\?/, ""), t === "quiet" ? "team=0" : ""].filter(Boolean).join("&");
     setBusy(s.id);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/review${q}`, {
+      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/review${qs ? `?${qs}` : ""}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, feedback: status === "revision_requested" ? feedback.trim() || undefined : undefined }),
       });
@@ -290,9 +297,13 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
     if (!ok) return;
     const q = await askChangeDone(waiting.map(g => g.type));
     if (q === null) return;
+    const editor = `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim();
+    const t = await askTeamMail(`an email that ${waiting.length} are approved`, { names: [editor || "The editor"], both: "Approve and email", only: "Approve only" });
+    if (t === null) return;
+    const qs = [q.replace(/^\?/, ""), t === "quiet" ? "team=0" : ""].filter(Boolean).join("&");
     setBusy("all");
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/review-many${q}`, {
+      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/review-many${qs ? `?${qs}` : ""}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items: waiting.map(g => ({ id: g.latest.id, status: "approved" })) }),
       });
@@ -638,18 +649,28 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                       {a.status !== "delivered" && a.progress.canComplete && (
                         <button type="button" disabled={completing === a.id}
                           onClick={async () => {
-                            const ok = await askConfirm({
-                              title: "Mark editing complete?",
-                              message: "When every editor of this program is complete, the program becomes Ready and the client gets one email with everything that is ready.",
-                              confirmLabel: "Mark complete",
-                            });
-                            if (!ok) return;
+                            // The last editor's "complete" makes the program Ready, which emails the client: ask with or without (Faisal 12-DEC-2026).
+                            const last = assignments.every(x => x.id === a.id || x.status === "delivered");
+                            let q: "" | "?notify=0" | null = "";
+                            if (last) {
+                              const c = booking.client as { firstName?: string; lastName?: string | null; email?: string | null } | undefined;
+                              q = await askEmail("sendDeliveryReady", { to: c?.email ?? null, name: [c?.firstName, c?.lastName].filter(Boolean).join(" ") || null, both: "Complete and email", only: "Complete only" });
+                              if (q === null) return;
+                            }
+                            if (!last || q === "") {
+                              const ok = await askConfirm({
+                                title: "Mark editing complete?",
+                                message: last ? "This is the last editor: the program becomes Ready." : "When every editor of this program is complete, the program becomes Ready.",
+                                confirmLabel: "Mark complete",
+                              });
+                              if (!ok) return;
+                            }
                             setCompleting(a.id);
                             try {
-                              const r = await apiFetch(`${API}/bookings/${booking.id}/editor-assignments/${a.id}/complete`, { method: "POST" });
+                              const r = await apiFetch(`${API}/bookings/${booking.id}/editor-assignments/${a.id}/complete${q}`, { method: "POST" });
                               const d = await r.json().catch(() => ({}));
                               if (!r.ok) { notify(d?.message || "Couldn't mark complete", { error: true }); return; }
-                              notify(d.programReady ? "Done — the program is Ready and the client was told" : `Done — waiting on ${d.waitingOn} more editor${d.waitingOn > 1 ? "s" : ""}`);
+                              notify(d.programReady ? (q ? "Done — the program is Ready (client not emailed)" : "Done — the program is Ready") : `Done — waiting on ${d.waitingOn} more editor${d.waitingOn > 1 ? "s" : ""}`);
                               silentReload(); onSaved();
                             } finally { setCompleting(null); }
                           }}

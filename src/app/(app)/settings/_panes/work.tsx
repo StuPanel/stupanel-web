@@ -65,7 +65,7 @@ type Prefs = { studio: Record<string, boolean>; client: Record<string, boolean>;
 const DEF: Prefs = {
   studio: { onWebsiteEnquiry: true, onQuoteAnswered: true, onNewBooking: true, onBookingConfirmed: true, onBookingCancelled: true, onPaymentReceived: true, onInvoicePaid: false, onNewClient: false, onDeliveryUploaded: false },
   client: { sendBookingConfirmation: true, sendInvoiceEmail: true, sendPaymentReceipt: true, sendDeliveryReady: true, sendQuoteEmail: true, sendQuoteAccepted: true, askFirst: true },
-  team: { onAssigned: true, onEditorAssigned: true },
+  team: { onAssigned: true, onEditorAssigned: true, askFirst: true },
 };
 const TEAM_ROWS = [
   { key: "onAssigned", label: "Added, moved or removed from a program", hint: "Their days, shift and role. Sent 10 minutes after your last team change (see below)" },
@@ -111,6 +111,9 @@ export function NotificationsPane() {
         ))}
       </Group>
       <Group title="Emails to your team" note="Sent to team members who have an email address.">
+        <Row id="n-teamAskFirst" label="Ask before emailing the team" hint="When a save or a click would email a team member, you choose: with the email, or without">
+          <Switch label="Ask before emailing the team" on={prefs.team.askFirst} onChange={v => toggle("team", "askFirst", v)} />
+        </Row>
         {TEAM_ROWS.map(r => (
           <Row key={r.key} id={`n-${r.key}`} label={r.label} hint={r.hint}>
             <Switch label={r.label} on={prefs.team[r.key]} onChange={v => toggle("team", r.key, v)} />

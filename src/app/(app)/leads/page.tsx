@@ -327,15 +327,33 @@ function LeadsBoard() {
       </PageHeader>
 
       {st && leads.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-          <StatCard icon={Wallet} color="violet" label="In the pipeline" value={fmtMoneyShort(st.openValue)} sub={`${st.open} open lead${st.open === 1 ? "" : "s"}`} />
-          <button type="button" onClick={() => setFilter(f => (f === "due" ? "all" : "due"))} className={cn("text-left rounded-[20px] transition-shadow", filter === "due" && "ring-2 ring-[#B4690E]")}>
-            <StatCard icon={BellRing} color={st.overdue ? "red" : "orchid"} label="Follow up" value={st.followUpsDue}
-              sub={st.overdue ? `${st.overdue} overdue` : filter === "due" ? "Showing these only" : "Tap to see them"} />
-          </button>
-          <StatCard icon={Trophy} color="green" label="Win rate" value={st.winRate == null ? "—" : `${st.winRate}%`} sub={`${st.won} booked · ${st.lost} lost`} />
-          <StatCard icon={Sparkles} color="blue" label="New this week" value={st.newThisWeek} sub={st.sources[0] ? `Most from ${sourceLabel(st.sources[0].source)}` : undefined} />
-        </div>
+        <>
+          {/* Phone: one slim row, so the lists start near the top (Leads audit round 4) */}
+          <div className="lg:hidden grid grid-cols-4 gap-1.5 mb-4">
+            {[
+              { k: "pipe", label: "Pipeline", value: fmtMoneyShort(st.openValue), tone: "text-[#5B3FD0]" },
+              { k: "due", label: "Follow up", value: String(st.followUpsDue), tone: st.overdue ? "text-[#C2304F]" : "text-[#9E3A8C]" },
+              { k: "win", label: "Win rate", value: st.winRate == null ? "—" : `${st.winRate}%`, tone: "text-[#1F8A5B]" },
+              { k: "new", label: "New / wk", value: String(st.newThisWeek), tone: "text-[#1F5C99]" },
+            ].map(t => (
+              <button key={t.k} type="button" aria-label={t.label}
+                onClick={t.k === "due" ? () => setFilter(f => (f === "due" ? "all" : "due")) : undefined}
+                className={cn("text-left bg-white rounded-[14px] px-2.5 py-2 min-w-0", filter === "due" && t.k === "due" && "ring-2 ring-[#B4690E]")}>
+                <p className="text-[11px] font-semibold text-[#6B6680] truncate">{t.label}</p>
+                <p className={cn("text-[15px] font-extrabold tabular-nums truncate mt-0.5", t.tone)}>{t.value}</p>
+              </button>
+            ))}
+          </div>
+          <div className="hidden lg:grid grid-cols-4 gap-3 mb-5">
+            <StatCard icon={Wallet} color="violet" label="In the pipeline" value={fmtMoneyShort(st.openValue)} sub={`${st.open} open lead${st.open === 1 ? "" : "s"}`} />
+            <button type="button" onClick={() => setFilter(f => (f === "due" ? "all" : "due"))} className={cn("text-left rounded-[20px] transition-shadow", filter === "due" && "ring-2 ring-[#B4690E]")}>
+              <StatCard icon={BellRing} color={st.overdue ? "red" : "orchid"} label="Follow up" value={st.followUpsDue}
+                sub={st.overdue ? `${st.overdue} overdue` : filter === "due" ? "Showing these only" : "Tap to see them"} />
+            </button>
+            <StatCard icon={Trophy} color="green" label="Win rate" value={st.winRate == null ? "—" : `${st.winRate}%`} sub={`${st.won} booked · ${st.lost} lost`} />
+            <StatCard icon={Sparkles} color="blue" label="New this week" value={st.newThisWeek} sub={st.sources[0] ? `Most from ${sourceLabel(st.sources[0].source)}` : undefined} />
+          </div>
+        </>
       )}
 
       {leads.length > 0 && (

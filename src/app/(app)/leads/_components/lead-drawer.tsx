@@ -7,6 +7,7 @@ import {
   CalendarCheck2, CalendarPlus, CalendarX2, Camera, Check, ExternalLink, FileText, Globe, Loader2, Mail, MessageCircle, NotebookPen,
   Phone, PhoneCall, Plus, Target, Trash2, UserPlus, UserRound, Users, X, XCircle,
   BellRing,
+  Wallet, Trophy,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,7 @@ type DayCheck = { date: string; programs: { id: string; name: string; number?: s
 
 const ACT_ICON: Record<string, React.ElementType> = {
   call: PhoneCall, whatsapp: MessageCircle, email: Mail, meeting: Users, note: NotebookPen,
-  stage: Target, quote: FileText, booked: Camera, client: Check, created: Plus,
+  stage: Target, quote: FileText, booked: Camera, client: Check, created: Plus, payment: Wallet, done: Trophy,
 };
 
 /** Is the studio free on these dates? Shown while adding the lead, before you promise anything. */

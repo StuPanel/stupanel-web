@@ -63,12 +63,13 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
           {lead.booking && <span className="h-6 px-2 rounded-full bg-[#E2F4EA] text-[#1F8A5B] inline-flex items-center gap-1 min-w-0"><Camera className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.booking.eventName || lead.booking.bookingNumber}</span></span>}
         </div>
       )}
-      <div className="mt-2.5 flex items-center gap-1.5 lg:gap-1">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 lg:gap-1">
         {fu && <span className={cn("h-6 px-2 lg:px-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 min-w-0 whitespace-nowrap", FU_TONE[fu.tone])} title={fu.text}>
           {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3 flex-shrink-0 lg:hidden" />}<span className="truncate lg:hidden">{fu.text}</span><span className="truncate hidden lg:inline">{("short" in fu && fu.short) || fu.text}</span>
         </span>}
         {!fu && lead.source && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[11px] font-semibold text-[#6B6680] inline-flex items-center">{sourceLabel(lead.source)}</span>}
-        <span className="flex-1" />
+        {/* In a narrow board column the buttons drop to their own line instead of squeezing the badge. */}
+        <span className="ml-auto flex items-center gap-1.5 lg:gap-1">
         {lead.phone && (
           <a href={`tel:${lead.phone}`} onClick={e => { e.stopPropagation(); onContact("call"); }} aria-label={`Call ${lead.name}`}
             className="w-9 h-9 lg:w-7 lg:h-7 flex-shrink-0 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4 lg:w-3.5 lg:h-3.5" /></a>
@@ -77,6 +78,7 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
           <a href={wa} target="_blank" rel="noreferrer" onClick={e => { e.stopPropagation(); onContact("whatsapp"); }} aria-label={`WhatsApp ${lead.name}`}
             className="w-9 h-9 lg:w-7 lg:h-7 flex-shrink-0 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4 lg:w-3.5 lg:h-3.5" /></a>
         )}
+        </span>
       </div>
       {lead.lastContactAt
         ? <p className="mt-2 text-[11px] text-[#A29DB3]">Last talked {ago(lead.lastContactAt)}</p>
@@ -379,7 +381,7 @@ function LeadsBoard() {
       {showInsights && st && <Insights stats={st} />}
 
       {loading ? (
-        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 5).map(s => <div key={s.key} className="flex-1 basis-0 min-w-[196px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
+        <div className="flex gap-3 overflow-hidden">{STAGES.slice(0, 5).map(s => <div key={s.key} className="flex-1 basis-0 min-w-[164px] h-64 rounded-[20px] bg-white/60 animate-pulse flex-shrink-0" />)}</div>
       ) : leads.length === 0 ? (
         <EmptyState icon={Target} title="No leads yet"
           text="When someone asks about a shoot — on Facebook, WhatsApp or a call — add them here. Follow up on time and turn them into bookings."
@@ -435,7 +437,7 @@ function LeadsBoard() {
                     <span className="text-[13.5px] font-bold text-[#17151F] [writing-mode:vertical-rl] rotate-180 whitespace-nowrap">{s.label}{value > 0 ? ` · ${fmtMoneyShort(value)}` : ""}</span>
                   </button>
                 ) :
-                <div key={s.key} id={`lead-col-${s.key}`} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[196px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
+                <div key={s.key} id={`lead-col-${s.key}`} className={cn("rounded-[20px] p-2 transition-colors", s.key === "booked" || s.key === "lost" ? "w-[264px] flex-shrink-0" : "flex-1 basis-0 min-w-[164px]", isOver ? "bg-[#EEE8FD]" : "bg-[#EFEDF5]")}
                   onDragOver={e => { if (!dragId) return; e.preventDefault(); const index = dropIndex(s.key, e.clientY); if (over?.stage !== s.key || over.index !== index) setOver({ stage: s.key, index }); }}
                   onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o?.stage === s.key ? null : o)); }}
                   onDrop={e => {

@@ -579,7 +579,6 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
               if (!added.length && !removed.length) return "No changes yet";
               return [added.length ? `${added.length} new` : "", removed.length ? `${removed.length} taken off` : ""].filter(Boolean).join(" · ");
             })()}</p>
-            <button type="button" onClick={() => { setEditing(false); reload(true); }} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">Cancel</button>
             <button type="button" onClick={save} disabled={saving}
               className="h-10 px-4 bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-60 text-white text-[13px] font-semibold rounded-full flex items-center justify-center gap-2 flex-shrink-0">
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save editors

@@ -16,6 +16,7 @@ import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
 import { keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
 import { ProgramVideos, VideoTicks } from "./program-videos";
 import { WatchWork } from "./watch-work";
+import { confirmEditorChanges, editorChanges } from "./editor-confirm";
 import { dayTitles } from "@/lib/coverage-side";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
@@ -477,6 +478,12 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
       .map(x => nameOf(x.id) || "An editor"))];
 
   async function save() {
+    // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026).
+    const ok = await confirmEditorChanges(assignments.map(a => ({ userId: a.userId, role: a.role })), draft, {
+      nameOf,
+      sentBy: e => assignments.find(a => a.userId === e.userId && a.role === e.role)?.submissions?.length ?? 0,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await apiFetch(`${API}/bookings/${booking.id}/editors`, {
@@ -497,7 +504,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
           <p className="text-[14px] font-bold text-[#17151F]">Editors</p>
           <p className="text-[12.5px] text-[#6B6680] truncate">{loading ? "…" : assignments.length ? `${assignments.length} assigned` : "Nobody assigned yet"}</p>
         </div>
-        <button type="button" onClick={() => setEditing(!editing)} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">{editing ? "Cancel" : "Assign"}</button>
+        <button type="button" onClick={() => { if (editing) reload(true); setEditing(!editing); }} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">{editing ? "Cancel" : "Assign"}</button>
       </div>
 
       <div className="px-3 pb-3">
@@ -565,10 +572,19 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
               ))}
             </div>
           )}
-          <button onClick={save} disabled={saving}
-            className="w-full h-11 bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold rounded-full flex items-center justify-center gap-2">
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save editors
-          </button>
+          {/* Always in reach: the list above can be long (videos, photos, every editor). */}
+          <div className="sticky bottom-3 z-10 rounded-2xl bg-white/95 backdrop-blur border border-[#E6E2EE] shadow-[0_8px_24px_-12px_rgba(23,21,31,0.25)] p-2.5 flex items-center gap-3">
+            <p className="flex-1 min-w-0 text-[12.5px] text-[#6B6680] pl-1.5" aria-live="polite">{(() => {
+              const { added, removed } = editorChanges(assignments.map(a => ({ userId: a.userId, role: a.role })), draft);
+              if (!added.length && !removed.length) return "No editor added or taken off yet";
+              return [added.length ? `${added.length} new` : "", removed.length ? `${removed.length} taken off` : ""].filter(Boolean).join(" · ") + " — you confirm before anyone is told";
+            })()}</p>
+            <button type="button" onClick={() => { setEditing(false); reload(true); }} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">Cancel</button>
+            <button type="button" onClick={save} disabled={saving}
+              className="h-10 px-4 bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-60 text-white text-[13px] font-semibold rounded-full flex items-center justify-center gap-2 flex-shrink-0">
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save editors
+            </button>
+          </div>
         </div>
       ) : loading ? (
         <div className="py-4 flex justify-center border-t border-[#EEEBF4]"><Loader2 className="w-4 h-4 animate-spin text-[#8A8599]" /></div>

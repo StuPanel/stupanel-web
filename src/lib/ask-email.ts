@@ -10,7 +10,7 @@
  *   apiFetch(`${API}/bookings/${id}/status${q}`, …)   // q = "" (email) or "?notify=0" (no email)
  */
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { askMail } from "@/components/feedback";
+import { askConfirm, askMail } from "@/components/feedback";
 
 export type ClientEmail = "sendBookingConfirmation" | "sendQuoteEmail" | "sendInvoiceEmail" | "sendPaymentReceipt" | "sendDeliveryReady";
 
@@ -106,4 +106,17 @@ export async function askStatusEmail(from: string | undefined, to: string, clien
   const name = [client?.firstName, client?.lastName].filter(Boolean).join(" ") || null;
   // email undefined = not loaded here (ask anyway); null = the client has none (nothing to ask).
   return askEmail(key, { to: client?.email, name, what });
+}
+
+/**
+ * A button whose only job is to email the client ("Email the link", "Send reminder"): one "are you sure?" first,
+ * so a stray click does not reach the client (Faisal 12-DEC-2026). Follows "Ask before emailing a client".
+ */
+export async function confirmClientMail(o: { to?: string | null; name?: string | null; mail: string; confirmLabel?: string }): Promise<boolean> {
+  if (!(await clientMailAsks(o.to))) return true;
+  return askConfirm({
+    title: "Email the client now?",
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${o.mail}.`,
+    confirmLabel: o.confirmLabel ?? "Send email",
+  });
 }

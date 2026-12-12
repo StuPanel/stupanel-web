@@ -393,9 +393,15 @@ function ConfirmBookingDrawer({ quote, onClose, onDone }: { quote: Quote; onClos
       if (amt > total) { setError(`That's more than the quote total (${formatCurrency(total, quote.currency)}).`); jumpToField("advance"); return; }
       if (!walletId) { setError("Pick the account the money went into."); jumpToField("wallet"); return; }
     }
+    // The new program emails the client a confirmation (and a receipt for the advance): ask first (Faisal 12-DEC-2026).
+    const q = await askEmail(paid ? ["sendBookingConfirmation", "sendPaymentReceipt"] : "sendBookingConfirmation", {
+      to: quote.client.email ?? null, name: [quote.client.firstName, quote.client.lastName].filter(Boolean).join(" "),
+      both: "Confirm and email", only: "Confirm only",
+    });
+    if (q === null) return;
     setSaving(true); setError("");
     try {
-      const r = await apiFetch(`${API}/quotes/${quote.id}/convert`, {
+      const r = await apiFetch(`${API}/quotes/${quote.id}/convert${q}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(paid ? { advanceAmount: amt, advanceMethod: method, advanceWalletId: walletId, advanceReference: ref.trim() || undefined } : {}),
       });

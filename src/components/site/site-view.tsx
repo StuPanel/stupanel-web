@@ -825,16 +825,23 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   const [err, setErr] = useState("");
   // The first event's package is `ask` (set by "Ask about this"); the others keep their own.
   // A website package opens one event per day of it (Holud, Wedding…): the visitor only picks the dates.
+  // A website package (from its own page, or the one remembered from it) is booked as one package for all its days
+  const remembered = (): { id: string; days: string[]; extras: string[]; extraDays?: Record<string, string[]> } | undefined => {
+    if (offer) return offer;
+    if (typeof window === "undefined") return undefined;
+    const b = readBuild(slug);
+    return b.offer && b.pkg === ask ? { id: b.offer, days: b.days ?? [], extras: b.extras ?? [], extraDays: b.extraDays } : undefined;
+  };
+  const locked = remembered();
   const [events, setEvents] = useState<Ev[]>(() => {
-    const b = typeof window === "undefined" ? null : readBuild(slug);
-    const days = offer?.days ?? (b && b.offer && b.pkg === ask ? b.days ?? [] : []);
-    // A website package is one package for all its days: each event carries it, no per-day picker (Leads audit round 4)
-    return days.length ? days.slice(0, 6).map((k, i) => ({ ...NEW_EV, kind: k.slice(0, 60), pkg: i || offer ? ask : "" })) : [NEW_EV];
+    const days = locked?.days ?? [];
+    // Each event carries the package; no per-day package picker (Leads audit round 4)
+    return days.length ? days.slice(0, 6).map((k, i) => ({ ...NEW_EV, kind: k.slice(0, 60), pkg: i || locked ? ask : "" })) : [NEW_EV];
   });
   const kinds = [...new Set((own ?? []).map(k => k.trim()).filter(k => k && k.length <= 60))];
   const kindList = [...new Set([...(kinds.length ? kinds : DEFAULT_KINDS), ...events.map(e => e.kind).filter(k => k && k !== OTHER)])];
   /** What goes with the enquiry for a website package: its address and the extras by their plain names */
-  const pkgInfo = offer ?? (() => { if (typeof window === "undefined") return undefined; const b = readBuild(slug); return b.offer && b.pkg === ask ? { id: b.offer, days: b.days ?? [], extras: b.extras ?? [], extraDays: b.extraDays } : undefined; })();
+  const pkgInfo = locked;
   const [kept, setAddons] = useState<string[]>(() => (typeof window === "undefined" ? [] : readBuild(slug).addons));
   const addons = chosen ?? kept;
   const setEv = (i: number, patch: Partial<Ev>) => setEvents(list => list.map((e, k) => (k === i ? { ...e, ...patch } : e)));
@@ -933,7 +940,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
                 <option value="">Not sure</option><option>Morning</option><option>Day</option><option>Evening</option><option>Full day</option>
               </select>
             </label>
-            {packages.length > 0 && !offer && (
+            {packages.length > 0 && !locked && (
               <label className="evp"><span className="cap" style={{ fontSize: 11.5 }}>Package</span>
                 <select value={i === 0 ? ask : ev.pkg} onChange={e => (i === 0 ? setAsk(e.target.value) : setEv(i, { pkg: e.target.value }))}>
                   <option value="">Not sure</option>
@@ -944,7 +951,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
             {events.length > 1 && <button type="button" className="evx" aria-label={`Remove event ${i + 1}`} onClick={() => { if (i === 0) setAsk(events[1].pkg); setEvents(list => list.filter((_, k) => k !== i)); }}><Ic d={ICON.x} size={16} /></button>}
           </fieldset>
         ))}
-        {offer && ask && (
+        {locked && ask && (
           <p className="cap" style={{ fontSize: 11.5, marginTop: 22, opacity: 0.85 }}>Package: {ask}. Only the dates are needed for each event.</p>
         )}
         {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: 10 }} onClick={() => setEvents(list => [...list, NEW_EV])}>+ Add another event</button>}

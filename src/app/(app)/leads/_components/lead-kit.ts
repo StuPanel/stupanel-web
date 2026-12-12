@@ -1,6 +1,6 @@
 import { localDateStr } from "@/lib/format";
 
-export type LeadStage = "new" | "contacted" | "quote_sent" | "negotiation" | "booked" | "lost";
+export type LeadStage = "new" | "contacted" | "quote_sent" | "negotiation" | "accepted" | "booked" | "lost";
 
 export interface LeadActivity { at: string; by?: string; byName?: string; kind: string; text: string }
 
@@ -62,6 +62,8 @@ export const STAGES: { key: LeadStage; label: string; color: string; soft: strin
   { key: "contacted", label: "Contacted", color: "#1F5C99", soft: "#E3EEF9" },
   { key: "quote_sent", label: "Quote sent", color: "var(--tx-9E3A8C, #9E3A8C)", soft: "var(--tx-F7E6F3, #F7E6F3)" },
   { key: "negotiation", label: "Negotiation", color: "#B4690E", soft: "#FCF0DE" },
+  // The client accepted the quote; Booked once the program is made (Faisal 12-DEC-2026).
+  { key: "accepted", label: "Accepted", color: "#0E7C86", soft: "#DFF3F4" },
   { key: "booked", label: "Booked", color: "#1F8A5B", soft: "#E2F4EA" },
   { key: "lost", label: "Lost", color: "var(--tx-6B6680, #6B6680)", soft: "var(--tx-EEEBF4, #EEEBF4)" },
 ];

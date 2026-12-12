@@ -63,19 +63,19 @@ function LeadCard({ lead, onOpen, onDragStart, dragging, fresh, now, onContact }
           {lead.booking && <span className="h-6 px-2 rounded-full bg-[#E2F4EA] text-[#1F8A5B] inline-flex items-center gap-1 min-w-0"><Camera className="w-3 h-3 flex-shrink-0" /><span className="truncate">{lead.booking.eventName || lead.booking.bookingNumber}</span></span>}
         </div>
       )}
-      <div className="mt-2.5 flex items-center gap-1.5">
-        {fu && <span className={cn("h-6 px-2 rounded-full text-[11px] font-bold inline-flex items-center gap-1 min-w-0 whitespace-nowrap", FU_TONE[fu.tone])} title={fu.text}>
+      <div className="mt-2.5 flex items-center gap-1.5 lg:gap-1">
+        {fu && <span className={cn("h-6 px-2 lg:px-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 min-w-0 whitespace-nowrap", FU_TONE[fu.tone])} title={fu.text}>
           {(fu.tone === "late" || fu.tone === "today") && <BellRing className="w-3 h-3 flex-shrink-0" />}<span className="truncate">{fu.text}</span>
         </span>}
         {!fu && lead.source && <span className="h-6 px-2 rounded-full bg-[#F5F3FA] text-[11px] font-semibold text-[#6B6680] inline-flex items-center">{sourceLabel(lead.source)}</span>}
         <span className="flex-1" />
         {lead.phone && (
           <a href={`tel:${lead.phone}`} onClick={e => { e.stopPropagation(); onContact("call"); }} aria-label={`Call ${lead.name}`}
-            className="w-9 h-9 flex-shrink-0 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4" /></a>
+            className="w-9 h-9 lg:w-7 lg:h-7 flex-shrink-0 rounded-full bg-[#E3EEF9] text-[#1F5C99] flex items-center justify-center hover:brightness-95"><Phone className="w-4 h-4 lg:w-3.5 lg:h-3.5" /></a>
         )}
         {wa && (
           <a href={wa} target="_blank" rel="noreferrer" onClick={e => { e.stopPropagation(); onContact("whatsapp"); }} aria-label={`WhatsApp ${lead.name}`}
-            className="w-9 h-9 flex-shrink-0 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4" /></a>
+            className="w-9 h-9 lg:w-7 lg:h-7 flex-shrink-0 rounded-full bg-[#E2F4EA] text-[#1F8A5B] flex items-center justify-center hover:brightness-95"><MessageCircle className="w-4 h-4 lg:w-3.5 lg:h-3.5" /></a>
         )}
       </div>
       {lead.lastContactAt
@@ -414,7 +414,7 @@ function LeadsBoard() {
           </div>
 
           {/* Desktop: the board */}
-          <div className="hidden lg:flex gap-3 overflow-x-auto pb-4 -mx-1 px-1 items-start">
+          <div className="hidden lg:flex gap-2.5 overflow-x-auto pb-4 -mx-1 px-1 items-start">
             {STAGES.map(s => {
               const list = byStage[s.key];
               const value = list.reduce((n, l) => n + money(l.booking?.grandTotal ?? l.quote?.grandTotal ?? l.budget), 0);

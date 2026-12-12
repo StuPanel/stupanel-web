@@ -89,8 +89,8 @@ export function NoticesPane() {
                       <span className="text-[12px] text-[#9893A8]">{noticeDate(n.startsAt)}{!n.live ? " · Ended" : ""}</span>
                       {!n.seen && <span aria-label="New" className="ml-auto w-2 h-2 rounded-full bg-[#7D5CEF] flex-shrink-0" />}
                     </span>
-                    <span className={cn("block mt-1 text-[15px] leading-snug line-clamp-2", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
-                    <span className="block text-[13px] text-[#6B6680] leading-snug mt-0.5 line-clamp-2">{noticePlain(n.content)}</span>
+                    <span className={cn("mt-1 text-[15px] leading-snug line-clamp-2 [display:-webkit-box]", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>
+                    <span className="text-[13px] text-[#6B6680] leading-snug mt-0.5 line-clamp-2 [display:-webkit-box]">{noticePlain(n.content)}</span>
                   </span>
                 </button>
               </li>

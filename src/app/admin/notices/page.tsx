@@ -173,7 +173,7 @@ export default function NoticesAdminPage() {
       setMsg({
         ok: draft ? "Saved as a draft." : b.status === "scheduled"
           ? `Scheduled for ${b.recipients} studio${b.recipients === 1 ? "" : "s"}.`
-          : `Sent to ${b.recipients} studio${b.recipients === 1 ? "" : "s"}${b.emailed ? ` · ${b.emailed} emails sent` : ""}.`,
+          : `Sent to ${b.recipients} studio${b.recipients === 1 ? "" : "s"}${b.emailed ? ` · ${b.emailed} email${b.emailed === 1 ? "" : "s"} sent` : ""}.`,
       });
       setF(EMPTY);
       load();

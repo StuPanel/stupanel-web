@@ -1,55 +1,87 @@
 "use client";
 
+/**
+ * Notices from StuPanel after login (12-DEC-2026). Computer: a card at the top of the page.
+ * Phone: a sheet from the bottom. It stays until closed with X; closing is kept on the server,
+ * so it stays closed on every device. Every notice is always in the bell → Notices.
+ */
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, Megaphone, X } from "lucide-react";
-import { apiFetch, API_URL } from "@/lib/api";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { noticeActions, noticePlain, useNotices, type Notice } from "@/lib/notices";
+import { NoticeArt, NoticeMeta } from "@/components/notices/notice-parts";
+import { NoticeView } from "@/components/notices/notice-view";
 
-interface Ann { id: string; title: string; content: string; type: string }
-
-const KEY = "stupanel:dismissed-announcements";
-const TONE: Record<string, { box: string; icon: React.ComponentType<{ className?: string }>; iconCls: string }> = {
-  info: { box: "bg-[#EEE8FD] border-[#DCD2FB]", icon: Megaphone, iconCls: "text-[#5B3FD0]" },
-  success: { box: "bg-[#E9F5EF] border-[#CDE8DA]", icon: CheckCircle2, iconCls: "text-[#1F8A5B]" },
-  warning: { box: "bg-[#FBF2FA] border-[#F7DDB5]", icon: AlertTriangle, iconCls: "text-[#823072]" },
-  critical: { box: "bg-[#FDECEF] border-[#F6CDD6]", icon: Info, iconCls: "text-[#C2304F]" },
-};
-
-function readDismissed(): string[] {
-  try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; }
-}
-
-/** Messages from the StuPanel team, shown at the top of the studio app until closed. */
 export function AnnouncementBanner() {
-  const [items, setItems] = useState<Ann[]>([]);
+  const { banner } = useNotices();
+  const [i, setI] = useState(0);
+  const [reading, setReading] = useState<Notice | null>(null);
+  /** Phone: tapping outside hides the sheet for now; only X closes it for good. */
+  const [later, setLater] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
-    apiFetch(`${API_URL}/announcements`)
-      .then(r => (r.ok ? r.json() : []))
-      .then((rows: Ann[]) => { if (alive) { const gone = readDismissed(); setItems(rows.filter(a => !gone.includes(a.id))); } })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const n = banner.length ? banner[Math.min(i, banner.length - 1)] : null;
+  useEffect(() => { if (n) noticeActions.seen(n.id); }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function close(id: string) {
-    setItems(list => list.filter(a => a.id !== id));
-    try { localStorage.setItem(KEY, JSON.stringify([...readDismissed(), id].slice(-50))); } catch { /* private mode */ }
-  }
+  if (!n) return <NoticeView notice={reading} onClose={() => setReading(null)} />;
+  const count = banner.length;
+  const pos = Math.min(i, count - 1) + 1;
+  const next = () => setI(x => (x + 1) % count);
+  const close = () => { noticeActions.closed(n.id); setI(x => (x >= count - 1 ? 0 : x)); };
+  const countText = count > 1 ? `${pos} of ${count}` : null;
 
-  if (!items.length) return null;
-  const a = items[0];
-  const t = TONE[a.type] ?? TONE.info;
-  const Icon = t.icon;
   return (
-    <div role="status" className={cn("flex items-start gap-3 border px-4 py-3 lg:rounded-xl animate-in fade-in slide-in-from-top-1 duration-300", t.box)}>
-      <Icon className={cn("w-5 h-5 mt-0.5 flex-shrink-0", t.iconCls)} />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#17151F]">{a.title}</p>
-        <p className="text-[13px] text-[#4A4658] whitespace-pre-wrap mt-0.5">{a.content}</p>
-        {items.length > 1 && <p className="text-[11px] text-[#6B6680] mt-1">{items.length - 1} more message{items.length > 2 ? "s" : ""} after this one</p>}
-      </div>
-      <button onClick={() => close(a.id)} aria-label="Close message" className="p-1 rounded-lg text-[#6B6680] hover:bg-black/5"><X className="w-4 h-4" /></button>
-    </div>
+    <>
+      {/* Computer */}
+      <section aria-label="Notice from StuPanel" key={n.id}
+        className="hidden lg:flex relative rounded-[24px] bg-white overflow-hidden shadow-[0_2px_6px_rgba(22,18,40,.05),0_20px_44px_-18px_rgba(22,18,40,.28)] sp-fade-in">
+        <div className="w-[260px] flex-shrink-0 min-h-[190px]"><NoticeArt n={n} className="h-full" /></div>
+        <div className="flex-1 min-w-0 px-7 py-6 flex flex-col gap-2">
+          <div className="pr-12"><NoticeMeta n={n} extra={countText && <span className="text-[13px] font-semibold text-[#9893A8]">{countText}</span>} /></div>
+          <h2 className="text-[22px] leading-[1.25] font-extrabold tracking-[-0.01em] text-[#17151F] pr-12">{n.title}</h2>
+          <p className="text-[15px] leading-[1.5] text-[#4A4658] max-w-[760px] line-clamp-2">{noticePlain(n.content)}</p>
+          <div className="mt-2 flex items-center gap-2.5">
+            <button type="button" onClick={() => setReading(n)}
+              className="h-11 px-5 rounded-full bg-[#5B3FD0] hover:bg-[#4E35B8] text-white text-[14px] font-bold shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
+            {count > 1 && (
+              <button type="button" onClick={next} className="h-11 px-5 rounded-full bg-[#F3F1F8] hover:bg-[#ECE9F3] text-[14px] font-bold text-[#17151F]">Next notice</button>
+            )}
+            <span className="ml-1.5 text-[13px] text-[#9893A8]">Always in the bell → Notices</span>
+          </div>
+        </div>
+        <button type="button" onClick={close} aria-label="Close notice"
+          className="absolute right-4 top-4 w-10 h-10 rounded-full bg-[#F3F1F8] hover:bg-[#ECE9F3] text-[#4A4658] flex items-center justify-center">
+          <X className="w-[18px] h-[18px]" />
+        </button>
+      </section>
+
+      {/* Phone */}
+      {!later && !reading && (
+        <div className="lg:hidden fixed inset-0 z-[70]">
+          <button type="button" aria-label="Hide for now" onClick={() => setLater(true)} className="absolute inset-0 bg-[#16141D]/45 sp-fade-in" />
+          <section role="dialog" aria-label="Notice from StuPanel" key={n.id}
+            className="absolute inset-x-0 bottom-0 rounded-t-[28px] bg-white px-4 pt-2.5 pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-[0_-12px_40px_-12px_rgba(22,18,40,.35)] sp-sheet-in max-h-[88dvh] overflow-y-auto">
+            <span aria-hidden="true" className="w-10 h-[5px] rounded-full bg-[#E4E0EC] self-center" />
+            <div className="relative">
+              <NoticeArt n={n} className="h-[168px] rounded-[22px]" />
+              <button type="button" onClick={close} aria-label="Close notice"
+                className="absolute right-2.5 top-2.5 w-11 h-11 rounded-full bg-white/92 text-[#17151F] flex items-center justify-center shadow-[0_2px_8px_rgba(22,18,40,.18)]">
+                <X className="w-[18px] h-[18px]" />
+              </button>
+            </div>
+            <NoticeMeta n={n} extra={countText && <span className="ml-auto text-[13px] font-semibold text-[#9893A8]">{countText}</span>} />
+            <h2 className="text-[20px] leading-[1.3] font-extrabold text-[#17151F]">{n.title}</h2>
+            <p className="text-[15px] leading-[1.5] text-[#4A4658] line-clamp-3">{noticePlain(n.content)}</p>
+            <div className="flex gap-2.5 mt-1">
+              <button type="button" onClick={() => setReading(n)}
+                className="flex-1 h-12 rounded-full bg-[#5B3FD0] text-white text-[15px] font-bold shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
+              {count > 1 && <button type="button" onClick={next} className={cn("h-12 px-5 rounded-full bg-[#F3F1F8] text-[15px] font-bold text-[#17151F]")}>Next</button>}
+            </div>
+            <p className="text-center text-[13px] text-[#9893A8]">Find it again any time: bell → Notices</p>
+          </section>
+        </div>
+      )}
+
+      <NoticeView notice={reading} onClose={() => setReading(null)} />
+    </>
   );
 }

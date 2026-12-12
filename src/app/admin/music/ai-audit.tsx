@@ -6,7 +6,7 @@
  * The top card shows how the line is going and holds the Gemini key (only its last 4 characters are ever shown).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, CheckCheck, ChevronDown, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, CheckCheck, ChevronDown, Flame, Eye, EyeOff, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
@@ -38,6 +38,8 @@ type GeminiKey = {
 };
 type Suggestion = {
   youtubeId: string; title: string; channel: string | null; url: string; thumb: string; doneAt?: string | null;
+  /** Pinned as trending: shown first under New & Trending in every studio */
+  trendingAt?: string | null;
   now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
   ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null };
   confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
@@ -152,6 +154,17 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
     gone(s);
   }
 
+  /** Pin the song as trending (or take the pin off) — the same pin as on the Picks tab. */
+  async function pin(s: Suggestion) {
+    const on = !s.trendingAt;
+    setBusy(s.youtubeId + "pin");
+    const r = await fetch(`${API}/admin/music`, { method: "POST", headers: authH(), body: JSON.stringify({ url: s.url, trending: on }) }).catch(() => null);
+    setBusy(null);
+    if (!r?.ok) { notify("Couldn't change the pin", { error: true }); return; }
+    setRows(l => l?.map(x => (x.youtubeId === s.youtubeId ? { ...x, trendingAt: on ? new Date().toISOString() : null } : x)) ?? l);
+    notify(on ? "Pinned as trending" : "Trending pin taken off");
+  }
+
   const list = useMemo(() => rows ?? [], [rows]);
   const sureCount = show === "check" ? sureAll : 0;
   const songs: ReviewSong[] = list.map(r => ({ youtubeId: r.youtubeId, title: r.title, channel: r.channel, url: r.url, tags: [] }));
@@ -243,7 +256,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
           <div className="space-y-3">
             {list.map(s => (
               <SuggestionCard key={s.youtubeId} s={s} lists={lists} busy={busy} playing={playing === s.youtubeId}
-                onPlay={() => setPlaying(s.youtubeId)} onDecide={(d, t) => void decide(s, d, t)} onRemove={() => void removeSong(s)}
+                onPlay={() => setPlaying(s.youtubeId)} onDecide={(d, t) => void decide(s, d, t)} onRemove={() => void removeSong(s)} onPin={() => void pin(s)}
                 onRetry={() => void retry(s)}
                 onAddTag={async (t) => {
                   const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: t.kind, name: t.name, also: [], countries: [], hidden: false }) });
@@ -260,7 +273,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
       {playing && playingRow && show === "check" && (
         <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
           keepLabel="Next" onKeep={id => setPlaying(nextAfter(id))} removeLabel="" undo={null} onUndo={() => undefined}
-          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onRetry={() => void retry(playingRow)} compact />} />
+          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onPin={() => void pin(playingRow)} onRetry={() => void retry(playingRow)} compact />} />
       )}
     </div>
   );
@@ -505,9 +518,9 @@ function KeyForm({ hasKey, onClose, onSave }: { hasKey: boolean; onClose: () => 
 }
 
 /* ── One song's suggestion ──────────────────────────────────────────────────── */
-function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, onRetry, onAddTag }: {
+function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, onRetry, onAddTag, onPin }: {
   s: Suggestion; lists: Lists; busy: string | null; playing: boolean; onPlay: () => void;
-  onDecide: (d: Decision, t?: Picked) => void; onRemove: () => void; onRetry: () => void; onAddTag: (t: Suggestion["newTags"][number]) => Promise<void>;
+  onDecide: (d: Decision, t?: Picked) => void; onRemove: () => void; onRetry: () => void; onAddTag: (t: Suggestion["newTags"][number]) => Promise<void>; onPin: () => void;
 }) {
   const conf = s.confidence ?? 0;
   return (
@@ -525,6 +538,7 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
               <p className="text-sm font-semibold text-white truncate" title={s.title}>{s.title}</p>
               <p className="text-xs text-slate-400 truncate">{s.channel}{s.channel && s.doneAt ? " · " : ""}{s.doneAt && <span className="text-slate-500">heard {ago(s.doneAt)}</span>}</p>
             </div>
+            {s.trendingAt && <span title="Pinned as trending" className="h-6 px-2 rounded-md bg-pink-500/20 text-pink-200 text-xs font-semibold inline-flex items-center gap-1 flex-shrink-0"><Flame className="w-3 h-3" />Trending</span>}
             {s.status === "done" && <SureBadge c={conf} />}
             {s.status === "decided" && s.decision && <span className="h-6 px-2 rounded-md bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center flex-shrink-0">{s.decision === "take" ? "Took AI's" : s.decision === "merge" ? "Added AI's" : "Kept ours"}</span>}
           </div>
@@ -533,7 +547,7 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
         </div>
       </div>
 
-      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} onRetry={s.status === "done" ? onRetry : undefined} /></div>}
+      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} onPin={onPin} onRetry={s.status === "done" ? onRetry : undefined} /></div>}
 
       {s.newTags.length > 0 && s.status === "done" && (
         <div className="mx-3 sm:mx-4 mb-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
@@ -650,8 +664,9 @@ function SureBadge({ c }: { c: number }) {
  * the AI's sure tags on, the way "Take AI's" would save them; once something is changed, the main button saves exactly
  * what is on.
  */
-function Compare({ s, lists, busy, onDecide, onRemove, onRetry, compact }: {
-  s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; /** Send the song back to the AI's line */ onRetry?: () => void; compact?: boolean;
+function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }: {
+  s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; /** Send the song back to the AI's line */ onRetry?: () => void;
+  /** Pin as trending / take the pin off */ onPin?: () => void; compact?: boolean;
 }) {
   // A shot is named with its event type ("Muslim wedding › Couple"): the same shot name sits under several of them.
   const name = (l: Tag[], id: string) => { const t = l.find(x => x.id === id); if (!t) return id; const p = t.parent ? l.find(x => x.id === t.parent) : null; return p ? `${p.name} › ${t.name}` : t.name; };
@@ -748,6 +763,13 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, compact }: {
           <div className="flex items-center justify-between gap-2">
             {changed ? <button type="button" onClick={() => setOn(start)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" />Back to the AI&apos;s choice</button> : <span />}
             <span className="flex-1" />
+            {onPin && (
+              <button type="button" onClick={onPin} disabled={!!busy} aria-pressed={!!s.trendingAt}
+                title={s.trendingAt ? "Pinned as trending: shown first under New & Trending. Click to take the pin off." : "Pin as trending: shows this song first under New & Trending in every studio"}
+                className={cn("h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50", s.trendingAt ? "bg-pink-500/20 text-pink-200 hover:bg-pink-500/30" : "text-slate-200 hover:bg-slate-700")}>
+                {busy === s.youtubeId + "pin" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Flame className="w-3.5 h-3.5" />}{s.trendingAt ? "Trending" : "Pin"}
+              </button>
+            )}
             {onRetry && (
               <button type="button" onClick={onRetry} disabled={!!busy} title="Throw this answer away and let the AI listen to the song again"
                 className="h-8 px-2.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" />Ask the AI again</button>

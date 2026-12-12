@@ -451,6 +451,7 @@ function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS
   const [vocals, setVocals] = useState(start.vocals ?? "");
   const [year, setYear] = useState(start.year ? String(start.year) : "");
   const [mergeInto, setMergeInto] = useState("");
+  const [trending, setTrending] = useState(!!start.trendingAt);
   const [busy, setBusy] = useState(false);
   // Add a pick: is this link another upload of a song already in the list? (Faisal 9-DEC-2026)
   const isNew = !start.url && !start.youtubeId && !merging;
@@ -532,6 +533,17 @@ function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS
               <div><label className={label}>Countries (empty = every country)</label><input value={countries} onChange={e => setCountries(e.target.value)} placeholder="BD, IN or Bangladesh, India" className={input} /></div>
               <div><label className={label}>Other names (for search)</label><input value={altNames} onChange={e => setAltNames(e.target.value)} placeholder="another spelling, local name" className={input} /></div>
             </div>
+            <button type="button" onClick={() => setTrending(v => !v)} aria-pressed={trending}
+              className={cn("w-full flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors", trending ? "border-pink-500/40 bg-pink-500/10" : "border-slate-700 bg-slate-900/40 hover:border-slate-600")}>
+              <span className={cn("w-8 h-8 rounded-lg inline-flex items-center justify-center flex-shrink-0", trending ? "bg-pink-500/25 text-pink-200" : "bg-slate-800 text-slate-400")}><Flame className="w-4 h-4" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-white">Pin as trending</span>
+                <span className="block text-xs text-slate-400">Shows this song first under New &amp; Trending in every studio</span>
+              </span>
+              <span className={cn("w-9 h-5 rounded-full relative flex-shrink-0 transition-colors", trending ? "bg-pink-500" : "bg-slate-600")}>
+                <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all", trending ? "left-[18px]" : "left-0.5")} />
+              </span>
+            </button>
           </>
         )}
         <div className="flex justify-end gap-2 pt-1">
@@ -541,7 +553,8 @@ function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS
               setBusy(true);
               try {
                 await onSave(merging ? { url, mergeInto, isPick: false }
-                  : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, tempo: tempo || null, vocals: vocals || null, year: year ? Number(year) : null, countries: countries.split(",").map(c => c.trim()).filter(Boolean) });
+                  : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, tempo: tempo || null, vocals: vocals || null, year: year ? Number(year) : null, countries: countries.split(",").map(c => c.trim()).filter(Boolean),
+                    ...(trending !== !!start.trendingAt ? { trending } : {}) });
               } finally { setBusy(false); }
             }}
             className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">

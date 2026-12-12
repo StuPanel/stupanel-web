@@ -828,7 +828,8 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   const [events, setEvents] = useState<Ev[]>(() => {
     const b = typeof window === "undefined" ? null : readBuild(slug);
     const days = offer?.days ?? (b && b.offer && b.pkg === ask ? b.days ?? [] : []);
-    return days.length ? days.slice(0, 6).map((k, i) => ({ ...NEW_EV, kind: k.slice(0, 60), pkg: i ? ask : "" })) : [NEW_EV];
+    // A website package is one package for all its days: each event carries it, no per-day picker (Leads audit round 4)
+    return days.length ? days.slice(0, 6).map((k, i) => ({ ...NEW_EV, kind: k.slice(0, 60), pkg: i || offer ? ask : "" })) : [NEW_EV];
   });
   const kinds = [...new Set((own ?? []).map(k => k.trim()).filter(k => k && k.length <= 60))];
   const kindList = [...new Set([...(kinds.length ? kinds : DEFAULT_KINDS), ...events.map(e => e.kind).filter(k => k && k !== OTHER)])];
@@ -932,7 +933,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
                 <option value="">Not sure</option><option>Morning</option><option>Day</option><option>Evening</option><option>Full day</option>
               </select>
             </label>
-            {packages.length > 0 && (
+            {packages.length > 0 && !offer && (
               <label className="evp"><span className="cap" style={{ fontSize: 11.5 }}>Package</span>
                 <select value={i === 0 ? ask : ev.pkg} onChange={e => (i === 0 ? setAsk(e.target.value) : setEv(i, { pkg: e.target.value }))}>
                   <option value="">Not sure</option>
@@ -943,6 +944,9 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
             {events.length > 1 && <button type="button" className="evx" aria-label={`Remove event ${i + 1}`} onClick={() => { if (i === 0) setAsk(events[1].pkg); setEvents(list => list.filter((_, k) => k !== i)); }}><Ic d={ICON.x} size={16} /></button>}
           </fieldset>
         ))}
+        {offer && ask && (
+          <p className="cap" style={{ fontSize: 11.5, marginTop: 22, opacity: 0.85 }}>Package: {ask}. Only the dates are needed for each event.</p>
+        )}
         {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: 10 }} onClick={() => setEvents(list => [...list, NEW_EV])}>+ Add another event</button>}
         {addons.length > 0 && (
           <div style={{ marginTop: 26 }}>

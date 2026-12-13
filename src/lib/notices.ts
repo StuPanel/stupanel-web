@@ -29,6 +29,8 @@ export interface Notice {
   closed: boolean;
   /** Asks the studio to do something (13-DEC-2026). */
   isTask: boolean;
+  /** Comes back each time the app is opened; X hides it only for this visit. */
+  everyVisit: boolean;
   /** Task done for the whole studio: by whom and when. */
   done: { byName: string; at: string } | null;
 }
@@ -58,6 +60,15 @@ export function noticePlain(md: string) {
     .trim();
 }
 
+// ── "each visit" notices closed in this visit (this tab, until it is closed) ──
+const VISIT_KEY = "sp-notices-closed-this-visit";
+function closedThisVisit(): string[] {
+  try { const v = JSON.parse(sessionStorage.getItem(VISIT_KEY) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function rememberClosed(id: string) {
+  try { sessionStorage.setItem(VISIT_KEY, JSON.stringify([...new Set([...closedThisVisit(), id])])); } catch { /* private mode: closes until reload */ }
+}
+
 // ── one shared store ─────────────────────────────────────────────────────────
 type State = { items: Notice[]; loading: boolean; loaded: boolean };
 let state: State = { items: [], loading: false, loaded: false };
@@ -73,7 +84,11 @@ export function loadNotices(force = false): Promise<void> {
   inFlight = apiFetch(`${API_URL}/announcements`)
     .then(r => (r.ok ? r.json() : null))
     .then((rows: Notice[] | null) => {
-      if (Array.isArray(rows)) { lastLoad = Date.now(); set({ items: rows, loaded: true }); }
+      if (Array.isArray(rows)) {
+        const hidden = closedThisVisit();
+        lastLoad = Date.now();
+        set({ items: rows.map(n => (n.everyVisit && hidden.includes(n.id) ? { ...n, closed: true } : n)), loaded: true });
+      }
     })
     .catch(() => {})
     .finally(() => { inFlight = null; set({ loading: false }); });
@@ -101,8 +116,12 @@ export const noticeActions = {
     patch([id], { seen: true, opened: true });
     post(`${id}/opened`);
   },
-  /** The banner's X: the banner stops showing on every device; the notice stays in the list. */
+  /**
+   * The banner's X: the banner stops showing on every device; the notice stays in the list.
+   * An "each visit" notice is hidden only for this visit and comes back the next time the app is opened.
+   */
   closed(id: string) {
+    if (state.items.find(x => x.id === id)?.everyVisit) rememberClosed(id);
     patch([id], { seen: true, closed: true });
     post(`${id}/closed`);
   },

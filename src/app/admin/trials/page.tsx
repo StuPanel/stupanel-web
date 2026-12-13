@@ -11,6 +11,7 @@ import { CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, M
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { Btn, Msg, Page, Panel, inp, fmtWhen } from "../_components/staff-kit";
+import { askConfirm } from "@/components/feedback";
 
 const authH = (json = false) => ({ Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}`, ...(json ? { "Content-Type": "application/json" } : {}) });
 const get = (p: string) => fetch(`${API}/admin/trials${p}`, { headers: authH() }).then(r => (r.ok ? r.json() : Promise.reject(r)));
@@ -77,6 +78,7 @@ export default function TrialsPage() {
 
   return (
     <Page title="Trials" sub="Studios on the free trial and after it: who uses StuPanel, who needs a call, and the messages they get. Messages go each morning at 10:05 (Bangladesh time), at most one a day per studio.">
+      <LaunchCard onChange={loadStats} />
       {stats && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Stat label="On trial now" value={stats.onTrial} sub={`${stats.ended} trials ended without paying`} />
@@ -354,6 +356,64 @@ function MessagesTab() {
       </Panel>
       <Msg {...msg} />
       <p className="text-xs text-slate-500 inline-flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5" />Gap: at least 3 days between two messages to the same studio (the 3-days-left, trial-ended, website and removal messages may come sooner).</p>
+    </div>
+  );
+}
+
+type Launch = { prelaunch: boolean; since?: string; launchedAt?: string; trialStudios: number; trialDays: number };
+
+/**
+ * Before launch / launch day (13-DEC-2026). While "Before launch" is on no free trial runs out and no trial
+ * message goes. On launch day one press gives every studio on a free trial a fresh trial from that day.
+ */
+function LaunchCard({ onChange }: { onChange: () => void }) {
+  const [l, setL] = useState<Launch | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
+  const load = useCallback(() => { get("/launch").then(setL).catch(() => {}); }, []);
+  useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
+  if (!l) return null;
+
+  async function toggle(on: boolean) {
+    if (!on && !(await askConfirm({ title: "Turn off Before launch?", message: "Trials count down again from their own end dates, and studios whose trial already ended get locked. To start every trial fresh, use Launch instead.", confirmLabel: "Turn off", danger: true }))) return;
+    setBusy(true); setMsg({});
+    try { setL(await post("/launch/before", { on })); setMsg({ ok: on ? "Before launch is on: no trial runs out." : "Before launch is off." }); }
+    catch (e) { setMsg({ error: (e as Error).message }); } finally { setBusy(false); }
+  }
+  async function launch() {
+    if (!l) return;
+    const ok = await askConfirm({
+      title: "Launch StuPanel now?",
+      message: `${l.trialStudios} studio${l.trialStudios === 1 ? "" : "s"} on a free trial start a fresh ${l.trialDays}-day trial from today (a studio that already has a later end keeps it), and can take the 7 extra days again. Paying studios are not touched. Before launch turns off. This can't be undone.`,
+      confirmLabel: "Launch",
+    });
+    if (!ok) return;
+    setBusy(true); setMsg({});
+    try {
+      const r = await post("/launch/start", {});
+      setMsg({ ok: `Launched. ${r.fresh} fresh trial${r.fresh === 1 ? "" : "s"} until ${day(r.trialEndsAt)}${r.kept ? `, ${r.kept} kept a later end` : ""}. Remember to end the "not launched yet" notice.` });
+      load(); onChange();
+    } catch (e) { setMsg({ error: (e as Error).message }); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className={cn("rounded-xl border px-5 py-4 space-y-3", l.prelaunch ? "bg-amber-500/10 border-amber-500/40" : "bg-slate-800 border-slate-700")}>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="flex-1 min-w-[260px]">
+          <p className="text-sm font-semibold text-white">{l.prelaunch ? "Before launch is on" : l.launchedAt ? `Launched ${day(l.launchedAt)}` : "Before launch is off"}</p>
+          <p className="text-xs text-slate-400 mt-1 max-w-[640px]">
+            {l.prelaunch
+              ? `No free trial runs out, studios see no countdown, and no trial messages go. ${l.trialStudios} studio${l.trialStudios === 1 ? " is" : "s are"} on a free trial now.`
+              : "Turn this on while StuPanel is open but not launched yet: nobody's free trial runs out until you launch."}
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-slate-200">
+          <input type="checkbox" checked={l.prelaunch} disabled={busy} onChange={e => toggle(e.target.checked)} className="accent-amber-500 w-4 h-4" />
+          Before launch
+        </label>
+        <Btn loading={busy} disabled={busy} onClick={launch}>Launch: start every trial today</Btn>
+      </div>
+      <Msg {...msg} />
     </div>
   );
 }

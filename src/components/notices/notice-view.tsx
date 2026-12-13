@@ -7,9 +7,12 @@ import { Dialog } from "radix-ui";
 import { ArrowRight, X } from "lucide-react";
 import { noticeActions, type Notice } from "@/lib/notices";
 import { NoticeArt, NoticeMeta, NoticeText, TaskBar } from "./notice-parts";
+import { useSwipeDown } from "./use-swipe-down";
 
 export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; onClose: () => void; extra?: React.ReactNode }) {
   const router = useRouter();
+  const swipe = useSwipeDown(onClose);
+  useEffect(() => { if (notice) swipe.reset(); }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (notice) noticeActions.opened(notice.id); }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -18,12 +21,14 @@ export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; 
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-[#16141D]/45 sp-fade-in" />
         <Dialog.Content
           aria-describedby={undefined}
+          style={swipe.sheetStyle}
           className="fixed z-[81] inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[28px] sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-[min(680px,calc(100vw-48px))] sm:max-h-[min(820px,calc(100dvh-64px))] sm:rounded-[28px] bg-white shadow-[0_24px_60px_-18px_rgba(22,18,40,.45)] flex flex-col overflow-hidden outline-none sp-sheet-in">
           {notice && (
             <>
-              <div className="sm:hidden pt-2.5 pb-1 flex justify-center flex-shrink-0"><span className="w-10 h-[5px] rounded-full bg-[#E4E0EC]" /></div>
+              {/* Phone: drag the handle down to close. */}
+              <div {...swipe.handle} className="sm:hidden pt-2.5 pb-2 flex justify-center flex-shrink-0 cursor-grab"><span className="w-10 h-[5px] rounded-full bg-[#E4E0EC]" /></div>
               <div className="flex-1 min-h-0 overflow-y-auto">
-                <div className="relative px-4 sm:px-0">
+                <div {...swipe.handle} className="relative px-4 sm:px-0">
                   <NoticeArt n={notice} className="h-[180px] sm:h-[240px] rounded-[22px] sm:rounded-none" />
                   <Dialog.Close aria-label="Close" className="absolute right-6 sm:right-4 top-2.5 sm:top-4 w-10 h-10 rounded-full bg-white/90 hover:bg-white text-[#17151F] flex items-center justify-center shadow-[0_2px_8px_rgba(22,18,40,.18)]">
                     <X className="w-[18px] h-[18px]" />

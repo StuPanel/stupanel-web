@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { ArrowRight, X } from "lucide-react";
 import { noticeActions, type Notice } from "@/lib/notices";
-import { NoticeArt, NoticeMeta, NoticeText } from "./notice-parts";
+import { NoticeArt, NoticeMeta, NoticeText, TaskBar } from "./notice-parts";
 
 export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; onClose: () => void; extra?: React.ReactNode }) {
   const router = useRouter();
@@ -33,6 +33,7 @@ export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; 
                   <NoticeMeta n={notice} />
                   <Dialog.Title className="text-[22px] sm:text-[26px] leading-[1.2] font-extrabold tracking-[-0.01em] text-[#17151F]">{notice.title}</Dialog.Title>
                   <NoticeText text={notice.content} />
+                  <TaskBar n={notice} />
                 </div>
               </div>
               <div className="flex-shrink-0 flex items-center gap-2.5 px-5 sm:px-8 py-4 border-t border-[#EEEBF4] pb-[max(16px,env(safe-area-inset-bottom))]">

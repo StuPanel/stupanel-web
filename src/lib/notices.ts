@@ -27,6 +27,10 @@ export interface Notice {
   seen: boolean;
   opened: boolean;
   closed: boolean;
+  /** Asks the studio to do something (13-DEC-2026). */
+  isTask: boolean;
+  /** Task done for the whole studio: by whom and when. */
+  done: { byName: string; at: string } | null;
 }
 
 export const KIND: Record<NoticeKind, { label: string; chip: string; text: string; art: string; icon: LucideIcon }> = {
@@ -102,6 +106,21 @@ export const noticeActions = {
     patch([id], { seen: true, closed: true });
     post(`${id}/closed`);
   },
+  /** Task notice: mark done (or undo) for the whole studio. Returns an error message, or null. */
+  async setDone(id: string, done: boolean): Promise<string | null> {
+    const before = state.items.find(x => x.id === id)?.done ?? null;
+    patch([id], { done: done ? { byName: "You", at: new Date().toISOString() } : null, seen: true });
+    try {
+      const r = await apiFetch(`${API_URL}/announcements/${id}/${done ? "done" : "undone"}`, { method: "POST" });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { patch([id], { done: before }); return b.message || "Could not save. Try again."; }
+      patch([id], { done: b.done ?? null });
+      return null;
+    } catch {
+      patch([id], { done: before });
+      return "Could not save. Check the internet and try again.";
+    }
+  },
   seenAll() {
     const fresh = state.items.filter(n => !n.seen).map(n => n.id);
     if (!fresh.length) return;
@@ -118,7 +137,7 @@ export function useNotices() {
   );
   useEffect(() => { loadNotices(); }, []);
   const unseen = s.items.filter(n => !n.seen);
-  /** For the banner: live, meant for a banner, not closed yet. Newest first, like the list. */
-  const banner = s.items.filter(n => n.live && n.showBanner && !n.closed);
+  /** For the banner: live, meant for a banner, not closed yet, and (a task) not done by the studio. Newest first. */
+  const banner = s.items.filter(n => n.live && n.showBanner && !n.closed && !(n.isTask && n.done));
   return { ...s, unseen, banner, refresh: () => loadNotices(true) };
 }

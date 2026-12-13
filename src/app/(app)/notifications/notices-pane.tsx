@@ -10,7 +10,7 @@ import { ArrowRight, CheckCheck, Megaphone } from "lucide-react";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
 import { KIND, noticeActions, noticeDate, noticePlain, useNotices, type Notice, type NoticeKind } from "@/lib/notices";
-import { KindChip, NoticeArt, NoticeMeta, NoticeText } from "@/components/notices/notice-parts";
+import { KindChip, NoticeArt, NoticeMeta, NoticeText, TaskBadge, TaskBar } from "@/components/notices/notice-parts";
 import { NoticeView } from "@/components/notices/notice-view";
 
 export function NoticesPane() {
@@ -86,6 +86,7 @@ export function NoticesPane() {
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-2">
                       <KindChip n={n} className="h-5 px-2 text-[11px]" />
+                      <TaskBadge n={n} className="h-5 px-2 text-[11px]" />
                       <span className="text-[12px] text-[#9893A8]">{noticeDate(n.startsAt)}{!n.live ? " · Ended" : ""}</span>
                       {!n.seen && <span aria-label="New" className="ml-auto w-2 h-2 rounded-full bg-[#7D5CEF] flex-shrink-0" />}
                     </span>
@@ -106,6 +107,7 @@ export function NoticesPane() {
               <NoticeMeta n={open} />
               <h2 className="text-[26px] leading-[1.2] font-extrabold tracking-[-0.01em] text-[#17151F]">{open.title}</h2>
               <NoticeText text={open.content} className="max-w-[720px]" />
+              <TaskBar n={open} />
               {open.buttonLabel && open.buttonPath && (
                 <div className="pt-2">
                   <button type="button" onClick={() => router.push(open.buttonPath!)}

@@ -7,7 +7,7 @@
  * many people saw, opened or closed it.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bold, Copy, ImagePlus, Link2, List, Loader2, Mail, Megaphone, Pencil, Search, Square, Trash2, Users, X } from "lucide-react";
+import { Bell, CircleCheck, Bold, Copy, ImagePlus, Link2, List, Loader2, Mail, Megaphone, Pencil, Search, Square, Trash2, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm } from "@/components/feedback";
@@ -53,17 +53,18 @@ interface Row {
   id: string; title: string; content: string; kind: NoticeKind; status: Status; segment?: string | null; targetAll: boolean;
   targetCompanyIds: string[]; planId?: string | null; imageUrl: string | null; buttonLabel: string | null; buttonPath: string | null;
   showBanner: boolean; emailOwners: boolean; emailedAt: string | null; startsAt: string; expiresAt: string | null;
+  isTask: boolean; done: number | null;
   recipients: number | null; sentByName: string | null; createdAt: string; seen: number; opened: number; closed: number;
 }
 
 interface Form {
   id: string | null; kind: NoticeKind; title: string; content: string; imageUrl: string | null;
   buttonLabel: string; buttonPath: string; segment: string; planId: string; picked: { id: string; name: string }[];
-  startsAt: string; endsAt: string; showBanner: boolean; emailOwners: boolean;
+  startsAt: string; endsAt: string; showBanner: boolean; emailOwners: boolean; isTask: boolean;
 }
 const EMPTY: Form = {
   id: null, kind: "update", title: "", content: "", imageUrl: null, buttonLabel: "", buttonPath: "", segment: "all", planId: "",
-  picked: [], startsAt: "", endsAt: "", showBanner: true, emailOwners: false,
+  picked: [], startsAt: "", endsAt: "", showBanner: true, emailOwners: false, isTask: false,
 };
 
 /** ISO → the value a datetime-local box wants, in this computer's time. */
@@ -163,7 +164,7 @@ export default function NoticesAdminPage() {
         planId: f.segment === "plan" ? f.planId : undefined,
         companyIds: f.segment === "pick" ? f.picked.map(p => p.id) : undefined,
         imageUrl: f.imageUrl, buttonLabel: f.buttonLabel.trim() || null, buttonPath: f.buttonPath.trim() || null,
-        startsAt: starts, endsAt: toIso(f.endsAt), showBanner: f.showBanner, emailOwners: f.emailOwners, draft,
+        startsAt: starts, endsAt: toIso(f.endsAt), showBanner: f.showBanner, emailOwners: f.emailOwners, isTask: f.isTask, draft,
       };
       const r = await fetch(f.id ? `${API}/admin/announcements/notice/${f.id}` : `${API}/admin/announcements/notice`, {
         method: f.id ? "PUT" : "POST", headers: H(), body: JSON.stringify(body),
@@ -187,7 +188,7 @@ export default function NoticesAdminPage() {
       segment: a.segment && SEG_LABEL[a.segment] ? a.segment : a.targetAll ? "all" : "pick",
       planId: a.planId ?? "",
       picked: a.segment === "pick" || (!a.segment && !a.targetAll) ? a.targetCompanyIds.map(id => ({ id, name: "" })) : [],
-      startsAt: a.status === "draft" ? "" : localInput(a.startsAt), endsAt: localInput(a.expiresAt), showBanner: a.showBanner, emailOwners: a.emailOwners,
+      startsAt: a.status === "draft" ? "" : localInput(a.startsAt), endsAt: localInput(a.expiresAt), showBanner: a.showBanner, emailOwners: a.emailOwners, isTask: a.isTask,
     });
     formTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -207,7 +208,7 @@ export default function NoticesAdminPage() {
   const preview: Notice = {
     id: "preview", title: f.title.trim() || "Your heading shows here", content: f.content.trim() || "The details show here.",
     kind: f.kind, imageUrl: f.imageUrl, buttonLabel: f.buttonLabel || null, buttonPath: f.buttonPath || null, showBanner: f.showBanner,
-    startsAt: toIso(f.startsAt) ?? new Date().toISOString(), expiresAt: toIso(f.endsAt), live: true, seen: false, opened: false, closed: false,
+    startsAt: toIso(f.startsAt) ?? new Date().toISOString(), expiresAt: toIso(f.endsAt), live: true, seen: false, opened: false, closed: false, isTask: f.isTask, done: null,
   };
 
   return (
@@ -309,6 +310,13 @@ export default function NoticesAdminPage() {
                 </div>
 
                 <div className="space-y-2">
+                  <label className="flex items-start gap-2 text-sm text-slate-300">
+                    <input type="checkbox" checked={f.isTask} onChange={e => setF({ ...f, isTask: e.target.checked })} className="accent-indigo-500 mt-1" />
+                    <CircleCheck className="w-4 h-4 text-slate-400 mt-0.5" />
+                    <span>This asks the studio to do something
+                      <span className="block text-[11px] text-slate-500">Shows a Mark as done button. The owner or a manager marks it once for the whole studio; then nobody there sees the banner.</span>
+                    </span>
+                  </label>
                   <label className="flex items-center gap-2 text-sm text-slate-300">
                     <input type="checkbox" checked={f.showBanner} onChange={e => setF({ ...f, showBanner: e.target.checked })} className="accent-indigo-500" />
                     <Megaphone className="w-4 h-4 text-slate-400" />Show as a banner after login (until closed with X)
@@ -368,6 +376,7 @@ export default function NoticesAdminPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={cn("h-5 px-2 rounded-full text-[11px] font-bold inline-flex items-center", STATUS[a.status].cls)}>{STATUS[a.status].label}</span>
                     <span className="text-[11px] font-semibold" style={{ color: KIND[a.kind]?.chip }}>{KIND[a.kind]?.label}</span>
+                    {a.isTask && <span className="text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1"><CircleCheck className="w-3 h-3" />Task</span>}
                     {!a.showBanner && <span className="text-[11px] text-slate-500">No banner</span>}
                     {a.emailOwners && <span className="text-[11px] text-slate-400 inline-flex items-center gap-1"><Mail className="w-3 h-3" />{a.emailedAt ? "Emailed" : "Email on start"}</span>}
                   </div>
@@ -382,6 +391,7 @@ export default function NoticesAdminPage() {
                   {a.status !== "draft" && a.status !== "scheduled" && (
                     <p className="text-[11px] text-slate-400 mt-1 tabular-nums">{a.seen} saw it · {a.opened} opened · {a.closed} closed the banner</p>
                   )}
+                  {a.isTask && a.status !== "draft" && <TaskProgress row={a} canSend={canSend} onMsg={setMsg} />}
                 </div>
                 {canSend && (
                   <div className="flex gap-1 flex-shrink-0">
@@ -449,6 +459,58 @@ function StudioPicker({ picked, names, onChange }: { picked: { id: string; name:
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Task notice: how many studios did it, who still has to, and a reminder for the rest. */
+function TaskProgress({ row, canSend, onMsg }: { row: Row; canSend: boolean; onMsg: (m: { error?: string; ok?: string }) => void }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<{ done: { id: string; name: string; byName: string; at: string }[]; pending: { id: string; name: string }[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    const r = await fetch(`${API}/admin/announcements/${row.id}/progress`, { headers: H() });
+    if (r.ok) setData(await r.json());
+  }
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && !data) await load();
+  }
+  async function remind() {
+    const left = data?.pending.length ?? Math.max(0, (row.recipients ?? 0) - (row.done ?? 0));
+    if (!(await askConfirm({ title: "Remind the rest?", message: `The banner comes back for people in ${left} studio${left === 1 ? "" : "s"} that have not done it, even if they closed it. Studios that did it are left alone.`, confirmLabel: "Remind" }))) return;
+    setBusy(true);
+    const r = await fetch(`${API}/admin/announcements/${row.id}/remind`, { method: "POST", headers: H() });
+    const b = await r.json().catch(() => ({}));
+    setBusy(false);
+    onMsg(r.ok ? { ok: `Reminded ${b.studios} studio${b.studios === 1 ? "" : "s"}.` } : { error: b.message || "Could not remind." });
+  }
+  const total = row.recipients ?? 0;
+  const done = row.done ?? 0;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="mt-2 max-w-[520px]">
+      <div className="flex items-center gap-2.5">
+        <div className="flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} /></div>
+        <span className="text-[11px] font-semibold text-emerald-300 tabular-nums whitespace-nowrap">{done} of {total} studios done</span>
+        <button type="button" onClick={toggle} className="text-[11px] font-semibold text-indigo-300 hover:text-indigo-200">{open ? "Hide" : "See who"}</button>
+        {canSend && row.status === "live" && done < total && (
+          <button type="button" disabled={busy} onClick={remind} className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 disabled:opacity-50"><Bell className="w-3 h-3" />Remind the rest</button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 text-[11px]">
+          <div>
+            <p className="font-semibold text-slate-300 mb-1">Not done yet · {data?.pending.length ?? "…"}</p>
+            <ul className="space-y-0.5 max-h-40 overflow-y-auto">{data?.pending.map(c => <li key={c.id} className="text-slate-400 truncate">· {c.name}</li>)}</ul>
+          </div>
+          <div>
+            <p className="font-semibold text-slate-300 mb-1">Done · {data?.done.length ?? "…"}</p>
+            <ul className="space-y-0.5 max-h-40 overflow-y-auto">{data?.done.map(c => <li key={c.id} className="text-slate-400 truncate">· {c.name} <span className="text-slate-500">by {c.byName}, {fmtWhen(c.at)}</span></li>)}</ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

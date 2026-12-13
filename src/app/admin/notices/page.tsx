@@ -53,18 +53,18 @@ interface Row {
   id: string; title: string; content: string; kind: NoticeKind; status: Status; segment?: string | null; targetAll: boolean;
   targetCompanyIds: string[]; planId?: string | null; targetPlanIds?: string[]; imageUrl: string | null; buttonLabel: string | null; buttonPath: string | null;
   showBanner: boolean; emailOwners: boolean; emailedAt: string | null; startsAt: string; expiresAt: string | null;
-  isTask: boolean; done: number | null;
+  isTask: boolean; done: number | null; everyVisit?: boolean;
   recipients: number | null; sentByName: string | null; createdAt: string; seen: number; opened: number; closed: number;
 }
 
 interface Form {
   id: string | null; kind: NoticeKind; title: string; content: string; imageUrl: string | null;
   buttonLabel: string; buttonPath: string; segment: string; planId: string; picked: { id: string; name: string }[];
-  startsAt: string; endsAt: string; showBanner: boolean; emailOwners: boolean; isTask: boolean;
+  startsAt: string; endsAt: string; showBanner: boolean; emailOwners: boolean; isTask: boolean; everyVisit: boolean;
 }
 const EMPTY: Form = {
   id: null, kind: "update", title: "", content: "", imageUrl: null, buttonLabel: "", buttonPath: "", segment: "all", planId: "",
-  picked: [], startsAt: "", endsAt: "", showBanner: true, emailOwners: false, isTask: false,
+  picked: [], startsAt: "", endsAt: "", showBanner: true, emailOwners: false, isTask: false, everyVisit: false,
 };
 
 /** ISO → the value a datetime-local box wants, in this computer's time. */
@@ -164,7 +164,7 @@ export default function NoticesAdminPage() {
         planId: f.segment === "plan" ? f.planId : undefined,
         companyIds: f.segment === "pick" ? f.picked.map(p => p.id) : undefined,
         imageUrl: f.imageUrl, buttonLabel: f.buttonLabel.trim() || null, buttonPath: f.buttonPath.trim() || null,
-        startsAt: starts, endsAt: toIso(f.endsAt), showBanner: f.showBanner, emailOwners: f.emailOwners, isTask: f.isTask, draft,
+        startsAt: starts, endsAt: toIso(f.endsAt), showBanner: f.showBanner, emailOwners: f.emailOwners, isTask: f.isTask, everyVisit: f.showBanner && f.everyVisit, draft,
       };
       const r = await fetch(f.id ? `${API}/admin/announcements/notice/${f.id}` : `${API}/admin/announcements/notice`, {
         method: f.id ? "PUT" : "POST", headers: H(), body: JSON.stringify(body),
@@ -188,7 +188,7 @@ export default function NoticesAdminPage() {
       segment: a.segment && SEG_LABEL[a.segment] ? a.segment : a.targetAll ? "all" : "pick",
       planId: a.planId ?? a.targetPlanIds?.[0] ?? "",
       picked: a.segment === "pick" || (!a.segment && !a.targetAll) ? a.targetCompanyIds.map(id => ({ id, name: "" })) : [],
-      startsAt: a.status === "draft" ? "" : localInput(a.startsAt), endsAt: localInput(a.expiresAt), showBanner: a.showBanner, emailOwners: a.emailOwners, isTask: a.isTask,
+      startsAt: a.status === "draft" ? "" : localInput(a.startsAt), endsAt: localInput(a.expiresAt), showBanner: a.showBanner, emailOwners: a.emailOwners, isTask: a.isTask, everyVisit: !!a.everyVisit,
     });
     formTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -208,7 +208,7 @@ export default function NoticesAdminPage() {
   const preview: Notice = {
     id: "preview", title: f.title.trim() || "Your heading shows here", content: f.content.trim() || "The details show here.",
     kind: f.kind, imageUrl: f.imageUrl, buttonLabel: f.buttonLabel || null, buttonPath: f.buttonPath || null, showBanner: f.showBanner,
-    startsAt: toIso(f.startsAt) ?? new Date().toISOString(), expiresAt: toIso(f.endsAt), live: true, seen: false, opened: false, closed: false, isTask: f.isTask, done: null,
+    startsAt: toIso(f.startsAt) ?? new Date().toISOString(), expiresAt: toIso(f.endsAt), live: true, seen: false, opened: false, closed: false, isTask: f.isTask, done: null, everyVisit: f.everyVisit,
   };
 
   return (
@@ -321,6 +321,14 @@ export default function NoticesAdminPage() {
                     <input type="checkbox" checked={f.showBanner} onChange={e => setF({ ...f, showBanner: e.target.checked })} className="accent-indigo-500" />
                     <Megaphone className="w-4 h-4 text-slate-400" />Show as a banner after login (until closed with X)
                   </label>
+                  {f.showBanner && (
+                    <label className="flex items-start gap-2 text-sm text-slate-300 pl-6">
+                      <input type="checkbox" checked={f.everyVisit} onChange={e => setF({ ...f, everyVisit: e.target.checked })} className="accent-indigo-500 mt-1" />
+                      <span>Show it every time the app is opened
+                        <span className="block text-[11px] text-slate-500">For important notices only. X hides it until the next time; it stops when the notice ends.</span>
+                      </span>
+                    </label>
+                  )}
                   <label className="flex items-center gap-2 text-sm text-slate-300">
                     <input type="checkbox" checked={f.emailOwners} onChange={e => setF({ ...f, emailOwners: e.target.checked })} className="accent-indigo-500" />
                     <Mail className="w-4 h-4 text-slate-400" />Also email the studio owners (once, when it starts)
@@ -378,6 +386,7 @@ export default function NoticesAdminPage() {
                     <span className="text-[11px] font-semibold" style={{ color: KIND[a.kind]?.chip }}>{KIND[a.kind]?.label}</span>
                     {a.isTask && <span className="text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1"><CircleCheck className="w-3 h-3" />Task</span>}
                     {!a.showBanner && <span className="text-[11px] text-slate-500">No banner</span>}
+                    {a.showBanner && a.everyVisit && <span className="text-[11px] font-semibold text-sky-300">Every visit</span>}
                     {a.emailOwners && <span className="text-[11px] text-slate-400 inline-flex items-center gap-1"><Mail className="w-3 h-3" />{a.emailedAt ? "Emailed" : "Email on start"}</span>}
                   </div>
                   <p className="mt-1 text-sm font-semibold text-white">{a.title}</p>

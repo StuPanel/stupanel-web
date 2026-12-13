@@ -5,7 +5,7 @@
  * Phone: a sheet from the bottom. It stays until closed with X; closing is kept on the server,
  * so it stays closed on every device. Every notice is always in the bell → Notices.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { noticeActions, noticePlain, useNotices, type Notice } from "@/lib/notices";
@@ -13,12 +13,13 @@ import { NoticeArt, NoticeMeta, useCanMarkDone } from "@/components/notices/noti
 import { Check } from "lucide-react";
 import { notify } from "@/components/feedback";
 import { NoticeView } from "@/components/notices/notice-view";
+import { useSwipeDown } from "@/components/notices/use-swipe-down";
 
 export function AnnouncementBanner() {
   const { banner } = useNotices();
   const [i, setI] = useState(0);
   const [reading, setReading] = useState<Notice | null>(null);
-  /** Phone: tapping outside hides the sheet for now; only X closes it for good. */
+  /** Phone: tapping outside hides the sheet for now; X, dragging it down or Close in the full notice close it. */
   const [later, setLater] = useState(false);
   const canMark = useCanMarkDone();
   const [marking, setMarking] = useState(false);
@@ -26,11 +27,23 @@ export function AnnouncementBanner() {
   const n = banner.length ? banner[Math.min(i, banner.length - 1)] : null;
   useEffect(() => { if (n) noticeActions.seen(n.id); }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!n) return <NoticeView notice={reading} onClose={() => setReading(null)} />;
+  /** Closing a notice from the banner (X, drag down, or Close in the full notice) closes it like X. */
+  const closeRef = useRef<() => void>(() => {});
+  const swipe = useSwipeDown(() => closeRef.current());
+  const closeId = (id: string) => {
+    if (!banner.some(b => b.id === id)) return;
+    noticeActions.closed(id);
+    setI(x => (x >= banner.length - 2 ? 0 : x));
+    swipe.reset();
+  };
+  useEffect(() => { closeRef.current = () => { if (n) closeId(n.id); }; });
+  const closeReading = () => { const id = reading?.id; setReading(null); if (id) closeId(id); };
+
+  if (!n) return <NoticeView notice={reading} onClose={closeReading} />;
   const count = banner.length;
   const pos = Math.min(i, count - 1) + 1;
   const next = () => setI(x => (x + 1) % count);
-  const close = () => { noticeActions.closed(n.id); setI(x => (x >= count - 1 ? 0 : x)); };
+  const close = () => closeId(n.id);
   async function markDone() {
     if (!n) return;
     setMarking(true);
@@ -77,9 +90,11 @@ export function AnnouncementBanner() {
         <div className="lg:hidden fixed inset-0 z-[70]">
           <button type="button" aria-label="Hide for now" onClick={() => setLater(true)} className="absolute inset-0 bg-[#16141D]/45 sp-fade-in" />
           <section role="dialog" aria-label="Notice from StuPanel" key={n.id}
-            className="absolute inset-x-0 bottom-0 rounded-t-[28px] bg-white px-4 pt-2.5 pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-[0_-12px_40px_-12px_rgba(22,18,40,.35)] sp-sheet-in max-h-[88dvh] overflow-y-auto">
-            <span aria-hidden="true" className="w-10 h-[5px] rounded-full bg-[#E4E0EC] self-center" />
-            <div className="relative">
+            style={swipe.sheetStyle}
+            className="absolute inset-x-0 bottom-0 rounded-t-[28px] bg-white px-4 pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-[0_-12px_40px_-12px_rgba(22,18,40,.35)] sp-sheet-in max-h-[88dvh] overflow-y-auto">
+            {/* Drag the handle or the picture down to close (same as X). */}
+            <div {...swipe.handle} className="-mx-4 -mb-3.5 pt-2.5 pb-3.5 flex justify-center cursor-grab"><span aria-hidden="true" className="w-10 h-[5px] rounded-full bg-[#E4E0EC]" /></div>
+            <div {...swipe.handle} className="relative">
               <NoticeArt n={n} className="h-[168px] rounded-[22px]" />
               <button type="button" onClick={close} aria-label="Close notice"
                 className="absolute right-2.5 top-2.5 w-11 h-11 rounded-full bg-white/92 text-[#17151F] flex items-center justify-center shadow-[0_2px_8px_rgba(22,18,40,.18)]">
@@ -100,7 +115,7 @@ export function AnnouncementBanner() {
         </div>
       )}
 
-      <NoticeView notice={reading} onClose={() => setReading(null)} />
+      <NoticeView notice={reading} onClose={closeReading} />
     </>
   );
 }

@@ -86,7 +86,7 @@ export function NoticeArt({ n, className, compact }: { n: Pick<Notice, "kind" | 
       <span className={cn("absolute rounded-full bg-white/10", compact ? "hidden" : "right-10 bottom-8 w-16 h-16")} />
       <Icon className={cn("relative", compact ? "w-6 h-6" : "w-9 h-9 mb-3")} strokeWidth={2} />
       {!compact && <span className="relative text-[13px] font-bold opacity-90">{k.label}</span>}
-      {!compact && <span className="relative text-[22px] leading-[1.2] font-extrabold tracking-[-0.01em] line-clamp-3">{n.title}</span>}
+      {!compact && <span className="relative text-[20px] sm:text-[22px] leading-[1.35] font-extrabold tracking-[-0.01em] line-clamp-2 pb-0.5">{n.title}</span>}
     </div>
   );
 }

@@ -40,7 +40,7 @@ export function AnnouncementBanner() {
   }
   const doneBtn = (cls: string) => n.isTask && canMark ? (
     <button type="button" disabled={marking} onClick={markDone}
-      className={cn("rounded-full bg-[#E3F4EE] hover:bg-[#D3EDE3] text-[#0A5A46] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60", cls)}>
+      className={cn("rounded-full bg-[#E3F4EE] hover:bg-[#D3EDE3] text-[#0A5A46] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 disabled:opacity-60", cls)}>
       <Check className="w-4 h-4" strokeWidth={2.6} />Mark as done
     </button>
   ) : null;
@@ -56,14 +56,14 @@ export function AnnouncementBanner() {
           <div className="pr-12"><NoticeMeta n={n} extra={countText && <span className="text-[13px] font-semibold text-[#9893A8]">{countText}</span>} /></div>
           <h2 className="text-[22px] leading-[1.25] font-extrabold tracking-[-0.01em] text-[#17151F] pr-12">{n.title}</h2>
           <p className="text-[15px] leading-[1.5] text-[#4A4658] max-w-[760px] line-clamp-2">{noticePlain(n.content)}</p>
-          <div className="mt-2 flex items-center gap-2.5">
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <button type="button" onClick={() => setReading(n)}
-              className="h-11 px-5 rounded-full bg-[#5B3FD0] hover:bg-[#4E35B8] text-white text-[14px] font-bold shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
+              className="h-11 px-5 rounded-full bg-[#5B3FD0] hover:bg-[#4E35B8] text-white text-[14px] font-bold whitespace-nowrap shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
             {doneBtn("h-11 px-5 text-[14px]")}
             {count > 1 && (
-              <button type="button" onClick={next} className="h-11 px-5 rounded-full bg-[#F3F1F8] hover:bg-[#ECE9F3] text-[14px] font-bold text-[#17151F]">Next notice</button>
+              <button type="button" onClick={next} className="h-11 px-5 rounded-full bg-[#F3F1F8] hover:bg-[#ECE9F3] text-[14px] font-bold whitespace-nowrap text-[#17151F]">Next notice</button>
             )}
-            <span className="ml-1.5 text-[13px] text-[#9893A8]">Always in the bell → Notices</span>
+            <span className={cn("ml-1.5 text-[13px] text-[#9893A8] whitespace-nowrap", n.isTask && canMark ? "hidden 2xl:inline" : "hidden xl:inline")}>Always in the bell → Notices</span>
           </div>
         </div>
         <button type="button" onClick={close} aria-label="Close notice"

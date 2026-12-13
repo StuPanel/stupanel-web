@@ -51,7 +51,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 
 interface Row {
   id: string; title: string; content: string; kind: NoticeKind; status: Status; segment?: string | null; targetAll: boolean;
-  targetCompanyIds: string[]; planId?: string | null; imageUrl: string | null; buttonLabel: string | null; buttonPath: string | null;
+  targetCompanyIds: string[]; planId?: string | null; targetPlanIds?: string[]; imageUrl: string | null; buttonLabel: string | null; buttonPath: string | null;
   showBanner: boolean; emailOwners: boolean; emailedAt: string | null; startsAt: string; expiresAt: string | null;
   isTask: boolean; done: number | null;
   recipients: number | null; sentByName: string | null; createdAt: string; seen: number; opened: number; closed: number;
@@ -186,7 +186,7 @@ export default function NoticesAdminPage() {
     setF({
       id: a.id, kind: a.kind, title: a.title, content: a.content, imageUrl: a.imageUrl, buttonLabel: a.buttonLabel ?? "", buttonPath: a.buttonPath ?? "",
       segment: a.segment && SEG_LABEL[a.segment] ? a.segment : a.targetAll ? "all" : "pick",
-      planId: a.planId ?? "",
+      planId: a.planId ?? a.targetPlanIds?.[0] ?? "",
       picked: a.segment === "pick" || (!a.segment && !a.targetAll) ? a.targetCompanyIds.map(id => ({ id, name: "" })) : [],
       startsAt: a.status === "draft" ? "" : localInput(a.startsAt), endsAt: localInput(a.expiresAt), showBanner: a.showBanner, emailOwners: a.emailOwners, isTask: a.isTask,
     });

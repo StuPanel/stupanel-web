@@ -14,7 +14,7 @@ import { Tile } from "@/components/ui/apple";
 import { dayGroup, goToNotif, metaOf, notifOrder, timeAgo, useNotifications, type Notif } from "@/lib/notifications";
 import { WhatsAppModal } from "@/app/(app)/programs/_components/whatsapp-modal";
 import { noticeActions, noticeDate, noticePlain, useNotices, type Notice } from "@/lib/notices";
-import { KindChip, NoticeArt } from "@/components/notices/notice-parts";
+import { KindChip, NoticeArt, TaskBadge } from "@/components/notices/notice-parts";
 import { NoticeView } from "@/components/notices/notice-view";
 
 export function NotificationBell() {
@@ -195,6 +195,7 @@ function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: bool
             <span className="flex-1 min-w-0">
               <span className="flex items-center gap-2">
                 <KindChip n={n} className="h-5 px-2 text-[11px]" />
+                <TaskBadge n={n} className="h-5 px-2 text-[11px]" />
                 <span className="text-[11.5px] text-[#9893A8]">{noticeDate(n.startsAt)}{!n.live ? " · Ended" : ""}</span>
               </span>
               <span className={cn("mt-1 text-[14px] leading-snug line-clamp-2 [display:-webkit-box]", !n.seen ? "font-bold text-[#17151F]" : "font-semibold text-[#2B2836]")}>{n.title}</span>

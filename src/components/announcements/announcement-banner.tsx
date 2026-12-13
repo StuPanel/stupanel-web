@@ -9,7 +9,9 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { noticeActions, noticePlain, useNotices, type Notice } from "@/lib/notices";
-import { NoticeArt, NoticeMeta } from "@/components/notices/notice-parts";
+import { NoticeArt, NoticeMeta, useCanMarkDone } from "@/components/notices/notice-parts";
+import { Check } from "lucide-react";
+import { notify } from "@/components/feedback";
 import { NoticeView } from "@/components/notices/notice-view";
 
 export function AnnouncementBanner() {
@@ -18,6 +20,8 @@ export function AnnouncementBanner() {
   const [reading, setReading] = useState<Notice | null>(null);
   /** Phone: tapping outside hides the sheet for now; only X closes it for good. */
   const [later, setLater] = useState(false);
+  const canMark = useCanMarkDone();
+  const [marking, setMarking] = useState(false);
 
   const n = banner.length ? banner[Math.min(i, banner.length - 1)] : null;
   useEffect(() => { if (n) noticeActions.seen(n.id); }, [n?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -27,6 +31,19 @@ export function AnnouncementBanner() {
   const pos = Math.min(i, count - 1) + 1;
   const next = () => setI(x => (x + 1) % count);
   const close = () => { noticeActions.closed(n.id); setI(x => (x >= count - 1 ? 0 : x)); };
+  async function markDone() {
+    if (!n) return;
+    setMarking(true);
+    const e = await noticeActions.setDone(n.id, true);
+    setMarking(false);
+    if (e) notify(e, { error: true }); else notify("Marked as done for your studio");
+  }
+  const doneBtn = (cls: string) => n.isTask && canMark ? (
+    <button type="button" disabled={marking} onClick={markDone}
+      className={cn("rounded-full bg-[#E3F4EE] hover:bg-[#D3EDE3] text-[#0A5A46] font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60", cls)}>
+      <Check className="w-4 h-4" strokeWidth={2.6} />Mark as done
+    </button>
+  ) : null;
   const countText = count > 1 ? `${pos} of ${count}` : null;
 
   return (
@@ -42,6 +59,7 @@ export function AnnouncementBanner() {
           <div className="mt-2 flex items-center gap-2.5">
             <button type="button" onClick={() => setReading(n)}
               className="h-11 px-5 rounded-full bg-[#5B3FD0] hover:bg-[#4E35B8] text-white text-[14px] font-bold shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
+            {doneBtn("h-11 px-5 text-[14px]")}
             {count > 1 && (
               <button type="button" onClick={next} className="h-11 px-5 rounded-full bg-[#F3F1F8] hover:bg-[#ECE9F3] text-[14px] font-bold text-[#17151F]">Next notice</button>
             )}
@@ -74,6 +92,7 @@ export function AnnouncementBanner() {
             <div className="flex gap-2.5 mt-1">
               <button type="button" onClick={() => setReading(n)}
                 className="flex-1 h-12 rounded-full bg-[#5B3FD0] text-white text-[15px] font-bold shadow-[0_8px_20px_-8px_rgba(91,63,208,.6)]">Read the notice</button>
+              {doneBtn("h-12 px-4 text-[15px]")}
               {count > 1 && <button type="button" onClick={next} className={cn("h-12 px-5 rounded-full bg-[#F3F1F8] text-[15px] font-bold text-[#17151F]")}>Next</button>}
             </div>
             <p className="text-center text-[13px] text-[#9893A8]">Find it again any time: bell → Notices</p>

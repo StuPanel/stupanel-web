@@ -88,7 +88,7 @@ export function AnnouncementBanner() {
       {/* Phone */}
       {!later && !reading && (
         <div className="lg:hidden fixed inset-0 z-[70]">
-          <button type="button" aria-label="Hide for now" onClick={() => setLater(true)} className="absolute inset-0 bg-[#16141D]/45 sp-fade-in" />
+          <button type="button" aria-label="Hide for now" onClick={() => setLater(true)} style={swipe.backdropStyle} className="absolute inset-0 bg-[#16141D]/45 sp-fade-in" />
           <section role="dialog" aria-label="Notice from StuPanel" key={n.id}
             style={swipe.sheetStyle}
             className="absolute inset-x-0 bottom-0 rounded-t-[28px] bg-white px-4 pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-[0_-12px_40px_-12px_rgba(22,18,40,.35)] sp-sheet-in max-h-[88dvh] overflow-y-auto">

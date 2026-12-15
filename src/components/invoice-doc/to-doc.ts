@@ -26,7 +26,11 @@ export function invoiceToDoc(d: any): DocData {
     subtotal: Number(d.subtotal), discount: Number(d.discountAmount ?? 0),
     taxLabel: d.taxLabel, taxPercent: Number(d.taxPercent ?? 0), taxAmount: Number(d.taxAmount ?? 0),
     total: Number(d.grandTotal), paid: Number(d.paidAmount ?? 0), due: d.state === "cancelled" ? 0 : Number(d.balanceDue ?? 0), // a cancelled invoice asks for nothing
-    payments: (d.payments ?? []).map((p: any) => ({ date: p.paymentDate, amount: Number(p.amount), method: p.paymentMethod, receiptNumber: p.receiptNumber })),
+    // Money given back shows as its own line, so payments − refunds = Paid (audit 15-DEC-2026).
+    payments: [
+      ...(d.payments ?? []).map((p: any) => ({ date: p.paymentDate, amount: Number(p.amount), method: p.paymentMethod, receiptNumber: p.receiptNumber })),
+      ...(d.refunds ?? []).map((r: any) => ({ date: r.refundDate, amount: -Number(r.amount), method: "refund", receiptNumber: null })),
+    ].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? ""))),
     terms: d.termsConditions, note: d.notes,
   };
 }

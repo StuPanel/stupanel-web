@@ -9,7 +9,7 @@ import { BellRing, Check, Loader2, Wallet, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
-import { askConfirm, notify } from "@/components/feedback";
+import { askMail, notify } from "@/components/feedback";
 import { AccountPicker } from "@/components/account-picker";
 import { Field, FormDrawer, inputCls } from "@/components/ui/form-kit";
 
@@ -60,12 +60,18 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
   }, [focus, list]);
 
   async function notReceived(c: Claim) {
-    if (!(await askConfirm({ title: "Not received?", message: `${who(c)} will get an email asking them to check the number and transaction ID ${c.trxId}, then send it again.`, confirmLabel: "Not received", danger: true }))) return;
+    // Any button that emails a client asks first (Faisal 12-DEC-2026): mark and email, or mark only.
+    const pick = await askMail({
+      title: "Not received?",
+      message: `Marks ${formatCurrency(c.amount, c.currency)} (ID ${c.trxId}) as not received. ${who(c)} can get an email asking them to check the number and transaction ID, then send it again.`,
+      both: "Mark and email", only: "Mark only",
+    });
+    if (!pick) return;
     setBusy(c.id);
-    const r = await apiFetch(`${API}/pay-claims/${c.id}/not-received`, { method: "POST" }).catch(() => null);
+    const r = await apiFetch(`${API}/pay-claims/${c.id}/not-received${pick === "quiet" ? "?notify=0" : ""}`, { method: "POST" }).catch(() => null);
     setBusy(null);
     if (!r?.ok) { const j = await r?.json().catch(() => ({})); notify(j?.message || "Could not save. Try again.", { error: true }); return; }
-    notify(`Marked not received. ${who(c)} was asked to check.`);
+    notify(pick === "quiet" ? "Marked not received." : `Marked not received. ${who(c)} was asked to check.`);
     load();
   }
 

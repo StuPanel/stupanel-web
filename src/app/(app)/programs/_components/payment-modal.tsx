@@ -12,7 +12,6 @@ import type { Booking } from "./types";
 import { currencyPad, currencySymbol, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
 import { AccountPicker } from "@/components/account-picker";
 import { jumpToField } from "@/lib/jump-to-field";
-import { askConfirm } from "@/components/feedback";
 
 export function PaymentModal({ booking, onClose, onSaved }: {
   booking: Booking | null;
@@ -46,13 +45,14 @@ export function PaymentModal({ booking, onClose, onSaved }: {
     const amt = parseFloat(amount);
     if (!amt || amt <= 0) { setError("Enter a valid amount."); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money went into."); jumpToField("wallet"); return; }
-    if (amt > Math.max(0, due) && !(await askConfirm({
-      title: due > 0 ? "More than the client owes?" : "Nothing is left to pay",
-      message: due > 0
-        ? `${formatCurrency(amt, bk.currency)} is ${formatCurrency(amt - due, bk.currency)} more than the ${formatCurrency(due, bk.currency)} still to pay. Record it anyway?`
-        : `This program is fully paid. Record ${formatCurrency(amt, bk.currency)} anyway?`,
-      confirmLabel: "Record anyway", cancelLabel: "Fix the amount",
-    }))) { jumpToField("amount"); return; }
+    // A program with a price can't take more than is still due (the server refuses it too, so no "record anyway").
+    if (Number(bk.grandTotal) > 0 && amt > Math.max(0, due) + 0.009) {
+      setError(due > 0.009
+        ? `That is ${formatCurrency(amt - due, bk.currency)} more than the ${formatCurrency(due, bk.currency)} still to pay. Lower the amount, or change the program's price first.`
+        : "This program is fully paid. To take more money, change the program's price first.");
+      jumpToField("amount");
+      return;
+    }
     // Settings → Notifications → "Ask before emailing a client".
     const q = await askEmail("sendPaymentReceipt", { to: bk.client?.email, name: [bk.client?.firstName, bk.client?.lastName].filter(Boolean).join(" ") || null, what: "Save" });
     if (q === null) return;

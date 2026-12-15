@@ -52,7 +52,7 @@ export function docDate(d?: string | null) {
   const x = new Date(d.length === 10 ? `${d}T00:00:00` : d);
   return isNaN(x.getTime()) ? "" : `${String(x.getDate()).padStart(2, "0")} ${MON[x.getMonth()]} ${x.getFullYear()}`;
 }
-const METHOD: Record<string, string> = { cash: "Cash", bank_transfer: "Bank transfer", mobile_banking: "Mobile banking", credit_card: "Card", debit_card: "Card", cheque: "Cheque", online_gateway: "Online", other: "Other" };
+const METHOD: Record<string, string> = { cash: "Cash", bank_transfer: "Bank transfer", mobile_banking: "Mobile banking", credit_card: "Card", debit_card: "Card", cheque: "Cheque", online_gateway: "Online", other: "Other", refund: "Given back to you" };
 export const methodLabel = (m?: string | null) => (m ? METHOD[m] ?? m : "");
 
 /** Mix a hex colour with white (amount 0–1). */
@@ -263,7 +263,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
         <div key={i} style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: `1px solid ${line}`, fontFeatureSettings: "'tnum'" }}>
           <span style={{ width: pos ? 70 : 110 }}>{docDate(p.date)}</span>
           <span style={{ flex: 1, color: soft }}>{[p.receiptNumber, methodLabel(p.method)].filter(Boolean).join(" · ")}</span>
-          <span style={{ fontWeight: 600 }}>{money(p.amount)}</span>
+          <span style={{ fontWeight: 600 }}>{p.amount < 0 ? `− ${money(-p.amount)}` : money(p.amount)}</span>
         </div>
       ))}
     </div>

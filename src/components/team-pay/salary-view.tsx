@@ -77,7 +77,11 @@ export function SalaryView() {
       }),
     });
     if (r.ok) { setToast({ msg: "Salary slip generated!", ok: true }); setModal(false); loadAll(); }
-    else setToast({ msg: "Failed to generate.", ok: false });
+    else {
+      // Say why (e.g. that month is already paid, or deductions are more than the salary).
+      const j = await r.json().catch(() => ({}));
+      setToast({ msg: (Array.isArray(j?.message) ? j.message[0] : j?.message) || "Failed to generate.", ok: false });
+    }
     setSaving(false);
   }
 

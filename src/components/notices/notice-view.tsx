@@ -18,7 +18,7 @@ export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; 
   return (
     <Dialog.Root open={!!notice} onOpenChange={o => { if (!o) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[80] bg-[#16141D]/45 sp-fade-in" />
+        <Dialog.Overlay style={swipe.backdropStyle} className="fixed inset-0 z-[80] bg-[#16141D]/45 sp-fade-in" />
         <Dialog.Content
           aria-describedby={undefined}
           style={swipe.sheetStyle}

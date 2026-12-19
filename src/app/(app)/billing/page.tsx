@@ -4,7 +4,7 @@
  * Plan & billing: the plan now (with what it allows and what is used), the plans to choose from, and every payment.
  * Paying happens on its own page: /billing/checkout.
  */
-import { PlanCard, allFeatures } from "./_components/plan-card";
+import { PlanCard, allFeatures, type PlanRelation } from "./_components/plan-card";
 import { useEffect, useState } from "react";
 import {
   CalendarPlus, CheckCircle2, Clock, Crown, Gift, Loader2, Lock, XCircle,
@@ -64,6 +64,15 @@ export default function BillingPage() {
   const maxSave = Math.max(0, ...plans.map(yearlySavePercent));
   const features = allFeatures(plans);
   const currentSlug = status.plan?.slug ?? plans.find(p => p.id === status.plan?.id)?.slug ?? null;
+  // With a paid plan running, other plans are a step up (starts now, unused time comes off) or down (starts at the end).
+  const running = status.access.mode === "full" && !!status.plan;
+  const currentPrice = plans.find(p => p.id === status.plan?.id)?.priceMonthly ?? null;
+  const relationOf = (p: (typeof plans)[number]): PlanRelation => {
+    if (status.nextPlan?.id === p.id) return { kind: "waiting", startsAt: status.nextPlan.startsAt };
+    if (currentSlug === p.slug) return { kind: status.nextPlan ? "keep" : "mine" };
+    if (!running || currentPrice === null) return { kind: "other" };
+    return { kind: status.nextPlan || p.priceMonthly > currentPrice ? "up" : "down" };
+  };
 
   return (
     <div className="space-y-6 max-w-[1040px] mx-auto">
@@ -79,6 +88,17 @@ export default function BillingPage() {
             <p className="mt-1">{pending.planName} · {pending.interval === "yearly" ? "1 year" : "1 month"} · {money(pending.amount, pending.currency)} by {METHOD_LABEL[pending.method]}</p>
             <p className="mt-0.5">TrxID <span className="font-mono font-semibold">{pending.trxId}</span> from {pending.senderNumber}</p>
             <p className="mt-2 text-[#4A4658]">We usually check it within a few hours and email you when your plan is on. You don&apos;t need to do anything else.</p>
+          </div>
+        </div>
+      )}
+
+      {status.nextPlan && (
+        <div className="rounded-[20px] border border-[#E3DFEC] bg-white p-5 flex gap-4">
+          <CalendarPlus className="w-6 h-6 text-[#7D5CEF] flex-shrink-0 mt-0.5" />
+          <div className="text-sm text-[#4A4658]">
+            <p className="font-semibold text-base text-[#17151F]">{status.nextPlan.name} starts on {fmtDate(status.nextPlan.startsAt)}</p>
+            <p className="mt-1">Your {status.plan?.name ?? "plan"} keeps running until then. Nothing is deleted: anything over the {status.nextPlan.name} limits is kept, hidden, until you move to a bigger plan.</p>
+            <p className="mt-1">Changed your mind? Choose {status.plan?.name ?? "your plan"} below: what you paid for {status.nextPlan.name} comes off the price.</p>
           </div>
         </div>
       )}
@@ -128,7 +148,7 @@ export default function BillingPage() {
             </div>
           </div>
           <div className={cn("grid gap-5", plans.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3")}>
-            {plans.map((p) => <PlanCard key={p.id} plan={p} interval={interval} offer={offer} mine={currentSlug === p.slug} features={features} />)}
+            {plans.map((p) => <PlanCard key={p.id} plan={p} interval={interval} offer={offer} mine={currentSlug === p.slug} features={features} relation={relationOf(p)} />)}
           </div>
         </section>
       )}
@@ -155,6 +175,7 @@ export default function BillingPage() {
                   <p className="text-xs text-[#6B6680] truncate">
                     {fmtDate(r.submittedAt)} · {METHOD_LABEL[r.method]} · {r.trxId}
                     {r.state === "rejected" && r.rejectReason ? ` · Not accepted: ${r.rejectReason}` : ""}
+                    {r.credit ? ` · ${money(r.credit.amount)} unused ${r.credit.from ?? "plan"} time taken off` : ""}
                     {r.state === "approved" && r.periodEnd ? ` · paid until ${fmtDate(r.periodEnd)}` : ""}
                   </p>
                 </div>

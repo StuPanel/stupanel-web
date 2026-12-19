@@ -21,6 +21,7 @@ import { rolesText } from "@/lib/member-levels";
 import { formatCurrency } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { waNumber } from "@/lib/phone";
+import { notify } from "@/components/feedback";
 
 
 
@@ -129,7 +130,7 @@ function MemberRow({ m, customRoles, owed, onView, onEdit, onReset, onToggle, on
           {m.role === "manager" && <span className="text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-1.5 py-0.5 rounded-full">Manager</span>}
           {m.rateRequestWaiting && <span className="text-[11px] font-bold text-[#823072] bg-[#F7E9F4] px-1.5 py-0.5 rounded-full whitespace-nowrap">Rate change asked</span>}
           {offOn(m.daysOff, [todayStr()]).length > 0 && <span className="text-[11px] font-bold text-[#7A4800] bg-[#FFF3E0] px-1.5 py-0.5 rounded-full whitespace-nowrap">Off today</span>}
-          {!m.isActive && <span className="text-[11px] font-bold text-[#6B6680] bg-[#EEEDF2] px-1.5 py-0.5 rounded-full">Inactive</span>}
+          {!m.isActive && <span className="text-[11px] font-bold text-[#6B6680] bg-[#EEEDF2] px-1.5 py-0.5 rounded-full" title={m.planPausedAt ? "Switched off because the plan allows fewer team members. Switch someone else off to switch this member on, or move to a bigger plan." : undefined}>{m.planPausedAt ? "Off · plan limit" : "Inactive"}</span>}
           {m.login?.invitePending && <span className="text-[11px] font-bold text-[#9A5B00] bg-[#FFF3E0] px-1.5 py-0.5 rounded-full whitespace-nowrap">{m.login.inviteExpired ? "Invite expired" : "Invite sent"}</span>}
         </p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
@@ -194,7 +195,12 @@ export default function TeamPage() {
   }, [fetchMembers]);
 
   async function toggleStatus(m: Member) {
-    await apiFetch(`${API}/team/${m.id}/toggle-status`, { method: "PATCH", headers: { "Content-Type": "application/json" } }).catch(() => {});
+    const r = await apiFetch(`${API}/team/${m.id}/toggle-status`, { method: "PATCH", headers: { "Content-Type": "application/json" } }).catch(() => null);
+    if (!r?.ok) {
+      // e.g. the plan's team limit: say why instead of doing nothing.
+      const b = r ? await r.json().catch(() => ({})) : {};
+      notify((Array.isArray(b.message) ? b.message[0] : b.message) || "Couldn't change it. Please try again.", { error: true });
+    }
     fetchMembers();
   }
 

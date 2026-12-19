@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { ArrowRight, Check, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { checkoutHref, money, priceOf, unlimited, type Interval, type Plan } from "@/lib/billing";
+import { checkoutHref, fmtDate, money, priceOf, regularOf, unlimited, type Interval, type Plan } from "@/lib/billing";
 
 export type FeatureLine = { key: string; label: string };
 
@@ -23,14 +23,23 @@ export function allFeatures(plans: Plan[]): FeatureLine[] {
 
 const count = (n: number | undefined, per = "") => (unlimited(n ?? 0) ? "Unlimited" : `${(n ?? 0).toLocaleString("en-US")}${per}`);
 
-export function PlanCard({ plan: p, interval, offer, mine, features }: {
-  plan: Plan; interval: Interval; offer?: { percent: number } | null; mine: boolean; features: FeatureLine[];
+/** How this plan stands to the studio's plan now: its own, bigger, smaller, or the smaller one already paid and waiting. */
+export type PlanRelation = { kind: "mine" | "keep" | "up" | "down" | "waiting" | "other"; startsAt?: string | null };
+
+export function PlanCard({ plan: p, interval, offer, mine, features, relation }: {
+  plan: Plan; interval: Interval; offer?: { percent: number } | null; mine: boolean; features: FeatureLine[]; relation?: PlanRelation;
 }) {
   const dark = p.isPopular;
   const yearly = interval === "yearly";
   const first = priceOf(p, interval, offer);
   const perMonth = yearly ? Math.round(p.priceYearly / 12) : first;
   const save = p.priceMonthly * 12 - p.priceYearly;
+  // Struck through: the regular price set in Super Admin, else (monthly) the price before the first-month offer.
+  const regular = regularOf(p, interval);
+  const struckMonth = yearly ? (regular ? Math.round(regular / 12) : null) : regular ?? (first < p.priceMonthly ? p.priceMonthly : null);
+  const offPct = regular ? Math.round((1 - (yearly ? p.priceYearly : p.priceMonthly) / regular) * 100) : 0;
+  const rel = relation?.kind ?? (mine ? "mine" : "other");
+  const cta = rel === "mine" ? `Renew ${p.name}` : rel === "keep" ? `Keep ${p.name}` : rel === "up" ? `Upgrade to ${p.name}` : rel === "down" ? `Switch to ${p.name}` : `Choose ${p.name}`;
   const has = new Set((p.features ?? []).map(f => f.featureKey));
   const soft = dark ? "text-[#C3BDD6]" : "text-[#5A566B]";
   const line = dark ? "border-[#332F42]" : "border-[#EEEAF6]";
@@ -57,13 +66,14 @@ export function PlanCard({ plan: p, interval, offer, mine, features }: {
       </div>
 
       <div>
+        {offPct > 0 && <span className={cn("inline-block mb-2 rounded-full px-2.5 py-0.5 text-xs font-bold", dark ? "bg-[#1F8A5B] text-white" : "bg-[#E6F4EC] text-[#1F6B47]")}>{offPct}% off</span>}
         <p className="flex items-baseline gap-2 flex-wrap">
-          {!yearly && first < p.priceMonthly && <span className={cn("text-base line-through", soft)}>{money(p.priceMonthly, p.currency)}</span>}
+          {struckMonth && struckMonth > perMonth && <span className={cn("text-base line-through", soft)}><span className="sr-only">Regular price </span>{money(struckMonth, p.currency)}</span>}
           <span className="text-[48px] leading-none font-extrabold tracking-[-0.03em] tabular-nums">{money(perMonth, p.currency)}</span>
           <span className={cn("text-base font-semibold", soft)}>/ month</span>
         </p>
         <p className={cn("text-[15px] mt-2", soft)}>
-          {yearly ? `${money(p.priceYearly, p.currency)} billed once a year`
+          {yearly ? <>{regular ? <span className="line-through mr-1.5">{money(regular, p.currency)}</span> : null}{money(p.priceYearly, p.currency)} billed once a year</>
             : first < p.priceMonthly ? `First month, then ${money(p.priceMonthly, p.currency)} a month` : "Billed every month"}
         </p>
         <p className={cn("text-sm font-semibold mt-0.5 min-h-5", dark ? "text-[#B4A2FF]" : "text-[#5B3FD0]")}>
@@ -71,11 +81,17 @@ export function PlanCard({ plan: p, interval, offer, mine, features }: {
         </p>
       </div>
 
-      <Link href={checkoutHref(p.slug, interval)}
-        className={cn("h-[52px] rounded-[14px] text-base font-bold inline-flex items-center justify-center gap-1.5 transition-colors",
-          dark ? "bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white" : "bg-[#17151F] hover:bg-[#2A2638] text-white")}>
-        {mine ? `Renew ${p.name}` : `Choose ${p.name}`}<ArrowRight className="w-4 h-4" aria-hidden="true" />
-      </Link>
+      {rel === "waiting" ? (
+        <p className={cn("h-[52px] rounded-[14px] text-[15px] font-bold inline-flex items-center justify-center text-center px-3", dark ? "bg-white/10 text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>
+          Paid · starts {fmtDate(relation?.startsAt)}
+        </p>
+      ) : (
+        <Link href={checkoutHref(p.slug, interval)}
+          className={cn("h-[52px] rounded-[14px] text-base font-bold inline-flex items-center justify-center gap-1.5 transition-colors",
+            dark ? "bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white" : "bg-[#17151F] hover:bg-[#2A2638] text-white")}>
+          {cta}<ArrowRight className="w-4 h-4" aria-hidden="true" />
+        </Link>
+      )}
 
       <div>
         <h4 className={cn("text-[13px] font-bold mb-2", dark ? "text-[#B4A2FF]" : "text-[#5B3FD0]")}>Limits</h4>

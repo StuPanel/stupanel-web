@@ -11,6 +11,8 @@ export type Method = "bkash" | "nagad" | "rocket";
 export interface Plan {
   id: string; name: string; slug: string; description: string | null; tagline: string | null; isPopular: boolean;
   priceMonthly: number; priceYearly: number; currency: string;
+  /** The price before the discount, shown struck through (only when higher than the price). */
+  regularPriceMonthly?: number | null; regularPriceYearly?: number | null;
   maxClients: number; maxTeamMembers: number; maxBookingsPerMonth: number;
   maxEmailsPerMonth?: number; maxSitePhotos?: number; faceCreditsMonthly?: number;
   features?: { featureKey: string; featureLabel: string; featureValue: string | null }[];
@@ -20,11 +22,24 @@ export interface PayRequest {
   id: string; number: string; state: "pending" | "approved" | "rejected"; amount: number; currency: string;
   method: Method; trxId: string; senderNumber: string | null; planName: string | null; interval: Interval | null;
   rejectReason: string | null; submittedAt: string; approvedAt: string | null; periodEnd: string | null;
+  kind?: ChangeKind | null; credit?: { amount: number; days: number; from: string | null } | null;
+}
+/** What paying for a plan now means (Faisal 19-DEC-2026). */
+export type ChangeKind = "new" | "renew" | "upgrade" | "downgrade";
+export interface Quote {
+  kind: ChangeKind; planName: string; interval: Interval;
+  currentPlanName: string | null; currentEndsAt: string | null;
+  /** Unused paid time on the plan now, in taka, taken off a bigger plan. */
+  credit: number; creditDays: number;
+  startsAt: string;
+  overLimits: { key: string; label: string; used: number; max: number }[];
 }
 export type Use = { used: number; max: number | null };
 export interface BillingStatus {
   status: string; plan: { id: string; name: string; slug?: string } | null; interval: Interval | null;
   access: BillingAccess; pendingRequest: PayRequest | null; history: PayRequest[];
+  /** A smaller plan paid for, starting when the plan now ends. */
+  nextPlan?: { id: string; name: string; slug: string; interval: Interval; startsAt: string } | null;
   /** Win-back offer: percent off the first monthly payment, until a date. */
   offer?: { percent: number; until: string } | null;
   usage?: { planName: string | null; trial: boolean; clients: Use; programsThisMonth: Use; team: Use };
@@ -48,6 +63,8 @@ export function priceOf(p: Plan, iv: Interval, offer?: { percent: number } | nul
   if (iv === "yearly") return p.priceYearly;
   return offer ? Math.round((p.priceMonthly * (100 - offer.percent)) / 100) : p.priceMonthly;
 }
+/** The struck-through price for a plan and length, when the plan has one. */
+export const regularOf = (p: Plan, iv: Interval) => (iv === "yearly" ? p.regularPriceYearly : p.regularPriceMonthly) ?? null;
 /** How much a year costs less than 12 months, in % (0 when it doesn't). */
 export const yearlySavePercent = (p: Plan) => (p.priceMonthly > 0 ? Math.max(0, Math.round((1 - p.priceYearly / (p.priceMonthly * 12)) * 100)) : 0);
 

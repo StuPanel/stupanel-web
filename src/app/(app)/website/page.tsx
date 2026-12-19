@@ -731,6 +731,11 @@ export default function WebsitePage() {
       <TabIntro icon={Images} title="All photos" text="Every photo on your website. Add photos here or right where you use them." />
       <Sec icon={Images} tone="teal" where="Photo library" title={`Photos (${site.photos.length} of ${site.photoLimit})`} help="Every photo on your website is kept here. You can also add a photo right where you use it. Use only photos you have the right to show.">
         <div className="p-3">
+          {site.photos.length > site.photoLimit && (
+            <p role="status" className="mb-3 rounded-[14px] bg-[#FFF7E8] border border-[#F3E1B8] px-3.5 py-3 text-[13px] leading-snug text-[#5A4A22]">
+              <b>Your plan shows {site.photoLimit.toLocaleString("en-US")} photos on the website.</b> You have {site.photos.length.toLocaleString("en-US")}: visitors see the first {site.photoLimit.toLocaleString("en-US")} in page order, the rest stay here, hidden. Remove some, or move to a bigger plan, and they all show again.
+            </p>
+          )}
           {unusedList.length > 0 && (
             <div className="mb-3 rounded-[14px] bg-[#FFF7E8] border border-[#F3E1B8] px-3.5 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
               <p className="flex-1 basis-[240px] text-[13px] leading-snug text-[#5A4A22]">

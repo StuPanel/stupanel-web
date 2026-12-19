@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LeaveInAppBrowser } from "@/components/leave-in-app-browser";
 
 export const metadata: Metadata = {
   title: "Your album",
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function AlbumProofLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <><LeaveInAppBrowser />{children}</>;
 }

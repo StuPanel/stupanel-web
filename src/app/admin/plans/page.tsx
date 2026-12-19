@@ -21,6 +21,9 @@ interface Plan {
   slug: string;
   priceMonthly: number;
   priceYearly: number;
+  /** Shown struck through beside the price (null = none) */
+  regularPriceMonthly?: number | string | null;
+  regularPriceYearly?: number | string | null;
   maxClients: number;
   maxTeamMembers: number;
   maxBookingsPerMonth: number;
@@ -40,7 +43,7 @@ interface Plan {
 
 const emptyForm = {
   name: "", slug: "",
-  priceMonthly: "", priceYearly: "",
+  priceMonthly: "", priceYearly: "", regularPriceMonthly: "", regularPriceYearly: "",
   maxClients: "50", maxTeamMembers: "3",
   maxBookingsPerMonth: "20", maxEmailsPerMonth: "0", faceCreditsMonthly: "0", maxSitePhotos: "300", trialDays: "14",
   isActive: true, isPopular: false,
@@ -80,6 +83,8 @@ export default function AdminPlansPage() {
       slug: plan.slug,
       priceMonthly: String(plan.priceMonthly),
       priceYearly: String(plan.priceYearly),
+      regularPriceMonthly: plan.regularPriceMonthly ? String(Number(plan.regularPriceMonthly)) : "",
+      regularPriceYearly: plan.regularPriceYearly ? String(Number(plan.regularPriceYearly)) : "",
       maxClients: String(plan.maxClients),
       maxTeamMembers: String(plan.maxTeamMembers),
       maxBookingsPerMonth: String(plan.maxBookingsPerMonth),
@@ -103,6 +108,9 @@ export default function AdminPlansPage() {
       slug: form.slug.trim().toLowerCase(),
       priceMonthly: parseFloat(form.priceMonthly) || 0,
       priceYearly: parseFloat(form.priceYearly) || 0,
+      // Empty = no struck-through price.
+      regularPriceMonthly: form.regularPriceMonthly.trim() ? Math.round(Number(form.regularPriceMonthly)) : null,
+      regularPriceYearly: form.regularPriceYearly.trim() ? Math.round(Number(form.regularPriceYearly)) : null,
       maxClients: parseInt(form.maxClients) || 50,
       maxTeamMembers: parseInt(form.maxTeamMembers) || 3,
       maxBookingsPerMonth: parseInt(form.maxBookingsPerMonth) || 20,
@@ -117,6 +125,13 @@ export default function AdminPlansPage() {
       sortOrder: parseInt(form.sortOrder) || 0,
     };
 
+    for (const [reg, price, what] of [[body.regularPriceMonthly, body.priceMonthly, "monthly"], [body.regularPriceYearly, body.priceYearly, "yearly"]] as const) {
+      if (reg !== null && (!Number.isFinite(reg) || reg <= price)) {
+        setSaving(false);
+        notify(`The regular ${what} price must be higher than the ${what} price (or empty for no discount).`, { error: true });
+        return;
+      }
+    }
     if (!Number.isInteger(body.maxSitePhotos) || body.maxSitePhotos < 0 || body.maxSitePhotos > 5000) {
       setSaving(false);
       notify("Website photos: a whole number from 0 (no limit) to 5000.", { error: true });
@@ -200,10 +215,12 @@ export default function AdminPlansPage() {
                 <div>
                   <p className="text-xs text-slate-500">Monthly</p>
                   <p className="text-lg font-bold text-white">{formatCurrency(Number(plan.priceMonthly))}</p>
+                  {Number(plan.regularPriceMonthly) > Number(plan.priceMonthly) && <p className="text-xs text-slate-500 line-through">{formatCurrency(Number(plan.regularPriceMonthly))}</p>}
                 </div>
                 <div>
                   <p className="text-xs text-slate-500">Yearly</p>
                   <p className="text-lg font-bold text-white">{formatCurrency(Number(plan.priceYearly))}</p>
+                  {Number(plan.regularPriceYearly) > Number(plan.priceYearly) && <p className="text-xs text-slate-500 line-through">{formatCurrency(Number(plan.regularPriceYearly))}</p>}
                 </div>
               </div>
 
@@ -260,15 +277,26 @@ export default function AdminPlansPage() {
                   className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Monthly Price</label>
+                <label className="text-xs text-slate-400">Monthly price (selling)</label>
                 <Input type="number" value={form.priceMonthly} onChange={e => setForm(p => ({ ...p, priceMonthly: e.target.value }))}
                   placeholder="999" className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Yearly Price</label>
+                <label className="text-xs text-slate-400">Yearly price (selling)</label>
                 <Input type="number" value={form.priceYearly} onChange={e => setForm(p => ({ ...p, priceYearly: e.target.value }))}
                   placeholder="9999" className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400">Regular monthly price</label>
+                <Input type="number" min={0} value={form.regularPriceMonthly} onChange={e => setForm(p => ({ ...p, regularPriceMonthly: e.target.value }))}
+                  placeholder="Empty = no discount" className="bg-slate-800 border-slate-700 text-white h-9" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400">Regular yearly price</label>
+                <Input type="number" min={0} value={form.regularPriceYearly} onChange={e => setForm(p => ({ ...p, regularPriceYearly: e.target.value }))}
+                  placeholder="Empty = no discount" className="bg-slate-800 border-slate-700 text-white h-9" />
+              </div>
+              <p className="col-span-2 -mt-1 text-[11px] text-slate-500">Studios pay the selling price. A regular price shows struck through beside it, with the % off. New prices count for the next payment; plan changes work them out by themselves.</p>
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-400">Max Clients</label>
                 <Input type="number" value={form.maxClients} onChange={e => setForm(p => ({ ...p, maxClients: e.target.value }))}

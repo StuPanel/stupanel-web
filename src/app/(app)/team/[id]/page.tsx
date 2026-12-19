@@ -131,7 +131,10 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
 
   async function toggleActive() {
     const r = await apiFetch(`${API}/team/${id}/toggle-status`, { method: "PATCH", headers: { "Content-Type": "application/json" } }).catch(() => null);
-    if (r?.ok) { notify(m.isActive ? `${m.firstName} is now inactive` : `${m.firstName} is active again`); load(); } else notify("Couldn't change it. Please try again.", { error: true });
+    if (r?.ok) { notify(m.isActive ? `${m.firstName} is now inactive` : `${m.firstName} is active again`); load(); return; }
+    // The plan's team limit (or another reason) comes from the server.
+    const b = r ? await r.json().catch(() => ({})) : {};
+    notify((Array.isArray(b.message) ? b.message[0] : b.message) || "Couldn't change it. Please try again.", { error: true });
   }
   async function removePayment(p: MemberPayment) {
     if (!(await askConfirm({ title: "Remove this payment?", message: `${formatCurrency(p.amount)} will be taken off ${p.parts.length === 1 ? "the program" : `${p.parts.length} programs`} and put back in ${p.account ?? "the account"}.`, confirmLabel: "Remove", danger: true }))) return;
@@ -199,7 +202,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 <div className="flex flex-wrap gap-1.5 mt-2 lg:justify-center">
                   {freelancer && <Chip tone="orchid">Freelancer</Chip>}
                   {!freelancer && (m as { role?: string }).role === "manager" && <Chip tone="violet">Manager</Chip>}
-                  {m.isActive ? <Chip tone="green">Active</Chip> : <Chip tone="grey">Inactive</Chip>}
+                  {m.isActive ? <Chip tone="green">Active</Chip> : <Chip tone="grey">{m.planPausedAt ? "Off · plan limit" : "Inactive"}</Chip>}
                   {m.login?.invitePending && <Chip tone="amber">{m.login.inviteExpired ? "Invite expired" : "Invite sent"}</Chip>}
                 </div>
               </div>

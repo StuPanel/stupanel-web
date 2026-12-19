@@ -8,14 +8,14 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Check, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Tag } from "lucide-react";
+import { ArrowLeft, ArrowDownRight, ArrowUpRight, Check, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Tag } from "lucide-react";
 import { apiFetch, API_URL } from "@/lib/api";
 import { loadBillingStatus } from "@/components/billing/billing-banner";
 import { daysText, forgetCouponCode, savedCouponCode } from "@/lib/coupon-link";
 import { cn } from "@/lib/utils";
 import {
-  METHOD_COLOR, METHOD_LABEL, fmtDate, money, planLines, priceOf, yearlySavePercent,
-  type Account, type BillingStatus, type Interval, type Method, type PayRequest, type Plan,
+  METHOD_COLOR, METHOD_LABEL, fmtDate, money, planLines, priceOf, regularOf, yearlySavePercent,
+  type Account, type BillingStatus, type Interval, type Method, type PayRequest, type Plan, type Quote,
 } from "@/lib/billing";
 
 export default function CheckoutPage() {
@@ -43,6 +43,9 @@ function Checkout() {
   const [coupon, setCoupon] = useState<{ code: string; label: string; price: number; bonusDays: number; bonusCredits: number; for: string } | null>(null);
   const [couponErr, setCouponErr] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
+  /** What this payment means now: bigger plan (unused time off), smaller plan (starts later), renew (the server decides). */
+  const [quote, setQuote] = useState<(Quote & { for: string }) | null>(null);
+  const [quoteErr, setQuoteErr] = useState<{ for: string; text: string } | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -64,7 +67,15 @@ function Checkout() {
   // A coupon with only free days or credits is used when there is no offer on this payment.
   const couponExtras = !!couponNow && (couponNow.bonusDays > 0 || couponNow.bonusCredits > 0);
   const useCoupon = !!couponNow && (couponNow.price < base || (base >= full && couponExtras));
-  const amount = useCoupon ? couponNow!.price : base;
+  const priced = useCoupon ? couponNow!.price : base;
+  const quoteNow = quote && plan && quote.for === `${plan.id}:${interval}` ? quote : null;
+  const quoteErrNow = quoteErr && plan && quoteErr.for === `${plan.id}:${interval}` ? quoteErr.text : "";
+  // A bigger plan: the unused time on the plan now comes off (the server works out the same).
+  const credit = quoteNow?.kind === "upgrade" ? Math.min(quoteNow.credit, priced) : 0;
+  const amount = priced - credit;
+  const tooMuch = quoteNow?.kind === "upgrade" && quoteNow.credit > 0 && amount <= 0;
+  const regular = plan ? regularOf(plan, interval) : null;
+  const ready = !!quoteNow && !quoteErrNow && !tooMuch;
   const account = accounts.find(a => a.method === method) ?? null;
   const senderOk = /^01\d{9}$/.test(sender.replace(/\D/g, ""));
   const trxOk = /^[A-Z0-9]{8,12}$/.test(trx);
@@ -85,6 +96,22 @@ function Checkout() {
     if (!r?.ok) { setCoupon(null); setCouponErr((Array.isArray(b.message) ? b.message[0] : b.message) || "Could not check the code. Try again."); return; }
     setCoupon({ code: b.code, label: b.label, price: Number(b.price), bonusDays: Number(b.bonusDays) || 0, bonusCredits: Number(b.bonusCredits) || 0, for: `${plan.id}:${interval}` });
   }
+
+  // What paying for this plan and length means now (asked again when either changes).
+  useEffect(() => {
+    if (!plan || sent) return;
+    const key = `${plan.id}:${interval}`;
+    let on = true;
+    apiFetch(`${API_URL}/billing/quote`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: plan.id, interval }) })
+      .then(async r => {
+        const b = await r.json().catch(() => ({}));
+        if (!on) return;
+        if (r.ok) { setQuote({ ...b, for: key }); setQuoteErr(null); }
+        else setQuoteErr({ for: key, text: (Array.isArray(b.message) ? b.message[0] : b.message) || "Could not work out the price. Refresh the page." });
+      })
+      .catch(() => { if (on) setQuoteErr({ for: key, text: "Network problem. Refresh the page." }); });
+    return () => { on = false; };
+  }, [plan, interval, sent]);
 
   // A code from a shared link (?coupon=… kept by CouponCatcher), or a coupon this studio can use again
   // ("first 3 months"): filled in by itself, once per plan and period.
@@ -107,7 +134,7 @@ function Checkout() {
   }, [plan, interval, sent, status]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!plan || !method || !senderOk || !trxOk) return;
+    if (!plan || !method || !senderOk || !trxOk || !ready) return;
     setBusy(true); setError("");
     try {
       const res = await apiFetch(`${API_URL}/billing/requests`, {
@@ -139,7 +166,7 @@ function Checkout() {
         <ArrowLeft className="w-4 h-4" />Plan &amp; billing
       </Link>
       <h1 className="mt-2 text-[28px] sm:text-[32px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">
-        {sent ? "Payment sent for checking" : `Switch on ${plan.name}`}
+        {sent ? "Payment sent for checking" : quoteNow?.kind === "upgrade" ? `Upgrade to ${plan.name}` : quoteNow?.kind === "downgrade" ? `Switch to ${plan.name}` : quoteNow?.kind === "renew" ? `Renew ${plan.name}` : `Switch on ${plan.name}`}
       </h1>
       <p className="mt-1 text-[15px] text-[#4A4658]">
         {sent ? "We check it by hand, usually within a few hours, and email you when your plan is on." : "Send the money, then tell us the transaction ID. Your plan turns on as soon as we check it."}
@@ -247,7 +274,7 @@ function Checkout() {
                   </label>
                 </div>
                 {error && <p role="alert" className="mt-3 rounded-xl bg-[#FDECEF] px-3.5 py-2.5 text-sm text-[#C2304F]">{error}</p>}
-                <button type="submit" disabled={busy || !method || !senderOk || !trxOk}
+                <button type="submit" disabled={busy || !method || !senderOk || !trxOk || !ready}
                   className="mt-5 h-[52px] w-full rounded-full bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white text-[16px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}Send for checking · {money(amount, plan.currency)}
                 </button>
@@ -300,18 +327,55 @@ function Checkout() {
                 {couponErr && <p role="alert" className="text-xs text-[#C2304F] mt-1.5">{couponErr}</p>}
               </div>
             ))}
-            <p className="flex justify-between text-[#4A4658]"><span>Price</span><span className="tabular-nums">{money(full, plan.currency)}</span></p>
-            {amount < full && <p className="flex justify-between text-[#1F8A5B]"><span>{useCoupon ? "Coupon" : `${offer?.percent ?? 0}% first-month offer`}</span><span className="tabular-nums">− {money(full - amount, plan.currency)}</span></p>}
+            <p className="flex justify-between text-[#4A4658]"><span>Price</span><span className="tabular-nums">{regular && regular > full && <span className="line-through text-[#8A8599] mr-1.5"><span className="sr-only">Regular price </span>{money(regular, plan.currency)}</span>}{money(full, plan.currency)}</span></p>
+            {priced < full && <p className="flex justify-between text-[#1F8A5B]"><span>{useCoupon ? "Coupon" : `${offer?.percent ?? 0}% first-month offer`}</span><span className="tabular-nums">− {money(full - priced, plan.currency)}</span></p>}
+            {credit > 0 && <p className="flex justify-between gap-3 text-[#1F8A5B]"><span>Unused {quoteNow?.currentPlanName ?? "plan"} time ({quoteNow?.creditDays} day{quoteNow?.creditDays === 1 ? "" : "s"})</span><span className="tabular-nums whitespace-nowrap">− {money(credit, plan.currency)}</span></p>}
             {useCoupon && couponNow!.bonusDays > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free time on your plan</span><span>+ {daysText(couponNow!.bonusDays)}</span></p>}
             {useCoupon && couponNow!.bonusCredits > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free Face Search credits</span><span className="tabular-nums">+ {couponNow!.bonusCredits.toLocaleString("en")}</span></p>}
             <p className="flex justify-between text-[16px] font-extrabold text-[#17151F] pt-1"><span>To pay now</span><span className="tabular-nums">{money(amount, plan.currency)}</span></p>
-            {status?.access.mode === "full" && status.access.periodEndsAt && (
-              <p className="text-xs text-[#6B6680]">Your plan now is paid until {fmtDate(status.access.periodEndsAt)}.</p>
-            )}
+            {!sent && <ChangeNote quote={quoteNow} error={quoteErrNow} tooMuch={tooMuch} plan={plan} interval={interval} onYearly={() => setCycle("yearly")} />}
           </div>
           <p className="mt-4 text-[12.5px] text-[#6B6680] flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-[#1F8A5B]" />Checked by StuPanel · your data stays safe</p>
         </aside>
       </div>
     </div>
   );
+}
+
+/** Under the total: what happens to the plan now when this payment is checked. */
+function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
+  quote: Quote | null; error: string; tooMuch: boolean; plan: Plan; interval: Interval; onYearly: () => void;
+}) {
+  const span = interval === "yearly" ? "a full year" : "a full month";
+  if (error) return <p role="alert" className="rounded-xl bg-[#FDECEF] px-3 py-2.5 text-[13px] text-[#C2304F]">{error}</p>;
+  if (!q) return <p className="text-xs text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Working out the price…</p>;
+  if (tooMuch) return (
+    <div role="alert" className="rounded-xl bg-[#FFF6E5] px-3 py-2.5 text-[13px] text-[#8A5300]">
+      The unused time on your {q.currentPlanName ?? "plan"} is worth more than {plan.name} for a month.
+      {interval === "monthly" && <button type="button" onClick={onYearly} className="ml-1 font-bold underline">Choose yearly</button>}
+    </div>
+  );
+  if (q.kind === "upgrade") return (
+    <p className="rounded-xl bg-[#F1FAF5] px-3 py-2.5 text-[13px] text-[#1F6B47] flex gap-2">
+      <ArrowUpRight className="w-4 h-4 flex-shrink-0 mt-0.5" />
+      <span>{plan.name} starts as soon as the payment is checked, for {span}.{q.credit > 0 ? ` What is left of your ${q.currentPlanName ?? "plan"} comes off the price.` : ""}</span>
+    </p>
+  );
+  if (q.kind === "downgrade") return (
+    <div className="rounded-xl bg-[#F7F5FB] px-3 py-2.5 text-[13px] text-[#4A4658] space-y-1.5">
+      <p className="flex gap-2"><ArrowDownRight className="w-4 h-4 flex-shrink-0 mt-0.5 text-[#7D5CEF]" />
+        <span>Your {q.currentPlanName ?? "plan"} keeps running until <b className="text-[#17151F]">{fmtDate(q.currentEndsAt)}</b>. {plan.name} starts then, for {span}. Nothing is given back for the time left.</span></p>
+      {q.overLimits.length > 0 ? (
+        <>
+          <p className="font-semibold text-[#17151F] pt-1">Over the {plan.name} limits now</p>
+          <ul className="space-y-0.5">
+            {q.overLimits.map(o => <li key={o.key} className="flex justify-between gap-3"><span>{o.label}</span><span className="tabular-nums font-semibold text-[#A15C07]">{o.used.toLocaleString("en-US")} / {o.max.toLocaleString("en-US")}</span></li>)}
+          </ul>
+          <p>Nothing is deleted. What is over is kept, hidden, until you move to a bigger plan. Team members over the limit are switched off; you choose who stays on in Team. We remind you 7 days and 1 day before.</p>
+        </>
+      ) : <p>Everything you have fits {plan.name}.</p>}
+    </div>
+  );
+  if (q.kind === "renew" && q.currentEndsAt) return <p className="text-xs text-[#6B6680]">Added after your paid time, which ends {fmtDate(q.currentEndsAt)}.</p>;
+  return <p className="text-xs text-[#6B6680]">{plan.name} starts as soon as the payment is checked.</p>;
 }

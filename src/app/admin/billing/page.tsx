@@ -21,6 +21,9 @@ interface Req {
   duplicateTrx?: boolean; reviewedBy?: string | null;
   fullPrice?: number | null; offerPercent?: number | null;
   coupon?: { code: string; off: number; bonusDays: number; bonusCredits: number } | null;
+  /** new | renew | upgrade | downgrade, and the unused time on the plan before taken off an upgrade. */
+  kind?: "new" | "renew" | "upgrade" | "downgrade" | null;
+  credit?: { amount: number; days: number; from: string | null } | null;
   company: { id: string; name: string; email: string | null; phone: string | null; subscriptionStatus: string; subscriptionEndsAt: string | null; trialEndsAt: string | null };
 }
 
@@ -194,6 +197,8 @@ export default function AdminBillingPage() {
                       {r.coupon.bonusCredits > 0 ? ` · ${r.coupon.bonusCredits} free Face Search credit${r.coupon.bonusCredits === 1 ? "" : "s"}` : ""}
                     </p>
                   )}
+                  {r.kind === "upgrade" && <p className="text-xs text-sky-300 mt-0.5">Bigger plan · starts when approved{r.credit ? ` · ৳${r.credit.amount.toLocaleString("en-IN")} unused ${r.credit.from ?? "plan"} time (${r.credit.days} day${r.credit.days === 1 ? "" : "s"}) taken off${r.fullPrice ? ` the ৳${r.fullPrice.toLocaleString("en-IN")} price` : ""}` : ""}</p>}
+                  {r.kind === "downgrade" && <p className="text-xs text-violet-300 mt-0.5">Smaller plan · starts when the plan now ends (not at once)</p>}
                   {!r.coupon && r.offerPercent ? <p className="text-xs text-amber-300 mt-0.5">Trial offer · {r.offerPercent}% off the first month{r.fullPrice ? ` (full price ৳${r.fullPrice.toLocaleString("en-IN")})` : ""}</p> : null}
                   {r.state === "rejected" && r.rejectReason && <p className="text-xs text-red-400 mt-0.5">Reason: {r.rejectReason}</p>}
                   {r.state === "approved" && <p className="text-xs text-emerald-400 mt-0.5">Active until {fmt(r.periodEnd)}</p>}

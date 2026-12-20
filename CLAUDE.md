@@ -1,6 +1,6 @@
 # Working in this repo (StuPanel)
 
-Faisal runs several Claude chats on StuPanel at the same time (music, packages, bugs, design…). Other sessions may be pushing to this repo right now. Full rules: `claude/WORKING_RULES.md` in the StuPanel project ("Several chats at the same time").
+Faisal runs several Claude chats on StuPanel at the same time (music, packages, bugs, design…). Other sessions may be pushing to this repo right now. Full rules and all project docs: `docs/` in the private repo **StuPanel/stupanel-api** (start with `docs/README.md`). This web repo is PUBLIC: never copy docs, decisions, emails or phone numbers here. ChatGPT (Codex) works here too by the same rules (`AGENTS.md`); its branches start with `codex/`.
 
 - Start every task from the newest `origin/main` (fetch first); one branch per task, named by area: `music/…`, `packages/…`, `fix/<area>-…`.
 - Before merging, bring the branch up to date with `origin/main`, let the PR checks run on that, and re-check any lines other sessions changed in the same files. Never drop their change.
@@ -8,3 +8,4 @@ Faisal runs several Claude chats on StuPanel at the same time (music, packages, 
 - Migrations: pull the newest `main` first, fresh timestamp name, additive only, never edit an existing migration.
 - Stay in your own feature's files where you can; say in the PR when you touch another area.
 - Shared docs (CHANGELOG, OVERVIEW, TASKS): re-read right before editing and change only your own entry.
+- Work log: one new file per task in `stupanel-api/docs/changelog/entries/`.

@@ -19,6 +19,9 @@ RULE NUMBER ONE: real studios use StuPanel. Test, create, change or delete ONLY 
 test in, impersonate or message any other studio or its people. Before anything goes live: test it yourself live in
 StuPanel Test (phone + desktop, every role), check every other page/feature it could affect, fix what broke, then merge.
 
+Live database (Supabase): you may read to find bugs, but before ANY write (insert, update, delete, schema, migration,
+storage, settings) — even in StuPanel Test — tell Faisal exactly what and wait for his "yes".
+
 Short version: start from the newest `origin/main`; one branch per task (ChatGPT: prefix `codex/`); PR, never
 force-push `main`; never revert another session's work; test only in the StuPanel Test studio; use `apiFetch`;
 answer Faisal in simple Bengali. Log your work as a new file in `stupanel-api/docs/changelog/entries/`.

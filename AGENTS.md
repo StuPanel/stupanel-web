@@ -7,3 +7,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## StuPanel — read before any work (ChatGPT / Codex, Claude and other agents)
+
+This repo is **public**. The project rules, docs and decisions live in the private repo
+**`StuPanel/stupanel-api`, folder `docs/`** — read `docs/README.md` there first, then `WORKING_RULES.md`,
+`DECISIONS.md` and `TASKS.md`. Never copy anything from those docs (decisions, emails, phone numbers, accounts) into
+this repo, and never put secrets or keys in frontend code.
+
+Short version: start from the newest `origin/main`; one branch per task (ChatGPT: prefix `codex/`); PR, never
+force-push `main`; never revert another session's work; test only in the StuPanel Test studio; use `apiFetch`;
+answer Faisal in simple Bengali. Log your work as a new file in `stupanel-api/docs/changelog/entries/`.

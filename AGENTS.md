@@ -15,6 +15,10 @@ This repo is **public**. The project rules, docs and decisions live in the priva
 `DECISIONS.md` and `TASKS.md`. Never copy anything from those docs (decisions, emails, phone numbers, accounts) into
 this repo, and never put secrets or keys in frontend code.
 
+RULE NUMBER ONE: real studios use StuPanel. Test, create, change or delete ONLY in the StuPanel Test studio; never touch,
+test in, impersonate or message any other studio or its people. Before anything goes live: test it yourself live in
+StuPanel Test (phone + desktop, every role), check every other page/feature it could affect, fix what broke, then merge.
+
 Short version: start from the newest `origin/main`; one branch per task (ChatGPT: prefix `codex/`); PR, never
 force-push `main`; never revert another session's work; test only in the StuPanel Test studio; use `apiFetch`;
 answer Faisal in simple Bengali. Log your work as a new file in `stupanel-api/docs/changelog/entries/`.

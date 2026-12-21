@@ -12,7 +12,7 @@
 import { LoadMore } from "./load-more";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, SlidersHorizontal, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings2, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X, TrendingUp } from "lucide-react";
+import { ArrowUp, Building2, Check, ChevronRight, Copy, ExternalLink, FolderOpen, Maximize2, Minimize2, EyeOff, Undo2, Flame, Globe2, Heart, Grid2x2, LayoutGrid, Loader2, Mic2, Minus, Music2, Pause, Pencil, Piano, Play, Plus, Search, Settings, ListFilter, SkipBack, SkipForward, Sparkles, Square, Trash2, Users, X, TrendingUp } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useStickyFit } from "@/lib/sticky-fit";
@@ -22,7 +22,7 @@ import { PlayerBar, usePlayer } from "@/components/music/song-player";
 import { CARD_SHADOW, EmptyState, PageHeader } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import {
-  EMPTY_CATALOG, TEMPOS, VOCALS, blockOf, plainText, erasOf, factKnown, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
+  EMPTY_CATALOG, TEMPOS, VOCALS, blockOf, plainText, erasOf, eventHead, hasEvent, markMatch, shotBlocks, searchSongs, tagName, youtubeIdOf,
   type LibrarySong, type MusicTag, type OutsideMusic, type OutsideSong, type TagCatalog,
 } from "@/lib/music";
 
@@ -66,6 +66,27 @@ const subscribeXl = (cb: () => void) => { const m = window.matchMedia(XL); m.add
 /** The song facts of any song in the lists (only StuPanel picks carry them). */
 const fact = (s: LibrarySong | OutsideSong) => s as { tempo?: string | null; vocals?: string | null; era?: string | null };
 
+/** The parts of the Filters panel. `voice` holds who sings, or "instrumental" (music only). */
+type FxKey = "lang" | "voice" | "mood" | "tempo" | "era" | "video";
+type Fx = Record<FxKey, string[]>;
+const NO_FX: Fx = { lang: [], voice: [], mood: [], tempo: [], era: [], video: [] };
+const FX_KEYS: FxKey[] = ["lang", "voice", "mood", "tempo", "era", "video"];
+/** What a song says for one part: its values, or null when that is not known yet (the AI check has not reached it). */
+function fxValues(s: LibrarySong | OutsideSong, k: FxKey): string[] | null {
+  const f = fact(s);
+  switch (k) {
+    case "lang": return s.language === "instrumental" ? [] : s.language ? [s.language] : null;
+    case "voice": return s.language === "instrumental" ? ["instrumental"] : f.vocals ? [f.vocals] : null;
+    case "mood": return s.moods.length ? s.moods : null;
+    case "tempo": return f.tempo ? [f.tempo] : null;
+    case "era": return f.era ? [f.era] : null;
+    case "video": return s.videos;
+  }
+}
+/** Does the song fit every part that has a choice (`skip`: leave one part out, to count that part's choices)? */
+const fxFits = (s: LibrarySong | OutsideSong, fx: Fx, skip?: FxKey) =>
+  FX_KEYS.every(k => k === skip || !fx[k].length || (fxValues(s, k) ?? []).some(v => fx[k].includes(v)));
+
 export function MusicLibrary({ member = false, headerExtra }: { member?: boolean; /** A button next to "Add song" (the studio's client-only music) */ headerExtra?: React.ReactNode }) {
   const [songs, setSongs] = useState<LibrarySong[]>([]);
   const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
@@ -73,16 +94,11 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [q, setQ] = useState("");
   const [event, setEvent] = useState("");
-  const [video, setVideo] = useState("");
-  /** With singing, or music only (kept as the language "Instrumental"). */
-  const [sound, setSound] = useState<"" | "song" | "instrumental">("");
   /** The shots ticked under the chosen event type (Holud › Bride single…). None = every song of the event. */
   const [shots, setShots] = useState<string[]>([]);
-  const [mood, setMood] = useState("");
-  /** What the song is like (StuPanel picks carry these): how fast, who sings, and the era it came out in. */
-  const [tempo, setTempo] = useState("");
-  const [voice, setVoice] = useState("");
-  const [era, setEra] = useState("");
+  /** The Filters panel (Faisal 22-DEC-2026): several choices in each part. A song fits when it matches one choice of
+   * every part that has any (Bangla + Hindi = either; Bangla + Female voice = both). Empty every time the page opens. */
+  const [fx, setFx] = useState<Fx>(NO_FX);
   /** Long lists come a page at a time. */
   const [pg, setPg] = useState({ k: "", n: 1 });
   /** Phones: the filters wait behind one button, and open as a sheet. */
@@ -160,9 +176,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   }), [lists, q, cat]);
   const source = lists[tab];
   const found = foundIn[tab];
-  const isInst = (s: { language?: string | null }) => s.language === "instrumental";
   const factsOf = useMemo(() => source.map(fact), [source]);
-  const hasTempo = factKnown(factsOf, s => !!s.tempo), hasVoice = factKnown(factsOf, s => !!s.vocals), hasEra = factKnown(factsOf, s => !!s.era);
   const eras = useMemo(() => erasOf(factsOf), [factsOf]);
   /** What the Event and Video rows leave, before the Sound row: its chips count from this. */
   const kids = useCallback((id: string) => cat.events.filter(c => c.parent === id), [cat.events]);
@@ -182,19 +196,18 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       .map(h => ({ ...h, count: source.filter(s => hasEvent(s.events, h.shot)).length }))
       .slice(0, 12);
   }, [q, event, cat.events, source]);
-  const beforeSound = useMemo(() => found.filter(s => inFolder(s) && (!video || s.videos.includes(video)) && (!mood || s.moods.includes(mood))
-    && (!tempo || fact(s).tempo === tempo) && (!voice || fact(s).vocals === voice) && (!era || fact(s).era === era)), [found, inFolder, video, mood, tempo, voice, era]);
-  const shown = useMemo(() => beforeSound.filter(s => !sound || (sound === "instrumental") === isInst(s)), [beforeSound, sound]);
+  const inPlace = useMemo(() => found.filter(inFolder), [found, inFolder]);
+  const shown = useMemo(() => inPlace.filter(s => fxFits(s, fx)), [inPlace, fx]);
   // Events on the top row: the ones that stand on their own and have songs. An event with rituals under it is always there.
   const usedEvents = cat.events.filter(t => !t.parent && (source.some(s => hasEvent(s.events, t)) || cat.events.some(c => c.parent === t.id)));
   // The events usual in the studio's country come first; the rest wait behind "More events" (the chosen one always shows).
   /** StuPanel can switch instrumental music off for everyone (admin → Music → Tags): then nothing here asks about it. */
   const hasInst = cat.languages.some(l => l.id === "instrumental");
   const eventName = cat.events.find(t => t.id === event)?.name ?? "";
-  const filtering = !!(event || shots.length || video || sound || mood || tempo || voice || era);
-  const usedMoods = cat.moods.filter(t => source.some(s => s.moods.includes(t.id)));
+  const fxOn = FX_KEYS.reduce((n, k) => n + fx[k].length, 0);
+  const filtering = !!(event || shots.length || fxOn);
   // A new list or filter starts from the first page again.
-  const pageKey = [tab, freshMode, event, shots.join(","), video, sound, mood, tempo, voice, era, q, world].join("|");
+  const pageKey = [tab, freshMode, event, shots.join(","), JSON.stringify(fx), q, world].join("|");
   const pages = pg.k === pageKey ? pg.n : 1;
   /** The video shown big, over the page. */
   const [big, setBig] = useState(false);
@@ -227,7 +240,6 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
     return () => { ro.disconnect(); clearTimeout(t); };
   }, [pageKey, pages, onId]);
   useEffect(() => { if (!big) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setBig(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [big]);
-  const usedVideos = cat.videos.filter(t => source.some(s => s.videos.includes(t.id)));
   /** Songs (after the search) that fit an event: its own tag or one of its rituals. A chip with none is not shown (the chosen one always is). */
   const evCount = (id: string) => found.filter(s => inEvent(s, id)).length;
   const shotCount = (id: string) => found.filter(s => hasEvent(s.events, tagOf(id))).length;
@@ -290,7 +302,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   // The folder list is as tall as the room under it (and above the player bar), so its last rows can always be reached.
   const foldersBox = useStickyFit<HTMLElement>(player.song ? 92 : 0);
   const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id) })).filter(x => x.n || x.ch.length || event === x.t.id);
-  const clearAll = () => { setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); setTempo(""); setVoice(""); setEra(""); };
+  const clearAll = () => { setEvent(""); setShots([]); setFx(NO_FX); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
   const row = (on: boolean, dim: boolean) => cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
     on ? "bg-[#EEE8FD] text-[#5B3FD0] font-extrabold" : cn("font-semibold hover:bg-[#F5F3FA]", dim ? "text-[#6B6680]" : "text-[#17151F]"));
@@ -341,22 +353,15 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
     </div>
   );
   /** A filter as one small pill-shaped menu. */
-  const pick = (label: string, value: string, onChange: (v: string) => void, options: { id: string; name: string }[]) => (
-    <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}
-      className={cn("h-10 flex-1 sm:flex-none min-w-[124px] max-w-full pl-3.5 pr-7 rounded-full border text-[13.5px] font-semibold focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", value ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
-      <option value="">{label}</option>
-      {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-    </select>
-  );
   const asSong = (s: LibrarySong | OutsideSong) => ({ youtubeId: s.youtubeId, title: s.title, channel: s.channel ?? undefined, thumb: s.thumb, url: s.url });
   /** The songs on the page, in order: when one ends the next plays. */
   const queue = shown.slice(0, pages * PAGE).map(asSong);
 
   // ── Find the playing song (Faisal 12-DEC-2026) ──
   // Where a song was started from (list, folder, filters, search), so "Show this song" can take the page back there.
-  type Place = { tab: typeof tab; freshPick: typeof freshPick; world: boolean; q: string; event: string; shots: string[]; video: string; sound: typeof sound; mood: string; tempo: string; voice: string; era: string };
+  type Place = { tab: typeof tab; freshPick: typeof freshPick; world: boolean; q: string; event: string; shots: string[]; fx: Fx };
   const placeOf = useRef(new Map<string, Place>());
-  const here = (): Place => ({ tab, freshPick, world, q, event, shots, video, sound, mood, tempo, voice, era });
+  const here = (): Place => ({ tab, freshPick, world, q, event, shots, fx });
   const playFrom = (s: Parameters<typeof asSong>[0]) => {
     // The whole queue comes from this place too (next / back play its songs).
     const at = here();
@@ -374,10 +379,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       const at = placeOf.current.get(id);
       if (at) {
         setTabTouched(true); setTab(at.tab); setFreshPick(at.freshPick); setWorld(at.world); setQ(at.q); setEvent(at.event); setShots(at.shots);
-        setVideo(at.video); setSound(at.sound); setMood(at.mood); setTempo(at.tempo); setVoice(at.voice); setEra(at.era);
+        setFx(at.fx);
       } else {
         // Started elsewhere (a song from the next button…): show every song of the list, searched by its name.
-        setEvent(""); setShots([]); setVideo(""); setSound(""); setMood(""); setTempo(""); setVoice(""); setEra(""); setQ(player.song?.title ?? "");
+        setEvent(""); setShots([]); setFx(NO_FX); setQ(player.song?.title ?? "");
       }
     }
     setSeek(id);
@@ -397,19 +402,50 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
     });
     return () => cancelAnimationFrame(id);
   }, [seek, shown, pages, pageKey]);
-  const menus = (
-    <>
-      {usedVideos.length > 0 && pick("Any kind of video", video, setVideo, usedVideos)}
-      {usedMoods.length > 0 && pick("Any mood", mood, setMood, usedMoods)}
-      {hasInst && pick("Any sound", sound, v => setSound(v as "" | "song" | "instrumental"), [{ id: "song", name: "With singing" }, { id: "instrumental", name: "Instrumental" }])}
-      {(hasTempo || tempo) && pick("Any tempo", tempo, setTempo, TEMPOS)}
-      {(hasVoice || voice) && pick("Any voice", voice, setVoice, VOCALS)}
-      {(hasEra || era) && eras.length > 0 && pick("Any era", era, setEra, eras)}
-    </>
+  /** The parts of the Filters panel, each with its choices; a choice's number is how many songs it would show. */
+  const fxParts = useMemo(() => {
+    const voices = [...VOCALS, ...(hasInst ? [{ id: "instrumental", name: "Instrumental (music only)" }] : [])];
+    const parts: { k: FxKey; title: string; opts: { id: string; name: string }[]; fact?: boolean }[] = [
+      { k: "lang", title: "Language", opts: cat.languages.filter(l => l.id !== "instrumental") },
+      { k: "voice", title: "Voice", opts: voices, fact: true },
+      { k: "mood", title: "Mood", opts: cat.moods, fact: true },
+      { k: "tempo", title: "Tempo", opts: TEMPOS, fact: true },
+      { k: "era", title: "Released", opts: eras, fact: true },
+      { k: "video", title: "Kind of video", opts: cat.videos },
+    ];
+    return parts.map(p => {
+      const base = inPlace.filter(s => fxFits(s, fx, p.k));
+      const opts = p.opts.map(o => ({ ...o, n: base.filter(s => (fxValues(s, p.k) ?? []).includes(o.id)).length }))
+        // Long lists keep only the choices that have songs; short fixed ones (voice, tempo) keep all, greyed at 0.
+        .filter(o => o.n > 0 || fx[p.k].includes(o.id) || p.k === "voice" || p.k === "tempo");
+      const unknown = p.fact ? base.filter(s => fxValues(s, p.k) === null).length : 0;
+      return { ...p, opts, unknown, total: base.length };
+    }).filter(p => p.opts.some(o => o.n > 0) || fx[p.k].length > 0);
+  }, [cat, eras, hasInst, inPlace, fx]);
+  const fxToggle = (k: FxKey, id: string) => setFx(f => ({ ...f, [k]: f[k].includes(id) ? f[k].filter(x => x !== id) : [...f[k], id] }));
+  const fxName = (k: FxKey, id: string) => fxParts.find(p => p.k === k)?.opts.find(o => o.id === id)?.name
+    ?? (k === "lang" ? tagName(cat.languages, id) : k === "mood" ? tagName(cat.moods, id) : k === "video" ? tagName(cat.videos, id) : id);
+  const fxPanel = (
+    <div className="flex flex-col gap-5">
+      {fxParts.map(p => (
+        <fieldset key={p.k} className="min-w-0">
+          <legend className="text-[12.5px] font-bold uppercase tracking-[.06em] text-[#6B6680] mb-2">{p.title}{fx[p.k].length > 0 && <span className="ml-1.5 normal-case tracking-normal text-[#5B3FD0]">· {fx[p.k].length} chosen</span>}</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {p.opts.map(o => { const on = fx[p.k].includes(o.id); const none = !on && o.n === 0; return (
+              <button key={o.id} type="button" aria-pressed={on} disabled={none} onClick={() => fxToggle(p.k, o.id)}
+                className={cn("sp-press min-h-10 pl-3.5 pr-3 rounded-full border text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
+                  on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#DDD8E8] text-[#17151F] hover:bg-[#F5F3FA]", none && "opacity-45 cursor-not-allowed hover:bg-white")}>
+                {on && <Check className="w-3.5 h-3.5 -ml-0.5" aria-hidden />}{o.name}
+                <span className={cn("tabular-nums text-[12px] font-semibold", on ? "text-white/80" : "text-[#6B6680]")}>{o.n}</span>
+              </button>
+            ); })}
+          </div>
+          {p.unknown > 0 && <p className="mt-2 text-[12.5px] leading-snug text-[#6B6680]">{p.unknown} of {p.total} song{p.total === 1 ? "" : "s"} not checked for this yet — they don&apos;t show when you choose here.</p>}
+        </fieldset>
+      ))}
+      {fxParts.length === 0 && <p className="text-[14px] text-[#6B6680]">No filters for these songs yet.</p>}
+    </div>
   );
-  const menusOn = [video, mood, sound, tempo, voice, era].filter(Boolean).length;
-  /** Many filters get a row of their own under the search box; one or two sit beside it. */
-  const filterRow = [usedVideos.length > 0, usedMoods.length > 0, hasInst, hasTempo || !!tempo, hasVoice || !!voice, (hasEra || !!era) && eras.length > 0].filter(Boolean).length > 2;
   /** Where a song is filed, in a few words: "Holud › Bride single". */
   const folderOf = (s: { events: string[] }) => {
     const names = s.events.map(id => { const t = cat.events.find(x => x.id === id); return t?.parent ? `${tagName(cat.events, t.parent)} › ${t.name}` : null; }).filter(Boolean) as string[];
@@ -456,8 +492,8 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
               {!loading && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[11.5px] font-bold inline-flex items-center justify-center tabular-nums", on ? "bg-white/25" : q && n ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#F5F3FA] text-[#6B6680]")}>{n}</span>}
             </button>
           ); })}
-          {!member && <Link href="/settings?pane=music" aria-label="Music settings" title="Choose which lists you and your clients see"
-            className="ml-auto h-11 w-11 rounded-full bg-white text-[#6B6680] hover:bg-[#F5F3FA] inline-flex items-center justify-center flex-shrink-0"><Settings2 className="w-4 h-4" /></Link>}
+          {!member && <Link href="/settings?pane=music" aria-label="Library settings" title="Library settings — choose which lists you and your clients see"
+            className="ml-auto h-11 pl-3.5 pr-4 rounded-full bg-white text-[#4A4658] hover:bg-[#F5F3FA] text-[13.5px] font-bold inline-flex items-center gap-2 flex-shrink-0 max-sm:w-11 max-sm:px-0 max-sm:justify-center"><Settings className="w-4 h-4" aria-hidden /><span className="max-sm:hidden">Settings</span></Link>}
         </div>
       )}
       {justHid && (
@@ -506,7 +542,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             <div className={cn("items-center gap-2 flex-wrap sm:flex", searchOpen || q ? "flex" : "hidden")}>
               <SearchField className="flex-1 min-w-[200px] [&_.sp-sx]:h-10" autoFocus={searchOpen} value={q} onChange={setQ} label="Search songs"
                 placeholder="Search a song, artist or tag, or paste a YouTube link" />
-              {!filterRow && <div className="hidden sm:contents">{menus}</div>}
+              <button type="button" onClick={() => setSheet("filters")} aria-haspopup="dialog" className={cn("sp-press hidden sm:inline-flex h-10 pl-3.5 pr-4 rounded-full border items-center gap-2 text-[13.5px] font-bold flex-shrink-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", fxOn ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F] hover:bg-[#F5F3FA]")}>
+                <ListFilter className="w-4 h-4" aria-hidden />Filters
+                {fxOn > 0 && <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#7D5CEF] text-white text-[11.5px] font-bold inline-flex items-center justify-center tabular-nums">{fxOn}</span>}
+              </button>
               {/* How many songs sit in one row (wide screens). The usual is five. */}
               <div role="group" aria-label="Songs in a row" className="hidden lg:flex items-center gap-0.5 h-10 px-1 rounded-full bg-white border border-[#DDD8E8] flex-shrink-0">
                 <button type="button" aria-label="Bigger cards" title="Bigger cards" disabled={perRow <= 2} onClick={() => pickCols(perRow - 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
@@ -514,7 +553,6 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 <button type="button" aria-label="Smaller cards" title="Smaller cards" disabled={perRow >= 6} onClick={() => pickCols(perRow + 1)} className="w-7 h-7 rounded-full bg-[#F1EFF6] hover:bg-[#EEE8FD] text-[#17151F] flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
               </div>
             </div>
-            {filterRow && <div className="hidden sm:flex items-center gap-2 flex-wrap" role="group" aria-label="Filters">{menus}</div>}
 
             {/* Phones and small laptops: the folders open as a sheet */}
             <div className="flex items-center gap-2 xl:hidden">
@@ -523,9 +561,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 <span className="flex-1 min-w-0 truncate text-[14px] font-bold">{event ? eventName + (shots.length ? ` › ${shots.map(id => tagName(cat.events, id)).join(", ")}` : "") : "All songs"}</span>
                 <span className="text-[13px] font-semibold flex-shrink-0">Change</span>
               </button>
-              <button type="button" onClick={() => setSheet("filters")} aria-haspopup="dialog" aria-label={menusOn ? `Filters, ${menusOn} on` : "Filters"} className={cn("sp-press sm:hidden relative w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", menusOn ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
-                <SlidersHorizontal className="w-[18px] h-[18px]" aria-hidden />
-                {menusOn > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#7D5CEF] text-white text-[11.5px] font-bold inline-flex items-center justify-center">{menusOn}</span>}
+              <button type="button" onClick={() => setSheet("filters")} aria-haspopup="dialog" aria-label={fxOn ? `Filters, ${fxOn} on` : "Filters"} className={cn("sp-press sm:hidden relative w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", fxOn ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+                <ListFilter className="w-[18px] h-[18px]" aria-hidden />
+                {fxOn > 0 && <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[#7D5CEF] text-white text-[11.5px] font-bold inline-flex items-center justify-center">{fxOn}</span>}
               </button>
               <button type="button" onClick={() => { const open = !searchOpen; setSearchOpen(open); if (open) setTimeout(() => root.current?.querySelector<HTMLInputElement>('section[aria-label="Find songs"] input[type="search"]')?.focus(), 60); }} aria-expanded={searchOpen || !!q} aria-label="Search songs" className={cn("sp-press sm:hidden w-12 h-12 rounded-full border inline-flex items-center justify-center flex-shrink-0", searchOpen || q ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}><Search className="w-[18px] h-[18px]" aria-hidden /></button>
             </div>
@@ -552,6 +590,9 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
                 {shots.map(id => (
                   <button key={id} type="button" onClick={() => setShots(p => p.filter(x => x !== id))} aria-label={`Remove ${tagName(cat.events, id)}`} className="sp-press sp-fade-in h-7 pl-3 pr-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5">{tagName(cat.events, id)}<X className="w-3.5 h-3.5" aria-hidden /></button>
                 ))}
+                {FX_KEYS.flatMap(k => fx[k].map(id => (
+                  <button key={k + id} type="button" onClick={() => fxToggle(k, id)} aria-label={`Remove ${fxName(k, id)}`} className="sp-press sp-fade-in h-7 pl-3 pr-2 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5">{fxName(k, id)}<X className="w-3.5 h-3.5" aria-hidden /></button>
+                )))}
                 {filtering && <button type="button" onClick={clearAll} className="ml-auto h-7 px-3 rounded-full bg-[#F5F3FA] text-[12.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0"><X className="w-3.5 h-3.5" />Clear filters</button>}
               </div>
             )}
@@ -670,25 +711,26 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
 
       {/* Phones and small laptops: the folders as a sheet from the bottom */}
       {sheet && (
-        <div className="fixed inset-0 z-[1000] xl:hidden" role="dialog" aria-modal="true" aria-label={sheet === "folders" ? "Song folders" : "Filters"}>
+        <div className={cn("fixed inset-0 z-[1000]", sheet === "folders" && "xl:hidden")} role="dialog" aria-modal="true" aria-label={sheet === "folders" ? "Song folders" : "Filters"}>
           <button type="button" aria-label="Close" onClick={() => setSheet(false)} className="absolute inset-0 bg-[#17151F]/45 sp-fade-in" />
-          <div className="absolute inset-x-0 bottom-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[440px] max-h-[86dvh] flex flex-col bg-white rounded-t-[26px] shadow-[0_-18px_50px_-20px_rgba(23,21,31,.55)] sp-sheet-in">
+          <div className={cn("absolute inset-x-0 bottom-0 max-h-[86dvh] flex flex-col bg-white rounded-t-[26px] shadow-[0_-18px_50px_-20px_rgba(23,21,31,.55)] sp-sheet-in",
+            sheet === "filters" ? "sm:inset-y-3 sm:right-3 sm:left-auto sm:w-[440px] sm:max-h-none sm:rounded-[26px]" : "sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[440px]")}>
             <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-[#F1EFF6]">
               <div>
                 <p className="text-[17px] font-bold text-[#17151F]">{sheet === "folders" ? "Song folders" : "Filters"}</p>
-                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Event type, mood, sound and what the song is like"}</p>
+                <p className="text-[13px] text-[#6B6680]">{sheet === "folders" ? "Choose an event type, then tick its shots" : "Choose as many as you like · songs that fit every part show"}</p>
               </div>
               <button type="button" onClick={() => setSheet(false)} aria-label="Close" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
             {sheet === "folders" ? <div className="flex-1 overflow-y-auto px-3 py-3">{folders}</div> : (
-              <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3 [&_select]:h-12 [&_select]:flex-none [&_select]:w-full [&_select]:text-[15px]">
-                <button type="button" onClick={() => setSheet("folders")} className={cn("sp-press h-12 flex-none pl-4 pr-3 rounded-full border text-left inline-flex items-center gap-2.5", event ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
+              <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
+                <button type="button" onClick={() => setSheet("folders")} className={cn("sp-press xl:hidden h-12 flex-none pl-4 pr-3 rounded-full border text-left inline-flex items-center gap-2.5", event ? "bg-[#F3EEFF] border-[#B9ADEB] text-[#4B32B8]" : "bg-white border-[#DDD8E8] text-[#17151F]")}>
                   <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden />
                   <span className="flex-1 min-w-0 truncate text-[15px] font-semibold">Event type: {event ? eventName : "All songs"}</span>
                   <span className="text-[13px] font-semibold flex-shrink-0">Change</span>
                 </button>
-                {menus}
-                <div className="flex items-center justify-between gap-3 pt-1">
+                {fxPanel}
+                <div className="sm:hidden flex items-center justify-between gap-3 pt-1">
                   <span className="text-[14px] font-semibold text-[#17151F]">Songs in a row</span>
                   <div role="group" aria-label="Songs in a row" className="flex items-center gap-0.5 h-12 px-1 rounded-full bg-white border border-[#DDD8E8]">
                     <button type="button" aria-pressed={!m2} aria-label="One song in a row" onClick={() => pickMcols(1)} className={cn("w-10 h-10 rounded-full flex items-center justify-center", !m2 ? "bg-[#7D5CEF] text-white" : "text-[#4A4658]")}><Square className="w-4 h-4" /></button>
@@ -698,7 +740,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
               </div>
             )}
             <div className="flex items-center gap-2 px-5 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] border-t border-[#F1EFF6]">
-              {(sheet === "folders" ? !!event || shots.length > 0 : menusOn > 0) && <button type="button" onClick={() => { if (sheet === "folders") { setEvent(""); setShots([]); } else { setVideo(""); setMood(""); setSound(""); setTempo(""); setVoice(""); setEra(""); } }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
+              {(sheet === "folders" ? !!event || shots.length > 0 : fxOn > 0) && <button type="button" onClick={() => { if (sheet === "folders") { setEvent(""); setShots([]); } else setFx(NO_FX); }} className="h-12 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[14px] font-semibold">Clear</button>}
               <button type="button" onClick={() => setSheet(false)} className="sp-press flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold">Show {shown.length} song{shown.length === 1 ? "" : "s"}</button>
             </div>
           </div>

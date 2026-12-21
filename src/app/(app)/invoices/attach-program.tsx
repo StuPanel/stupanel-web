@@ -145,8 +145,8 @@ export function AttachProgramForm({ inv, received, receipts, onDone, onClose }: 
         <div className="mt-5 rounded-[16px] bg-white px-4 py-3.5 animate-in fade-in duration-200">
           <p className="text-[12.5px] font-bold text-[#6B6680] mb-2 flex items-center gap-1.5"><Info className="w-3.5 h-3.5" />After this</p>
           <div className="space-y-1.5 text-[13.5px] text-[#33303F]">
-            <p className="flex items-center gap-2"><span className="font-mono text-[12.5px]">{inv.invoiceNumber}</span><ArrowRight className="w-3.5 h-3.5 text-[#8A8599]" />Cancelled, with the note &quot;{chosen === "move" ? `Moved to ${prog.bookingNumber}` : `same money is on ${prog.bookingNumber}`}&quot;. Nothing is owed on it.</p>
-            <p className="flex items-center gap-2 tabular-nums"><span className="font-mono text-[12.5px]">{prog.bookingNumber}</span><ArrowRight className="w-3.5 h-3.5 text-[#8A8599]" />paid {money(after, prog.currency)} · due <b className={n(prog.grandTotal) - after > 0 ? "text-[#C2304F]" : "text-[#1F8A5B]"}>{money(Math.max(0, n(prog.grandTotal) - after), prog.currency)}</b></p>
+            <p className="flex items-start gap-2"><span className="font-mono text-[12.5px] whitespace-nowrap flex-shrink-0 mt-px">{inv.invoiceNumber}</span><ArrowRight className="w-3.5 h-3.5 text-[#8A8599] flex-shrink-0 mt-0.5" /><span>Cancelled, with the note &quot;{chosen === "move" ? `Moved to ${prog.bookingNumber}` : `same money is on ${prog.bookingNumber}`}&quot;. Nothing is owed on it.</span></p>
+            <p className="flex items-center gap-2 tabular-nums"><span className="font-mono text-[12.5px] whitespace-nowrap flex-shrink-0">{prog.bookingNumber}</span><ArrowRight className="w-3.5 h-3.5 text-[#8A8599]" />paid {money(after, prog.currency)} · due <b className={n(prog.grandTotal) - after > 0 ? "text-[#C2304F]" : "text-[#1F8A5B]"}>{money(Math.max(0, n(prog.grandTotal) - after), prog.currency)}</b></p>
           </div>
         </div>
       )}

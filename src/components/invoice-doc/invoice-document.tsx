@@ -82,6 +82,16 @@ export function termsFor(kind: DocData["kind"], terms?: string | null) {
   return out || null;
 }
 
+/** Sections that are long lists: a page may break between their rows, not only before them. */
+const LIST_SECTIONS = new Set<SectionKey>(["items", "eventDays", "payments"]);
+
+/**
+ * Print rules for every design (the PDF follows the same break points, see pdf.ts):
+ * a page never breaks inside a section or a row, a heading stays with what follows it, and print does
+ * the fit-to-one-page shrink with zoom (it splits pages before it applies a transform).
+ */
+const PRINT_CSS = "@media print { [data-keep] { break-inside: avoid; } [data-keep-next] { break-after: avoid; } [data-fit-page] { transform: none !important; zoom: var(--fit-k); } }";
+
 /** Below this the text gets too small to read; a longer document goes on to more pages instead. */
 const MIN_FIT = 0.8;
 
@@ -203,7 +213,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   }
 
   const label: CSSProperties = { fontSize: fs - 2, letterSpacing: "0.12em", textTransform: "uppercase", color: T === "minimal" ? soft : primary, fontWeight: 700, marginBottom: 6 };
-  const box = (t: string, children: ReactNode) => <div><div style={label}>{t}</div>{children}</div>;
+  const box = (t: string, children: ReactNode) => <div><div style={label} data-keep-next="">{t}</div>{children}</div>;
 
   const clientBlock = (
     <div style={{ display: "grid", gridTemplateColumns: pos ? "1fr" : "1.2fr 1fr", gap }}>
@@ -228,7 +238,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   const eventDays = (data.eventDays?.length ?? 0) > 0 && box("Event days", (
     <div style={{ fontSize: fs, borderTop: `1px solid ${line}` }}>
       {data.eventDays!.map((d, i) => (
-        <div key={i} style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: `1px solid ${line}` }}>
+        <div key={i} data-keep="" style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: `1px solid ${line}` }}>
           <span style={{ width: pos ? 70 : 110, fontWeight: 600 }}>{docDate(d.date) || "—"}</span>
           <span style={{ flex: 1 }}>{d.label}{d.place ? <span style={{ color: soft }}> · {d.place}</span> : null}</span>
         </div>
@@ -256,7 +266,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
       </thead>
       <tbody>
         {data.items.map((it, i) => (
-          <tr key={i}>
+          <tr key={i} data-keep="">
             {cols.no && !pos && <td style={{ ...td, color: soft }}>{String(i + 1).padStart(2, "0")}</td>}
             <td style={td}><div style={{ fontWeight: 600 }}>{it.name}</div>{it.description && <div style={{ color: soft, fontSize: fs - 1 }}>{it.description}</div>}</td>
             {cols.qty && <td style={{ ...td, textAlign: "center" }}>{it.qty}</td>}
@@ -310,7 +320,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   const payments = !isQuote && (data.payments?.length ?? 0) > 0 && box("Payments received", (
     <div style={{ fontSize: fs, borderTop: `1px solid ${line}` }}>
       {data.payments!.map((p, i) => (
-        <div key={i} style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: `1px solid ${line}`, fontFeatureSettings: "'tnum'" }}>
+        <div key={i} data-keep="" style={{ display: "flex", gap: 10, padding: "5px 0", borderBottom: `1px solid ${line}`, fontFeatureSettings: "'tnum'" }}>
           <span style={{ width: pos ? 70 : 110 }}>{docDate(p.date)}</span>
           <span style={{ flex: 1, color: soft }}>{[p.receiptNumber, methodLabel(p.method)].filter(Boolean).join(" · ")}</span>
           <span style={{ fontWeight: 600 }}>{p.amount < 0 ? `− ${money(-p.amount)}` : money(p.amount)}</span>
@@ -393,7 +403,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
     payments: isReceipt ? null : payments,
     paymentInfo, terms: isReceipt ? null : terms, note, signature, thanks, footer,
   };
-  const body = design.sections.filter(x => x.on || (isReceipt && x.key === "items")).map(x => x.key).filter(k => pieces[k]).map(k => <div key={k} style={k === "footer" ? { marginTop: "auto" } : undefined}>{pieces[k]}</div>);
+  const body = design.sections.filter(x => x.on || (isReceipt && x.key === "items")).map(x => x.key).filter(k => pieces[k]).map(k => <div key={k} data-keep={LIST_SECTIONS.has(k) && !(isReceipt && k === "items") ? undefined : ""} style={k === "footer" ? { marginTop: "auto" } : undefined}>{pieces[k]}</div>);
   if (isReceipt && !design.sections.find(x => x.key === "items")) body.unshift(<div key="r">{receiptBody}</div>);
 
   // ── Template frames ───────────────────────────────────────────────────────
@@ -403,18 +413,17 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
     ? { background: T === "bold" ? primary : secondary, color: headText, marginTop: -P, marginLeft: -P, marginRight: -P, paddingTop: P * 0.8, paddingBottom: P * 0.8, paddingLeft: P, paddingRight: P, position: "relative" }
     : { paddingTop: T === "twotone" && !pos ? P * 0.4 : 0, position: "relative" };
 
-  const leaf = (rot: number, posStyle: CSSProperties) => (
-    <svg viewBox="0 0 120 120" width={pos ? 60 : small ? 90 : 130} height={pos ? 60 : small ? 90 : 130} style={{ position: "absolute", opacity: 0.22, transform: `rotate(${rot}deg)`, ...posStyle }} aria-hidden>
-      <path d="M10 110 C 30 60, 60 30, 112 10" stroke={primary} strokeWidth="2.5" fill="none" />
-      {[0.2, 0.38, 0.56, 0.74].map((t, i) => {
-        const x = 10 + t * 100, y = 110 - t * 100;
-        return <g key={i}>
-          <path d={`M${x} ${y} q -18 -4 -24 -22 q 18 2 24 22z`} fill={primary} />
-          <path d={`M${x} ${y} q 4 18 22 24 q -2 -18 -22 -24z`} fill={primary} />
-        </g>;
-      })}
-    </svg>
-  );
+  // The leaf corners are an <img> of an SVG (not inline SVG): the PDF maker (html2canvas) drops inline
+  // SVG, while an image comes out the same on screen, in print and in the PDF. Turn and fade are drawn in.
+  const leaf = (rot: number, posStyle: CSSProperties) => {
+    const sz = pos ? 60 : small ? 90 : 130;
+    const leaves = [0.2, 0.38, 0.56, 0.74].map(t => {
+      const x = 10 + t * 100, y = 110 - t * 100;
+      return `<path d="M${x} ${y} q -18 -4 -24 -22 q 18 2 24 22z"/><path d="M${x} ${y} q 4 18 22 24 q -2 -18 -22 -24z"/>`;
+    }).join("");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="${sz}" height="${sz}"><g opacity="0.22" fill="${primary}" transform="rotate(${rot} 60 60)"><path d="M10 110 C 30 60, 60 30, 112 10" stroke="${primary}" stroke-width="2.5" fill="none"/>${leaves}</g></svg>`;
+    return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt="" aria-hidden width={sz} height={sz} style={{ position: "absolute", width: sz, height: sz, display: "block", ...posStyle }} />;
+  };
 
   const k = cur.k;
   const page = (
@@ -424,8 +433,10 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
       background: pageBg, color: ink, position: "relative", overflow: "hidden",
       fontFamily: `'${font.body}', '${BN_FONT}', system-ui, sans-serif`, fontSize: fs, lineHeight: 1.45,
       boxSizing: "border-box", padding: P, display: "flex", flexDirection: "column",
+      boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone",
       ...(paged ? (k < 1 ? { transform: `scale(${k})`, transformOrigin: "top left", ["--fit-k" as string]: k } : null) : style),
     }} data-fit-page={paged && k < 1 ? "" : undefined}>
+      <style>{PRINT_CSS}</style>
       {T === "twotone" && !pos && <>
         <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 14, background: primary }} />
         <div style={{ position: "absolute", top: 14, left: 0, width: "38%", height: 6, background: secondary }} />
@@ -439,7 +450,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
         </div>
       )}
 
-      <div style={headerWrap}>{header}</div>
+      <div style={headerWrap} data-keep="">{header}</div>
       <div style={{ display: "flex", flexDirection: "column", gap, marginTop: gap, position: "relative", flex: 1 }}>
         {body}
       </div>
@@ -449,8 +460,6 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   // The sheet itself: exactly the paper size, with the drawn page fitted inside it.
   return (
     <div className={className} style={{ width: paper.w, height: k < 1 ? sheetH : undefined, overflow: "hidden", background: pageBg, ...style }}>
-      {/* Print splits pages before it applies a transform, so in print the same shrink is done with zoom. */}
-      {k < 1 && <style>{"@media print { [data-fit-page] { transform: none !important; zoom: var(--fit-k); } }"}</style>}
       {page}
     </div>
   );

@@ -7,8 +7,8 @@
  */
 import { showNumber, type PayAccount } from "@/lib/pay-accounts";
 import { currencySymbol } from "@/lib/format";
-import type { CSSProperties, ReactNode } from "react";
-import { BN_FONT, FONTS, HAND_FONT, PAPER, colorsOf, type InvoiceDesign, type SectionKey } from "./design";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { BN_FONT, FONTS, HAND_FONT, PAPER, colorsOf, paperColor, type InvoiceDesign, type SectionKey } from "./design";
 import { amountInWords } from "./words";
 import { logoBacking, useLogoLook } from "@/lib/logo-look";
 
@@ -68,7 +68,24 @@ function readableOn(hex: string) {
   return l > 0.62 ? "#17151F" : "#FFFFFF";
 }
 
-const STATE_STAMP: Record<string, string> = { paid: "PAID", overdue: "OVERDUE", cancelled: "CANCELLED", partly_paid: "PARTLY PAID" };
+/**
+ * The studio's terms are one text for quotations and invoices, so an invoice or receipt leaves out
+ * the quotation-only line ("This quotation is valid until…") and numbers the rest again.
+ */
+export function termsFor(kind: DocData["kind"], terms?: string | null) {
+  if (!terms || kind === "quotation") return terms ?? null;
+  const lines = terms.split("\n");
+  const kept = lines.filter(l => !/\b(quotation|quote)\b[^\n]*\bvalid\b/i.test(l));
+  if (kept.length === lines.length) return terms;
+  let n = 0;
+  const out = kept.map(l => (/^\s*\d+[.)]\s/.test(l) ? l.replace(/^(\s*)\d+([.)]\s)/, (_, a, b) => `${a}${++n}${b}`) : l)).join("\n").trim();
+  return out || null;
+}
+
+/** Below this the text gets too small to read; a longer document goes on to more pages instead. */
+const MIN_FIT = 0.8;
+
+const STATE_STAMP: Record<string, string> ={ paid: "PAID", overdue: "OVERDUE", cancelled: "CANCELLED", partly_paid: "PARTLY PAID" };
 
 export function InvoiceDocument({ data, design, className, style }: { data: DocData; design: InvoiceDesign; className?: string; style?: CSSProperties }) {
   const logoLook = useLogoLook(data.studio.logoUrl);
@@ -81,6 +98,39 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   const money = (n: number) => `${currencySymbol(data.currency)}${Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("en-IN") : n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const isReceipt = data.kind === "receipt";
   const isQuote = data.kind === "quotation";
+
+  // ── One page when it nearly fits (Faisal 21-DEC-2026: the footer alone went to a blank 2nd page) ──
+  // A page-sized invoice or quotation that runs a little long is drawn slightly smaller so it fills
+  // exactly one sheet, on screen, in print and in the PDF. A much longer one keeps its size and simply
+  // goes on to the next page (print and PDF fill the rest of that page with the paper colour).
+  const paged = !!paper.h && !isReceipt;
+  // A shade under the paper (A4 is 1122.5px, not 1123), so one fitted page never spills onto a second.
+  const sheetH = (paper.h ?? 0) - 1;
+  const fitKey = JSON.stringify([data, design]);
+  const [fit, setFit] = useState({ key: fitKey, k: 1, long: false });
+  const cur = fit.key === fitKey ? fit : { key: fitKey, k: 1, long: false };
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el || !paged) return;
+    const check = () => {
+      const h = el.offsetHeight;
+      setFit(f => {
+        const now = f.key === fitKey ? f : { key: fitKey, k: 1, long: false };
+        if (h * now.k <= sheetH + 0.5) return now.long && h <= sheetH + 0.5 ? { key: fitKey, k: 1, long: false } : now;
+        // Too long for one sheet: shrink a little, or (if that would get too small) keep it full size.
+        // Checked again when it changes size (fonts and the logo arrive late).
+        const k = Math.floor((sheetH / h) * 1000) / 1000;
+        if (k >= MIN_FIT) return { key: fitKey, k, long: false };
+        return now.long ? now : { key: fitKey, k: 1, long: true };
+      });
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fitKey, paged, sheetH, cur.k, cur.long]);
+
   const title = isReceipt ? "MONEY RECEIPT" : isQuote ? "QUOTATION" : "INVOICE";
 
   const ink = "#1D1B24", soft = "#6B6680", line = "#E6E2EE";
@@ -88,7 +138,7 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   const fs = pos ? 10 : small ? 11 : 12.5;
   const gap = pos ? 10 : small ? 16 : 24;
 
-  const pageBg = T === "botanical" ? secondary : "#FFFFFF";
+  const pageBg = paperColor(design);
   const headerDark = T === "bold";
   const headText = headerDark ? readableOn(primary) : ink;
 
@@ -280,7 +330,8 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
   ].filter(Boolean) as string[];
   // Nothing to pay on a cancelled or fully paid invoice: no "How to pay".
   const paymentInfo = !isReceipt && data.state !== "cancelled" && !(data.state === "paid" && data.due <= 0) && payLines.length > 0 && box("How to pay", <div style={{ fontSize: fs, lineHeight: 1.6 }}>{payLines.map((l, i) => <div key={i}>{l}</div>)}</div>);
-  const terms = data.terms && box("Terms & conditions", <div style={{ fontSize: fs - 1, color: soft, whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{data.terms}</div>);
+  const termsText = termsFor(data.kind, data.terms);
+  const terms = termsText && box("Terms & conditions", <div style={{ fontSize: fs - 1, color: soft, whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{termsText}</div>);
   const note = data.note && box("Note", <div style={{ fontSize: fs, whiteSpace: "pre-wrap" }}>{data.note}</div>);
 
   const sig = design.signature;
@@ -365,13 +416,16 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
     </svg>
   );
 
-  return (
-    <div className={className} style={{
-      width: paper.w, minHeight: (isReceipt ? null : paper.h) ?? undefined, background: pageBg, color: ink, position: "relative", overflow: "hidden",
+  const k = cur.k;
+  const page = (
+    <div ref={pageRef} className={paged ? undefined : className} style={{
+      width: paged ? paper.w / k : paper.w,
+      minHeight: paged ? sheetH / k : (isReceipt ? null : paper.h) ?? undefined,
+      background: pageBg, color: ink, position: "relative", overflow: "hidden",
       fontFamily: `'${font.body}', '${BN_FONT}', system-ui, sans-serif`, fontSize: fs, lineHeight: 1.45,
       boxSizing: "border-box", padding: P, display: "flex", flexDirection: "column",
-      ...style,
-    }}>
+      ...(paged ? (k < 1 ? { transform: `scale(${k})`, transformOrigin: "top left", ["--fit-k" as string]: k } : null) : style),
+    }} data-fit-page={paged && k < 1 ? "" : undefined}>
       {T === "twotone" && !pos && <>
         <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 14, background: primary }} />
         <div style={{ position: "absolute", top: 14, left: 0, width: "38%", height: 6, background: secondary }} />
@@ -389,6 +443,15 @@ export function InvoiceDocument({ data, design, className, style }: { data: DocD
       <div style={{ display: "flex", flexDirection: "column", gap, marginTop: gap, position: "relative", flex: 1 }}>
         {body}
       </div>
+    </div>
+  );
+  if (!paged) return page;
+  // The sheet itself: exactly the paper size, with the drawn page fitted inside it.
+  return (
+    <div className={className} style={{ width: paper.w, height: k < 1 ? sheetH : undefined, overflow: "hidden", background: pageBg, ...style }}>
+      {/* Print splits pages before it applies a transform, so in print the same shrink is done with zoom. */}
+      {k < 1 && <style>{"@media print { [data-fit-page] { transform: none !important; zoom: var(--fit-k); } }"}</style>}
+      {page}
     </div>
   );
 }

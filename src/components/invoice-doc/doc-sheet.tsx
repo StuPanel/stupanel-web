@@ -11,7 +11,7 @@ import { Check, Copy, Download, ExternalLink, Loader2, MessageCircle, Printer, X
 import { API_URL as API } from "@/lib/api";
 import { useBackClose } from "@/lib/back-stack";
 import { waLink } from "@/lib/portal-session";
-import { PAPER, withDefaults, type InvoiceDesign } from "./design";
+import { PAPER, paperColor, withDefaults, type InvoiceDesign } from "./design";
 import { InvoiceDocument, type DocData } from "./invoice-document";
 import { DesignFonts, ScaledBox } from "./scaled";
 import { invoiceToDoc, receiptToDoc } from "./to-doc";
@@ -95,7 +95,7 @@ export function DocSheet({ kind = "invoice", token, url: given, clientPhone, onC
         <style>{`
           @media print {
             @page { size: ${paper.mm}; margin: 0; }
-            html, body { background: #fff !important; margin: 0 !important; overflow: visible !important; }
+            html, body { background: ${paperColor(doc!.design)} !important; margin: 0 !important; overflow: visible !important; }
             body > *:not(.sp-doc-print) { display: none !important; }
             .sp-doc-print { display: block !important; position: static !important; left: 0 !important; }
           }

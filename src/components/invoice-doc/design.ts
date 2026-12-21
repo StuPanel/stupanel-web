@@ -117,3 +117,8 @@ export function colorsOf(d: InvoiceDesign) {
   const t = TEMPLATES.find(x => x.id === d.template) ?? TEMPLATES[0];
   return { primary: d.primary ?? t.primary, secondary: d.secondary ?? t.secondary };
 }
+
+/** The colour of the paper itself (Botanical is soft cream; the others are white). Print and PDF fill unused page space with it. */
+export function paperColor(d: InvoiceDesign) {
+  return d.template === "botanical" ? colorsOf(d).secondary : "#FFFFFF";
+}

@@ -8,7 +8,7 @@ import {
   Plus, X, XCircle, Loader2, Search, Eye, Trash2, Send, CheckCircle2,
   FileText, Link2, Copy, AlertCircle,
   DollarSign, Clock, TrendingUp, ChevronRight,
-  BookOpen, Bell, Receipt, Wallet, CalendarDays,
+  BookOpen, Bell, Receipt, Wallet, CalendarDays, FolderInput,
 } from "lucide-react";
 import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,7 @@ import { loadDraft, useFormDraft } from "@/lib/form-draft";
 import { UnfinishedCard, useUnfinished } from "@/components/ui/unfinished-card";
 import { AccountPicker } from "@/components/account-picker";
 import { jumpToField } from "@/lib/jump-to-field";
+import { AttachProgramForm } from "./attach-program";
 
 const SITE = typeof window !== "undefined" ? window.location.origin : "";
 const sym = (cur?: string) => currencySymbol(cur || getStudioCurrency());
@@ -66,7 +67,7 @@ function calcItemTotal(qty: number, unitPrice: number, discountType?: string, di
 }
 
 interface Client { id: string; firstName: string; lastName?: string; phone?: string; email?: string; }
-interface Booking { id: string; bookingNumber: string; eventName?: string; }
+interface Booking { id: string; bookingNumber: string; eventName?: string; status?: string; }
 interface InvoiceItem {
   id: string; name: string; description?: string;
   category?: string; unit?: string;
@@ -77,6 +78,7 @@ interface InvoiceItem {
 interface InvoicePayment {
   id: string; amount: number; paymentMethod: string; paymentDate: string;
   referenceNumber?: string; transactionId?: string; notes?: string;
+  paymentStatus?: string; receiptNumber?: string | null;
 }
 interface ServiceCatalogItem {
   id: string; name: string; description?: string; category?: string;
@@ -552,6 +554,22 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
                       <option value="">No — a separate sale</option>
                       {clientBookings.map(b => <option key={b.id} value={b.id}>{b.bookingNumber} — {b.eventName || "Untitled"}</option>)}
                     </select>
+                    {/* A program already makes its own invoice: money for it goes on the program (Faisal 21-DEC-2026). */}
+                    {!selectedBookingId && (() => {
+                      const open = clientBookings.filter(b => !["cancelled", "refunded", "completed"].includes(b.status ?? ""));
+                      if (!open.length) return null;
+                      const b = open[0];
+                      return (
+                        <div role="note" className="mt-2.5 rounded-[12px] bg-[#FFF3E0] px-3.5 py-2.5 text-[13px] leading-snug text-[#7A4800] flex items-start gap-2 animate-in fade-in duration-200">
+                          <AlertCircle className="w-4 h-4 mt-px flex-shrink-0 text-[#B87514]" />
+                          <span>
+                            {open.length === 1 ? <><b>{b.eventName || b.bookingNumber}</b> ({b.bookingNumber}) already has its own invoice.</> : <>This client&apos;s programs already have their own invoices.</>}
+                            {" "}For an advance or a payment on {open.length === 1 ? "it" : "a program"}, use <b>Record payment</b> on the program. Make a new invoice only for something separate.
+                            {open.length === 1 && <a href={`/programs/${b.id}?tab=money`} className="ml-1 font-semibold underline underline-offset-2 whitespace-nowrap">Open the program →</a>}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </section>
@@ -681,6 +699,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
   const [toast, setToast] = useState<{ msg: string; type: "success"|"error" } | null>(null);
   const [acting, setActing] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [payments, setPayments] = useState<InvoicePayment[]>(initialInv.payments ?? []);
   const [payLoading, setPayLoading] = useState(false);
@@ -807,6 +826,10 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
           {!inv.booking && !isQuote && !["draft","void"].includes(inv.status) && paid <= 0 && (
             <PillButton tone="danger" icon={XCircle} onClick={doCancel} disabled={acting}>Cancel invoice</PillButton>
           )}
+          {/* Made without a program but really for one (Faisal 21-DEC-2026): put it under the program. */}
+          {!inv.booking && !isQuote && inv.status !== "void" && (
+            <PillButton icon={FolderInput} onClick={() => setAttaching(true)} disabled={acting}>Add to a program</PillButton>
+          )}
           {!inv.booking && ["draft","void"].includes(inv.status) && (
             <PillButton tone="danger" icon={Trash2} onClick={doDelete} disabled={acting}>Delete</PillButton>
           )}
@@ -847,7 +870,8 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
                   <p className="text-[14px] font-semibold text-[#17151F]">{item.name}</p>
                   {item.description && <p className="text-[12.5px] text-[#6B6680] mt-0.5">{item.description}</p>}
                   <p className="text-[12.5px] text-[#8A8599] mt-0.5 tabular-nums">
-                    {[item.category, `${item.quantity} ${item.unit || "service"} × ${money(item.unitPrice)}`].filter(Boolean).join(" · ")}
+                    {/* A program's invoice has one line, the program's price: no "package · 1 service" (it may have no package). */}
+                    {inv.booking ? "Program price" : [item.category, `${item.quantity} ${item.unit || "service"} × ${money(item.unitPrice)}`].filter(Boolean).join(" · ")}
                     {disc && <span className="text-[#9A5B00]"> · {disc}</span>}
                   </p>
                 </div>
@@ -910,6 +934,19 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
 
       {viewing && <DocSheet token={inv.publicToken} url={url} clientPhone={inv.client.phone} onClose={() => setViewing(false)} />}
       {recordingPayment && <RecordPaymentForm inv={inv} onDone={onPaymentDone} onClose={() => setRecordingPayment(false)} />}
+      {attaching && (
+        <AttachProgramForm inv={inv} received={Number(inv.paidAmount) || 0}
+          receipts={payments.map(p => p.receiptNumber).filter(Boolean).join(", ")}
+          onClose={() => setAttaching(false)}
+          onDone={async msg => {
+            setAttaching(false);
+            const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+            if (updated) setInv(updated);
+            void loadPayments();
+            setToast({ msg, type: "success" });
+            onRefresh();
+          }} />
+      )}
     </>
   );
 }

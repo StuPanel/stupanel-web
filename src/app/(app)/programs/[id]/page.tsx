@@ -550,7 +550,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             <>
               <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
                 {[
-                  { label: "Contract", value: net, cls: "text-[#17151F]" },
+                  { label: "Total", value: net, cls: "text-[#17151F]" },
                   { label: "Paid", value: paid, cls: "text-[#1F8A5B]" },
                   { label: "Due", value: due, cls: due > 0 ? "text-[#C2304F]" : "text-[#17151F]" },
                 ].map(x => (
@@ -575,7 +575,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 <div className={cn(card, "divide-y divide-[#EEEBF4]")}>
                   <MoneyLine l="Price" v={formatCurrency(Number(b.totalAmount), b.currency)} />
                   {Number(b.discountAmount) > 0 && <MoneyLine l="Discount" v={`− ${formatCurrency(Number(b.discountAmount), b.currency)}`} />}
-                  <MoneyLine l="Contract" v={formatCurrency(net, b.currency)} strong />
+                  <MoneyLine l="Total" v={formatCurrency(net, b.currency)} strong />
                   {costs.map(([l, v]) => <MoneyLine key={l} l={l} v={`− ${formatCurrency(v, b.currency)}`} />)}
                   {costs.length === 0 && <MoneyLine l="Costs" v={<span className="text-[#8A8599] font-medium">None yet</span>} />}
                   {isCancelled && <MoneyLine l="Kept from the client" v={formatCurrency(paid, b.currency)} strong />}

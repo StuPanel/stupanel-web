@@ -14,3 +14,5 @@ Faisal runs several Claude chats on StuPanel at the same time (music, packages, 
 - Stay in your own feature's files where you can; say in the PR when you touch another area.
 - Shared docs (CHANGELOG, OVERVIEW, TASKS): re-read right before editing and change only your own entry.
 - Work log: one new file per task in `stupanel-api/docs/changelog/entries/`.
+
+Working at the same time as the other AI: Before starting, check open PRs in all StuPanel repos; if one covers the same feature/files, ask Faisal instead of starting a second version. Claim each task at once with a draft PR `[WIP] <area>: <task>` (By / Touches / Status), push often, keep Status current, and write what is done and next if you stop half-way. Details: stupanel-api docs/WORKING_RULES.md 2a.

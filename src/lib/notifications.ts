@@ -2,7 +2,8 @@
 
 /**
  * Studio notifications (GET /dashboard/notifications) — shared by the bell panel and the Notifications page.
- * Read / dismissed are kept on this device (localStorage), by notification id.
+ * Read / dismissed are saved on the server for this user, so every device shows the same (22-Dec);
+ * this device keeps a copy (localStorage) so the bell updates at once.
  */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -102,6 +103,12 @@ const DISMISSED_KEY = "notif_dismissed";
 const EVENT = "notif-seen-updated";
 const load = (k: string) => { try { return new Set<string>(JSON.parse(localStorage.getItem(k) ?? "[]")); } catch { return new Set<string>(); } };
 const save = (k: string, s: Set<string>) => { try { localStorage.setItem(k, JSON.stringify([...s].slice(-300))); } catch { /* private mode */ } };
+const addTo = (k: string, ids: string[]) => { const s = load(k); ids.forEach(id => s.add(id)); save(k, s); };
+/** Tell the server (same marks on every device). Failing is fine: this device still has its copy. */
+const sendState = (ids: string[], action: "read" | "dismiss") => {
+  if (!ids.length) return;
+  apiFetch(`${API}/dashboard/notifications/state`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, action }) }).catch(() => {});
+};
 
 /**
  * Live list with read / dismissed state. Polls every 2 minutes while the tab is visible,
@@ -117,7 +124,21 @@ export function useNotifications() {
   const refresh = useCallback(async () => {
     try {
       const r = await apiFetch(`${API}/dashboard/notifications`);
-      if (r.ok) { const d = await r.json(); setItems(Array.isArray(d?.items) ? d.items : []); }
+      if (r.ok) {
+        const d = await r.json();
+        const list: Notif[] = Array.isArray(d?.items) ? d.items : [];
+        setItems(list);
+        // Marks from other devices come in; marks made here before the server kept them go up once.
+        if (Array.isArray(d?.read) && Array.isArray(d?.dismissed)) {
+          const sRead = new Set<string>(d.read), sDis = new Set<string>(d.dismissed);
+          const lRead = load(READ_KEY), lDis = load(DISMISSED_KEY);
+          const ids = list.map(n => n.id);
+          sendState(ids.filter(id => lDis.has(id) && !sDis.has(id)), "dismiss");
+          sendState(ids.filter(id => lRead.has(id) && !lDis.has(id) && !sRead.has(id)), "read");
+          addTo(READ_KEY, [...sRead]); addTo(DISMISSED_KEY, [...sDis]);
+          setRead(load(READ_KEY)); setDismissed(load(DISMISSED_KEY));
+        }
+      }
     } catch { /* keep the last list */ }
     finally { setLoading(false); }
   }, []);
@@ -132,12 +153,15 @@ export function useNotifications() {
     return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener(EVENT, sync); clearInterval(t); };
   }, [refresh, sync]);
 
-  const change = (k: string, ids: string[]) => {
-    const s = load(k); ids.forEach(id => s.add(id)); save(k, s);
-    window.dispatchEvent(new Event(EVENT));
-  };
-  const markRead = useCallback((ids: string[]) => change(READ_KEY, ids), []);
-  const dismiss = useCallback((ids: string[]) => { change(DISMISSED_KEY, ids); change(READ_KEY, ids); }, []);
+  const markRead = useCallback((ids: string[]) => {
+    const fresh = ids.filter(id => !load(READ_KEY).has(id));
+    addTo(READ_KEY, ids); window.dispatchEvent(new Event(EVENT));
+    sendState(fresh, "read");
+  }, []);
+  const dismiss = useCallback((ids: string[]) => {
+    addTo(DISMISSED_KEY, ids); addTo(READ_KEY, ids); window.dispatchEvent(new Event(EVENT));
+    sendState(ids, "dismiss");
+  }, []);
 
   const active = items.filter(n => !dismissed.has(n.id));
   const unread = active.filter(n => !read.has(n.id));

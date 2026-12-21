@@ -2,10 +2,12 @@
  * Save a full-size document (invoice, receipt, statement) as a PDF on the studio's paper size.
  * Long documents continue on more pages. Returns false when the browser couldn't make it.
  */
-import { PAPER, type InvoiceDesign } from "./design";
+import { PAPER, paperColor, type InvoiceDesign } from "./design";
 
-export async function saveDocPdf(el: HTMLElement, design: InvoiceDesign, fileName: string): Promise<boolean> {
+export async function saveDocPdf(el: HTMLElement, design: InvoiceDesign, fileName: string, background?: string): Promise<boolean> {
   const paper = PAPER[design.paper];
+  // The part of a page the document doesn't reach is filled with the paper colour, not left white.
+  const bg = background ?? paperColor(design);
   try {
     await document.fonts?.ready;
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas-pro"), import("jspdf")]);
@@ -18,6 +20,8 @@ export async function saveDocPdf(el: HTMLElement, design: InvoiceDesign, fileNam
     let y = 0;
     for (let page = 0; y < fullH - 1; page++) {
       if (page > 0) pdf.addPage([wPt, pageH], "portrait");
+      pdf.setFillColor(bg);
+      pdf.rect(0, 0, wPt, pageH, "F");
       pdf.addImage(img, "JPEG", 0, -y, wPt, fullH);
       y += pageH;
     }

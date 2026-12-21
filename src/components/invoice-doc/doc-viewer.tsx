@@ -8,7 +8,7 @@
 import { useStudioLook } from "@/lib/use-studio-look";
 import { useRef, useState } from "react";
 import { Download, Loader2, MessageCircle, Printer } from "lucide-react";
-import { PAPER, type InvoiceDesign } from "./design";
+import { PAPER, paperColor, type InvoiceDesign } from "./design";
 import { InvoiceDocument, type DocData } from "./invoice-document";
 import { saveDocPdf } from "./pdf";
 import { DesignFonts, ScaledBox } from "./scaled";
@@ -33,7 +33,7 @@ export function DocViewer({ data, design, fileName, shareText, extra, doc, top, 
     const el = printRef.current?.firstElementChild as HTMLElement | null;
     if (!el) return;
     setBusy(true);
-    try { if (!(await saveDocPdf(el, design, fileName))) window.print(); } finally { setBusy(false); }
+    try { if (!(await saveDocPdf(el, design, fileName, doc ? "#FFFFFF" : undefined))) window.print(); } finally { setBusy(false); }
   }
 
   function whatsapp() {
@@ -48,7 +48,7 @@ export function DocViewer({ data, design, fileName, shareText, extra, doc, top, 
       <style>{`
         @media print {
           @page { size: ${paper.mm}; margin: 0; }
-          html, body { background: #fff !important; margin: 0 !important; }
+          html, body { background: ${doc ? "#fff" : paperColor(design)} !important; margin: 0 !important; }
           .doc-screen { display: none !important; }
           .doc-print { display: block !important; position: static !important; left: 0 !important; }
           .doc-print > div { box-shadow: none !important; }

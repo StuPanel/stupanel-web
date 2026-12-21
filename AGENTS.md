@@ -25,3 +25,5 @@ storage, settings) — even in StuPanel Test — tell Faisal exactly what and wa
 Short version: start from the newest `origin/main`; one branch per task (ChatGPT: prefix `codex/`); PR, never
 force-push `main`; never revert another session's work; test only in the StuPanel Test studio; use `apiFetch`;
 answer Faisal in simple Bengali. Log your work as a new file in `stupanel-api/docs/changelog/entries/`.
+
+Working at the same time as the other AI: Before starting, check open PRs in all StuPanel repos; if one covers the same feature/files, ask Faisal instead of starting a second version. Claim each task at once with a draft PR `[WIP] <area>: <task>` (By / Touches / Status), push often, keep Status current, and write what is done and next if you stop half-way. Details: stupanel-api docs/WORKING_RULES.md 2a.

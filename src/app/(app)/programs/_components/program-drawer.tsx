@@ -42,6 +42,8 @@ import { packageGroups } from "@/lib/package-groups";
 import { NotePoints } from "@/lib/note-points";
 import { PackageSummary } from "./package-summary";
 import { EditingPicker } from "./editing-picker";
+import { dayOrderHint } from "./day-order";
+import { LooseInvoiceCard, type LooseInvoice } from "./loose-invoice-card";
 import { SIDES, SidePicker, cleanSide, dayCount, dayTitles, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
@@ -657,6 +659,26 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     return () => { on = false; };
   }, [client?.id, isEdit]);
   const known = !isEdit && clientMode === "search" && clientRef && clientRef.clientId === client?.id ? clientRef : null;
+  /**
+   * The client's open invoices made without a program (Faisal 21-DEC-2026: an advance taken on a quick
+   * invoice, then written again on the program, made the client owe twice). The owner says whether one
+   * of them is this program's: then it becomes the program's invoice and its money the advance.
+   */
+  const [loose, setLoose] = useState<{ clientId: string; list: LooseInvoice[] } | null>(null);
+  const [linkPick, setLinkPick] = useState<{ clientId: string; id: string | null } | null>(null);
+  useEffect(() => {
+    if (isEdit || !client?.id || clientMode !== "search") return;
+    let on = true;
+    const id = client.id;
+    apiFetch(`${API}/studio-invoices/loose/${id}`).then(r => (r.ok ? r.json() : [])).then((list: LooseInvoice[]) => {
+      if (on) setLoose({ clientId: id, list: Array.isArray(list) ? list : [] });
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [client?.id, isEdit, clientMode]);
+  const looseList = !isEdit && clientMode === "search" && loose && loose.clientId === client?.id ? loose.list : [];
+  const linkChoice = linkPick && linkPick.clientId === client?.id ? linkPick.id : undefined; // undefined = not answered yet
+  const linked = linkChoice ? looseList.find(x => x.id === linkChoice) ?? null : null;
+  const linkedPaid = linked ? Number(linked.paidAmount) || 0 : 0;
   /** Untouched new program: the client's referrer on their first program (a new client's from the form), else nobody. */
   const shownReferrer: Referrer | null = refTouched || isEdit ? referrer
     : clientMode === "new" ? (newClient.source === "referral" ? newClient.referrer : null)
@@ -1050,7 +1072,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   // What the client pays = total − discount + VAT (same sum as the server and the invoice). Profit leaves VAT out.
   const tax = vat ? Math.round(Math.max(0, net) * vat.pct) / 100 : 0;
   const payable = Math.round((Math.max(0, net) + tax) * 100) / 100;
-  const paidSoFar = isEdit ? Number(initialBooking?.paidAmount ?? 0) : advance;
+  const paidSoFar = isEdit ? Number(initialBooking?.paidAmount ?? 0) : advance + linkedPaid;
   const due = payable - paidSoFar;
   // A finished program's team bill is locked: show what was saved, unless the owner unlocks it.
   const billLocked = isEdit && BILL_LOCKED_STATUSES.includes(initialBooking?.status ?? "") && !unlocked;
@@ -1116,7 +1138,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     if (!step2) return stop("Give the program a name.", "eventName");
     if (!days.length) return stop("Add at least one day.", "days");
     if (!step3) { const d = days.find(x => !x.date); return stop("Every day needs a date.", d ? `day-date-${d.id}` : "days"); }
-    if (!step4) return stop("Write the contract amount.", "total");
+    if (!step4) return stop("Write the price.", "total");
+    if (looseList.length > 0 && linkChoice === undefined) return stop(`Say whether ${looseList.length === 1 ? looseList[0].invoiceNumber : "one of the invoices"} is for this program.`, "client");
     if (!isEdit && advance > payable) return stop("Advance can't be more than the total.", "advance");
     // Someone works for ৳0 because no price is set for this kind of work or program type.
     if (!billLocked) {
@@ -1193,6 +1216,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
           : refOwn && shownReferrer && parseFloat(refValue) >= 0 ? { referralType: refType, referralValue: parseFloat(refValue) } : { referralType: null, referralValue: null }) : {}),
         eventDate: sorted[0]?.date || undefined, eventLocation: sorted[0]?.location || undefined, currency: initialBooking?.currency || pkgs.find(x => x.id === packageId)?.currency || getStudioCurrency(),
         totalAmount: total, discountAmount: discount,
+        linkInvoiceId: isEdit ? undefined : linked?.id,
         advanceAmount: isEdit ? undefined : advance, advanceMethod: isEdit || !(advance > 0) ? undefined : money.method,
         advanceWalletId: isEdit || !(advance > 0) ? undefined : advanceWallet || undefined,
         transportCost: num(money.transport) + placeTravel, otherCost: num(money.other) + placeFood, albumCost: num(money.album), equipCost: equip,
@@ -1230,10 +1254,12 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         {datedDays[0] && <span className="h-6 px-2.5 rounded-full bg-[#FDECEF] text-[12px] font-semibold text-[#C2304F] inline-flex items-center">{fmtDate(datedDays[0].date)}{datedDays.length > 1 ? ` – ${fmtDate(datedDays[datedDays.length - 1].date)}` : ""}</span>}
       </div>
       <div className="mt-4 space-y-1.5 text-sm">
-        <Row l="Contract" v={formatCurrency(total)} />
+        {/* Price → Discount → Total, the same words as the program page and the invoice (Faisal 21-DEC-2026) */}
+        <Row l="Price" v={formatCurrency(total)} />
         {discount > 0 && <Row l="Discount" v={`− ${formatCurrency(discount)}`} />}
+        {discount > 0 && !(vat && tax > 0) && <Row l="Total" v={formatCurrency(payable)} />}
         {vat && tax > 0 && <Row l={`${vat.label} ${vat.pct}%`} v={`+ ${formatCurrency(tax)}`} />}
-        {vat && tax > 0 && <Row l="Client pays" v={formatCurrency(payable)} />}
+        {vat && tax > 0 && <Row l="Total" v={formatCurrency(payable)} />}
         <Row l={isEdit ? "Paid so far" : "Advance"} v={formatCurrency(paidSoFar)} />
         <Row l="Balance due" v={formatCurrency(Math.max(0, due))} strong tone={due > 0 ? "red" : "green"} />
       </div>
@@ -1268,6 +1294,10 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
 
               <Section n={1} title="Client" done={step1} name="client">
                 <ClientPicker client={client} onPick={c => setClient(c)} mode={clientMode} setMode={setClientMode} newClient={newClient} setNewClient={setNewClient} />
+                {looseList.length > 0 && client && (
+                  <LooseInvoiceCard list={looseList} clientName={[client.firstName, client.lastName].filter(Boolean).join(" ")} choice={linkChoice}
+                    onChoose={id => setLinkPick(id === undefined ? null : { clientId: client.id, id })} />
+                )}
                 <div className="mt-3">
                   {refOffer && (
                     <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-[14px] bg-[#EEE8FD] px-3.5 py-2.5 text-[13.5px] text-[#4A3A9A]">
@@ -1553,6 +1583,12 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       className="h-9 px-3.5 rounded-full border border-dashed border-[#C9C2DA] text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 hover:bg-[#F5F3FA]"><Plus className="w-3.5 h-3.5" />Another day</button>
                   </div>
                 )}
+                {/* A day dated out of the usual order (Bou Bhat before the wedding…): a hint, saving still works. */}
+                {(() => { const hint = dayOrderHint(days); return hint ? (
+                  <p role="note" className="mt-3 flex items-start gap-2 text-[13px] leading-snug text-[#7A4800] bg-[#FFF3E0] rounded-[12px] px-3.5 py-2.5 animate-in fade-in duration-200">
+                    <AlertTriangle className="w-4 h-4 mt-px flex-shrink-0 text-[#B87514]" />{hint}
+                  </p>
+                ) : null; })()}
                 <datalist id="sp-day-names">{(programType ? parts : [...new Set(studio.workTypes.flatMap(w => partsOf(w.id)))]).map(n => <option key={n} value={n} />)}</datalist>
 
                 <EditingPicker team={team} days={days} pkg={chosenPkg} editors={editors} onChange={setEditors} />
@@ -1561,11 +1597,11 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
               <Section n={4} title="Money from the client" done={step4}>
                 <Card>
                   <div className="grid sm:grid-cols-2">
-                    <Field label={<Hint text="The full price the client agreed for this program, before any discount. Client due and profit are worked out from it." example="Package 35,000 + drone 5,000 = 40,000.">Contract amount</Hint>} required name="total">{() => <Money value={money.total} onChange={v => setMoney(m => ({ ...m, total: v }))} label="Contract amount" big />}</Field>
+                    <Field label={<Hint text="The full price the client agreed for this program, before any discount. Client due and profit are worked out from it." example="Package 35,000 + drone 5,000 = 40,000.">Price</Hint>} required name="total">{() => <Money value={money.total} onChange={v => setMoney(m => ({ ...m, total: v }))} label="Price" big />}</Field>
                     <Field label="Discount">{() => <Money value={money.discount} onChange={v => setMoney(m => ({ ...m, discount: v }))} label="Discount" />}</Field>
                   </div>
                   <div className="border-t border-[#EEEBF4] grid sm:grid-cols-2">
-                    <Field label={isEdit ? "Advance (use Record payment for more)" : <Hint text="Money the client paid now to book. It is saved as the first payment; later payments go in Record payment on the program." example="The client paid 10,000 on bKash today.">Advance received now</Hint>} name="advance">{() => <Money value={money.advance} onChange={v => setMoney(m => ({ ...m, advance: v }))} label="Advance" readOnly={isEdit} />}</Field>
+                    <Field label={isEdit ? "Advance (use Record payment for more)" : linked ? <Hint text={`${formatCurrency(linkedPaid)} on ${linked.invoiceNumber} already counts as the advance. Write here only new money the client gives now.`}>More advance now</Hint> : <Hint text="Money the client paid now to book. It is saved as the first payment; later payments go in Record payment on the program." example="The client paid 10,000 on bKash today.">Advance received now</Hint>} name="advance">{() => <Money value={money.advance} onChange={v => setMoney(m => ({ ...m, advance: v }))} label="Advance" readOnly={isEdit} />}</Field>
                     {!isEdit && advance > 0 ? (
                       <Field label="Paid by">{() => (
                         <div className="space-y-3">

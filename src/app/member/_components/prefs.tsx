@@ -43,7 +43,19 @@ export function DaysOffSection({ prefs, onChange }: { prefs: MemberPrefs; onChan
     setBusy(true);
     const next = await send("/member/days-off", "PATCH", { items: [...prefs.daysOff, { from, to: to || from, note: note.trim() || undefined }] });
     setBusy(false);
-    if (next) { onChange(next); setOpen(false); notify("Saved — the studio will see it"); }
+    if (!next) return;
+    onChange(next);
+    setOpen(false);
+    // Already on a shift that day: say so, so they tell the studio (the studio also sees it on Equipment).
+    const raw = (next as MemberPrefs & { clashes?: unknown }).clashes;
+    const clash = Array.isArray(raw) ? (raw as { date: string; number: string; name: string }[]) : [];
+    if (clash.length) {
+      await askConfirm({
+        title: "You're already on a shift then",
+        message: `${clash.map(c => `${dayRange({ from: c.date, to: c.date } as DayOff)} — ${[c.number, c.name].filter(Boolean).join(" · ")}`).join("\n")}\n\nThe day off is saved. Please tell the studio, so they can give this shift to someone else.`,
+        confirmLabel: "OK", cancelLabel: "Close",
+      });
+    } else notify("Saved — the studio will see it");
   }
   async function remove(d: DayOff) {
     if (!(await askConfirm({ title: "Remove this day off?", message: `${dayRange(d)} — the studio can give you work on this day again.`, confirmLabel: "Remove" }))) return;

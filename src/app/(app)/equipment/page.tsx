@@ -31,7 +31,12 @@ type Unit = {
   brand: string | null; model: string | null; serialNumber: string | null; purchaseDate: string | null; purchasePrice: number | null; currentValue: number | null;
   timesOut: number; programs: number; outToday: boolean; next: Use | null; last: Use | null;
 };
-type Register = { today: string; kinds: { id: Kind; name: string; total: number; studio: number; members: number }[]; units: Unit[]; owners: { id: string; name: string }[] };
+type Attention = {
+  type: "gear_service" | "gear_out" | "gear_not_lent" | "person_off" | "person_inactive";
+  key: string; name: string; owner?: string; note?: string; usedBy?: string;
+  date: string; bookingId: string; number: string; program: string; day: string; shift: string;
+};
+type Register = { today: string; kinds: { id: Kind; name: string; total: number; studio: number; members: number }[]; units: Unit[]; owners: { id: string; name: string }[]; attention?: Attention[] };
 type Item = { key: string; name: string; owner: string; ownerId: string };
 type Board = {
   date: string; today: string;
@@ -96,10 +101,56 @@ export default function EquipmentPage() {
         ); })}
       </div>
 
+      {(reg?.attention?.length ?? 0) > 0 && <NeedsChange list={reg!.attention!} />}
+
       {tab === "date" ? <DateBoard key={ver} /> : <AllGear reg={reg} onOpen={u => setForm({ unit: u })} onAdd={() => setForm({})} />}
 
       {form && <GearDrawer unit={form.unit} onClose={() => setForm(null)} onSaved={async text => { notify(text); setForm(null); setVer(v => v + 1); await loadReg(); }} />}
     </div>
+  );
+}
+
+/* ───────── Needs a change: booked gear or people that changed after the shift was planned ───────── */
+
+const WHY: Record<Attention["type"], (a: Attention) => string> = {
+  gear_service: a => `${a.name} (${a.owner}) is in service — ${a.usedBy} has it on this shift`,
+  gear_out: a => `${a.name} (${a.owner}) is out of use — ${a.usedBy} has it on this shift`,
+  gear_not_lent: a => `${a.owner} no longer lends ${a.name} — ${a.usedBy} has it on this shift`,
+  person_off: a => `${a.name} said they can't work this day${a.note ? ` (${a.note})` : ""}`,
+  person_inactive: a => `${a.name} is switched off in Team but is on this shift`,
+};
+function NeedsChange({ list }: { list: Attention[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? list : list.slice(0, 4);
+  return (
+    <section className="mb-5 rounded-[22px] bg-[#FFF8EC] border border-[#F5D9A8] p-4 sm:p-5" aria-label="Needs a change">
+      <div className="flex items-center gap-2.5 mb-3">
+        <span className="w-9 h-9 rounded-xl bg-[#FFE7BF] text-[#7A4800] inline-flex items-center justify-center flex-shrink-0"><AlertTriangle className="w-[18px] h-[18px]" /></span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold text-[#17151F]">{list.length === 1 ? "1 shift needs a change" : `${list.length} shifts need a change`}</h2>
+          <p className="text-[12.5px] text-[#7A4800]">Something changed after these shifts were planned. Open the program and pick other gear or another person.</p>
+        </div>
+      </div>
+      <ul className="space-y-2">
+        {shown.map(a => (
+          <li key={`${a.type}|${a.key}|${a.bookingId}|${a.date}`}>
+            <Link href={`/programs/${a.bookingId}`} className="flex items-start gap-3 rounded-2xl bg-white px-3.5 py-3 hover:bg-[#FFFDF8] transition-colors">
+              <span className="text-[12px] font-bold text-[#7A4800] bg-[#FFF3E0] rounded-lg px-2 py-1 whitespace-nowrap tabular-nums">{shortDate(a.date)}</span>
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-semibold text-[#17151F] leading-snug">{WHY[a.type](a)}</span>
+                <span className="block text-[12.5px] text-[#6B6680] truncate">{[a.number, a.program, a.day, a.shift].filter(Boolean).join(" · ")}</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#B8B4C6] ml-auto mt-1 flex-shrink-0" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {list.length > 4 && (
+        <button type="button" onClick={() => setAll(v => !v)} className="mt-3 h-10 px-4 rounded-full bg-white text-[13px] font-bold text-[#7A4800] hover:bg-[#FFF3E0]">
+          {all ? "Show fewer" : `Show all ${list.length}`}
+        </button>
+      )}
+    </section>
   );
 }
 

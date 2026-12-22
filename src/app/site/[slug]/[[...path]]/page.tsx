@@ -4,6 +4,9 @@
  * Publish / Unpublish / a new address clear it at once (the API calls /api/site-refresh), so changes still show straight away.
  * ?preview=1 shows the studio's own draft instead (needs the studio to be signed in).
  */
+import { LOOK_COLORS, lettersIcon } from "@/lib/site-brand";
+import { accentHex, textOn } from "@/lib/site-style";
+import { siteName } from "@/components/site/site-mark";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -86,7 +89,28 @@ async function loadMember(slug: string, memberId: string): Promise<(SiteData & {
   }
 }
 
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+/** The studio's own browser tab icon (Design → Brand); nothing chosen = as before. */
+function tabIcons(d: SiteData): Metadata["icons"] {
+  const b = d.brand, logo = b?.icon ?? b?.light ?? b?.dark;
+  if (b?.show?.tab !== "letters" && logo) {
+    // The address changes with the logo, so browsers never keep an old icon.
+    const at = (s: number) => `${API_URL}/public/site/${d.slug}/icon.png?s=${s}&v=${logo.url.replace(/[^a-z0-9]/gi, "").slice(-16)}`;
+    return { icon: [{ url: at(64), type: "image/png", sizes: "64x64" }], shortcut: [{ url: at(64), type: "image/png" }], apple: [{ url: at(180), sizes: "180x180" }] };
+  }
+  if (b?.show?.tab !== "letters") return undefined;
+  const c = LOOK_COLORS[d.theme] ?? LOOK_COLORS.gold, ac = accentHex(d.content.style) ?? c.btn;
+  return { icon: [{ url: lettersIcon(siteName(d), ac, textOn(ac)), type: "image/svg+xml" }] };
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const meta = await pageMetadata(props);
+  const { slug } = await props.params;
+  const d = (await props.searchParams).preview ? null : await loadHere(slug);
+  const icons = d && isSite(d) ? tabIcons(d) : undefined;
+  return icons ? { ...meta, icons } : meta;
+}
+
+async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ slug, path }, q] = await Promise.all([params, searchParams]);
   if (q.preview) return { title: "Website preview", robots: { index: false } };
   const r = route(path);

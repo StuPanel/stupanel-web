@@ -8,7 +8,7 @@ import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Scale, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, Download, EyeOff } from "lucide-react";
+import { Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, Download, EyeOff } from "lucide-react";
 import "./website.css";
 import { SITE_SUBDOMAINS, siteUrl } from "@/lib/site-url";
 import { DomainGuide } from "./domain-guide";
@@ -17,6 +17,9 @@ import { TrackingTab } from "./tracking-tab";
 import { VisitorsTab } from "./visitors-tab";
 import { HomeParts } from "./home-parts";
 import { StylePanel } from "./style-panel";
+import { BrandTab } from "./brand-tab";
+import { SitePreviewPane } from "./site-preview";
+import { brandView, type SiteLogo } from "@/lib/site-brand";
 import { PackagesTab } from "./packages-tab";
 import { TeamSheet } from "./team-sheet";
 import { FrameModal } from "@/components/site/frame-modal";
@@ -42,13 +45,13 @@ const small = (p: Photo) => p.thumbUrl || p.url;
 const TABS = [
   ["home", "Home page", Home], ["about", "About", Users], ["albums", "Albums", Images], ["films", "Films", Clapperboard],
   ["stories", "Stories", BookOpen], ["packages", "Packages", Package], ["more", "Reviews & FAQ", MessageSquareQuote], ["contact", "Contact", Phone], ["legal", "Terms & privacy", Scale],
-  ["design", "Look", Palette], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
+  ["design", "Look", Palette], ["brand", "Logo & name", Sparkles], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
   ["address", "Address & domain", Link2], ["seo", "Google & sharing", Search], ["tracking", "Ads & analytics", BarChart3],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const GROUPS: { id: string; name: string; icon: typeof Home; tabs: Tab[] }[] = [
   { id: "pages", name: "Pages", icon: LayoutGrid, tabs: ["home", "about", "albums", "films", "stories", "packages", "more", "contact", "legal"] },
-  { id: "look", name: "Look & photos", icon: Palette, tabs: ["design", "photos"] },
+  { id: "look", name: "Design", icon: Palette, tabs: ["design", "brand", "photos"] },
   { id: "visitors", name: "Visitors", icon: TrendingUp, tabs: ["visitors"] },
   { id: "settings", name: "Settings", icon: Settings2, tabs: ["address", "seo", "tracking"] },
 ];
@@ -57,6 +60,8 @@ const groupOf = (t: Tab) => GROUPS.find(g => g.tabs.includes(t)) ?? GROUPS[0];
 const RATIO = { hero0: 3 / 2, hero1: 3 / 3.6, about: 4 / 4.6, film: 16 / 9, story: 4 / 3, album: 3 / 4 };
 type Mine = {
   slug: string; theme: string; content: SiteContent; isPublished: boolean; publishedAt: string | null; hasChanges: boolean;
+  /** Logos uploaded for the website (Design → Logo & name) */
+  logos?: SiteLogo[];
   photos: Photo[]; photoLimit: number; /** Unused photos are removed for good after this many days */ unusedDays?: number; studio: { name: string; logoUrl: string | null };
   /** Visitors can't see the website now: StuPanel took it offline, the studio is closed, or the plan is unpaid. */
   offline?: "admin" | "closed" | "unpaid" | "plan" | null; offlineNote?: string | null;
@@ -160,6 +165,9 @@ export default function WebsitePage() {
     return () => clearTimeout(id);
   }, []);
   const togglePhone = (on: boolean) => { setShowPhone(on); try { localStorage.setItem("site-ed-phone", on ? "on" : "off"); } catch { /* storage off */ } };
+  /** Phones and tablets: the preview opened over the page. */
+  const [peek, setPeek] = useState(false);
+  const reopen = useRef(false);
   const [allPhotos, setAllPhotos] = useState(false);
   /** Time the page opened, for "days left" on unused photos. */
   const [openedAt] = useState(() => Date.now());
@@ -303,6 +311,17 @@ export default function WebsitePage() {
     put({ ...site, content, hasChanges: true });
     queue({ content });
   };
+  /** Logo and name: sliders and typing count as one change each, so Undo goes back a step at a time. */
+  const setBrand = (brand: SiteContent["brand"], key: string) => {
+    if (!live.current) return;
+    remember(key, true);
+    if (key === "brand.show.opening") reopen.current = true;
+    const site = live.current;
+    const content = { ...site.content, brand };
+    if (!brand) delete content.brand;
+    put({ ...site, content, hasChanges: true });
+    queue({ content });
+  };
   /** Several fields in one save (two set() calls in a row would lose the first). */
   const setMany = (patch: Partial<SiteContent>) => {
     if (!live.current) return;
@@ -336,12 +355,12 @@ export default function WebsitePage() {
       }),
       ...shown.filter(p => !placed.has(p.id)).map(p => asMember(`m${p.id.replace(/-/g, "").slice(0, 20)}`, p)),
     ];
-    return { type: "sg-draft", theme: st.theme, content: { ...st.content, team, crop }, photos, styleOk: st.styleAllowed !== false };
+    return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, styleOk: st.styleAllowed !== false };
   }, []);
   useEffect(() => {
-    const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(m, window.location.origin); }, 60);
+    const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(reopen.current ? { ...m, reopen: true } : m, window.location.origin); reopen.current = false; }, 60);
     return () => clearTimeout(t);
-  }, [site?.content, site?.theme, site?.photos, site?.people, draftMsg]);
+  }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, draftMsg]);
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.data?.type !== "sg-ready" || e.source !== frameRef.current?.contentWindow) return;
@@ -565,14 +584,15 @@ export default function WebsitePage() {
   /** Adjust a picture from a film (no own cover); a new choice of picture starts without the old adjustment. */
   const adjustYt = (key: string, vid: string, n: number, title: string) => setFrame({ key, photo: ytPhoto(vid, n), title, ratio: RATIO.film });
   const dropCrop = (key: string) => { if (!crops[key]) return; const next = { ...crops }; delete next[key]; set("crop", next); };
+  /** Design: a large preview beside the settings. */
+  const big = tab === "design" || tab === "brand";
   const shownPhotos = allPhotos ? site.photos : site.photos.slice(0, 11);
 
   return (
-    <div className="xl:flex xl:gap-6 xl:items-start">
-    <div className="site-ed flex-1 min-w-0">
+    <div className="site-ed">
       <PageHeader icon={Globe} color="violet" title="Website" sub={<>{status}{saving === "saving" ? " · Saving" : saving === "saved" ? " · Draft saved" : ""}</>}>
         <a href={`/site/${site.slug}?preview=1`} target="_blank" rel="noopener noreferrer"
-          className="h-10 px-4 rounded-full bg-white border border-[#E4E0EC] hover:bg-[#F5F3FA] text-sm font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center">
+          className={cn("h-10 px-4 rounded-full bg-white border border-[#E4E0EC] hover:bg-[#F5F3FA] text-sm font-semibold text-[#17151F] items-center gap-1.5 flex-1 sm:flex-none justify-center", big ? "hidden lg:inline-flex" : "hidden xl:inline-flex")}>
           <Eye className="w-4 h-4" />Preview
         </a>
         <button type="button" disabled={busy || (site.isPublished && !site.hasChanges)} onClick={() => publish(true)}
@@ -592,8 +612,11 @@ export default function WebsitePage() {
           </div>
         </div>
       )}
+    <div className={big ? "lg:flex lg:gap-5 lg:items-start" : "xl:flex xl:gap-6 xl:items-start"}>
+    <div className={cn("min-w-0", big ? "lg:w-[340px] xl:w-[420px] lg:flex-shrink-0" : "flex-1")}>
       <div className="sticky top-3 z-20 mb-5">
         <div className="ed-tabs sp-card bg-white rounded-[18px] p-1.5">
+          <button type="button" onClick={() => setPeek(true)} className={cn("w-full h-10 mb-1.5 rounded-[13px] bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[#5B3FD0] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2", big ? "lg:hidden" : "xl:hidden")}><Eye className="w-4 h-4" aria-hidden="true" />See my website</button>
           <div role="tablist" aria-label="Website sections" className="grid grid-cols-4 gap-1">
             {GROUPS.map(g => {
               const on = groupOf(tab).id === g.id;
@@ -601,7 +624,7 @@ export default function WebsitePage() {
                 <button key={g.id} type="button" role="tab" aria-selected={on} onClick={() => { if (!on) { setTab(g.tabs[0]); window.scrollTo({ top: 0 }); } }}
                   className={cn("h-10 px-2 rounded-[13px] text-[13px] font-semibold transition-all inline-flex items-center justify-center gap-1.5 min-w-0",
                     on ? "bg-[#7D5CEF] text-white shadow-[0_6px_16px_-6px_rgba(125,92,239,.8)]" : "text-[#4A4658] hover:bg-[#F1EEF8]")}>
-                  <g.icon className="w-4 h-4 flex-shrink-0 hidden sm:block" aria-hidden="true" /><span className="truncate">{g.name}</span>
+                  <g.icon className={cn("w-4 h-4 flex-shrink-0 hidden", big ? "sm:block lg:hidden xl:block" : "sm:block")} aria-hidden="true" /><span className="truncate">{g.name}</span>
                 </button>
               );
             })}
@@ -727,6 +750,11 @@ export default function WebsitePage() {
       <StylePanel value={c.style} allowed={site.styleAllowed !== false} onChange={v => set("style", v)} />
       </div>
 
+      {tab === "brand" && (
+        <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false}
+          onChange={setBrand} onLogos={logos => { if (live.current) put({ ...live.current, logos }); }} />
+      )}
+
       <div hidden={tab !== "photos"}>
       <TabIntro icon={Images} title="All photos" text="Every photo on your website. Add photos here or right where you use them." />
       <Sec icon={Images} tone="teal" where="Photo library" title={`Photos (${site.photos.length} of ${site.photoLimit})`} help="Every photo on your website is kept here. You can also add a photo right where you use it. Use only photos you have the right to show.">
@@ -776,7 +804,11 @@ export default function WebsitePage() {
         <Field label="Big headline" hint="Two or three words look best." action={<AutofillText field="home.headline" value={c.headline} onFill={v => set("headline", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.headline} maxLength={60} onChange={e => set("headline", e.target.value)} />}</Field>
         <Field label="Line under the headline" hint="For example: Photography and films, your city" action={<AutofillText field="home.kicker" value={c.kicker} onFill={v => set("kicker", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.kicker} maxLength={80} onChange={e => set("kicker", e.target.value)} />}</Field>
         <Field label="Short introduction" action={<AutofillText field="home.intro" value={c.intro} onFill={v => set("intro", v)} ctx={{ events: c.events }} />}>{id => <textarea id={id} className={areaCls} value={c.intro} maxLength={300} onChange={e => set("intro", e.target.value)} />}</Field>
-        <SwitchRow label="Show my logo image at the top" hint="Off: your studio name is written in the website's own lettering, which suits most logos better." on={!!c.showLogo} onChange={v => set("showLogo", v)} />
+        <button type="button" onClick={() => { setTab("brand"); window.scrollTo({ top: 0 }); }} className="w-full min-h-[56px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[#F7F5FB]">
+          <Sparkles className="w-[18px] h-[18px] text-[#5B3FD0] flex-shrink-0" aria-hidden="true" />
+          <span className="flex-1 min-w-0"><span className="block text-[15px] font-medium text-[#17151F]">Logo and studio name</span><span className="block text-xs text-[#6B6680] mt-0.5">Moved to Design, Logo &amp; name</span></span>
+          <ArrowRight className="w-4 h-4 text-[#6B6680]" aria-hidden="true" />
+        </button>
         <div className="px-4 py-3.5">
           <div className="text-sm font-semibold text-[#1F1B2E]">First screen photos</div>
           <p className="text-[13px] text-[#6B6680] mt-0.5">{mono ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos, because one frame is wide and the other is tall. With more than one photo they change by themselves, one after another."}</p>
@@ -1148,12 +1180,12 @@ export default function WebsitePage() {
 
       {((site.isPublished && site.hasChanges) || (undoable > 0 && !calm)) && (
         // Phones: sits above the bottom menu, so it is never hidden behind it.
-        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-[#17151F] text-white px-4 py-3 shadow-[0_12px_30px_rgba(22,18,40,.3)]" role="status">
-          <p className="flex-1 basis-[220px] text-[13px] leading-snug">{site.isPublished ? (site.hasChanges ? "Your changes are saved, but visitors do not see them yet." : "Draft saved.") : "Draft saved. Not published yet."}</p>
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-[#17151F] text-white shadow-[0_12px_30px_rgba(22,18,40,.3)] px-2.5 py-2.5 sm:px-4 sm:py-3" role="status">
+          <p className={cn("flex-1 basis-[220px] text-[13px] leading-snug", big ? "sr-only" : "sr-only sm:not-sr-only")}>{site.isPublished ? (site.hasChanges ? "Your changes are saved, but visitors do not see them yet." : "Draft saved.") : "Draft saved. Not published yet."}</p>
+          <div className={cn("flex items-center gap-1.5", big ? "w-full" : "w-full sm:w-auto sm:gap-2")}>
             {undoable > 0 && <button type="button" disabled={busy} onClick={undo} className="h-10 px-3.5 rounded-full bg-white/12 hover:bg-white/20 disabled:opacity-50 text-sm font-semibold inline-flex items-center gap-1.5"><Undo2 className="w-4 h-4" />Undo</button>}
-            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={discard} className="h-10 px-3.5 rounded-full bg-white/12 hover:bg-white/20 disabled:opacity-50 text-sm font-semibold">Remove all changes</button>}
-            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={() => publish(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-sm font-semibold">Publish changes</button>}
+            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={discard} className="h-10 px-3.5 rounded-full bg-white/12 hover:bg-white/20 disabled:opacity-50 text-[13px] sm:text-sm font-semibold whitespace-nowrap">Remove all</button>}
+            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={() => publish(true)} className="h-10 px-4 ml-auto rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-[13px] sm:text-sm font-semibold whitespace-nowrap">Publish</button>}
           </div>
         </div>
       )}
@@ -1266,22 +1298,8 @@ export default function WebsitePage() {
       {frame && <FrameModal {...frame} value={crops[frame.key]} onClose={() => setFrame(null)}
         onSave={v => { const next = { ...crops }; if (v) next[frame.key] = v; else delete next[frame.key]; set("crop", next); setFrame(null); }} />}
     </div>
-    {/* Phone preview: a real 390 px phone screen drawn at 70 %, so the settings keep most of the width. */}
-    <aside className="hidden xl:block sticky top-6 flex-shrink-0 ml-auto" aria-label="Live preview of your website">
-      <div className="flex items-center gap-1.5 mb-2 px-1 text-[13px] font-bold text-[#4A4658]">
-        <Smartphone className="w-4 h-4" aria-hidden="true" />{showPhone ? "Phone preview" : ""}
-        <button type="button" onClick={() => togglePhone(!showPhone)} aria-pressed={showPhone}
-          className="ml-auto h-7 px-2.5 rounded-full text-xs font-semibold text-[#5B3FD0] hover:bg-[#F1EEF8]">{showPhone ? "Hide" : "Show"}</button>
-      </div>
-      {showPhone && (
-        <>
-          <div className="w-[293px] h-[611px] rounded-[30px] border-[8px] border-[#17151F] overflow-hidden bg-white shadow-[0_20px_50px_rgba(22,18,40,.18)]">
-            <iframe ref={frameRef} src={`/site/${site.slug}?preview=1`} title="Website preview" className="border-0 origin-top-left" style={{ width: 395, height: 850, transform: "scale(0.7)" }} />
-          </div>
-          <p className="text-[11px] text-[#6B6680] mt-2 px-1 w-[293px]">Your draft. Changes show here as you type.</p>
-        </>
-      )}
-    </aside>
+    <SitePreviewPane slug={site.slug} frameRef={frameRef} big={big} peek={peek} onPeek={setPeek} show={showPhone} onShow={togglePhone} />
+    </div>
     </div>
   );
 }

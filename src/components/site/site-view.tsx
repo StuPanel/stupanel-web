@@ -5,6 +5,9 @@
  * colours, fonts and shapes in site.css. Used by /site/[slug] (published) and by the studio's
  * own preview of the draft.
  */
+import { nameFontsHref, type BrandView, type SiteBrand } from "@/lib/site-brand";
+import { hasBangla } from "@/lib/site-fonts";
+import { SiteMark, siteName } from "./site-mark";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,6 +68,8 @@ export type SiteContent = {
   tracking?: SiteTrackingIds;
   /** The studio's own fonts, colour, corners, buttons, headings, logo (empty = as the look) */
   style?: SiteStyle;
+  /** Logos and name (the editor's copy; visitors get SiteData.brand) */
+  brand?: SiteBrand;
   /** Website packages, each with its own page (empty = the studio's price list) */
   offers?: SiteOffer[];
 };
@@ -76,6 +81,8 @@ export type SiteData = {
   /** When the published copy was made (sitemap date). */
   publishedAt?: string | null;
   slug: string; theme: string; studio: { name: string; logoUrl: string | null }; /** The studio's money */ currency?: string;
+  /** Logos, tab icon and lettering of the name (Design → Brand). */
+  brand?: BrandView;
   content: SiteContent; photos: Record<string, SitePhoto>; packages: SitePackage[]; addons?: SiteAddon[];
 };
 
@@ -332,7 +339,7 @@ function MonoHome({ data, L, openAlbum }: { data: SiteData; L: (path: string) =>
   const hide = c.hide ?? [];
   return (
     <>
-      <MonoHero slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own.length && i === 0 ? c.crop?.hero0 : undefined))} name={studio.name} />
+      <MonoHero slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own.length && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
       <section className="wrap mst">
         <h1 className="cz">{[c.script, c.headline].filter(Boolean).join(" ")}</h1>
         {c.intro && <p>{c.intro}</p>}
@@ -527,6 +534,11 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   const nRev = c.reviews.length;
   /** The studio's own fonts, colour, corners, buttons, headings and logo place (Look → Make it yours). */
   const own = styleOf(c.style);
+  const over = mono && (home || (page === "about" && !!c.aboutPhoto && !!photos[c.aboutPhoto]));
+  const name = siteName(data);
+  const nameFonts = nameFontsHref(data.brand, name);
+  /** The studio chose what opens the website (its logo, its name or nothing); otherwise the look's own letters. */
+  const chosen = data.brand?.show?.opening, opening = !!chosen && chosen !== "letters", ownOpening = opening && chosen !== "none";
 
   /** The parts of Home between the top photo and the booking form; the studio orders them (Look → Home page parts). */
   const homeParts: Record<string, React.ReactNode> = !home || mono ? {} : {
@@ -606,28 +618,27 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   };
 
   return (
-    <div ref={root} id="top" style={own.style} className={`sg${data.theme && data.theme !== "signature" ? ` t-${data.theme}` : ""}${home ? " home" : " noin inner"}${mono && (home || (page === "about" && !!c.aboutPhoto && !!photos[c.aboutPhoto])) ? " ovr" : ""}${own.cls}`}>
+    <div ref={root} id="top" style={data.brand?.size ? { ...own.style, ["--blz" as string]: data.brand.size / 100 } : own.style} className={`sg${data.theme && data.theme !== "signature" ? ` t-${data.theme}` : ""}${home ? " home" : " noin inner"}${over ? " ovr" : ""}${chosen === "none" ? " noopen" : ""}${own.cls}`}>
       <link rel="stylesheet" href={fontHref(data.theme)} precedence="default" />
       {own.fontQuery && <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?${own.fontQuery}&display=swap`} precedence="default" />}
+      {nameFonts && <link rel="stylesheet" href={nameFonts} precedence="default" />}
       <div className="prog" aria-hidden="true" />
 
-      {home && <div className="cur" aria-hidden="true">
+      {home && ownOpening && <div className="cur own" aria-hidden="true"><SiteMark data={data} place="opening" /></div>}
+      {home && !opening && <div className="cur" aria-hidden="true">
         <svg width="190" height="190" viewBox="0 0 200 200" fill="none">
           <circle cx="100" cy="100" r="92" stroke="var(--ac)" strokeWidth="1" />
           <path d="M100 22l14 14-14 14-14-14z" stroke="var(--ac)" strokeWidth="1" />
-          <text x="100" y="118" textAnchor="middle" fill="var(--ond2)" style={{ fontFamily: "var(--fd)", fontSize: 44 }}>{initials(studio.name)}</text>
-          <text x="100" y="150" textAnchor="middle" fill="var(--ac)" style={{ fontFamily: "var(--fb)", fontSize: 9, letterSpacing: 5 }}>{studio.name.toUpperCase().slice(0, 22)}</text>
+          <text x="100" y="118" textAnchor="middle" fill="var(--ond2)" style={{ fontFamily: "var(--fd)", fontSize: 44 }}>{initials(name)}</text>
+          <text x="100" y="150" textAnchor="middle" fill="var(--ac)" style={{ fontFamily: "var(--fb)", fontSize: 9, letterSpacing: hasBangla(name) ? 0 : 5 }}>{name.toUpperCase().slice(0, 22)}</text>
         </svg>
       </div>}
 
       <header className="wrap hd">
         <button type="button" className="mbtn" aria-label="Open the menu" aria-expanded={menu} onClick={() => setMenu(true)}><Ic d={ICON.menu} size={26} /></button>
         <nav className="cap hnav" aria-label="Main" style={{ display: "flex", gap: 34 }}>{left.map(([h, t]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}</nav>
-        <Link href={L("")} style={{ textAlign: "center", gridColumn: 2 }} aria-label={`${studio.name}, home`}>
-          {studio.logoUrl && c.showLogo
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img className="logo" src={studio.logoUrl} alt={studio.name} />
-            : <span className="cz" style={{ display: "block", fontSize: "clamp(18px,2vw,26px)", letterSpacing: ".14em", lineHeight: 1.1 }}>{studio.name}</span>}
+        <Link href={L("")} style={{ textAlign: "center", gridColumn: 2 }} aria-label={`${name}, home`}>
+          <SiteMark data={data} place="header" over={over} />
         </Link>
         <div className="cap" style={{ display: "flex", gap: 30, justifyContent: "flex-end", alignItems: "center" }}>
           {right.map(([h, t]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}
@@ -660,7 +671,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
                 <defs><path id="sgc" d="M64 64m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
                 <text fill="var(--badget)" style={{ fontFamily: "var(--fb)", fontSize: 10, letterSpacing: "3.4px", fontWeight: 600 }}><textPath href="#sgc">BOOKING THIS SEASON ✦ BOOKING THIS SEASON ✦ </textPath></text>
               </svg>
-              <span className="sc" style={{ fontSize: 40, color: "var(--badget)", lineHeight: 1 }}>{initials(studio.name).toLowerCase()}</span>
+              <span className="sc" style={{ fontSize: 40, color: "var(--badget)", lineHeight: 1 }}>{initials(name).toLowerCase()}</span>
             </div>
           </div>
           <div className="htxt">
@@ -694,6 +705,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
       {mono ? (
         <footer className="wrap mft">
           <div>
+            {data.brand?.show?.footer && <SiteMark data={data} place="footer" />}
             <span>© {new Date().getFullYear()} {studio.name}</span>
             <span className="mfl"><Link href={L("/privacy")}>Privacy Policy</Link><Link href={L("/terms")}>Terms &amp; Conditions</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer">Made with StuPanel</a>}</span>
           </div>
@@ -716,7 +728,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
           <div className="fline" aria-hidden="true" style={{ height: 1, background: "var(--ond2)", opacity: 0.35, transformOrigin: "left" }} />
           <div className="fcols" style={{ padding: "60px 0 56px" }}>
             <div>
-              <div className="cz" style={{ fontSize: 24, letterSpacing: ".14em", lineHeight: 1.2 }}>{studio.name}</div>
+              <div className="cz" style={{ fontSize: 24, letterSpacing: ".14em", lineHeight: 1.2 }}><SiteMark data={data} place="footer" /></div>
               {c.footerLine && <p style={{ margin: "20px 0 0", maxWidth: 260, opacity: 0.8 }}>{c.footerLine}</p>}
             </div>
             {(c.address || c.hours) && (
@@ -782,7 +794,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         {/* Phone: the menu button. Computer: the same links as the top of the page (Faisal, 1-DEC). */}
         <button type="button" className="mbtn2" aria-label="Open the menu" onClick={() => setMenu(true)} tabIndex={stuck ? 0 : -1}><Ic d={ICON.menu} size={24} /></button>
         <nav className="cap snav" aria-label="Main">{left.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}</nav>
-        <Link href={L("")} className="cz sname" tabIndex={stuck ? 0 : -1} style={{ fontSize: 17, letterSpacing: ".14em" }}>{studio.name}</Link>
+        <Link href={L("")} className="cz sname" tabIndex={stuck ? 0 : -1} style={{ fontSize: 17, letterSpacing: ".14em" }} aria-label={`${name}, home`}><SiteMark data={data} place="bar" /></Link>
         <div className="cap snav r">
           {right.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}
           <Link href={bookHref} className="gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: 10 }}>Book us</Link>

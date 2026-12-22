@@ -7,7 +7,7 @@ import { Hint } from "@/components/ui/hint";
 import { AlertTriangle, RotateCcw, Shuffle } from "lucide-react";
 import { FormGroup } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
-import { ACCENTS, BACKGROUNDS, BUTTONS, CORNERS, FONT_PAIRS, HEADINGS, LOGOS, LOGO_SIZES, accentHex, contrast, randomStyle, textOn, type SiteStyle } from "@/lib/site-style";
+import { ACCENTS, BACKGROUNDS, BUTTONS, CORNERS, FONT_PAIRS, HEADINGS, LOGOS, accentHex, contrast, randomStyle, textOn, type SiteStyle } from "@/lib/site-style";
 
 /** All the font pairs at once, only for this panel's samples. */
 const SAMPLE_FONTS = `https://fonts.googleapis.com/css2?${[...new Set(FONT_PAIRS.flatMap(p => p.q.split("&")))].join("&")}&display=swap`;
@@ -132,7 +132,7 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
           </div>
         </Row>
 
-        <Row label="Logo and menu" hint="On computers. Phones always show the logo with a menu button.">
+        <Row label="Logo and menu places" hint="On computers. Phones always show the logo with a menu button.">
           <div className="flex flex-wrap gap-2">
             {asLook("logo")}
             {LOGOS.map(([id, name]) => (
@@ -146,13 +146,7 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2 mt-2.5">
-            <span className="text-[12px] text-[#6B6680] mr-1">Logo picture size:</span>
-            {LOGO_SIZES.map(([id, name]) => (
-              <button key={id} type="button" onClick={() => set("logoSize", id === "m" ? undefined : id)} aria-pressed={(s.logoSize ?? "m") === id}
-                className={cn("h-9 px-3 rounded-[10px] text-[13px] font-semibold", (s.logoSize ?? "m") === id ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>{name}</button>
-            ))}
-          </div>
+          <p className="mt-2.5 text-[12.5px] text-[#6B6680]">The logo itself and its size are under <b className="font-semibold text-[#4A4658]">Logo &amp; name</b>.</p>
         </Row>
       </fieldset>
     </FormGroup>

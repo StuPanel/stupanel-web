@@ -409,8 +409,8 @@ function Step({ label, hint, value, strong, big, toggle }: {
         {hint && <span className="block text-[12px] text-[#8A8599] mt-0.5">{hint}</span>}
       </span>
       <span className={cn("tabular-nums text-right flex-shrink-0", big ? "text-[20px] font-extrabold" : strong ? "text-[15px] font-bold" : "text-sm font-semibold",
-        strong ? (value >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]") : out ? "text-[#C2304F]" : "text-[#17151F]")}>
-        {out ? "− " : strong ? "" : "+ "}{fmtFull(Math.abs(value))}
+        strong ? (value >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]") : out ? "text-[#C2304F]" : Math.abs(value) < 0.005 ? "text-[#8A8599]" : "text-[#17151F]")}>
+        {Math.abs(value) < 0.005 ? "" : out ? "− " : strong ? "" : "+ "}{fmtFull(Math.abs(value))}
       </span>
     </>
   );

@@ -289,7 +289,7 @@ function PaymentDrawer({
               onChange={id => setForm(prev => ({ ...prev, walletId: id }))} />
           </div>
           <div className="grid grid-cols-2">
-            <Field label="Date" required className="min-w-0">{id => <input id={id} type="date" value={form.paymentDate} onChange={set("paymentDate")} className={inputCls} />}</Field>
+            <Field label="Date" required className="min-w-0">{id => <input id={id} type="date" value={form.paymentDate} max={localDateStr()} onChange={set("paymentDate")} className={inputCls} />}</Field>
             <Field label="Status" className="pl-0 min-w-0">{id => (
               <select id={id} value={form.paymentStatus} onChange={set("paymentStatus")} className={inputCls}>
                 {/* Money given back is a refund on the program (Money → Give money back), not a payment status. */}
@@ -323,21 +323,29 @@ function DeleteDialog({
   payment, onClose, onDeleted,
 }: { payment: Payment | null; onClose: () => void; onDeleted: () => void; }) {
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   if (!payment) return null;
+  const close = () => { setError(""); onClose(); };
 
   async function doDelete() {
-    setLoading(true);
+    setLoading(true); setError("");
     try {
-      await apiFetch(`${API}/payments/${payment!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      const r = await apiFetch(`${API}/payments/${payment!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      if (!r.ok) {
+        // Say why (e.g. "Remove that refund first") — it used to close as if it was deleted.
+        const b = await r.json().catch(() => ({}));
+        setError((Array.isArray(b?.message) ? b.message[0] : b?.message) || "Could not delete this payment. Try again.");
+        return;
+      }
       onDeleted();
-      onClose();
-    } catch { /* silent */ }
+      close();
+    } catch { setError("Could not delete this payment. Check your internet and try again."); }
     finally { setLoading(false); }
   }
 
   return (
     <>
-      <div className="sp-backdrop z-40" onClick={onClose} />
+      <div className="sp-backdrop z-40" onClick={close} />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div className="sp-modal w-full max-w-sm p-6 text-center">
           <div className="w-14 h-14 rounded-full bg-[#FDECEF] flex items-center justify-center mx-auto mb-4">
@@ -348,8 +356,9 @@ function DeleteDialog({
             {fmt(payment.amount, payment.currency)} payment for{" "}
             <span className="font-semibold text-[#33303F]">{payment.booking?.bookingNumber ?? paidFor(payment)}</span> will be removed.
           </p>
+          {error && <p role="alert" className="mt-3 rounded-xl bg-[#FDECEF] px-3 py-2 text-[13px] text-[#C2304F]">{error}</p>}
           <div className="flex gap-3 mt-6">
-            <button type="button" onClick={onClose} className="flex-1 h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Cancel</button>
+            <button type="button" onClick={close} className="flex-1 h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-sm font-semibold text-[#17151F]">Cancel</button>
             <button type="button" onClick={doDelete} disabled={loading}
               className="flex-1 h-11 rounded-full bg-[#C2304F] hover:bg-[#A82642] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}

@@ -340,7 +340,7 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
               {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
           )}</Field>
-          <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={payDate} onChange={e => setPayDate(e.target.value)} className={inputCls} />}</Field>
+          <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={payDate} max={localDateStr()} onChange={e => setPayDate(e.target.value)} className={inputCls} />}</Field>
         </div>
         <div className="px-4 py-3.5"><AccountPicker value={walletId} onChange={setWalletId} method={method} /></div>
       </FormGroup>
@@ -738,7 +738,12 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
     if (!(await askConfirm({ message: `Delete invoice ${inv.invoiceNumber}?`, danger: true }))) return;
     setActing(true);
     try {
-      await apiFetch(`${API}/studio-invoices/${inv.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      const r = await apiFetch(`${API}/studio-invoices/${inv.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        setToast({ msg: (Array.isArray(b?.message) ? b.message[0] : b?.message) || "Delete failed.", type: "error" });
+        return;
+      }
       onClose(); onRefresh();
     } catch { setToast({ msg: "Delete failed.", type: "error" }); }
     finally { setActing(false); }

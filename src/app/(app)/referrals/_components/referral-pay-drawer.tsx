@@ -158,7 +158,7 @@ export function ReferralPayDrawer({ referrerId, onClose, onChanged }: { referrer
                 </div>
               )}</Field>
               <div className="px-4 py-3"><AccountPicker key={d.payouts.length} label="Paid from" value={walletId} method={method} payOut={amt} onChange={setWalletId} /></div>
-              <Field label="Date">{id => <input id={id} type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
+              <Field label="Date">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
               <Field label="Note">{id => <input id={id} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. transaction ID" className={inputCls} />}</Field>
             </FormGroup>
           )}

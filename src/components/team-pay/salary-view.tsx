@@ -8,7 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { useState, useEffect, useCallback } from "react";
 import {
   Banknote, Plus, Loader2, X, CheckCircle2, AlertCircle,
-  Download, Printer, ChevronDown, Trash2, BadgeCheck, Clock,
+  Trash2, BadgeCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
@@ -47,11 +47,19 @@ export function SalaryView() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
+      // The answer comes in pages ({ data, totalPages }) — reading it as a plain list left this screen empty (22-DEC-2026).
+      const page = (n: number) => apiFetch(`${API}/salary?year=${yearFilter}${monthFilter ? "&month=" + monthFilter : ""}&limit=100&page=${n}`)
+        .then(r => r.ok ? r.json() : Promise.reject(new Error("salary")));
+      const every = async () => {
+        const first = await page(1);
+        const rest = await Promise.all(Array.from({ length: Math.max(0, (first.totalPages ?? 1) - 1) }, (_, i) => page(i + 2)));
+        return [first, ...rest].flatMap(d => d.data ?? []) as SalarySlip[];
+      };
       const [s, m] = await Promise.all([
-        apiFetch(`${API}/salary?year=${yearFilter}${monthFilter ? "&month=" + monthFilter : ""}`).then(r => r.ok ? r.json() : []),
+        every(),
         apiFetch(`${API}/salary/team-members`).then(r => r.ok ? r.json() : []),
       ]);
-      setSlips(Array.isArray(s) ? s : []);
+      setSlips(s);
       setMembers(Array.isArray(m) ? m : []);
     } catch {
       setToast({ msg: "Failed to load salary data", ok: false });
@@ -110,14 +118,20 @@ export function SalaryView() {
   }
 
   async function deleteSlip(id: string) {
-    if (!(await askConfirm({ message: "Delete this salary slip?", danger: true }))) return;
+    const slip = slips.find(x => x.id === id);
+    if (!(await askConfirm({
+      title: "Delete this salary slip?", danger: true, confirmLabel: "Delete",
+      message: slip?.status === "paid" ? `It is already paid. ${fmt(Number(slip.netSalary))} goes back into the account it was paid from.` : "It is not paid yet, so no account changes.",
+    }))) return;
     const r = await apiFetch(`${API}/salary/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
     if (r.ok) { loadAll(); setToast({ msg: "Deleted.", ok: true }); }
+    else { const d = await r.json().catch(() => ({})); setToast({ msg: d?.message || "Could not delete. Try again.", ok: false }); }
   }
 
   const set = (k: string) => (e: React.ChangeEvent<any>) => setForm(p => ({ ...p, [k]: e.target.value }));
   const curYear = now.getFullYear();
-  const years = [curYear, curYear - 1, curYear - 2];
+  // From November the next year can be picked too, so January's slips can be made early.
+  const years = [...(now.getMonth() >= 10 ? [curYear + 1] : []), curYear, curYear - 1, curYear - 2];
 
   const totalPaid = slips.filter(s => s.status === "paid").reduce((s, x) => s + Number(x.netSalary), 0);
   const totalDraft = slips.filter(s => s.status !== "paid").reduce((s, x) => s + Number(x.netSalary), 0);
@@ -186,8 +200,6 @@ export function SalaryView() {
                     <BadgeCheck className="w-3.5 h-3.5" />Mark paid
                   </button>
                 )}
-                <button onClick={() => window.print()} aria-label="Print"
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA] flex-shrink-0"><Printer className="w-4 h-4" /></button>
                 <button onClick={() => deleteSlip(slip.id)} aria-label="Delete slip"
                   className="w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#FDECEF] hover:text-[#C2304F] flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
                 {!isPaid && (
@@ -221,7 +233,7 @@ export function SalaryView() {
               <AccountPicker label="Paid from" value={pay.walletId} method="cash" payOut={Number(paying.netSalary)} onChange={w => setPay(p => ({ ...p, walletId: w }))} />
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium text-[#4A4658]">Date</span>
-                <input type="date" value={pay.date} onChange={e => setPay(p => ({ ...p, date: e.target.value }))}
+                <input type="date" value={pay.date} max={localDateStr()} onChange={e => setPay(p => ({ ...p, date: e.target.value }))}
                   className="w-full h-10 px-3 rounded-lg border border-[#E4E0EC] text-sm focus:outline-none focus:border-indigo-400" />
               </label>
             </div>

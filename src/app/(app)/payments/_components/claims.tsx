@@ -175,7 +175,7 @@ function RecordSheet({ claim, onClose, onDone }: { claim: Claim; onClose: () => 
         <div className="bg-white rounded-[16px] border border-[#EEEBF4] divide-y divide-[#EEEBF4]">
           <div className="grid grid-cols-2">
             <Field label="Amount" required className="min-w-0">{id => <input id={id} inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className={cn(inputCls, "tabular-nums")} />}</Field>
-            <Field label="Date" required className="pl-0 min-w-0">{id => <input id={id} type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
+            <Field label="Date" required className="pl-0 min-w-0">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
           </div>
           <div className="px-4 py-3.5"><AccountPicker value={walletId} method={method} onChange={setWalletId} /></div>
           <div className="px-4 py-3 text-[13px] text-[#4A4658]">Transaction ID <b className="text-[#17151F] tracking-wide">{claim.trxId}</b> · sent to {claim.sentTo}</div>

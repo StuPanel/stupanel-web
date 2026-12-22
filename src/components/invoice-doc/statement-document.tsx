@@ -12,7 +12,7 @@ export interface StatementData {
   from: string | null; to: string | null;
   opening: number; closing: number;
   totals: { billed: number; paid: number };
-  rows: { date: string; kind: "invoice" | "payment"; ref: string; text: string; debit: number; credit: number; balance: number }[];
+  rows: { date: string; /** refund = given back (minus in Paid); kept = the advance of a cancelled program */ kind: "invoice" | "payment" | "refund" | "kept"; ref: string; text: string; debit: number; credit: number; balance: number }[];
   currency: string;
 }
 
@@ -22,7 +22,7 @@ export function StatementDocument({ data, design }: { data: StatementData; desig
   const { primary } = colorsOf(design);
   const font = FONTS.find(f => f.id === design.font) ?? FONTS[0];
   const head = { fontFamily: `'${font.head}', '${BN_FONT}', sans-serif`, fontWeight: font.headWeight };
-  const money = (n: number) => `${currencySymbol(data.currency)}${Math.round(n).toLocaleString("en-IN")}`;
+  const money = (n: number) => `${Math.round(n) < 0 ? "−" : ""}${currencySymbol(data.currency)}${Math.abs(Math.round(n)).toLocaleString("en-IN")}`;
   const ink = "#1D1B24", soft = "#6B6680", line = "#E6E2EE";
   const fs = design.paper === "a5" ? 10.5 : 12;
   const name = `${data.client.firstName} ${data.client.lastName ?? ""}`.trim();
@@ -87,7 +87,7 @@ export function StatementDocument({ data, design }: { data: StatementData; desig
               <td style={td}>{r.text}</td>
               <td style={{ ...td, color: soft }}>{r.ref}</td>
               <td style={{ ...td, textAlign: "right" }}>{r.debit ? money(r.debit) : ""}</td>
-              <td style={{ ...td, textAlign: "right", color: "#1F8A5B" }}>{r.credit ? money(r.credit) : ""}</td>
+              <td style={{ ...td, textAlign: "right", color: r.credit < 0 ? "#C2304F" : "#1F8A5B" }}>{r.credit ? money(r.credit) : ""}</td>
               <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{money(r.balance)}</td>
             </tr>
           ))}

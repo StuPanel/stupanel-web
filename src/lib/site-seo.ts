@@ -121,7 +121,7 @@ export function structuredData(d: SiteData, page: SitePageName, offerId?: string
       url: `${home}/`,
       description: pageSeo(d, "home").description,
       ...(img ? { image: img.url } : {}),
-      ...(d.studio.logoUrl ? { logo: d.studio.logoUrl } : {}),
+      ...(d.brand?.light?.url || d.studio.logoUrl ? { logo: d.brand?.light?.url || d.studio.logoUrl } : {}),
       ...(c.phone ? { telephone: c.phone } : {}),
       ...(c.email ? { email: c.email } : {}),
       ...(c.address ? { address: { "@type": "PostalAddress", streetAddress: c.address } } : {}),

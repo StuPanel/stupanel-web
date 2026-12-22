@@ -116,7 +116,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
               {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
           )}</Field>
-          <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={date} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
+          <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
         </div>
         <div className="px-4 py-3.5"><AccountPicker value={walletId} onChange={setWalletId} method={method} /></div>
       </FormGroup>

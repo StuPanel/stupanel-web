@@ -1,425 +1,418 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+/**
+ * Accounts: where the studio's money is, and every taka in and out by day (reorganized 22-DEC-2026).
+ * Top to bottom: the accounts → the month (or year, all time, dates) → what came in and went out → the lines, day by day.
+ */
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Camera, History, Landmark, Loader2, Pencil, PiggyBank, Plus,
-  Search, Smartphone, Star, Trash2, UserRound, Wallet, X,
-} from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Loader2, Pencil, Plus, Star, UserRound, Wallet, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
+import { localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { askConfirm, notify } from "@/components/feedback";
-import { EditableSelect } from "@/components/ui/editable-select";
 import { AccountForm as PayAccountForm } from "@/components/pay-accounts/account-form";
 import type { StudioAccount } from "@/lib/pay-accounts";
-import { Chips, EmptyState, Group, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
+import { CARD_SHADOW, Chips, EmptyState, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
+import { DrawerShell, EntryForm, TransferForm } from "./_components/forms";
+import { LineDrawer } from "./_components/line-drawer";
+import { MONTHS, SOURCE, TYPE, dayName, iconOf, isTransfer, kindLabel, kindOf, label, money, type Account, type EntryKind, type Line } from "./_components/shared";
 
-const TYPES = [
-  { key: "cash", label: "Cash", tile: "green", icon: Banknote },
-  { key: "bkash", label: "bKash", tile: "orchid", icon: Smartphone },
-  { key: "nagad", label: "Nagad", tile: "red", icon: Smartphone },
-  { key: "rocket", label: "Rocket", tile: "deep", icon: Smartphone },
-  { key: "upay", label: "Upay", tile: "blue", icon: Smartphone },
-  { key: "bank", label: "Bank", tile: "blue", icon: Landmark },
-  { key: "other", label: "Other", tile: "ink", icon: Wallet },
-] as const;
-const TYPE = Object.fromEntries(TYPES.map(t => [t.key, t])) as Record<string, (typeof TYPES)[number]>;
-
-const SOURCE: Record<string, string> = {
-  client_payment: "Client payment", other_income: "Other income", expense: "Expense", team_payment: "Team pay", referral_payment: "Referral pay",
-  salary: "Salary", refund: "Refund", transfer_in: "Transfer in", transfer_out: "Transfer out",
-  owner_draw: "Owner took", owner_put: "Owner put in",
-};
-/** Gear bought (camera, lens, computer…): shown apart in Reports, not taken off the month's profit (Faisal 22-DEC-2026). */
-const GEAR = "gear_purchase";
-const EXPENSE_CATS = ["rent", "utilities", "internet", "marketing", "transport", "food", "equipment", "printing", "album", "bank_charge", GEAR, "misc"];
-const INCOME_CATS = ["equipment_rent", "print_sale", "album_sale", "other"];
-const CAT_LABEL: Record<string, string> = {
-  rent: "Rent", utilities: "Electricity & bills", internet: "Internet", marketing: "Marketing", transport: "Transport", food: "Food",
-  equipment: "Gear rent & repair", printing: "Printing", album: "Album", bank_charge: "Bank & bKash charges", misc: "Other",
-  [GEAR]: "Gear bought", equipment_rent: "Gear rent", print_sale: "Print sale", album_sale: "Album sale", other: "Other",
-};
-const GEAR_KINDS = [["camera", "Camera"], ["light", "Light"], ["gimbal", "Gimbal"], ["drone", "Drone"], ["audio", "Audio"], ["other", "Other"]] as const;
-const label = (s?: string | null) => (s ? CAT_LABEL[s] ?? s.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "");
-type EntryKind = "income" | "expense" | "owner_draw" | "owner_put";
-const kindOf = (l: Line): EntryKind => l.sourceType === "owner_draw" ? "owner_draw" : l.sourceType === "owner_put" ? "owner_put" : l.direction === "in" ? "income" : "expense";
-const money = (n: number) => formatCurrency(Math.round(n * 100) / 100);
-
-interface Account {
-  id: string; name: string; type: string; accountNumber?: string | null; bankName?: string | null; branch?: string | null;
-  openingBalance: number; balance: number; isDefault: boolean; isActive: boolean;
-}
-interface Line {
-  id: string; direction: "in" | "out"; amount: number; date: string; description: string; category?: string | null;
-  sourceType?: string | null; bookingId?: string | null; programDeleted?: boolean; transferId?: string | null; account: { id: string; name: string; type: string };
-  program?: { id: string; number: string; name?: string | null } | null;
-  createdBy?: string | null; edited: boolean; balanceAfter: number | null; editable: boolean;
-}
+type Dir = "all" | "in" | "out" | "transfer";
+type Kind = { sourceType: string; category?: string; direction: "in" | "out"; name: string };
+type KindSum = { sourceType: string | null; category: string | null; direction: "in" | "out"; amount: number; count: number };
+type Period = { mode: "month" | "year" | "all" | "dates"; y: number; m: number; from: string; to: string };
+type Days = Record<string, { in: number; out: number }>;
 type Drawer =
   | { kind: "account"; account?: Account }
   | { kind: "entry"; dir: EntryKind; line?: Line }
   | { kind: "transfer" }
+  | { kind: "line"; line: Line }
   | null;
 
-const inputCls = "w-full h-11 px-3.5 rounded-2xl border border-[#E7E3F0] bg-white text-[15px] text-[#17151F] placeholder:text-[#A29DB3] focus:outline-none focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/10";
-function Field({ label: l, children, hint }: { label: string; children: React.ReactNode; hint?: React.ReactNode }) {
-  return <label className="block"><span className="block text-[13px] font-semibold text-[#4A4658] mb-1.5">{l}</span>{children}{hint && <span className="block text-xs text-[#6B6680] mt-1">{hint}</span>}</label>;
+const two = (n: number) => String(n).padStart(2, "0");
+/** First and last day of the period ("" = no limit). */
+function rangeOf(p: Period) {
+  if (p.mode === "month") return { from: `${p.y}-${two(p.m)}-01`, to: `${p.y}-${two(p.m)}-${two(new Date(p.y, p.m, 0).getDate())}` };
+  if (p.mode === "year") return { from: `${p.y}-01-01`, to: `${p.y}-12-31` };
+  if (p.mode === "dates") return { from: p.from, to: p.to };
+  return { from: "", to: "" };
+}
+
+/** A number that rolls softly to its new value (jumps when the device asks for less motion). */
+function Rolling({ value }: { value: number }) {
+  const [n, setN] = useState(value);
+  const at = useRef(value);
+  useEffect(() => {
+    const start = at.current, still = window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
+    if (start === value) return;
+    let raf = 0; const t0 = performance.now(), ms = still ? 0 : 450;
+    const step = (t: number) => {
+      const k = ms ? Math.min(1, Math.max(0, (t - t0) / ms)) : 1;
+      at.current = k === 1 ? value : Math.round(start + (value - start) * (1 - Math.pow(1 - k, 3)));
+      setN(at.current);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    // A tab in the background gets no frames: the right number must still be there.
+    const sure = setTimeout(() => { at.current = value; setN(value); }, ms + 150);
+    return () => { cancelAnimationFrame(raf); clearTimeout(sure); };
+  }, [value]);
+  return <span className="tabular-nums">{money(n)}</span>;
 }
 
 function AccountsInner() {
   const q = useSearchParams();
-  const [data, setData] = useState<{ accounts: Account[]; total: number; thisMonth: { in: number; out: number } } | null>(null);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [totals, setTotals] = useState({ in: 0, out: 0 });
-  const [loadingLines, setLoadingLines] = useState(true);
-  const [accountId, setAccountId] = useState<string>("");
-  const [dir, setDir] = useState<"all" | "in" | "out">(q.get("tab") === "out" ? "out" : "all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const now = new Date();
+  const [data, setData] = useState<{ accounts: Account[]; total: number } | null>(null);
+  const [accountId, setAccountId] = useState("");
+  const [dir, setDir] = useState<Dir>(q.get("tab") === "out" ? "out" : "all");
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [period, setPeriod] = useState<Period>({ mode: "month", y: now.getFullYear(), m: now.getMonth() + 1, from: "", to: "" });
+  const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
+
+  const [sum, setSum] = useState<{ in: number; out: number; kinds: KindSum[] } | null>(null);
+  const [lines, setLines] = useState<Line[] | null>(null);
+  const [days, setDays] = useState<Days>({});
+  const [totals, setTotals] = useState({ in: 0, out: 0 });
+  const [meta, setMeta] = useState({ total: 0, page: 1, totalPages: 1 });
+  const [busy, setBusy] = useState(true);
+  const [more, setMore] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [drawer, setDrawer] = useState<Drawer>(null);
 
-  const loadAccounts = useCallback(async () => {
-    const r = await apiFetch(`${API}/accounts`);
-    if (r.ok) setData(await r.json());
-  }, []);
-  const loadLines = useCallback(async (p = 1) => {
-    setLoadingLines(true);
-    const qs = new URLSearchParams({ page: String(p) });
+  useEffect(() => { const t = setTimeout(() => setSearch(typed.trim()), typed ? 300 : 0); return () => clearTimeout(t); }, [typed]);
+
+  const range = useMemo(() => rangeOf(period), [period]);
+  const base = useMemo(() => {
+    const qs = new URLSearchParams();
     if (accountId) qs.set("accountId", accountId);
-    if (dir !== "all") qs.set("direction", dir);
-    if (from) qs.set("from", from);
-    if (to) qs.set("to", to);
-    if (search.trim()) qs.set("search", search.trim());
-    const r = await apiFetch(`${API}/accounts/transactions?${qs}`);
-    if (r.ok) { const d = await r.json(); setLines(d.data); setTotals(d.totals); setPages(d.meta.totalPages); setPage(p); }
-    setLoadingLines(false);
-  }, [accountId, dir, from, to, search]);
+    if (range.from) qs.set("from", range.from);
+    if (range.to) qs.set("to", range.to);
+    return qs.toString();
+  }, [accountId, range]);
+  const query = useMemo(() => {
+    const qs = new URLSearchParams(base);
+    if (kind) { qs.set("sourceType", kind.sourceType); if (kind.category) qs.set("category", kind.category); }
+    else if (dir !== "all") qs.set("direction", dir);
+    if (search) qs.set("search", search);
+    return qs.toString();
+  }, [base, kind, dir, search]);
+
+  // Answers can come back out of order when filters are tapped fast: only the newest one counts.
+  const seq = useRef({ lines: 0, sum: 0 });
+  const get = useCallback(async (path: string) => {
+    const r = await apiFetch(`${API}${path}`).catch(() => null);
+    return r?.ok ? r.json() : null;
+  }, []);
+  const loadAccounts = useCallback(async () => { const d = await get("/accounts"); if (d) setData(d); else setFailed(true); }, [get]);
+  const loadSum = useCallback(async () => {
+    const n = ++seq.current.sum;
+    const d = await get(`/accounts/transactions?${base}&limit=1`);
+    if (n === seq.current.sum && d) setSum({ ...d.totals, kinds: d.kinds ?? [] });
+  }, [get, base]);
+  /** Pages 1…upTo, so a list opened further down stays as long after a change. */
+  const loadLines = useCallback(async (upTo = 1) => {
+    const n = ++seq.current.lines;
+    setBusy(true); setFailed(false);
+    const all = await Promise.all(Array.from({ length: upTo }, (_, i) => get(`/accounts/transactions?${query}&page=${i + 1}`)));
+    if (n !== seq.current.lines) return;
+    setBusy(false); setMore(false);
+    if (all.some(d => !d)) { setFailed(true); return; }
+    const last = all[all.length - 1];
+    setLines(all.flatMap(d => d.data)); setDays(Object.assign({}, ...all.map(d => d.days))); setTotals(last.totals);
+    setMeta({ ...last.meta, page: Math.min(upTo, last.meta.totalPages) });
+  }, [get, query]);
+  const showMore = async () => {
+    const n = ++seq.current.lines;
+    setMore(true);
+    const d = await get(`/accounts/transactions?${query}&page=${meta.page + 1}`);
+    if (n !== seq.current.lines) return;
+    setMore(false);
+    if (!d) { setFailed(true); return; }
+    setLines(l => { const have = new Set((l ?? []).map(x => x.id)); return [...(l ?? []), ...d.data.filter((x: Line) => !have.has(x.id))]; });
+    setDays(x => ({ ...x, ...d.days })); setMeta(d.meta);
+  };
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
-  useEffect(() => { const t = setTimeout(() => loadLines(1), search ? 300 : 0); return () => clearTimeout(t); }, [loadLines, search]);
-  const reload = () => { loadAccounts(); loadLines(page); };
+  useEffect(() => { loadSum(); }, [loadSum]);
+  useEffect(() => { loadLines(); }, [loadLines]);
+  const reload = () => { loadAccounts(); loadSum(); loadLines(meta.page); };
+  const done = () => { setDrawer(null); reload(); };
 
   const active = useMemo(() => (data?.accounts ?? []).filter(a => a.isActive), [data]);
   const sel = data?.accounts.find(a => a.id === accountId);
+  const filtered = !!kind || dir !== "all" || !!search;
+  const clear = () => { setKind(null); setDir("all"); setTyped(""); setSearch(""); };
+  const pickDir = (d: Dir) => { setDir(d); setKind(null); };
 
-  async function removeLine(l: Line) {
-    if (!(await askConfirm({ title: l.transferId ? "Delete this transfer?" : "Delete this entry?", message: l.transferId ? "Both sides of the transfer will be removed. The change is kept in the history." : `${l.description} · ${money(l.amount)}. The change is kept in the history.`, danger: true, confirmLabel: "Delete" }))) return;
-    const r = await apiFetch(`${API}/accounts/transactions/${l.id}`, { method: "DELETE" });
-    if (!r.ok) { const b = await r.json().catch(() => ({})); notify(b.message || "Could not delete", { error: true }); return; }
-    notify("Deleted"); reload();
-  }
+  const groups = useMemo(() => {
+    const out: { day: string; rows: Line[] }[] = [];
+    for (const l of lines ?? []) { const g = out[out.length - 1]; if (g?.day === l.day) g.rows.push(l); else out.push({ day: l.day, rows: [l] }); }
+    return out;
+  }, [lines]);
+
+  const actions = [
+    { name: "Money in", icon: ArrowDownLeft, tone: "text-[#1F8A5B] bg-[#E9F5EF]", go: () => setDrawer({ kind: "entry", dir: "income" }) },
+    { name: "Expense", icon: ArrowUpRight, tone: "text-[#C2304F] bg-[#FDECEF]", go: () => setDrawer({ kind: "entry", dir: "expense" }) },
+    { name: "Move money", icon: ArrowLeftRight, tone: "text-[#5B3FD0] bg-[#EEE8FD]", go: () => setDrawer({ kind: "transfer" }), off: active.length < 2 },
+    { name: "Owner money", icon: UserRound, tone: "text-[#4A4658] bg-[#F1EFF5]", go: () => setDrawer({ kind: "entry", dir: "owner_draw" }) },
+  ];
 
   return (
     <div>
-      <PageHeader icon={Landmark} color="blue" title="Accounts" sub="Cash, bank, mobile wallets — where your money is">
-        <div className="flex flex-wrap gap-2">
-        <button onClick={() => setDrawer({ kind: "entry", dir: "income" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#1F8A5B] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><ArrowDownLeft className="w-4 h-4" />Money in</button>
-        <button onClick={() => setDrawer({ kind: "entry", dir: "expense" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#C2304F] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><ArrowUpRight className="w-4 h-4" />Expense</button>
-        <button onClick={() => setDrawer({ kind: "entry", dir: "owner_draw" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><UserRound className="w-4 h-4" />Owner money</button>
-        <button onClick={() => setDrawer({ kind: "transfer" })} disabled={active.length < 2} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white text-[14px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><ArrowLeftRight className="w-4 h-4" />Transfer</button>
+      <PageHeader icon={Landmark} color="blue" title="Accounts" sub="Where your money is, and every taka in and out">
+        <div className="grid grid-cols-4 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:justify-end">
+          {actions.map(a => (
+            <button key={a.name} type="button" onClick={a.go} disabled={!data || a.off} title={a.off ? "Add a second account to move money between them" : undefined}
+              className={cn("sp-press bg-white disabled:opacity-50 rounded-[18px] sm:rounded-full py-2.5 sm:py-0 sm:h-11 sm:pl-2 sm:pr-4 flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 text-[12px] sm:text-[14px] font-semibold text-[#17151F] hover:bg-[#F7F5FB]", CARD_SHADOW)}>
+              <span className={cn("w-9 h-9 sm:w-7 sm:h-7 rounded-full inline-flex items-center justify-center", a.tone)}><a.icon className="w-[18px] h-[18px] sm:w-4 sm:h-4" /></span>
+              {a.name}
+            </button>
+          ))}
         </div>
       </PageHeader>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-        <StatCard icon={Landmark} color="blue" label="Money in all accounts" value={data ? money(data.total) : "…"} />
-        <StatCard icon={ArrowDownLeft} color="green" label="In this month" value={data ? money(data.thisMonth.in) : "…"} />
-        <StatCard icon={ArrowUpRight} color="red" label="Out this month" value={data ? money(data.thisMonth.out) : "…"} />
-      </div>
-
-      <Group title="Your accounts" action={<button onClick={() => setDrawer({ kind: "account" })} className="text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 min-h-[40px] px-2 -mx-2 -my-2.5 rounded-full hover:bg-[#F1EEF9]"><Plus className="w-4 h-4" />Add account</button>}>
-        {!data ? <RowsSkeleton n={2} /> : data.accounts.map(a => {
-          const t = TYPE[a.type] ?? TYPE.other;
-          const on = accountId === a.id;
-          return (
-            <div key={a.id} className={cn("flex items-center gap-3 px-4 sm:px-5 py-3.5 transition-colors", on ? "bg-[#EEE8FD]" : "hover:bg-[#F7F5FB]", !a.isActive && "opacity-55")}>
-              <button onClick={() => setAccountId(on ? "" : a.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
-                <Tile icon={t.icon} color={t.tile} size={36} />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-[15px] font-semibold text-[#17151F] truncate">{a.name}{a.isDefault && <Star className="w-3.5 h-3.5 text-[#7D5CEF] fill-[#7D5CEF]" aria-label="Main account" />}{!a.isActive && <span className="text-[11px] font-normal text-[#6B6680]">· off</span>}</span>
-                  <span className="block text-xs text-[#6B6680] truncate">{t.label}{a.accountNumber ? ` · ${a.accountNumber}` : ""}{a.bankName ? ` · ${a.bankName}${a.branch ? `, ${a.branch}` : ""}` : ""}</span>
-                </span>
+      {/* ── Where the money is ── */}
+      <section aria-label="Your accounts" className="mb-8">
+        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-1 -mx-1 px-1 py-1 [scrollbar-width:none] sm:grid sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:overflow-visible">
+          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[124px] min-w-[200px] rounded-[20px]" />) : (
+            <>
+              <button type="button" aria-pressed={!accountId} onClick={() => setAccountId("")}
+                className={cn("sp-press snap-start min-w-[200px] min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", !accountId ? "ring-2 ring-[#0F5B56] ring-offset-2 ring-offset-transparent" : "opacity-85 hover:opacity-100")}>
+                <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-white/85">All accounts{!accountId && <Check className="w-4 h-4" aria-hidden />}</span>
+                <span className="mt-auto text-[26px] font-extrabold tracking-[-0.02em] leading-tight"><Rolling value={data.total} /></span>
+                <span className="text-xs text-white/80">in {active.length === 1 ? "1 account" : `${active.length} accounts`} now</span>
               </button>
-              <span className={cn("text-[16px] font-bold tabular-nums", a.balance < 0 ? "text-[#C2304F]" : "text-[#17151F]")}>{money(a.balance)}</span>
-              <button onClick={() => setDrawer({ kind: "account", account: a })} aria-label={`Edit ${a.name}`} className="p-2 rounded-full text-[#6B6680] hover:bg-white"><Pencil className="w-4 h-4" /></button>
-            </div>
-          );
-        })}
-      </Group>
-
-      <div className="mt-6 mb-3 flex flex-col lg:flex-row lg:items-center gap-3">
-        <Chips label="Show" value={dir} onChange={setDir} options={[{ value: "all", label: "All" }, { value: "in", label: "Money in" }, { value: "out", label: "Money out" }]} />
-        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-          <input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} aria-label="From date" className="h-10 px-3 rounded-full border border-[#E7E3F0] bg-white text-sm" />
-          <span className="text-[#A29DB3] text-sm">to</span>
-          <input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} aria-label="To date" className="h-10 px-3 rounded-full border border-[#E7E3F0] bg-white text-sm" />
-          <SearchField value={search} onChange={setSearch} placeholder="Search entries" className="w-full sm:w-56" />
+              {data.accounts.map(a => {
+                const t = TYPE[a.type] ?? TYPE.other, on = accountId === a.id;
+                return (
+                  <div key={a.id} className={cn("relative snap-start min-w-[200px]", !a.isActive && "opacity-60")}>
+                    <button type="button" aria-pressed={on} onClick={() => setAccountId(on ? "" : a.id)}
+                      className={cn("sp-press w-full h-full min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-white transition-shadow", CARD_SHADOW, on && "ring-2 ring-[#126B66]")}>
+                      <span className="flex items-center gap-2.5 pr-8 min-w-0 w-full">
+                        <Tile icon={t.icon} color={t.tile} size={32} />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1 text-[14px] font-semibold text-[#17151F]"><span className="truncate">{a.name}</span>{a.isDefault && <Star className="w-3 h-3 flex-shrink-0 text-[#7D5CEF] fill-[#7D5CEF]" aria-label="Main account" />}</span>
+                          <span className="block text-xs text-[#6B6680] truncate">{!a.isActive ? "Turned off" : a.accountNumber || a.bankName || t.label}</span>
+                        </span>
+                      </span>
+                      <span className={cn("mt-auto pt-3 text-[20px] font-extrabold tracking-[-0.01em] leading-tight", a.balance < 0 ? "text-[#C2304F]" : "text-[#17151F]")}><Rolling value={a.balance} /></span>
+                    </button>
+                    <button type="button" onClick={() => setDrawer({ kind: "account", account: a })} aria-label={`Edit ${a.name}`} className="absolute top-2 right-2 w-10 h-10 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><Pencil className="w-4 h-4" /></button>
+                  </div>
+                );
+              })}
+              <button type="button" onClick={() => setDrawer({ kind: "account" })} className="sp-press snap-start min-w-[150px] min-h-[124px] rounded-[20px] border-2 border-dashed border-[#CFC9DE] text-[14px] font-semibold text-[#4A4658] hover:bg-white/60 flex flex-col items-center justify-center gap-1.5">
+                <Plus className="w-5 h-5" />Add account
+              </button>
+            </>
+          )}
         </div>
-      </div>
+        {data?.accounts.filter(a => a.balance < 0).map(a => (
+          <p key={a.id} className="sp-reveal mt-3 flex items-start gap-2 rounded-2xl bg-white px-4 py-3 text-[13.5px] text-[#4A4658]">
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#C2304F]" />
+            <span><b className="text-[#17151F]">{a.name}</b> is below zero. {a.openingBalance === 0 ? "Usually that means the money already in it when you started was not written. " : ""}
+              <button type="button" onClick={() => setDrawer({ kind: "account", account: a })} className="font-semibold text-[#5B3FD0] hover:underline">{a.openingBalance === 0 ? "Write the starting balance" : "Check the starting balance"}</button></span>
+          </p>
+        ))}
+      </section>
 
-      <Group title={sel ? `${sel.name} — statement` : "All money in & out"}
-        note={<span className="tabular-nums">In <b className="text-[#1F8A5B]">{money(totals.in)}</b> · Out <b className="text-[#C2304F]">{money(totals.out)}</b>{sel && <> · Opening {money(sel.openingBalance)}</>}</span>}
-        action={sel ? <button onClick={() => setAccountId("")} className="text-[13px] font-semibold text-[#5B3FD0]">Show all</button> : undefined}>
-        {loadingLines ? <RowsSkeleton n={4} /> : lines.length === 0 ? (
-          <EmptyState icon={Wallet} title="Nothing here yet" text="Client payments, expenses, team pay and transfers show up here." />
-        ) : lines.map(l => (
-          <div key={l.id} className="flex items-center gap-3 px-4 sm:px-5 py-3">
-            <span className={cn("w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0", l.direction === "in" ? "bg-[#E9F5EF] text-[#1F8A5B]" : "bg-[#FDECEF] text-[#C2304F]")}>
-              {l.sourceType?.startsWith("transfer") ? <ArrowLeftRight className="w-4 h-4" /> : l.direction === "in" ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[15px] font-semibold text-[#17151F] truncate">{l.description}</p>
-              <p className="text-xs text-[#6B6680] truncate">
-                {fmtDate(l.date)} · {l.account.name} · {SOURCE[l.sourceType ?? ""] ?? "Entry"}{l.category ? ` · ${label(l.category)}` : ""}{l.createdBy ? ` · by ${l.createdBy}` : ""}
-                {l.edited && <span className="inline-flex items-center gap-0.5 ml-1 text-[#9E3A8C]"><History className="w-3 h-3" />edited</span>}
-                {l.bookingId && (l.programDeleted
-                  ? <> · <span className="text-[#6B6680]">Deleted program</span></>
-                  : <> · <Link href={`/programs/${l.bookingId}?tab=money`} className="text-[#5B3FD0] font-semibold">{l.program ? (l.program.name || l.program.number) : "Program"}</Link></>)}
-              </p>
-            </div>
-            <div className="text-right flex-shrink-0">
-              <p className={cn("text-[15px] font-bold tabular-nums", l.direction === "in" ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{l.direction === "in" ? "+" : "−"} {money(l.amount)}</p>
-              {l.balanceAfter !== null && <p className="text-[11px] text-[#6B6680] tabular-nums">Balance {money(l.balanceAfter)}</p>}
-            </div>
-            {(l.editable || l.transferId) && (
-              <div className="flex">
-                {l.editable && !l.transferId && <button onClick={() => setDrawer({ kind: "entry", dir: kindOf(l), line: l })} aria-label="Edit entry" className="p-2 rounded-full text-[#6B6680] hover:bg-[#F5F3FA]"><Pencil className="w-4 h-4" /></button>}
-                <button onClick={() => removeLine(l)} aria-label="Delete entry" className="p-2 rounded-full text-[#6B6680] hover:text-[#C2304F] hover:bg-[#FDECEF]"><Trash2 className="w-4 h-4" /></button>
+      {/* ── The period: what came in, what went out ── */}
+      <section aria-label="In and out" className="mb-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <h2 className="text-[18px] font-extrabold tracking-[-0.01em] text-[#17151F]">{sel ? sel.name : "In and out"}</h2>
+          <PeriodPicker value={period} onChange={setPeriod} />
+        </div>
+        <Summary sum={sum} inAccount={!!sel} kind={kind} onKind={k => { setKind(k); setDir("all"); }} />
+      </section>
+
+      {/* ── Every line, day by day ── */}
+      <section aria-label="All entries">
+        <div className="flex flex-col md:flex-row md:items-center gap-x-3 gap-y-2 mb-1">
+          {kind ? (
+            <button type="button" onClick={() => setKind(null)} className="sp-fade-in self-start h-9 mb-4 pl-3.5 pr-2.5 rounded-full bg-[#16141D] text-white text-[13px] font-semibold inline-flex items-center gap-1.5">Only: {kind.name}<X className="w-4 h-4" aria-label="Remove this filter" /></button>
+          ) : (
+            <Chips label="Show" value={dir} onChange={pickDir} options={[{ value: "all", label: "All" }, { value: "in", label: "Money in" }, { value: "out", label: "Money out" }, { value: "transfer", label: "Moved" }]} />
+          )}
+          <SearchField value={typed} onChange={setTyped} placeholder="Search name, program or note" className="w-full md:w-72 md:ml-auto mb-4" busy={busy && !!typed} />
+        </div>
+
+        {filtered && lines && !busy && meta.total > 0 && (
+          <p className="sp-fade-in px-1 mb-3 text-[13px] text-[#6B6680] tabular-nums">
+            {meta.total} {meta.total === 1 ? "entry" : "entries"}{totals.in > 0 && <> · in <b className="text-[#1F8A5B]">{money(totals.in)}</b></>}{totals.out > 0 && <> · out <b className="text-[#C2304F]">{money(totals.out)}</b></>}
+          </p>
+        )}
+
+        {failed && <p role="alert" className="mb-3 rounded-2xl bg-white px-4 py-3 text-[14px] text-[#17151F]">Some of this could not be loaded. <button type="button" onClick={() => reload()} className="font-semibold text-[#5B3FD0] hover:underline">Try again</button></p>}
+
+        {!lines ? (!failed && <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}><RowsSkeleton n={5} /></div>) : lines.length === 0 ? (
+          <div className={cn("transition-opacity", busy && "opacity-60")}>
+            {filtered
+              ? <EmptyState icon={Wallet} title="Nothing matches" text="Try another word or take the filter off." action={<button type="button" onClick={clear} className="sp-press h-11 px-5 rounded-full bg-[#EEEBF4] text-[14px] font-semibold text-[#17151F]">Show everything</button>} />
+              : <EmptyState icon={Wallet} title={period.mode === "month" ? `No money in or out in ${MONTHS[period.m - 1]}` : "No money in or out here"} text="Client payments, expenses, team pay and salaries come here by themselves."
+                  action={period.mode !== "all" ? <button type="button" onClick={() => setPeriod({ ...period, mode: "all" })} className="sp-press h-11 px-5 rounded-full bg-[#EEEBF4] text-[14px] font-semibold text-[#17151F]">Show all time</button> : undefined} />}
+          </div>
+        ) : (
+          <div key={query} className={cn("sp-fade-in transition-opacity", busy && "opacity-60")} aria-busy={busy}>
+            {groups.map(g => (
+              <div key={g.day} className="mb-5">
+                <div className="flex items-baseline justify-between gap-3 px-1 mb-2">
+                  <h3 className="text-[14px] font-bold text-[#17151F]">{dayName(g.day)}</h3>
+                  <p className="text-[13px] font-semibold tabular-nums flex gap-3">
+                    {(days[g.day]?.in ?? 0) > 0 && <span className="text-[#1F8A5B]"><span className="sr-only">In </span>+{money(days[g.day].in)}</span>}
+                    {(days[g.day]?.out ?? 0) > 0 && <span className="text-[#C2304F]"><span className="sr-only">Out </span>−{money(days[g.day].out)}</span>}
+                  </p>
+                </div>
+                <div className={cn("bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
+                  {g.rows.map(l => <LineRow key={l.id} l={l} showAccount={!sel} onOpen={() => setDrawer({ kind: "line", line: l })} />)}
+                </div>
               </div>
+            ))}
+            {meta.page < meta.totalPages ? (
+              <div className="flex flex-col items-center gap-2 pt-1 pb-4">
+                <button type="button" onClick={showMore} disabled={more} className={cn("sp-press h-11 px-6 rounded-full bg-white text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2 disabled:opacity-70", CARD_SHADOW)}>{more && <Loader2 className="w-4 h-4 animate-spin" />}Show more</button>
+                <p className="text-xs text-[#6B6680] tabular-nums">{lines.length} of {meta.total}</p>
+              </div>
+            ) : sel && period.mode === "all" && !filtered && sel.openingBalance !== 0 && (
+              <p className="px-1 pb-4 text-[13px] text-[#6B6680]">{sel.name} started with <b className="text-[#17151F] tabular-nums">{money(sel.openingBalance)}</b>.</p>
             )}
           </div>
-        ))}
-      </Group>
-      <div className="mt-4"><Pager page={page} pages={pages} onChange={p => loadLines(p)} /></div>
+        )}
+      </section>
 
       {/* The same form as Settings → Payment accounts (one list, Faisal 10-DEC-2026). */}
-      {drawer?.kind === "account" && <PayAccountForm account={drawer.account as StudioAccount | undefined} onClose={() => setDrawer(null)} onDone={() => { setDrawer(null); reload(); }} />}
-      {drawer && drawer.kind !== "account" && <DrawerShell onClose={() => setDrawer(null)}>
-        {drawer.kind === "entry" && <EntryForm dir={drawer.dir} line={drawer.line} accounts={active} onDone={() => { setDrawer(null); reload(); }} />}
-        {drawer.kind === "transfer" && <TransferForm accounts={active} onDone={() => { setDrawer(null); reload(); }} />}
+      {drawer?.kind === "account" && <PayAccountForm account={drawer.account as StudioAccount | undefined} onClose={() => setDrawer(null)} onDone={done} />}
+      {drawer?.kind === "line" && <LineDrawer line={drawer.line} onClose={() => setDrawer(null)} onDeleted={done} onEdit={() => setDrawer({ kind: "entry", dir: kindOf(drawer.line), line: drawer.line })} />}
+      {(drawer?.kind === "entry" || drawer?.kind === "transfer") && <DrawerShell onClose={() => setDrawer(null)}>
+        {drawer.kind === "entry" && <EntryForm dir={drawer.dir} line={drawer.line} accounts={drawer.line ? (data?.accounts ?? []).filter(a => a.isActive || a.id === drawer.line?.account.id) : active} onDone={done} />}
+        {drawer.kind === "transfer" && <TransferForm accounts={active} onDone={done} />}
       </DrawerShell>}
     </div>
   );
 }
 
-function DrawerShell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+function LineRow({ l, showAccount, onOpen }: { l: Line; showAccount: boolean; onOpen: () => void }) {
+  const Icon = iconOf(l.sourceType, l.category, l.direction), moved = isTransfer(l);
+  const program = l.bookingId ? (l.programDeleted || !l.program ? "Deleted program" : l.program.name || l.program.number) : null;
+  // The description often holds the program already; don't say it twice.
+  const under = [kindLabel(l), showAccount && !moved ? l.account.name : null, program && !l.description.includes(program) ? program : null, l.edited ? "edited" : null].filter(Boolean).join(" · ");
   return (
-    <div className="sp-backdrop z-50" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" className="sp-drawer pointer-events-auto sm:max-w-md flex flex-col overflow-y-auto bg-[#F5F3FA]">
-        <button onClick={onClose} aria-label="Close" className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#6B6680] z-10"><X className="w-4 h-4" /></button>
-        {children}
+    <button type="button" onClick={onOpen} className="w-full flex items-center gap-3 px-4 sm:px-5 py-3 min-h-[64px] text-left transition-colors hover:bg-[#F7F5FB] active:bg-[#F1EFF5]">
+      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", moved ? "bg-[#EEE8FD] text-[#5B3FD0]" : l.direction === "in" ? "bg-[#E9F5EF] text-[#1F8A5B]" : "bg-[#FDECEF] text-[#C2304F]")}><Icon className="w-[18px] h-[18px]" /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-semibold text-[#17151F] truncate">{l.description}</span>
+        <span className="block text-[13px] text-[#6B6680] truncate">{under}</span>
+      </span>
+      <span className="text-right flex-shrink-0">
+        <span className={cn("block text-[15px] font-bold tabular-nums", moved && showAccount ? "text-[#4A4658]" : l.direction === "in" ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{l.direction === "in" ? "+" : "−"}{money(l.amount)}</span>
+        {l.balanceAfter !== null && <span className="block text-xs text-[#6B6680] tabular-nums"><span className="sr-only">Balance after: </span>{money(l.balanceAfter)}</span>}
+      </span>
+    </button>
+  );
+}
+
+function PeriodPicker({ value: p, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
+  const step = (d: number) => {
+    if (p.mode === "year") return onChange({ ...p, y: p.y + d });
+    const t = new Date(p.y, p.m - 1 + d, 1);
+    onChange({ ...p, y: t.getFullYear(), m: t.getMonth() + 1 });
+  };
+  const atEnd = p.mode === "year" ? p.y >= y : p.y > y || (p.y === y && p.m >= m);
+  const today = localDateStr();
+  const box = "h-10 px-3 rounded-full bg-white text-[14px] text-[#17151F] shadow-[0_1px_2px_rgba(22,18,40,.06)] min-w-0";
+  const pick = (mode: Period["mode"]) => {
+    // "Dates" starts from what is on screen, so nothing jumps.
+    if (mode === "dates") { const r = rangeOf(p); onChange({ ...p, mode, from: r.from, to: r.to && r.to > today ? today : r.to }); }
+    else if (mode === "month" && p.mode === "year" && p.y === y) onChange({ ...p, mode, m: Math.min(p.m, m) });
+    else onChange({ ...p, mode });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+      <div role="radiogroup" aria-label="Period" className="flex p-1 rounded-full bg-white/80 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+        {([["month", "Month"], ["year", "Year"], ["all", "All time"], ["dates", "Dates"]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={p.mode === k} onClick={() => pick(k)} className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold transition-colors", p.mode === k ? "bg-[#16141D] text-white" : "text-[#4A4658] hover:text-[#17151F]")}>{l}</button>
+        ))}
       </div>
-    </div>
-  );
-}
-
-function FormHead({ icon, color, title, sub }: { icon: React.ElementType; color: string; title: string; sub?: string }) {
-  return (
-    <div className="flex items-center gap-3 px-6 pt-6 pb-4 pr-16">
-      <Tile icon={icon} color={color} size={40} />
-      <div><h2 className="text-[19px] font-extrabold text-[#17151F]">{title}</h2>{sub && <p className="text-[13px] text-[#6B6680]">{sub}</p>}</div>
-    </div>
-  );
-}
-function SaveBar({ saving, label: l, disabled, onClick }: { saving: boolean; label: string; disabled?: boolean; onClick: () => void }) {
-  return (
-    <div className="mt-auto sticky bottom-0 px-6 py-4 bg-[#F5F3FA]/95 backdrop-blur border-t border-[#EEEBF4]">
-      <button onClick={onClick} disabled={saving || disabled} className="w-full h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
-        {saving && <Loader2 className="w-4 h-4 animate-spin" />}{l}
-      </button>
-    </div>
-  );
-}
-
-type ProgPick = { id: string; number: string; name?: string | null };
-
-function EntryForm({ dir: startDir, line, accounts, onDone }: { dir: EntryKind; line?: Line; accounts: Account[]; onDone: () => void }) {
-  const def = accounts.find(a => a.isDefault) ?? accounts[0];
-  // Owner money: one form, "took out" or "put in" (an existing line keeps its kind).
-  const [dir, setDir] = useState<EntryKind>(startDir);
-  const owner = dir === "owner_draw" || dir === "owner_put";
-  const out = dir === "expense" || dir === "owner_draw";
-  const [f, setF] = useState({
-    walletId: line?.account.id ?? def?.id ?? "", amount: line ? String(line.amount) : "", date: line ? line.date.slice(0, 10) : localDateStr(),
-    description: line?.description ?? "", category: line?.category ?? (dir === "expense" ? "misc" : "other"),
-  });
-  const [program, setPickedProgram] = useState<ProgPick | null>(line?.program ?? null);
-  // Changed by hand only: an old line whose program was deleted keeps its link unless the user picks again.
-  const [programTouched, setProgramTouched] = useState(false);
-  const setProgram = (p: ProgPick | null) => { setPickedProgram(p); setProgramTouched(true); };
-  const [toGear, setToGear] = useState(false);
-  const [gearKind, setGearKind] = useState("camera");
-  const [saving, setSaving] = useState(false);
-  const gear = dir === "expense" && f.category === GEAR;
-  const acc = accounts.find(a => a.id === f.walletId);
-  const amt = Number(f.amount) || 0;
-  const goesNegative = out && acc && acc.balance + (line && line.account.id === acc.id ? line.amount : 0) - amt < 0;
-  async function save() {
-    setSaving(true);
-    const body: Record<string, unknown> = { walletId: f.walletId, amount: amt, date: new Date(`${f.date}T12:00:00+06:00`).toISOString(), description: f.description.trim() };
-    if (!owner) body.category = f.category || undefined;
-    if (dir === "expense") {
-      const pid = gear ? null : program?.id ?? null;
-      if (line) { if ((programTouched || gear) && pid !== (line.bookingId ?? null)) body.bookingId = pid; } else if (pid) body.bookingId = pid;
-    }
-    if (!line && gear && toGear) { body.addToEquipment = true; body.equipmentCategory = gearKind; }
-    const r = await apiFetch(`${API}/accounts/transactions${line ? `/${line.id}` : ""}`, { method: line ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(line ? body : { ...body, kind: dir }) });
-    setSaving(false);
-    if (!r.ok) { const b = await r.json().catch(() => ({})); notify(Array.isArray(b.message) ? b.message[0] : b.message || "Could not save", { error: true }); return; }
-    notify(line ? "Saved — the change is kept in the history"
-      : dir === "expense" ? (gear && toGear ? "Saved — and added to Equipment" : program ? `Expense saved — counted in ${program.name || program.number}` : "Expense saved")
-      : dir === "owner_draw" ? "Saved — owner took money" : dir === "owner_put" ? "Saved — owner put money in" : "Money in saved");
-    onDone();
-  }
-  const head = owner
-    ? { icon: UserRound, color: "ink", title: line ? "Edit owner money" : "Owner money", sub: "Your own money — not income or a cost, not in profit" }
-    : dir === "expense" ? { icon: ArrowUpRight, color: "red", title: line ? "Edit expense" : "New expense", sub: "Rent, bills, a program's extra cost, gear bought…" }
-    : { icon: ArrowDownLeft, color: "green", title: line ? "Edit entry" : "Other money in", sub: "Not from a program — e.g. gear rent, print sale" };
-  return (
-    <>
-      <FormHead icon={head.icon} color={head.color} title={head.title} sub={head.sub} />
-      <div className="px-6 pb-6 space-y-4">
-        {owner && !line && (
-          <div role="radiogroup" aria-label="Owner money" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white">
-            {([["owner_draw", "Took out", Wallet], ["owner_put", "Put in", PiggyBank]] as const).map(([k, l, Icon]) => (
-              <button key={k} type="button" role="radio" aria-checked={dir === k} onClick={() => setDir(k)}
-                className={cn("h-10 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-1.5", dir === k ? "bg-[#16141D] text-white" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
-                <Icon className="w-4 h-4" />{l}
-              </button>
-            ))}
-          </div>
-        )}
-        <Field label="Amount"><input value={f.amount} onChange={e => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder="0" autoFocus className={cn(inputCls, "text-[22px] font-bold h-14")} /></Field>
-        <Field label={out ? (owner ? "Taken from" : "Paid from") : (owner ? "Put into" : "Received in")}>
-          <select value={f.walletId} onChange={e => setF({ ...f, walletId: e.target.value })} className={inputCls}>
-            {accounts.map(a => <option key={a.id} value={a.id}>{a.name} — {money(a.balance)}</option>)}
-          </select>
-        </Field>
-        {goesNegative && <p className="flex items-center gap-1.5 text-[13px] text-[#9E3A8C] bg-[#FBF2FA] rounded-xl px-3 py-2"><AlertTriangle className="w-4 h-4" />{acc?.name} will go below zero. You can still save.</p>}
-        <Field label="What for"><input value={f.description} onChange={e => setF({ ...f, description: e.target.value })}
-          placeholder={owner ? (dir === "owner_draw" ? "e.g. For home — December" : "e.g. Own money for the new office") : gear ? "e.g. Sony A7 IV with 24-70 lens" : dir === "expense" ? "e.g. Office rent — November" : "e.g. Drone rent from a client"} className={inputCls} /></Field>
-        <div className={cn("grid gap-3", owner ? "grid-cols-1" : "grid-cols-2")}>
-          {!owner && (
-            <Field label="Category">
-              <EditableSelect value={f.category} onChange={v => setF({ ...f, category: v })} options={(dir === "expense" ? EXPENSE_CATS : INCOME_CATS).map(c => ({ value: c, label: label(c) }))} />
-            </Field>
-          )}
-          <Field label="Date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} className={inputCls} /></Field>
+      {(p.mode === "month" || p.mode === "year") && (
+        <div className="flex items-center rounded-full bg-white/80 shadow-[0_1px_2px_rgba(22,18,40,.06)] p-1">
+          <button type="button" onClick={() => step(-1)} aria-label={p.mode === "year" ? "Year before" : "Month before"} className="w-9 h-9 rounded-full inline-flex items-center justify-center text-[#4A4658] hover:bg-[#F1EFF5]"><ChevronLeft className="w-4 h-4" /></button>
+          <span aria-live="polite" className={cn("text-center text-[14px] font-bold text-[#17151F] tabular-nums", p.mode === "year" ? "min-w-[56px]" : "min-w-[128px]")}>{p.mode === "year" ? p.y : `${MONTHS[p.m - 1]} ${p.y}`}</span>
+          <button type="button" onClick={() => step(1)} disabled={atEnd} aria-label={p.mode === "year" ? "Next year" : "Next month"} className="w-9 h-9 rounded-full inline-flex items-center justify-center text-[#4A4658] hover:bg-[#F1EFF5] disabled:opacity-30"><ChevronRight className="w-4 h-4" /></button>
         </div>
-        {gear && (
-          <div className="rounded-2xl bg-white p-4 space-y-3">
-            <p className="text-[13px] text-[#4A4658]"><Camera className="inline w-4 h-4 mr-1 -mt-0.5 text-[#6B6680]" />Gear bought is the studio&apos;s own: it leaves the account, but it is not taken off the month&apos;s profit. Reports show it on its own line.</p>
-            {!line && (
-              <label className="flex items-center gap-3 min-h-[44px] cursor-pointer">
-                <input type="checkbox" checked={toGear} onChange={e => setToGear(e.target.checked)} className="w-5 h-5 accent-[#7D5CEF]" />
-                <span className="flex-1 text-sm font-semibold text-[#17151F]">Also add it to Equipment</span>
-              </label>
-            )}
-            {!line && toGear && (
-              <Field label="Kind of gear">
-                <select value={gearKind} onChange={e => setGearKind(e.target.value)} className={inputCls}>
-                  {GEAR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
-              </Field>
-            )}
-          </div>
-        )}
-        {dir === "expense" && !gear && (
-          <Field label="For a program (optional)" hint="Pick one and this cost is added to that program — its profit goes down by the same amount.">
-            <ProgramPick value={program} onChange={setProgram} />
-          </Field>
-        )}
-      </div>
-      <SaveBar saving={saving} disabled={!f.walletId || amt <= 0 || !f.description.trim()}
-        label={line ? "Save" : dir === "expense" ? `Save expense${amt ? ` · ${money(amt)}` : ""}` : `Save${amt ? ` · ${money(amt)}` : ""}`} onClick={save} />
-    </>
-  );
-}
-
-/** Find a program by name, number or client, or clear the one picked. */
-function ProgramPick({ value, onChange }: { value: ProgPick | null; onChange: (p: ProgPick | null) => void }) {
-  const [q, setQ] = useState("");
-  const [list, setList] = useState<ProgPick[]>([]);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (value || q.trim().length < 2) { setList([]); return; }
-    let on = true;
-    const t = setTimeout(async () => {
-      setBusy(true);
-      const r = await apiFetch(`${API}/bookings?search=${encodeURIComponent(q.trim())}&limit=6`).catch(() => null);
-      const d = r && r.ok ? await r.json() : null;
-      if (on) {
-        const rows = (Array.isArray(d) ? d : d?.data ?? []) as { id: string; bookingNumber: string; eventName?: string | null; client?: { firstName?: string; lastName?: string } }[];
-        setList(rows.map(b => ({ id: b.id, number: b.bookingNumber, name: [b.eventName, b.client ? [b.client.firstName, b.client.lastName].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · ") || null })));
-        setBusy(false);
-      }
-    }, 250);
-    return () => { on = false; clearTimeout(t); };
-  }, [q, value]);
-  if (value) return (
-    <div className="flex items-center gap-2 h-11 pl-3.5 pr-1.5 rounded-2xl border border-[#E7E3F0] bg-white">
-      <span className="flex-1 min-w-0 truncate text-[15px] text-[#17151F]"><span className="font-mono text-[13px] text-[#6B6680] mr-1.5">{value.number}</span>{value.name}</span>
-      <button type="button" onClick={() => onChange(null)} aria-label="Remove program" className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
-    </div>
-  );
-  return (
-    <div className="relative">
-      <Search className="w-4 h-4 text-[#A29DB3] absolute left-3.5 top-3.5 pointer-events-none" aria-hidden />
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search program or client — leave empty for an office cost" className={cn(inputCls, "pl-10")} />
-      {busy && <Loader2 className="w-4 h-4 animate-spin text-[#A29DB3] absolute right-3.5 top-3.5" />}
-      {list.length > 0 && (
-        <div role="listbox" className="mt-1.5 rounded-2xl bg-white border border-[#EEEBF4] overflow-hidden">
-          {list.map(p => (
-            <button key={p.id} type="button" role="option" aria-selected={false} onClick={() => { onChange(p); setQ(""); }}
-              className="w-full text-left px-3.5 py-2.5 hover:bg-[#F5F3FA] text-[14px] text-[#17151F] truncate">
-              <span className="font-mono text-[12.5px] text-[#6B6680] mr-1.5">{p.number}</span>{p.name}
-            </button>
-          ))}
+      )}
+      {p.mode === "dates" && (
+        <div className="flex items-center gap-2">
+          <input type="date" aria-label="From" value={p.from} max={p.to || today} onChange={e => onChange({ ...p, from: e.target.value })} className={box} />
+          <span className="text-[13px] text-[#6B6680]">to</span>
+          <input type="date" aria-label="To" value={p.to} min={p.from || undefined} max={today} onChange={e => onChange({ ...p, to: e.target.value })} className={box} />
         </div>
       )}
     </div>
   );
 }
 
-function TransferForm({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
-  const [f, setF] = useState({ fromId: accounts[0]?.id ?? "", toId: accounts[1]?.id ?? "", amount: "", fee: "", date: localDateStr(), note: "" });
-  const [saving, setSaving] = useState(false);
-  const from = accounts.find(a => a.id === f.fromId);
-  const amt = Number(f.amount) || 0;
-  const fee = Number(f.fee) || 0;
-  async function save() {
-    setSaving(true);
-    const r = await apiFetch(`${API}/accounts/transfer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromId: f.fromId, toId: f.toId, amount: amt, fee: fee || undefined, note: f.note.trim() || undefined, date: new Date(`${f.date}T12:00:00+06:00`).toISOString() }) });
-    setSaving(false);
-    if (!r.ok) { const b = await r.json().catch(() => ({})); notify(Array.isArray(b.message) ? b.message[0] : b.message || "Could not move", { error: true }); return; }
-    notify("Money moved"); onDone();
-  }
+function Summary({ sum, inAccount, kind, onKind }: { sum: { in: number; out: number; kinds: KindSum[] } | null; inAccount: boolean; kind: Kind | null; onKind: (k: Kind | null) => void }) {
+  if (!sum) return <div className="sp-skel h-[180px] rounded-[20px]" />;
+  const net = sum.in - sum.out;
   return (
-    <>
-      <FormHead icon={ArrowLeftRight} color="violet" title="Move money" sub="e.g. bKash cash-out, cash to bank" />
-      <div className="px-6 pb-6 space-y-4">
-        <Field label="From"><select value={f.fromId} onChange={e => setF({ ...f, fromId: e.target.value })} className={inputCls}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name} — {money(a.balance)}</option>)}</select></Field>
-        <Field label="To"><select value={f.toId} onChange={e => setF({ ...f, toId: e.target.value })} className={inputCls}>{accounts.filter(a => a.id !== f.fromId).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Amount"><input value={f.amount} onChange={e => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder="0" className={inputCls} /></Field>
-          <Field label="Charge (optional)" hint="e.g. cash-out fee"><input value={f.fee} onChange={e => setF({ ...f, fee: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder="0" className={inputCls} /></Field>
-        </div>
-        {from && from.balance - amt - fee < 0 && <p className="flex items-center gap-1.5 text-[13px] text-[#9E3A8C] bg-[#FBF2FA] rounded-xl px-3 py-2"><AlertTriangle className="w-4 h-4" />{from.name} will go below zero. You can still save.</p>}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} className={inputCls} /></Field>
-          <Field label="Note (optional)"><input value={f.note} onChange={e => setF({ ...f, note: e.target.value })} className={inputCls} /></Field>
-        </div>
+    <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}>
+      <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#EEEBF4]">
+        {(["in", "out"] as const).map(side => (
+          <Side key={side} side={side} total={sum[side]} kinds={sum.kinds} kind={kind} onKind={onKind} />
+        ))}
       </div>
-      <SaveBar saving={saving} disabled={!f.fromId || !f.toId || f.fromId === f.toId || amt <= 0} label={`Move${amt ? ` ${money(amt)}` : ""}`} onClick={save} />
-    </>
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-[#F7F5FB]">
+        <span className="text-[14px] text-[#4A4658]">{net < 0 ? "More went out than came in" : inAccount ? "Stayed in this account" : "Left after what went out"}</span>
+        <span className={cn("text-[18px] font-extrabold", net < 0 ? "text-[#C2304F]" : "text-[#17151F]")}><Rolling value={net} /></span>
+      </div>
+    </div>
+  );
+}
+
+function Side({ side, total, kinds, kind, onKind }: { side: "in" | "out"; total: number; kinds: KindSum[]; kind: Kind | null; onKind: (k: Kind | null) => void }) {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => {
+    // Expenses and other income are split by category; everything else is one row per kind.
+    const m = new Map<string, { k: Kind | null; name: string; source: string | null; category: string | null; amount: number }>();
+    for (const x of kinds.filter(x => x.direction === side)) {
+      const split = x.sourceType === "expense" || x.sourceType === "other_income";
+      const name = split ? (x.category ? label(x.category) : SOURCE[x.sourceType ?? ""]) : SOURCE[x.sourceType ?? ""] ?? "Other entries";
+      const id = `${x.sourceType}|${split ? x.category : ""}`;
+      const had = m.get(id);
+      if (had) had.amount += x.amount;
+      else m.set(id, { k: x.sourceType ? { sourceType: x.sourceType, direction: side, name, ...(split ? { category: x.category ?? "none" } : {}) } : null, name, source: x.sourceType, category: x.category, amount: x.amount });
+    }
+    return [...m.entries()].map(([id, r]) => ({ id, ...r })).sort((a, b) => b.amount - a.amount);
+  }, [kinds, side]);
+  const shown = all ? rows : rows.slice(0, 4);
+  const green = side === "in";
+  return (
+    <div className="p-4 sm:p-5 min-w-0">
+      <p className="text-[13px] font-semibold text-[#4A4658]">{green ? "Came in" : "Went out"}</p>
+      <p className={cn("mt-0.5 text-[26px] font-extrabold tracking-[-0.02em] leading-tight", green ? "text-[#1F8A5B]" : "text-[#C2304F]")}><Rolling value={total} /></p>
+      <div className="mt-3 -mx-2">
+        {rows.length === 0 && <p className="px-2 text-[13.5px] text-[#6B6680]">{green ? "Nothing came in." : "Nothing went out."}</p>}
+        {shown.map(r => {
+          const on = !!kind && !!r.k && kind.sourceType === r.k.sourceType && kind.category === r.k.category;
+          const Icon = iconOf(r.source, r.category, side);
+          return (
+            <button key={r.id} type="button" disabled={!r.k} aria-pressed={on} onClick={() => onKind(on ? null : r.k)} className={cn("w-full text-left px-2 py-2 rounded-[14px] transition-colors", on ? "bg-[#EEE8FD]" : "hover:bg-[#F7F5FB]")}>
+              <span className="flex items-center gap-2 text-[14px]">
+                <Icon className="w-4 h-4 text-[#6B6680] flex-shrink-0" />
+                <span className="flex-1 min-w-0 truncate text-[#17151F]">{r.name}</span>
+                <span className="font-semibold text-[#17151F] tabular-nums">{money(r.amount)}</span>
+              </span>
+              <span className="block mt-1.5 ml-6 h-1.5 rounded-full bg-[#F1EFF5] overflow-hidden" aria-hidden>
+                <span className={cn("block h-full rounded-full origin-left transition-transform duration-500 motion-reduce:transition-none", green ? "bg-[#1F8A5B]" : "bg-[#C2304F]")} style={{ transform: `scaleX(${total > 0 ? Math.max(0.02, r.amount / total) : 0})` }} />
+              </span>
+            </button>
+          );
+        })}
+        {rows.length > 4 && <button type="button" onClick={() => setAll(v => !v)} className="px-2 min-h-[40px] text-[13px] font-semibold text-[#5B3FD0]">{all ? "Show less" : `Show ${rows.length - 4} more`}</button>}
+      </div>
+    </div>
   );
 }
 

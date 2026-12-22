@@ -42,7 +42,7 @@ interface Account {
 }
 interface Line {
   id: string; direction: "in" | "out"; amount: number; date: string; description: string; category?: string | null;
-  sourceType?: string | null; bookingId?: string | null; transferId?: string | null; account: { id: string; name: string; type: string };
+  sourceType?: string | null; bookingId?: string | null; programDeleted?: boolean; transferId?: string | null; account: { id: string; name: string; type: string };
   createdBy?: string | null; edited: boolean; balanceAfter: number | null; editable: boolean;
 }
 type Drawer =
@@ -161,7 +161,9 @@ function AccountsInner() {
               <p className="text-xs text-[#6B6680] truncate">
                 {fmtDate(l.date)} · {l.account.name} · {SOURCE[l.sourceType ?? ""] ?? "Entry"}{l.category ? ` · ${label(l.category)}` : ""}{l.createdBy ? ` · by ${l.createdBy}` : ""}
                 {l.edited && <span className="inline-flex items-center gap-0.5 ml-1 text-[#9E3A8C]"><History className="w-3 h-3" />edited</span>}
-                {l.bookingId && <> · <Link href={`/programs/${l.bookingId}?tab=money`} className="text-[#5B3FD0] font-semibold">Program</Link></>}
+                {l.bookingId && (l.programDeleted
+                  ? <> · <span className="text-[#6B6680]">Deleted program</span></>
+                  : <> · <Link href={`/programs/${l.bookingId}?tab=money`} className="text-[#5B3FD0] font-semibold">Program</Link></>)}
               </p>
             </div>
             <div className="text-right flex-shrink-0">

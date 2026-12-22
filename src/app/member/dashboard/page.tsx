@@ -29,7 +29,7 @@ interface DashData {
     client: { firstName: string; lastName?: string; phone?: string };
   }[];
 }
-interface EarningStats { totalEarned: number; pendingAmount: number; thisMonthEarned: number; totalPaid: number; upcomingAmount?: number; }
+interface EarningStats { totalEarned: number; pendingAmount: number; thisMonthEarned: number; totalPaid: number; upcomingAmount?: number; advanceAhead?: number; }
 
 type Todo = { kind: "changes" | "complete" | "late" | "start" | "soon"; assignmentId: string; program: string; role: string; deadline: string | null; days: number | null };
 interface Home {
@@ -136,7 +136,7 @@ export default function MemberDashboardPage() {
       {earnings && (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-7">
           <StatCard icon={TrendingUp} color="green" label="Earned this month" value={formatCurrency(earnings.thisMonthEarned)} href="/member/earnings" />
-          <StatCard icon={Wallet} color="blue" label="Total earned" value={formatCurrency(earnings.totalEarned)} sub={`Paid ${formatCurrency(earnings.totalPaid)}${earnings.upcomingAmount ? ` · ${formatCurrency(earnings.upcomingAmount)} coming` : ""}`} href="/member/earnings" />
+          <StatCard icon={Wallet} color="blue" label="Total earned" value={formatCurrency(earnings.totalEarned)} sub={`Paid ${formatCurrency(earnings.totalPaid)}${earnings.advanceAhead ? ` · ${formatCurrency(earnings.advanceAhead)} advance` : ""}${earnings.upcomingAmount ? ` · ${formatCurrency(earnings.upcomingAmount)} coming` : ""}`} href="/member/earnings" />
           <div className="col-span-2 lg:col-span-1"><StatCard icon={Hourglass} color="orchid" label="Still to get" value={formatCurrency(earnings.pendingAmount)} href="/member/earnings" /></div>
         </div>
       )}

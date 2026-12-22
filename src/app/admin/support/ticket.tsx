@@ -100,7 +100,7 @@ export function Ticket({ id, saved, onBack, onChanged, onOpen }: { id: string; s
             <button type="button" onClick={onBack} aria-label="All tickets" className="lg:hidden w-10 h-10 rounded-full bg-slate-700 text-slate-200 flex items-center justify-center flex-shrink-0"><ArrowLeft className="w-[18px] h-[18px]" /></button>
             <div className="flex-1 min-w-0">
               <h2 className="text-base font-semibold text-white break-words">{d.subject}</h2>
-              <p className="text-xs text-slate-400 mt-0.5">{d.company?.name ?? "Deleted studio"}, {d.ticketNumber}, {when(d.createdAt)}{c && <span className={cn("ml-1.5 font-semibold", c.late ? "text-red-300" : c.soon ? "text-amber-300" : "text-slate-300")}>{c.text}</span>}</p>
+              <p className="text-xs text-slate-400 mt-0.5">{d.company?.name ?? "Deleted studio"}, {d.ticketNumber}, {when(d.createdAt)}{c && <span className={cn("ml-1.5 font-semibold whitespace-nowrap", c.late ? "text-red-300" : c.soon ? "text-amber-300" : "text-slate-300")}>{c.text}</span>}</p>
             </div>
             <button type="button" onClick={() => setSide(s => !s)} aria-expanded={side} aria-label="About the studio" className={cn("2xl:hidden w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", side ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-200")}><Info className="w-[18px] h-[18px]" /></button>
           </div>
@@ -143,12 +143,12 @@ export function Ticket({ id, saved, onBack, onChanged, onOpen }: { id: string; s
           <div className={cn("p-3 border-t space-y-2", internal ? "border-amber-600/50 bg-amber-500/5" : "border-slate-700")}>
             <div className="flex items-center gap-1.5">
               {([[false, "Answer"], [true, "Team note"]] as const).map(([v, l]) => (
-                <button key={l} type="button" aria-pressed={internal === v} onClick={() => setInternal(v)} className={cn("h-9 px-3.5 rounded-full text-[13px] font-medium inline-flex items-center gap-1.5", internal === v ? (v ? "bg-amber-500 text-slate-950" : "bg-white text-slate-900") : "text-slate-300 hover:bg-slate-700")}>{v && <Lock className="w-3.5 h-3.5" />}{l}</button>
+                <button key={l} type="button" aria-pressed={internal === v} onClick={() => setInternal(v)} className={cn("h-9 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5", internal === v ? (v ? "bg-amber-500 text-slate-950" : "bg-white text-slate-900") : "text-slate-300 hover:bg-slate-700")}>{v && <Lock className="w-3.5 h-3.5" />}{l}</button>
               ))}
               <span className="flex-1" />
               <PictureButton pics={pics} dark />
               <div className="relative">
-                <button type="button" onClick={() => setMenu(m => (m === "saved" ? "" : "saved"))} aria-expanded={menu === "saved"} className="h-10 px-3 rounded-full text-[13px] text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5"><BookOpen className="w-4 h-4" /><span className="hidden sm:inline">Saved replies</span></button>
+                <button type="button" onClick={() => setMenu(m => (m === "saved" ? "" : "saved"))} aria-expanded={menu === "saved"} aria-label="Saved replies" title="Saved replies" className="h-10 px-3 whitespace-nowrap rounded-full text-[13px] text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5"><BookOpen className="w-4 h-4" /><span className="hidden sm:inline lg:hidden xl:inline">Saved replies</span></button>
                 {menu === "saved" && <><div className="fixed inset-0 z-10" onClick={() => setMenu("")} /><SavedMenu list={saved} onPick={useSaved} /></>}
               </div>
             </div>
@@ -224,7 +224,7 @@ function About({ d, onOpen }: { d: Detail; onOpen: (id: string) => void }) {
       <section>
         <h3 className="text-sm font-semibold text-white mb-2">This ticket</h3>
         <dl className="space-y-1.5">
-          {line("First answer", first === null ? "Not yet" : first <= 0 ? "We wrote first" : `after ${span(first)}`)}
+          {line("First answer", first === null ? "Not yet" : first <= 0 ? "We wrote first" : `in ${span(first)}`)}
           {d.reopenedCount > 0 && line("Opened again", `${d.reopenedCount} time${d.reopenedCount > 1 ? "s" : ""}`)}
           {d.resolvedByName && line("Solved by", d.resolvedByName)}
           {d.context?.device && line("Sent from", d.context.device)}

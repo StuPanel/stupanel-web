@@ -20,6 +20,7 @@ import { inputCls } from "@/components/ui/form-kit";
 import { SubmitWorkDrawer } from "@/app/member/editing/[id]/submit-drawer";
 import { FloatingUploadPanel } from "@/components/floating-upload-panel";
 import { keyOf, titleOf, typeOf } from "@/lib/work-items";
+import { NamesForVideo, ShootDays, waitsFor, type EditNames, type EditStart } from "@/app/member/_components/edit-info";
 
 type Sub = { id: string; deliverableType: string; itemKey?: string | null; title?: string | null; link: string | null; notes?: string | null; reviewStatus: string; reviewFeedback?: string | null; byClient?: boolean; submittedAt: string };
 type Song = { youtubeId: string; url: string; title: string; thumb?: string; note?: string; instrumental?: boolean };
@@ -27,7 +28,8 @@ type View = {
   studio: { name: string; logoUrl: string | null; phone: string | null };
   editor: { name: string };
   work: { role: string; status: string; editingDeadline?: string | null; deliveryDeadline?: string | null; studioNote?: string | null; revisionCount: number };
-  program: { number?: string; name?: string; kind?: string | null; date?: string | null; days: { name: string | null; date: string | null }[]; client: string };
+  program: { number?: string; name?: string; kind?: string | null; date?: string | null; days: { name: string | null; date: string | null }[]; names?: EditNames; client: string };
+  start?: EditStart;
   progress: { plan: string[]; approved: string[]; missing: string[]; total: number; done: number; canComplete: boolean };
   submissions: Sub[];
   raw: { hasFolder: boolean; links: { id: string; url: string; label?: string }[]; folders: { url: string }[]; sharedEmail: string | null } | null;
@@ -87,6 +89,8 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
   const nameOf = (k: string) => titleOf(k, submissions.find(x => keyOf(x) === k && x.title)?.title);
   const states = plan.map(t => ({ type: t, name: nameOf(t), ...stateOf(t, submissions) }));
   const finished = work.status === "delivered";
+  /** The shoot is still to come: nothing to start or send yet. */
+  const waits = waitsFor(v.start);
   const toFix = states.filter(s => s.key === "fix");
   const todo = states.filter(s => s.key === "todo");
   const waiting = states.filter(s => s.key === "wait");
@@ -95,6 +99,7 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
   const deadline = work.editingDeadline || work.deliveryDeadline;
 
   const next = finished ? { title: "All done — thank you", text: "The studio has everything from you for this program.", tone: "green" as const }
+    : waits ? { title: `You can start on ${waits}`, text: "The shoot is still to come. Nothing to do before that; open this page again then.", tone: "amber" as const }
     : work.status === "assigned" ? { title: "Start when you begin", text: "Press Start editing so the studio knows you are on it.", tone: "violet" as const }
     : toFix.length ? { title: `${toFix.every(s => s.sub?.byClient) ? "The client" : "The studio"} asked for changes to ${toFix.map(s => s.name).join(", ")}`, text: "Read the note below, fix it and send a new version.", tone: "red" as const }
     : progress.canComplete ? { title: "Everything is approved", text: "Mark the work complete to finish.", tone: "green" as const }
@@ -131,7 +136,7 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
             )}
           </div>
         </div>
-        {!finished && (
+        {!finished && !waits && (
           <div className="mt-4 flex flex-wrap gap-2.5">
             {work.status === "assigned" && (
               <button type="button" className={primary} disabled={!!busy} onClick={() => act("start", "start", "Started — the studio can see it")}>
@@ -151,6 +156,20 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
         )}
       </section>
 
+      {program.names && (
+        <section className="mt-6">
+          <h2 className="px-1 mb-2 text-[15px] font-bold text-[#17151F]">{work.role === "photo_editor" ? "Names for the album" : "Names for the video"}</h2>
+          <div className={cn(card, "px-4 py-2")}><NamesForVideo names={program.names} /></div>
+        </section>
+      )}
+
+      {program.days.length > 0 && (
+        <section className="mt-6">
+          <h2 className="px-1 mb-2 text-[15px] font-bold text-[#17151F]">Shoot days</h2>
+          <div className={cn(card, "px-4 py-1.5")}><ShootDays days={program.days} /></div>
+        </section>
+      )}
+
       {/* What to deliver */}
       {states.length > 0 && (
         <section className="mt-6">
@@ -164,10 +183,10 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-[15px] font-semibold text-[#17151F] break-words">{s.name}</p>
-                    <span className={cn("mt-1 h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", s.cls)}>{s.label}</span>
+                    <span className={cn("mt-1 h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", s.cls)}>{waits && s.key === "todo" ? `Shoot ${fmtDate(v.start?.items[s.type] ?? v.start?.from)}` : s.label}</span>
                   </div>
                   {s.sub?.link && <a href={s.sub.link} target="_blank" rel="noreferrer" aria-label={`Open what you sent for ${s.name}`} className="w-11 h-11 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] flex items-center justify-center text-[#4A4658] flex-shrink-0"><ExternalLink className="w-4 h-4" /></a>}
-                  {!finished && s.key !== "ok" && (
+                  {!finished && !waits && s.key !== "ok" && (
                     <button type="button" className={cn(soft, "flex-shrink-0")} onClick={() => setSendFor(s.type)}>{s.key === "todo" ? "Hand in" : "Send new"}</button>
                   )}
                 </div>

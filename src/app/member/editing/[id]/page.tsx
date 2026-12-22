@@ -25,8 +25,10 @@ import type { Booking } from "@/app/(app)/programs/_components/types";
 import { MyCosts } from "../../_components/costs";
 import { SubmitWorkDrawer } from "./submit-drawer";
 import { keyOf, titleOf } from "@/lib/work-items";
+import { NamesForVideo, ShootDays, waitsFor, type EditDay, type EditNames, type EditStart } from "../../_components/edit-info";
 
 type Workspace = {
+  start?: EditStart; days?: EditDay[]; names?: EditNames;
   progress?: { plan: string[]; approved: string[]; missing: string[]; total: number; done: number; canComplete: boolean };
   assignment: {
     id: string; role: string; status: string;
@@ -185,6 +187,8 @@ export default function EditorWorkspacePage() {
   const { assignment, submissions, chat } = ws;
   const booking = assignment.booking;
   const st = STATUS[assignment.status] ?? { label: assignment.status.replace(/_/g, " "), tone: "grey" as Tone, hint: "" };
+  /** The shoot is still to come: nothing to start or send yet. */
+  const waits = waitsFor(ws.start);
   const isPhoto = assignment.role === "photo_editor";
   const brief = booking.creativeBrief ?? {};
   const rawFiles = booking.rawFilesInfo ?? {};
@@ -248,13 +252,13 @@ export default function EditorWorkspacePage() {
                   {isPhoto ? "Photo editing" : "Video editing"}{firstDay ? ` · ${fmtDate(firstDay.date)}` : ""}
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2 lg:justify-center">
-                  <Chip tone={st.tone}>{st.label}</Chip>
+                  <Chip tone={waits ? "blue" : st.tone}>{waits ? "Before the shoot" : st.label}</Chip>
                   <span className="h-6 px-2 rounded-full text-[12px] font-mono text-[#6B6680] inline-flex items-center">{booking.bookingNumber}</span>
                 </div>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1 mt-5">
-              <QuickAction icon={Upload} label="Send work" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setShowSubmitForm(true)} disabled={done} />
+              <QuickAction icon={Upload} label="Send work" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setShowSubmitForm(true)} disabled={done || !!waits} />
               <QuickAction icon={HardDrive} label="Raw files" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => go("raw")} />
               <QuickAction icon={MessageCircle} label="Notes" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => go("notes")} />
             </div>
@@ -266,8 +270,8 @@ export default function EditorWorkspacePage() {
               <p className={LABEL}>Status</p>
               {showProg && prog!.total > 0 && <p className="text-[12.5px] text-[#6B6680]">{prog!.done} of {prog!.total} approved</p>}
             </div>
-            <p className={cn("text-[22px] font-extrabold tracking-[-0.02em] leading-tight mt-0.5", st.tone === "red" ? "text-[#C2304F]" : "text-[#17151F]")}>{st.label}</p>
-            {st.hint && <p className="text-[13px] text-[#6B6680] mt-1">{st.hint}</p>}
+            <p className={cn("text-[22px] font-extrabold tracking-[-0.02em] leading-tight mt-0.5", st.tone === "red" ? "text-[#C2304F]" : "text-[#17151F]")}>{waits ? "Waiting for the shoot" : st.label}</p>
+            {(waits || st.hint) && <p className="text-[13px] text-[#6B6680] mt-1">{waits ? <>You can start editing on <b className="text-[#17151F]">{waits}</b>. Nothing to do before that.</> : st.hint}</p>}
             {!done && prog && !prog.canComplete && prog.missing.length > 0 && assignment.status === "approved" && (
               <p className="text-[13px] text-[#4A4658] mt-1.5">Still to send: <b>{prog.missing.map(k => titleOf(k)).join(", ")}</b></p>
             )}
@@ -282,13 +286,13 @@ export default function EditorWorkspacePage() {
                   const ok = prog!.approved.includes(t);
                   return (
                     <span key={t} className={cn("h-6 px-2.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1", ok ? "bg-[#E7F5EE] text-[#14613F]" : "bg-[#F1EFF6] text-[#4A4658]")}>
-                      {ok && <CheckCircle2 className="w-3 h-3" />}{titleOf(t)}
+                      {ok && <CheckCircle2 className="w-3 h-3" />}{titleOf(t)}{waits && ws.start?.items[t] ? <span className="font-normal">{fmtDate(ws.start.items[t])}</span> : null}
                     </span>
                   );
                 })}
               </div>
             )}
-            {(canComplete || st.next || !done) && (
+            {!waits && (canComplete || st.next || !done) && (
               <div className="mt-4 space-y-2">
                 {canComplete ? (
                   <button type="button" disabled={completing} onClick={complete}
@@ -316,6 +320,14 @@ export default function EditorWorkspacePage() {
               </div>
             )}
           </div>
+
+          {/* When each day is shot */}
+          {(ws.days?.length ?? 0) > 0 && (
+            <div className={cn(card, "p-5")}>
+              <p className={LABEL}>Shoot days</p>
+              <ShootDays days={ws.days!} className="mt-2" />
+            </div>
+          )}
 
           {/* Deadlines */}
           {deadlines.length > 0 && (
@@ -362,6 +374,12 @@ export default function EditorWorkspacePage() {
               </Section>
             )}
 
+            {ws.names && (
+              <Section title={isPhoto ? "Names for the album" : "Names for the video"}>
+                <div className={cn(card, "px-4 py-2")}><NamesForVideo names={ws.names} /></div>
+              </Section>
+            )}
+
             {assignment.studioNote && (
               <Section title="Note from the studio">
                 <div className={cn(card, "p-4 text-[14px] text-[#17151F] whitespace-pre-wrap break-words")}>{assignment.studioNote}</div>
@@ -370,8 +388,8 @@ export default function EditorWorkspacePage() {
 
             <Section title="Work I've sent">
               {groups.length === 0 ? (
-                <Empty icon={Upload} title="Nothing sent yet" text="When your edit is ready, send it here for the studio to check.">
-                  {!done && <button type="button" onClick={() => setShowSubmitForm(true)} className={softBtn}><Upload className="w-4 h-4" />Submit work</button>}
+                <Empty icon={Upload} title="Nothing sent yet" text={waits ? `The shoot is still to come. From ${waits} you can start and send your work here.` : "When your edit is ready, send it here for the studio to check."}>
+                  {!done && !waits && <button type="button" onClick={() => setShowSubmitForm(true)} className={softBtn}><Upload className="w-4 h-4" />Submit work</button>}
                 </Empty>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start [&>*]:min-w-0">

@@ -170,6 +170,10 @@ export interface Booking {
   eventName?: string;
   /** Whose side is covered: bride | groom | both. */
   coverageSide?: string | null;
+  /** What editors write on the videos and albums. */
+  videoNames?: { bride?: string; groom?: string; other?: string } | null;
+  /** Who edits the program (program page only). */
+  editorAssignments?: { userId: string; role: string; user?: { firstName: string; lastName?: string | null } }[];
   eventDate?: string;
   eventEndDate?: string;
   eventLocation?: string;

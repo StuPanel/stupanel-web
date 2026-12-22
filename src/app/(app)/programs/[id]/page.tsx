@@ -32,6 +32,7 @@ import { PaymentModal } from "../_components/payment-modal";
 import { RefundDrawer } from "../_components/refund-modal";
 import { WhatsAppModal } from "../_components/whatsapp-modal";
 import { TeamPaySection } from "../_components/team-pay-section";
+import { editorPay } from "../_components/editor-pay";
 import { InvoiceCard } from "../_components/invoice-card";
 import { ContractCard } from "../_components/contract-card";
 import { RawDriveSection } from "../_components/raw-drive-section";
@@ -77,6 +78,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const [b, setB] = useState<Booking | null>(null);
   const [missing, setMissing] = useState(false);
   const [team, setTeam] = useState<TeamMember[]>([]);
+  /** Open the form at this person's pay. */
+  const [payFor, setPayFor] = useState<string | null>(null);
   const [packages, setPackages] = useState<Package[]>([]);
   const [typeNames, setTypeNames] = useState<Record<string, string>>({});
   const [musicOn, setMusicOn] = useState(false);
@@ -272,6 +275,9 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     else if (undated > 0 && !done) todos.push({ tone: "amber", icon: CalendarDays, title: undated === 1 ? "One day has no date" : `${undated} days have no date`, sub: "Set the date so it shows on the calendar", run: () => setEditing(true) });
     if (empty.length > 0 && !done && b.status !== "editing" && b.status !== "ready_for_delivery")
       todos.push({ tone: "amber", icon: Users, title: empty.length === days.length ? "Nobody on the team yet" : `Nobody on ${[...new Set(empty.map(d => d.eventType || "a day"))].join(", ")} yet`, sub: "Put photographers and cinematographers on the shift", run: () => setEditing(true) });
+    // Editors chosen after the program was made have no line on the team bill until someone writes it.
+    for (const e of done ? [] : b.editorAssignments ?? []) if (editorPay(b.costEntries, e.userId, e.role) === null)
+      todos.push({ tone: "amber", icon: Wallet, title: `Pay not set for ${`${e.user?.firstName ?? "an editor"} ${e.user?.lastName ?? ""}`.trim()}`, sub: `${e.role === "photo_editor" ? "Photo" : "Video"} editor, not on this program's team bill yet`, run: () => { setPayFor(e.userId); setEditing(true); } });
     if (early && Number(b.advanceAmount) > 0 && paid + 0.009 < Number(b.advanceAmount))
       todos.push({ tone: "violet", icon: Wallet, title: "Advance not received yet", sub: `${formatCurrency(Number(b.advanceAmount) - paid, b.currency)} of ${formatCurrency(Number(b.advanceAmount), b.currency)} to collect`, run: () => setPaymentOpen(true) });
     if (early && lastDate && lastDate < today()) {
@@ -618,7 +624,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
           {tab === "editing" && (
             <Section>
               <div className={cn(card, "p-3 space-y-3")}>
-                <EditorsSection key={`ed-${editVer.editors}`} booking={b} teamMembers={team} onSaved={load} onReviewed={() => setEditVer(v => ({ ...v, changes: v.changes + 1 }))} />
+                <EditorsSection key={`ed-${editVer.editors}`} booking={b} teamMembers={team} onSaved={load} onReviewed={() => setEditVer(v => ({ ...v, changes: v.changes + 1 }))}
+                  onPay={userId => { setPayFor(userId); setEditing(true); }} />
                 <ClientChanges bookingId={b.id} refresh={editVer.changes} onChanged={() => { load(); setEditVer(v => ({ ...v, editors: v.editors + 1 })); }} />
                 <button type="button" onClick={() => setTab("raw")} className="w-full rounded-2xl border border-[#E6E2EE] p-3 flex items-center gap-3 text-left hover:border-[#CFC8DD] transition-colors">
                   <Tile icon={HardDrive} color="green" size={36} />
@@ -696,7 +703,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         booking={deliveryOpen ? (b as any) : null}
         onClose={() => setDeliveryOpen(false)} onSaved={() => { load(); setDeliveryOpen(false); }} />
-      <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); }} onSaved={() => { setEditing(false); setSeatFill(null); load(); }} packages={packages} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
+      <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); setPayFor(null); }} onSaved={() => { setEditing(false); setSeatFill(null); setPayFor(null); load(); }} payFor={payFor} packages={packages} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
       <DeleteDialog booking={deleting ? b : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace("/programs")} />
       {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={b.client.phone} onClose={() => setSheet(null)} />}
     </div>

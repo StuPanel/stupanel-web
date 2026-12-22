@@ -13,7 +13,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { timeRange } from "@/lib/shifts";
-import { notify } from "@/components/feedback";
+import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW, Tile } from "@/components/ui/apple";
 import { SwitchRow } from "@/components/ui/form-kit";
 import { SETUP_CATS, gearRents } from "@/app/(app)/team/_components/rate-card";
@@ -41,8 +41,20 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
   }, []);
   useEffect(() => { load(); }, [load, reloadKey]);
 
+  const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   async function set(it: Item, patch: Partial<Pick<Item, "lend" | "state">>) {
     if (busy) return;
+    // Booked on shifts ahead: say so before marking it unusable or stopping rent (audit 22-DEC-2026).
+    const ahead = it.coming.filter(c => (patch.lend === false ? !c.byMe : true));
+    if (ahead.length && (patch.state === "service" || patch.state === "out" || patch.lend === false)) {
+      const what = patch.lend === false ? "Others have it on" : "It is on";
+      const ok = await askConfirm({
+        title: patch.lend === false ? "Someone has already booked it" : "This gear is booked",
+        message: `${what} ${ahead.length === 1 ? "this shift" : `${ahead.length} shifts`}: ${ahead.slice(0, 3).map(c => `${shortDay(c.date)} · ${c.number}`).join(", ")}${ahead.length > 3 ? "…" : ""}. The studio will see that these shifts need other gear.`,
+        confirmLabel: "Save anyway",
+      });
+      if (!ok) return;
+    }
     setBusy(it.itemId);
     setItems(list => list?.map(x => (x.itemId === it.itemId ? { ...x, ...patch } : x)) ?? list);
     try {

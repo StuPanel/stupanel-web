@@ -201,7 +201,11 @@ export interface Booking {
   rawFilesInfo?: { pcName?: string; folderPath?: string; driveLink?: string; notes?: string };
   eventDays: EventDay[];
   costEntries: CostEntry[];
-  client: { id: string; firstName: string; lastName?: string; phone?: string; email?: string | null };
+  client: { id: string; firstName: string; lastName?: string; phone?: string; email?: string | null; source?: string | null; referredByName?: string | null };
+  /** Who brought this program (the program page). */
+  referrer?: import("@/components/ui/referrer-picker").Referrer | null;
+  /** Who first brought the client (the program page), shown when the program has no referrer of its own. */
+  clientReferrer?: import("@/components/ui/referrer-picker").Referrer | null;
   program?: { id: string; name: string };
   team: { userId: string; roleInBooking?: string; agreedRate?: number; agreedNote?: string }[];
   payments: { id: string; amount: number; paymentStatus?: string }[];

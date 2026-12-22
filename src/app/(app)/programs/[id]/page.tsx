@@ -36,6 +36,7 @@ import { InvoiceCard } from "../_components/invoice-card";
 import { ContractCard } from "../_components/contract-card";
 import { RawDriveSection } from "../_components/raw-drive-section";
 import { ClientChanges } from "../_components/client-changes";
+import { CameThrough } from "@/components/came-through";
 import { CreativeBriefSection, DeliveryOverview, EditorsSection, PrivateNotes, ROLE_LABEL, SETUP_LABEL } from "../_components/sections";
 import { DeliveryModal } from "../../delivery/_components/delivery-modal";
 import { PortalCoverCard } from "../_components/portal-cover-card";
@@ -413,6 +414,10 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 </div>
               </div>
             </div>
+            {/* Who brought this program; without one, where the client first came from (in grey). */}
+            {b.referrer
+              ? <CameThrough referrer={b.referrer} className="mt-3 pt-3 border-t border-[#EEEBF4]" />
+              : <CameThrough lead="Client " referrer={b.clientReferrer} legacyName={b.client.referredByName} source={b.client.source} className="mt-3 pt-3 border-t border-[#EEEBF4]" />}
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
               <QuickAction icon={Wallet} label="Payment" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setPaymentOpen(true)} disabled={due <= 0} />
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setWaOpen(true)} disabled={!b.client.phone} />

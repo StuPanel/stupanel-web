@@ -21,6 +21,7 @@ import { Avatar, waLink } from "@/components/ui/profile-kit";
 import { Chip, CHIP, Empty, List, ProfileSkeleton, QuickAction, Row, Section, TabBar, card, linkBtn, softBtn, useDismiss, useTab } from "@/components/ui/profile-page";
 import { CLIENT_SOURCES } from "@/components/client-form-fields";
 import { KindChip } from "@/components/ui/referrer-picker";
+import { CameThrough } from "@/components/came-through";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { STATUS_CFG } from "../../programs/_components/constants";
 import { PaymentModal } from "../../programs/_components/payment-modal";
@@ -183,6 +184,9 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
                 </div>
               </div>
             </div>
+            {/* Who referred them, or where they came from (nothing for a client simply added). */}
+            <CameThrough referrer={ref} legacyName={c.referredByClientName || c.referredByName} source={c.source}
+              className="mt-3 pt-3 border-t border-[#EEEBF4]" />
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={waLink(c.phone)} disabled={!c.phone} />
               <QuickAction icon={Phone} label="Call" tone="bg-[#E8F0FA] text-[#1F5C99]" href={c.phone ? `tel:${c.phone}` : undefined} disabled={!c.phone} />

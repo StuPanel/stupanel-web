@@ -39,7 +39,7 @@ const INCOME_CATS = ["equipment_rent", "print_sale", "album_sale", "other"];
 const CAT_LABEL: Record<string, string> = {
   rent: "Rent", utilities: "Electricity & bills", internet: "Internet", marketing: "Marketing", transport: "Transport", food: "Food",
   equipment: "Gear rent & repair", printing: "Printing", album: "Album", bank_charge: "Bank & bKash charges", misc: "Other",
-  [GEAR]: "Gear bought (camera, lens, computer…)", equipment_rent: "Gear rent", print_sale: "Print sale", album_sale: "Album sale", other: "Other",
+  [GEAR]: "Gear bought", equipment_rent: "Gear rent", print_sale: "Print sale", album_sale: "Album sale", other: "Other",
 };
 const GEAR_KINDS = [["camera", "Camera"], ["light", "Light"], ["gimbal", "Gimbal"], ["drone", "Drone"], ["audio", "Audio"], ["other", "Other"]] as const;
 const label = (s?: string | null) => (s ? CAT_LABEL[s] ?? s.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "");

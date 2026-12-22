@@ -9,6 +9,7 @@ import { ChevronsLeft, ChevronsRight, X, Settings, LifeBuoy, Lock } from "lucide
 import { cn } from "@/lib/utils";
 import { CHAT_READ_EVENT, loadChatUnread } from "@/lib/chat-unread";
 import { LEADS_SEEN_EVENT, loadLeadUnseen } from "@/lib/lead-unseen";
+import { loadSupportUnread, SUPPORT_READ_EVENT } from "@/lib/support";
 import { canOpen, homeFor } from "@/lib/access";
 import { useAuth } from "@/context/auth-context";
 import { StudioSwitcher } from "@/components/layout/studio-switcher";
@@ -94,6 +95,25 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle }: AppSideba
     };
   }, [leadsAllowed]);
 
+  // Answers from StuPanel nobody here has read yet: every 3 minutes, and right after one was read.
+  const [supportNew, setSupportNew] = useState(0);
+  useEffect(() => {
+    if (!localStorage.getItem("access_token")) return;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      loadSupportUnread().then(n => { if (n !== null) setSupportNew(n); });
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener(SUPPORT_READ_EVENT, load);
+    const interval = setInterval(load, 180000);
+    return () => {
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener(SUPPORT_READ_EVENT, load);
+      clearInterval(interval);
+    };
+  }, []);
+
   const wide = !collapsed;
 
   const router = useRouter();
@@ -154,6 +174,13 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle }: AppSideba
                   {leadsNew > 9 ? "9+" : leadsNew}
                 </span>
               : <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E5484D] ring-2 ring-white" aria-label={`${leadsNew} new leads`} />
+          )}
+          {item.href === "/support" && supportNew > 0 && !isActive && (
+            wide
+              ? <span className="h-5 min-w-5 px-1.5 rounded-full bg-[#7D5CEF] text-white text-xs font-bold flex items-center justify-center" aria-label={`${supportNew} new answer${supportNew > 1 ? "s" : ""}`}>
+                  {supportNew > 9 ? "9+" : supportNew}
+                </span>
+              : <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#7D5CEF] ring-2 ring-white" aria-label={`${supportNew} new answers`} />
           )}
           {item.href === "/chat" && chatUnread > 0 && !isActive && (
             wide

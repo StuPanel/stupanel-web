@@ -30,7 +30,8 @@ export const PERMISSION_GROUPS: { title: string; items: { key: string; label: st
   ] },
   { title: "Support & messages", items: [
     { key: "support.view", label: "See support tickets" },
-    { key: "support.reply", label: "Answer & assign tickets" },
+    { key: "support.reply", label: "Answer tickets" },
+    { key: "support.manage", label: "Run support (move anyone's tickets, saved replies, answer times, report)" },
     { key: "communication.send", label: "Send broadcasts" },
     { key: "content.manage", label: "See broadcasts / content" },
   ] },

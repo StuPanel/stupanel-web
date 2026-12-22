@@ -45,7 +45,7 @@ export default function SystemPage() {
   const allOk = !!h && h.api.ok && h.database.ok && Object.values(h.config).every(Boolean) && emailFailed === 0;
 
   return (
-    <Page title="System" sub="Is StuPanel running well? Refreshes every minute."
+    <Page title="Health" sub="Is StuPanel running well? Refreshes every minute."
       right={<Btn variant="ghost" loading={busy} onClick={load}><RefreshCw className="w-3.5 h-3.5" />Check now</Btn>}>
       {err && <div className="rounded-xl border border-red-900 bg-red-950/40 p-4 text-sm text-red-300 flex items-center gap-2"><XCircle className="w-4 h-4" />{err}</div>}
       {h && (

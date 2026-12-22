@@ -80,12 +80,16 @@ export const EMPTY_CHOICE: MenuChoice = { groups: [], hidden: [], phone: [] };
 export type ArrangedItem = MenuItem & { hidden: boolean };
 export type ArrangedGroup = Omit<MenuGroup, "items"> & { items: ArrangedItem[] };
 export function arrange(choice: MenuChoice | null | undefined): ArrangedGroup[] {
+  return arrangeMenu(DEFAULT_MENU, ALWAYS, choice);
+}
+/** The same for any menu (Super Admin's too: lib/admin-menu.ts). */
+export function arrangeMenu<I extends { id: string }, G extends { id: string }>(menu: (G & { items: I[] })[], always: string[], choice: MenuChoice | null | undefined): (Omit<G, "items"> & { items: (I & { hidden: boolean })[] })[] {
   const c = choice ?? EMPTY_CHOICE;
-  const hidden = new Set((c.hidden ?? []).filter(id => !ALWAYS.includes(id)));
-  const groupOrder = [...(c.groups ?? []).map(g => g.id).filter(id => DEFAULT_MENU.some(d => d.id === id)), ...DEFAULT_MENU.map(d => d.id)]
+  const hidden = new Set((c.hidden ?? []).filter(id => !always.includes(id)));
+  const groupOrder = [...(c.groups ?? []).map(g => g.id).filter(id => menu.some(d => d.id === id)), ...menu.map(d => d.id)]
     .filter((id, i, a) => a.indexOf(id) === i);
   return groupOrder.map(gid => {
-    const def = DEFAULT_MENU.find(d => d.id === gid)!;
+    const def = menu.find(d => d.id === gid)!;
     const saved = (c.groups ?? []).find(g => g.id === gid)?.items ?? [];
     const ids = [...saved.filter(id => def.items.some(i => i.id === id)), ...def.items.map(i => i.id)].filter((id, i, a) => a.indexOf(id) === i);
     return { ...def, items: ids.map(id => ({ ...def.items.find(i => i.id === id)!, hidden: hidden.has(id) })) };

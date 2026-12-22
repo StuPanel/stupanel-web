@@ -8,11 +8,11 @@
  */
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, Ban, Bot, Building2, Check, CheckCircle2, CopyX, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TEMPOS, VOCALS } from "@/lib/music";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
 import { askConfirm, notify } from "@/components/feedback";
 import { SongOrder } from "./song-order";
 import { ReviewPlayer, loadChecked, saveChecked, type ReviewSong } from "./review-player";
@@ -43,7 +43,6 @@ const KINDS: { kind: TagKind; key: "events" | "videos" | "moods" | "languages"; 
 const nameOf = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
 
 export default function AdminMusicPage() {
-  const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [tab, setTab] = useState<"picks" | "community" | "removed" | "dupes" | "tags" | "ai">("picks");
   const [aiCount, setAiCount] = useState(0);
@@ -76,14 +75,14 @@ export default function AdminMusicPage() {
 
   const load = useCallback(async () => {
     const r = await fetch(`${API}/admin/music`, { headers: authH() });
-    if (r.status === 401 || r.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(r)) return;
     if (r.ok) setData(await r.json());
     const t = await fetch(`${API}/admin/music/tags`, { headers: authH() });
     if (t.ok) setTags(await t.json());
     // How many pairs of picks look like the same song (the Possible duplicates tab).
     const du = await fetch(`${API}/admin/music/duplicates`, { headers: authH() });
     if (du.ok) setDupeCount(((await du.json()).pairs ?? []).length);
-  }, [router]);
+  }, []);
 
   async function tagCall(path: string, body: Record<string, unknown>, text: string) {
     const r = await fetch(`${API}/admin/music/${path}`, { method: "POST", headers: authH(), body: JSON.stringify(body) });

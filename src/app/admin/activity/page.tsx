@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, History, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, History } from "lucide-react";
 import { pfetch } from "@/lib/platform-api";
 import { plainAction } from "../_components/admin-action";
 import { Btn, Page, Panel, fmtWhen, inp } from "../_components/staff-kit";
@@ -14,12 +14,19 @@ interface Row {
 const tone = (a: string) => a.includes("failed") || a.includes("rejected") || a.includes("removed") ? "text-red-300 bg-red-950/50"
   : a.startsWith("admin.") ? "text-indigo-300 bg-indigo-950/50" : a.startsWith("team.") ? "text-amber-300 bg-amber-950/40" : "text-slate-300 bg-slate-700/60";
 
+/** What to show: words in the stored action ("admin.patch studios/…"); "-music" leaves music out. */
+const AREAS: [string, string][] = [
+  ["-music", "Everything but music"], ["", "Everything"], ["auth.", "Sign-ins"], ["account.", "Own accounts"], ["team.", "Team & roles"], ["studios", "Studios"], [" users", "Users"], ["billing", "Payments"],
+  [" plans", "Plans"], ["coupons", "Coupons"], ["trial", "Trials"], ["costs", "StuPanel costs"], ["support", "Support"], ["announcements", "Notices"],
+  ["websites", "Studio sites"], ["site-texts", "Text templates"], ["ready-packages", "Ready-made packages"], ["face-search", "AI Face Search"], ["music", "Music"], ["email-usage", "Email limits"], ["settings", "Settings"],
+];
+
 export default function ActivityPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState("-music");
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async (p: number, action: string) => {
@@ -28,17 +35,16 @@ export default function ActivityPage() {
     const d = await pfetch<{ data: Row[]; meta: { total: number; totalPages: number } }>(`/audit?${qs}`);
     setRows(d.data); setPages(d.meta.totalPages); setTotal(d.meta.total); setPage(p);
   }, []);
-  useEffect(() => { load(1, "").catch(() => {}); }, [load]);
+  useEffect(() => { load(1, "-music").catch(() => {}); }, [load]);
 
   return (
-    <Page title="Activity log" sub={`${total} things the StuPanel team did — sign-ins, team changes and every change in the admin panel`}>
-      <form onSubmit={e => { e.preventDefault(); load(1, q.trim()).catch(() => {}); }} className="flex gap-2 max-w-sm">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter, e.g. studios or login" className={`${inp} pl-9`} />
-        </div>
-        <Btn variant="ghost">Filter</Btn>
-      </form>
+    <Page title="Logs: StuPanel team" sub={`${total.toLocaleString()} sign-ins and changes by people on the admin team`}>
+      <label className="block max-w-xs">
+        <span className="sr-only">Show</span>
+        <select value={q} onChange={e => { setQ(e.target.value); load(1, e.target.value).catch(() => {}); }} className={inp}>
+          {AREAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
       <Panel>
         {rows.length === 0 ? (
           <div className="text-center py-12"><History className="w-8 h-8 text-slate-600 mx-auto mb-2" /><p className="text-slate-500 text-sm">Nothing here yet</p></div>
@@ -66,8 +72,8 @@ export default function ActivityPage() {
         <div className="flex items-center justify-between">
           <p className="text-xs text-slate-500">Page {page} of {pages}</p>
           <div className="flex gap-2">
-            <Btn variant="ghost" disabled={page <= 1} onClick={() => load(page - 1, q.trim())}><ChevronLeft className="w-3.5 h-3.5" />Prev</Btn>
-            <Btn variant="ghost" disabled={page >= pages} onClick={() => load(page + 1, q.trim())}>Next<ChevronRight className="w-3.5 h-3.5" /></Btn>
+            <Btn variant="ghost" disabled={page <= 1} onClick={() => load(page - 1, q)}><ChevronLeft className="w-3.5 h-3.5" />Prev</Btn>
+            <Btn variant="ghost" disabled={page >= pages} onClick={() => load(page + 1, q)}>Next<ChevronRight className="w-3.5 h-3.5" /></Btn>
           </div>
         </div>
       )}

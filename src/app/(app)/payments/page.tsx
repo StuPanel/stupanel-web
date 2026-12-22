@@ -383,8 +383,8 @@ function DeleteDialog({
 
 function PaymentListRow({
   payment, onEdit, onDelete,
-  onReceipt,
-}: { payment: Payment; onEdit: (p: Payment) => void; onDelete: (p: Payment) => void; onReceipt: (p: Payment) => void }) {
+  onReceipt, showReceiver,
+}: { payment: Payment; /** Not when every payment was taken by me (a studio of one). */ showReceiver?: boolean; onEdit: (p: Payment) => void; onDelete: (p: Payment) => void; onReceipt: (p: Payment) => void }) {
   const M = METHOD_CONFIG[payment.paymentMethod] ?? METHOD_CONFIG.other;
   const S = STATUS_CONFIG[payment.paymentStatus] ?? STATUS_CONFIG.completed;
   const dateStr = fmtDate(payment.paymentDate);
@@ -401,7 +401,7 @@ function PaymentListRow({
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {payment.receiptNumber && <span className="font-semibold text-[#4A4658]">{payment.receiptNumber} · </span>}
           {clientName(payment.client)} · {payment.wallet ? payment.wallet.name : M.label} · <span className="capitalize">{type}</span>
-          {payment.receiver ? ` · Received by ${payment.receiver.name}` : ""}
+          {showReceiver && payment.receiver ? ` · Received by ${payment.receiver.name}` : ""}
           {payment.referenceNumber ? ` · Ref ${payment.referenceNumber}` : ""}
         </p>
       </div>
@@ -474,7 +474,8 @@ function Payments() {
   const [view, setView] = useState<"received" | "due">(params.get("view") === "due" ? "due" : "received");
   const [preset, setPreset] = useState<{ bookingId: string; amount: number } | null>(null);
   const [duesKey, setDuesKey] = useState(0);
-  const { companyName } = useAuth();
+  const { companyName, user } = useAuth();
+  const showReceiver = payments.some(p => p.receiver && p.receiver.id !== user?.id);
 
   const LIMIT = 20;
 
@@ -562,7 +563,7 @@ function Payments() {
         )
       ) : (
         <Group>
-          {payments.map(p => <PaymentListRow key={p.id} payment={p} onEdit={openEdit} onDelete={p => setDeleteTarget(p)} onReceipt={p => setReceipt(p)} />)}
+          {payments.map(p => <PaymentListRow showReceiver={showReceiver} key={p.id} payment={p} onEdit={openEdit} onDelete={p => setDeleteTarget(p)} onReceipt={p => setReceipt(p)} />)}
           {receipt?.receiptToken && <DocSheet kind="receipt" token={receipt.receiptToken} clientPhone={receipt.client?.phone} onClose={() => setReceipt(null)} />}
         </Group>
       )}

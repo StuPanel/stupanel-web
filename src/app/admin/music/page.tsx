@@ -384,7 +384,7 @@ export default function AdminMusicPage() {
                     </span>
                   </span>
                 </button>
-                <div className={cn("min-w-0 flex-1 basis-56", selecting && "cursor-pointer basis-40")} onClick={selecting ? () => tick(r.youtubeId) : undefined}>
+                <div className={cn("min-w-0 flex-1 basis-56", selecting && "cursor-pointer basis-24")} onClick={selecting ? () => tick(r.youtubeId) : undefined}>
                   <p className="text-sm font-semibold text-white truncate">{listening && checked.has(r.youtubeId) && <CheckCircle2 className="w-4 h-4 text-emerald-400 inline -mt-0.5 mr-1.5" aria-label="Kept" />}{r.title}</p>
                   <p className="text-xs text-slate-400 truncate">{r.channel}
                     {r.studios !== undefined && <span className="ml-2 text-indigo-300 inline-flex items-center gap-1"><Building2 className="w-3 h-3" />{r.studios} studio{r.studios === 1 ? "" : "s"}</span>}

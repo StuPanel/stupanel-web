@@ -569,7 +569,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                 {open && (
                   <div className="ml-[21px] mt-0.5 mb-2 pl-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5 sp-reveal">
                     <p className="px-2 pt-1.5 pb-0.5 min-h-[44px] text-[12.5px] leading-[18px] text-[#6B6680]">
-                      {!shots.length ? (on ? "No smaller folders with songs yet. The client sees every song of this event type." : "No smaller folders with songs yet. Tick the event type to use all its songs.")
+                      {folderCounts && !hasSongs(e.id) ? "No songs here yet, so the client gets none from it. Choose another folder too." : !shots.length ? (on ? "No smaller folders with songs yet. The client sees every song of this event type." : "No smaller folders with songs yet. Tick the event type to use all its songs.")
                         : !on ? "Tick a shot, or tick the event type to use all of it." : onShots.length ? "Only the ticked shots are used." : "The whole event type is used. Tick shots to narrow it."}
                     </p>
                     {blocks.map(([g, label]) => {

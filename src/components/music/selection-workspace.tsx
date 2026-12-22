@@ -63,6 +63,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const leftBox = useStickyFit<HTMLDivElement>();
   const rightBox = useStickyFit<HTMLDivElement>();
   const [preview, setPreview] = useState<{ key: string; data: Preview } | null>(null);
+  /** The counts could not be loaded: every folder is shown then, so the page still works. */
+  const [noCounts, setNoCounts] = useState(false);
   /** The lists a new video suggests songs from: only StuPanel picks, unless the studio switched them off (the server says). */
   const [firstSrc, setFirstSrc] = useState<Source[]>(["picks"]);
   const [totals, setTotals] = useState<Record<string, number>>({});
@@ -161,13 +163,16 @@ export function SelectionWorkspace({ id }: { id: string }) {
       const p = partRef.current;
       if (!p) return;
       const r = await apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) }).catch(() => null);
-      if (off || !r || !r.ok) return;
+      if (off) return;
+      if (!r || !r.ok) { setNoCounts(true); return; }
       setPreview({ key: pKey, data: await r.json() });
     }, 250);
     return () => { off = true; clearTimeout(t); };
   }, [pKey, id, state]);
 
   const pv = preview && preview.key === pKey ? preview.data : null;
+  /** Song counts per folder; the last ones stay while new ones load, so folders do not come and go at every tick. */
+  const folderCounts = preview?.data.counts;
   const skip = useMemo(() => new Set(part?.skip ?? []), [part]);
   const hand = useMemo(() => (part?.groups ?? []).flatMap(g => g.songs), [part]);
   const folderSongs = useMemo(() => (pv ? pv.folders.flatMap(f => f.songs.map(s => ({ ...s, folder: f.name }))) : []), [pv]);
@@ -193,8 +198,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const isWhole = (ev: string) => tags.some(t => t.event === ev && !t.video);
   const shotsOn = (ev: string) => shotsOf(ev).filter(s => tags.some(t => t.event === s.id && !t.video));
   const used = (ev: string) => isWhole(ev) || shotsOn(ev).length > 0;
+  /** A folder with no song gives the client nothing, so it is not offered (Faisal 22-DEC-2026); a ticked one always shows. */
+  const hasSongs = (fid: string) => (folderCounts ? (folderCounts[fid] ?? 0) > 0 : noCounts);
   // In the server's order (Faisal 7-DEC-2026): a wedding's events as they happen, then the other events A to Z.
   const top = topAll;
+  const offered = top.filter(e => used(e.id) || hasSongs(e.id));
   const blocks = useMemo(() => shotBlocks(cat), [cat]);
   // Shown at first: a wedding's events usual in the studio's country, and whatever is in use. The rest wait behind a button.
   const shortList = new Set<string>(top.filter(e => used(e.id) || (e.section !== "other" && !e.more)).map(e => e.id));
@@ -541,8 +549,10 @@ export function SelectionWorkspace({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {top.filter(e => allEvents || shortList.has(e.id)).map((e, i, list) => {
-            const on = used(e.id), head = eventHead(e) !== eventHead(list[i - 1]) ? eventHead(e) : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
+          {!folderCounts && !noCounts && <p className="px-1 py-2 text-[13px] text-[#6B6680]" role="status">Looking for folders with songs…</p>}
+          {folderCounts && !offered.length && <p className="px-1 py-2 text-[13px] leading-[19px] text-[#6B6680]">No folder has songs in the lists ticked above. Tick another list.</p>}
+          {offered.filter(e => allEvents || shortList.has(e.id)).map((e, i, list) => {
+            const on = used(e.id), head = eventHead(e) !== eventHead(list[i - 1]) ? eventHead(e) : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id).filter(s => hasSongs(s.id) || tags.some(t => t.event === s.id && !t.video)), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
               <div key={e.id} className="flex flex-col">
                 {head && <p className={cn("flex items-center gap-2.5 px-1 pb-1.5 text-[11.5px] font-semibold text-[#6B6680] select-none cursor-default", i > 0 ? "pt-4" : "pt-1")}><span>{head}</span><span className="h-px flex-1 bg-[#E6E1F0]" aria-hidden /></p>}
@@ -559,7 +569,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
                 {open && (
                   <div className="ml-[21px] mt-0.5 mb-2 pl-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5 sp-reveal">
                     <p className="px-2 pt-1.5 pb-0.5 min-h-[44px] text-[12.5px] leading-[18px] text-[#6B6680]">
-                      {!shots.length ? (on ? "No shots yet. The client sees every song of this event type." : "No shots yet. Tick the event type to use all its songs.")
+                      {folderCounts && !hasSongs(e.id) ? "No songs here yet, so the client gets none from it. Choose another folder too." : !shots.length ? (on ? "No smaller folders with songs yet. The client sees every song of this event type." : "No smaller folders with songs yet. Tick the event type to use all its songs.")
                         : !on ? "Tick a shot, or tick the event type to use all of it." : onShots.length ? "Only the ticked shots are used." : "The whole event type is used. Tick shots to narrow it."}
                     </p>
                     {blocks.map(([g, label]) => {
@@ -587,8 +597,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
               </div>
             );
           })}
-          {!allEvents && top.some(e => !shortList.has(e.id)) && (
-            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show other events ({top.filter(e => !shortList.has(e.id)).length})</button>
+          {!allEvents && offered.some(e => !shortList.has(e.id)) && (
+            <button type="button" onClick={() => setAllEvents(true)} className="mt-1 h-10 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA] self-start">Show other events ({offered.filter(e => !shortList.has(e.id)).length})</button>
           )}
           </div>
         </div>

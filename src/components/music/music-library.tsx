@@ -194,12 +194,17 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
       .map(shot => ({ shot, event: cat.events.find(e => e.id === shot.parent) }))
       .filter((h): h is { shot: MusicTag; event: MusicTag } => !!h.event)
       .map(h => ({ ...h, count: source.filter(s => hasEvent(s.events, h.shot)).length }))
+      .filter(h => h.count > 0)
       .slice(0, 12);
   }, [q, event, cat.events, source]);
   const inPlace = useMemo(() => found.filter(inFolder), [found, inFolder]);
   const shown = useMemo(() => inPlace.filter(s => fxFits(s, fx)), [inPlace, fx]);
-  // Events on the top row: the ones that stand on their own and have songs. An event with rituals under it is always there.
-  const usedEvents = cat.events.filter(t => !t.parent && (source.some(s => hasEvent(s.events, t)) || cat.events.some(c => c.parent === t.id)));
+  /**
+   * Folders with a song in this list (Faisal 22-DEC-2026): an empty one is not shown, and comes back by itself with its
+   * first song. Counted before the search and the filters, so the list does not jump while someone types or filters.
+   */
+  const filled = useMemo(() => new Set(cat.events.filter(t => source.some(s => hasEvent(s.events, t))).map(t => t.id)), [cat.events, source]);
+  const usedEvents = cat.events.filter(t => !t.parent && (filled.has(t.id) || event === t.id || kids(t.id).some(c => filled.has(c.id))));
   // The events usual in the studio's country come first; the rest wait behind "More events" (the chosen one always shows).
   /** StuPanel can switch instrumental music off for everyone (admin → Music → Tags): then nothing here asks about it. */
   const hasInst = cat.languages.some(l => l.id === "instrumental");
@@ -298,10 +303,10 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
   }
 
   /** Event types in the list: the ones with shots first (Holud, the weddings), then the rest, fullest first. */
-  // In the server's order: a wedding's events as they happen, then the other events A to Z. An event with no songs and no shots is left out.
+  // In the server's order: a wedding's events as they happen, then the other events A to Z.
   // The folder list is as tall as the room under it (and above the player bar), so its last rows can always be reached.
   const foldersBox = useStickyFit<HTMLElement>(player.song ? 92 : 0);
-  const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id) })).filter(x => x.n || x.ch.length || event === x.t.id);
+  const folderEvents = usedEvents.map(t => ({ t, n: evCount(t.id), ch: kids(t.id).filter(c => filled.has(c.id) || shots.includes(c.id)) }));
   const clearAll = () => { setEvent(""); setShots([]); setFx(NO_FX); };
   /** The folder the songs are filed in: the event type, and inside it the shots (in their blocks). Same list on a computer (left panel) and in the phone's sheet. */
   const row = (on: boolean, dim: boolean) => cn("sp-press w-full min-h-11 px-3 rounded-[14px] text-left text-[14px] inline-flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
@@ -327,7 +332,7 @@ export function MusicLibrary({ member = false, headerExtra }: { member?: boolean
             </button>
             {on && (
               <div className="sp-reveal ml-3 pl-2 mt-0.5 mb-2 border-l-2 border-[#EEE8FD] flex flex-col gap-0.5" role="group" aria-label={`Shots of ${t.name}`}>
-                {ch.length === 0 && <p className="px-2 py-2 text-[13px] leading-snug text-[#6B6680]">No shots yet. Songs here are kept under the event type only.</p>}
+                {ch.length === 0 && <p className="px-2 py-2 text-[13px] leading-snug text-[#6B6680]">No smaller folders with songs yet. Songs here are kept under the event type only.</p>}
                 {blocks.map(([g, label]) => {
                   const list = ch.filter(c => blockOf(blocks, c) === g);
                   if (!list.length) return null;

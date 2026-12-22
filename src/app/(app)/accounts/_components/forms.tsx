@@ -51,8 +51,8 @@ function SaveBar({ saving, label: l, disabled, onClick }: { saving: boolean; lab
 
 type ProgPick = { id: string; number: string; name?: string | null };
 
-export function EntryForm({ dir: startDir, line, accounts, onDone }: { dir: EntryKind; line?: Line; accounts: Account[]; onDone: () => void }) {
-  const def = accounts.find(a => a.isDefault) ?? accounts[0];
+export function EntryForm({ dir: startDir, line, accounts, prefer, onDone }: { dir: EntryKind; line?: Line; accounts: Account[]; /** the account open on the page */ prefer?: string; onDone: () => void }) {
+  const def = accounts.find(a => a.id === prefer) ?? accounts.find(a => a.isDefault) ?? accounts[0];
   // Owner money: one form, "took out" or "put in" (an existing line keeps its kind).
   const [dir, setDir] = useState<EntryKind>(startDir);
   const owner = dir === "owner_draw" || dir === "owner_put";

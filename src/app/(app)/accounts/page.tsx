@@ -292,7 +292,7 @@ function AccountsInner() {
       {drawer?.kind === "account" && <PayAccountForm account={drawer.account as StudioAccount | undefined} onClose={() => setDrawer(null)} onDone={done} />}
       {drawer?.kind === "line" && <LineDrawer line={drawer.line} onClose={() => setDrawer(null)} onDeleted={done} onEdit={() => setDrawer({ kind: "entry", dir: kindOf(drawer.line), line: drawer.line })} />}
       {(drawer?.kind === "entry" || drawer?.kind === "transfer") && <DrawerShell onClose={() => setDrawer(null)}>
-        {drawer.kind === "entry" && <EntryForm dir={drawer.dir} line={drawer.line} accounts={drawer.line ? (data?.accounts ?? []).filter(a => a.isActive || a.id === drawer.line?.account.id) : active} onDone={done} />}
+        {drawer.kind === "entry" && <EntryForm prefer={accountId} dir={drawer.dir} line={drawer.line} accounts={drawer.line ? (data?.accounts ?? []).filter(a => a.isActive || a.id === drawer.line?.account.id) : active} onDone={done} />}
         {drawer.kind === "transfer" && <TransferForm accounts={active} onDone={done} />}
       </DrawerShell>}
     </div>

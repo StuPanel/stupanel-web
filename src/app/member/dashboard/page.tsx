@@ -34,7 +34,7 @@ interface EarningStats { totalEarned: number; pendingAmount: number; thisMonthEa
 type Todo = { kind: "changes" | "complete" | "late" | "start" | "soon"; assignmentId: string; program: string; role: string; deadline: string | null; days: number | null };
 interface Home {
   todos: Todo[];
-  editing: { active: number; notStarted: number; inProgress: number; waiting: number; changes: number; approved: number; nextDeadline: { date: string; assignmentId: string; program: string } | null };
+  editing: { active: number; notStarted: number; beforeShoot?: number; inProgress: number; waiting: number; changes: number; approved: number; nextDeadline: { date: string; assignmentId: string; program: string } | null };
   messages: { unread: number; last: { content: string; createdAt: string; unread: boolean } | null };
 }
 type RawTodo = { id: string; program: string; date: string };
@@ -154,6 +154,9 @@ export default function MemberDashboardPage() {
                     </div>
                   ))}
                 </div>
+                {!!ed.beforeShoot && (
+                  <p className="mt-3 text-[13px] text-[#4A4658]"><b className="font-semibold text-[#17151F]">{plural(ed.beforeShoot, "program")}</b> waiting for the shoot. {ed.beforeShoot === 1 ? "It" : "They"} will show here to start on the shoot day.</p>
+                )}
                 {ed.nextDeadline && (
                   <Link href={`/member/editing/${ed.nextDeadline.assignmentId}`} className="mt-3 flex items-center gap-2 rounded-[14px] bg-[#F7F5FB] hover:bg-[#EEE8FD] px-3.5 py-2.5 text-[13px]">
                     <Video className="w-4 h-4 text-[#5B3FD0] flex-shrink-0" />

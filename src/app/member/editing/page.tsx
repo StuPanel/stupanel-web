@@ -6,6 +6,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Chips, EmptyState, Group, ListRow, PageHeader, RowsSkeleton } from "@/components/ui/apple";
+import { waitsFor, type EditStart } from "../_components/edit-info";
 
 const ASSIGNMENT_STATUS: Record<string, { label: string; badge: string }> = {
   assigned:           { label: "Assigned",     badge: "bg-[#EEEDF2] text-[#4A4658]" },
@@ -23,9 +24,11 @@ interface EditingAssignment {
   editingDeadline?: string; deliveryDeadline?: string;
   /** What this person hands in, e.g. ["album"] */
   deliverables?: string[];
+  /** Closed until the shoot day of their own items. */
+  start?: EditStart;
   booking: {
     id: string; bookingNumber: string; eventName?: string;
-    eventDays?: { date?: string; location?: string }[];
+    eventDays?: { name?: string | null; date?: string | null }[];
     client: { firstName: string; lastName?: string };
   };
 }
@@ -69,7 +72,8 @@ export default function EditingPage() {
         <Group>
           {assignments.map(a => {
             const st = ASSIGNMENT_STATUS[a.status] ?? { label: a.status, badge: "bg-[#EEEDF2] text-[#4A4658]" };
-            const firstDate = a.booking.eventDays?.[0]?.date;
+            const days = (a.booking.eventDays ?? []).filter(d => d.date);
+            const waits = waitsFor(a.start);
             const deadline = a.deliveryDeadline || a.editingDeadline;
             // Photo editing has its own look; an album to design is photo work marked "Album"; video is video.
             const album = a.role === "photo_editor" && (a.deliverables ?? []).includes("album");
@@ -81,9 +85,9 @@ export default function EditingPage() {
               <ListRow key={a.id} href={`/member/editing/${a.id}`} icon={kind.icon} color={kind.color}
                 title={a.booking.eventName ?? a.booking.bookingNumber}
                 sub={<>{kind.label} · {a.booking.client.firstName} {a.booking.client.lastName ?? ""}
-                  {firstDate && <> · <CalendarDays className="inline w-3 h-3 -mt-0.5" /> {fmtDate(firstDate)}</>}
+                  {days.length > 0 && <> · <CalendarDays className="inline w-3 h-3 -mt-0.5" /> {days.slice(0, 3).map(d => `${d.name ? `${d.name} ` : ""}${fmtDate(d.date)}`).join(", ")}</>}
                   {deadline && <> · due {fmtDate(deadline)}</>}</>}
-                right={<span className={cn("text-xs px-2.5 py-1 rounded-full font-semibold whitespace-nowrap", st.badge)}>{st.label}</span>} />
+                right={<span className={cn("text-xs px-2.5 py-1 rounded-full font-semibold whitespace-nowrap", waits ? "bg-[#E6F0FB] text-[#1F5C99]" : st.badge)}>{waits ? `Starts ${waits}` : st.label}</span>} />
             );
           })}
         </Group>

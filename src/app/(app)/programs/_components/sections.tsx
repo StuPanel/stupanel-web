@@ -4,7 +4,7 @@ import { askClientMail, askEmail, askTeamMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, HardDrive, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone, Play } from "lucide-react";
+import { ChevronRight, Loader2, HardDrive, Wallet, Link2, Cloud, ExternalLink, Check, Clapperboard, Palette, ChevronDown, HelpCircle, Upload, X, UserRound, Smartphone, Play } from "lucide-react";
 import { askConfirm, notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
@@ -13,8 +13,11 @@ import { fmtDate } from "./constants";
 import type { Booking, ShiftAssignment } from "./types";
 import { Group, Tile } from "@/components/ui/apple";
 import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
-import { keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
-import { ProgramVideos, VideoTicks } from "./program-videos";
+import { isPhotoKey, keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
+import { ProgramVideos } from "./program-videos";
+import { VideoNamesCard, hasNames } from "./video-names";
+import { editorPay } from "./editor-pay";
+import { formatCurrency } from "@/lib/format";
 import { WatchWork } from "./watch-work";
 import { confirmEditorChanges, editorChanges } from "./editor-confirm";
 import { dayTitles } from "@/lib/coverage-side";
@@ -171,7 +174,21 @@ type EditorAssignment = {
   submissions?: Submission[];
   /** The studio's list of what to deliver and how far the editor is. */
   progress?: { plan: string[]; approved: string[]; missing: string[]; total: number; done: number; canComplete: boolean };
+  /** Whether they may start yet: from the shoot day of their own items. */
+  start?: { open: boolean; from: string | null } | null;
 };
+type EditorRole = "photo_editor" | "video_editor";
+type Draft = { userId: string; role: EditorRole; editingDeadline: string; deliveryDeadline: string; studioNote: string; deliverables: string[] };
+const toDraft = (list: EditorAssignment[]): Draft[] => list.map(a => ({
+  userId: a.userId, role: a.role as EditorRole,
+  editingDeadline: (a.editingDeadline ?? "").slice(0, 10), deliveryDeadline: (a.deliveryDeadline ?? "").slice(0, 10),
+  studioNote: a.studioNote ?? "", deliverables: a.progress?.plan ?? [],
+}));
+/** Choices not saved yet, per program: they survive a look at another tab. Used only while the saved editors are the same. */
+const unsaved = new Map<string, { base: string; draft: Draft[] }>();
+const lower = (k: string) => k.toLowerCase();
+/** The same choices in any order are the same. */
+const sig = (l: Draft[]) => JSON.stringify(l.map(d => JSON.stringify({ ...d, deliverables: [...d.deliverables].map(lower).sort() })).sort());
 const PLAN_TYPES: Record<"photo_editor" | "video_editor", string[]> = {
   video_editor: ["teaser", "highlight_video", "full_video", "reel", "other"],
   photo_editor: ["photo_delivery", "album", "other"],
@@ -415,192 +432,221 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   );
 }
 
-export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { booking: Booking; teamMembers: { id: string; memberId: string; firstName: string; lastName?: string; memberRoles: string[] }[]; onSaved: () => void;
+export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean }[]; onSaved: () => void;
   /** A version was approved or sent back (the client's change requests may have closed). */
-  onReviewed?: () => void }) {
+  onReviewed?: () => void;
+  /** Open the place where this person's pay is written. */
+  onPay?: (userId: string) => void }) {
   const [assignments, setAssignments] = useState<EditorAssignment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [draft, setDraft] = useState<{ userId: string; role: "photo_editor" | "video_editor"; editingDeadline?: string; deliveryDeadline?: string; studioNote?: string; deliverables?: string[] }[]>([]);
+  // What is on the screen; it differs from `assignments` until "Save" (one message per editor, not one per click).
+  const [draft, setDraft] = useState<Draft[]>([]);
   const [completing, setCompleting] = useState<string | null>(null);
   const [work, setWork] = useState<{ kind: "add" | "link"; a: EditorAssignment } | null>(null);
   /** Which editors are open (unset: open when there is work to review). */
   const [edOpen, setEdOpen] = useState<Record<string, boolean>>({});
   const [help, setHelp] = useState(false);
-  // The program's own list of videos (Faisal 5-DEC): written once, ticked per editor, used by Music.
+  // The program's own list of videos (Faisal 5-DEC): written once, each given to an editor, used by Music.
   const [videos, setVideos] = useState<ProgramVideo[]>([]);
   useEffect(() => {
     apiFetch(`${API}/bookings/${booking.id}/videos`).then(r => r.ok ? r.json() : []).then(d => setVideos(Array.isArray(d) ? d : [])).catch(() => {});
   }, [booking.id]);
 
-  function reload(silent = false) {
+  const base = toDraft(assignments);
+  const dirty = !loading && sig(draft) !== sig(base);
+  useEffect(() => {
+    if (loading) return;
+    if (dirty) unsaved.set(booking.id, { base: JSON.stringify(toDraft(assignments)), draft });
+    else unsaved.delete(booking.id);
+  }, [loading, dirty, draft, assignments, booking.id]);
+  // Closing the page would lose the choices.
+  useEffect(() => {
+    if (!dirty) return;
+    const stop = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", stop);
+    return () => window.removeEventListener("beforeunload", stop);
+  }, [dirty]);
+
+  /** `gone`: items just removed from the list, dropped from the unsaved choices too. */
+  function reload(silent = false, gone: string[] = []) {
     if (!silent) setLoading(true);
-    apiFetch(`${API}/bookings/${booking.id}/editors`)
-      .then(r => r.ok ? r.json() : [])
+    return apiFetch(`${API}/bookings/${booking.id}/editors`)
+      .then(r => r.ok ? r.json() : Promise.reject())
       .then((data: EditorAssignment[]) => {
+        const fresh = toDraft(data);
+        const kept = unsaved.get(booking.id);
+        const drop = new Set(gone.map(lower));
+        // Keep unsaved choices when the same people are still on the program (a reload after a review, a new video…).
+        const who = (l: { userId: string; role: string }[]) => l.map(x => `${x.userId}:${x.role}`).sort().join();
         setAssignments(data);
-        setDraft(data.map(a => ({
-          userId: a.userId,
-          role: a.role as "photo_editor" | "video_editor",
-          editingDeadline: a.editingDeadline ?? "",
-          deliveryDeadline: a.deliveryDeadline ?? "",
-          studioNote: a.studioNote ?? "",
-          deliverables: a.progress?.plan ?? [],
-        })));
+        setDraft(kept && who(JSON.parse(kept.base)) === who(fresh) ? kept.draft.map(d => ({ ...d, deliverables: d.deliverables.filter(k => !drop.has(lower(k))) })) : fresh);
       })
+      .catch(() => notify("Couldn't load the editors. Reload the page.", { error: true }))
       .finally(() => setLoading(false));
   }
 
-  useEffect(() => { reload(); }, [booking.id]);
+  useEffect(() => { reload(); }, [booking.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The program's days, so the studio can ask for one film per day (Holud, Wedding…).
   // A day at two places is offered once for each place ("Holud · Bride's side").
-  const programDays = [...new Set(dayTitles(booking.eventDays).filter(Boolean))];
-  const editorMembers = teamMembers.filter(m => m.memberRoles.includes("photo_editor") || m.memberRoles.includes("video_editor"));
+  const titles = dayTitles(booking.eventDays);
+  const programDays = [...new Set(titles.filter(Boolean))];
+  const dates: Record<string, string> = {};
+  titles.forEach((t, i) => { const d = booking.eventDays?.[i]?.date; if (t && d && (!dates[t] || d < dates[t])) dates[t] = d; });
 
   const silentReload = useCallback(() => { reload(true); onReviewed?.(); }, [booking.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function toggleEditor(userId: string, role: "photo_editor" | "video_editor") {
-    setDraft(prev => {
-      const exists = prev.find(e => e.userId === userId && e.role === role);
-      return exists ? prev.filter(e => !(e.userId === userId && e.role === role))
-        : [...prev, { userId, role, editingDeadline: "", deliveryDeadline: "", studioNote: "",
-          // Video editors tick their videos from the program's list; photo editors start with the photos.
-          // Both kinds tick their work from the program's list.
-          deliverables: [] }];
-    });
-  }
-
-  function updateDraftField(userId: string, role: string, field: string, value: string) {
-    setDraft(prev => prev.map(e => (e.userId === userId && e.role === role) ? { ...e, [field]: value } : e));
-  }
-
   const nameOf = (userId: string) => {
     const m = teamMembers.find(x => x.id === userId);
-    return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : "";
+    const u = m ?? assignments.find(a => a.userId === userId)?.user;
+    return u ? `${u.firstName} ${u.lastName ?? ""}`.trim() : "";
   };
-  const lower = (k: string) => k.toLowerCase();
-  /** Who has a video now: the saved editors, or the draft while assigning. */
-  const whoHas = (key: string, except?: string) => [...new Set(
-    (editing ? draft.map(e => ({ id: e.userId, keys: e.deliverables ?? [] }))
-      : assignments.map(a => ({ id: a.userId, keys: a.progress?.plan ?? [] })))
-      .filter(x => x.id !== except && x.keys.some(k => lower(k) === lower(key)))
-      .map(x => nameOf(x.id) || "An editor"))];
+  const peopleFor = (role: EditorRole) => teamMembers
+    .filter(m => m.isActive !== false || draft.some(e => e.userId === m.id))
+    .map(m => ({ id: m.id, name: `${m.firstName} ${m.lastName ?? ""}`.trim(), fits: m.memberRoles.includes(role) }));
+  const has = (e: Draft, key: string) => e.deliverables.some(k => lower(k) === lower(key));
+  const chosenFor = (role: EditorRole) => (key: string) => draft.filter(e => e.role === role && has(e, key)).map(e => e.userId);
+  /** Who has an item now (names). An item given outside its own kind still shows. */
+  const whoHas = (key: string) => [...new Set(draft.filter(e => has(e, key)).map(e => nameOf(e.userId) || "An editor"))];
+  const savedOne = (userId: string, role: string) => assignments.find(a => a.userId === userId && a.role === role);
+  const fresh = (userId: string, role: EditorRole, deliverables: string[]): Draft =>
+    ({ ...(base.find(b => b.userId === userId && b.role === role) ?? { userId, role, editingDeadline: "", deliveryDeadline: "", studioNote: "" }), deliverables });
+
+  function assign(role: EditorRole, key: string, ids: string[]) {
+    setDraft(prev => {
+      const next = prev.map(e => e.role !== role ? e
+        : ids.includes(e.userId) ? (has(e, key) ? e : { ...e, deliverables: [...e.deliverables, key] })
+        : has(e, key) ? { ...e, deliverables: e.deliverables.filter(k => lower(k) !== lower(key)) } : e);
+      for (const id of ids) if (!next.some(e => e.userId === id && e.role === role)) next.push(fresh(id, role, [key]));
+      // Someone left with nothing goes off the program, unless they already sent work (it would be deleted).
+      return next.filter((e, i) => e.deliverables.length > 0 || !prev[i]?.deliverables.length || (savedOne(e.userId, e.role)?.submissions?.length ?? 0) > 0);
+    });
+  }
+  function assignAll(role: EditorRole, id: string) {
+    const mine = videos.filter(v => isPhotoKey(v.key) === (role === "photo_editor"));
+    const free = mine.filter(v => !draft.some(e => has(e, v.key))).map(v => v.key);
+    setDraft(prev => {
+      const old = prev.find(e => e.userId === id && e.role === role);
+      if (!old) return [...prev, fresh(id, role, free.length ? free : base.find(b => b.userId === id && b.role === role)?.deliverables ?? [])];
+      if (free.length) return prev.map(e => e === old ? { ...e, deliverables: [...e.deliverables, ...free] } : e);
+      return mine.length || savedOne(id, role)?.submissions?.length ? prev : prev.filter(e => e !== old);
+    });
+  }
+  const takeOff = (e: Draft) => setDraft(prev => prev.filter(x => !(x.userId === e.userId && x.role === e.role)));
+  const setField = (e: Draft, field: "editingDeadline" | "deliveryDeadline" | "studioNote", value: string) =>
+    setDraft(prev => prev.map(x => x.userId === e.userId && x.role === e.role ? { ...x, [field]: value } : x));
+  const wholeOf = (role: EditorRole) => draft.filter(e => e.role === role && !e.deliverables.length).map(e => ({ id: e.userId, name: nameOf(e.userId) || "An editor" }));
+
+  const { added, removed } = editorChanges(base, draft);
+  const more = draft.flatMap(e => {
+    const old = base.find(b => b.userId === e.userId && b.role === e.role);
+    const count = old ? e.deliverables.filter(k => !has(old, k)).length : 0;
+    return count ? [{ userId: e.userId, role: e.role, count }] : [];
+  });
 
   async function save() {
     // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026).
-    const ok = await confirmEditorChanges(assignments.map(a => ({ userId: a.userId, role: a.role })), draft, {
-      nameOf,
-      sentBy: e => assignments.find(a => a.userId === e.userId && a.role === e.role)?.submissions?.length ?? 0,
+    const ok = await confirmEditorChanges(base, draft, {
+      nameOf, more,
+      sentBy: e => savedOne(e.userId, e.role)?.submissions?.length ?? 0,
+      also: !hasNames(booking.videoNames) && [...added, ...more].some(e => e.role === "video_editor") ? "The bride's and groom's names are not written yet. You can add them above, before or after this." : undefined,
     });
     if (!ok) return;
     setSaving(true);
     try {
-      await apiFetch(`${API}/bookings/${booking.id}/editors`, {
+      const r = await apiFetch(`${API}/bookings/${booking.id}/editors`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ editors: draft.map(e => ({ ...e, editingDeadline: e.editingDeadline || undefined, deliveryDeadline: e.deliveryDeadline || undefined, studioNote: e.studioNote || undefined })) }),
+        // Empty dates and notes are sent too, so clearing one is saved.
+        body: JSON.stringify({ editors: draft }),
       });
-      setEditing(false);
-      reload();
+      if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d?.message || "Couldn't save the editors", { error: true }); return; }
+      unsaved.delete(booking.id);
+      notify("Editors saved");
+      await reload(true);
       onSaved();
-    } finally { setSaving(false); }
+    } catch { notify("Couldn't save the editors", { error: true }); }
+    finally { setSaving(false); }
   }
 
+  const gone = assignments.filter(a => removed.some(e => e.userId === a.userId && e.role === a.role));
+  const rows = draft.map(e => ({ e, a: savedOne(e.userId, e.role) }));
+  const dateBox = "w-full h-11 px-3 rounded-[12px] bg-[#F4F7F6] text-[16px] sm:text-[14px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#0B7F60]";
+  /** Dates and instructions of one editor; saved with the bar below. */
+  const details = (e: Draft) => {
+    const id = `ed-${e.userId}-${e.role}`;
+    const shoot = e.deliverables.map(k => videos.find(v => v.key === k)?.day).map(d => (d ? dates[d] : "")).filter(Boolean).sort().pop() ?? Object.values(dates).sort()[0];
+    const early = !!e.editingDeadline && !!shoot && e.editingDeadline < shoot.slice(0, 10);
+    return (
+      <div className="space-y-3 pt-1">
+        {e.deliverables.length > 0 && !savedOne(e.userId, e.role) && <p className="text-[13px] text-[#4A4658]"><b className="font-semibold text-[#17151F]">Makes:</b> {e.deliverables.map(k => titleOf(k)).join(", ")}</p>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${id}-e`} className="block text-[12.5px] font-semibold text-[#4A4658] mb-1">Finish editing by</label>
+            <input id={`${id}-e`} type="date" value={e.editingDeadline} onChange={ev => setField(e, "editingDeadline", ev.target.value)} className={dateBox} />
+            {early && <p role="note" className="mt-1 text-[12.5px] text-[#8A5200]">This is before the shoot ({fmtDate(shoot)}).</p>}
+          </div>
+          <div>
+            <label htmlFor={`${id}-d`} className="block text-[12.5px] font-semibold text-[#4A4658] mb-1">Deliver to the client by</label>
+            <input id={`${id}-d`} type="date" value={e.deliveryDeadline} onChange={ev => setField(e, "deliveryDeadline", ev.target.value)} className={dateBox} />
+          </div>
+        </div>
+        <div>
+          <label htmlFor={`${id}-n`} className="block text-[12.5px] font-semibold text-[#4A4658] mb-1">Instructions</label>
+          <textarea id={`${id}-n`} rows={2} value={e.studioNote} onChange={ev => setField(e, "studioNote", ev.target.value)} placeholder="e.g. Keep the trailer under 90 seconds"
+            className={`${dateBox} h-auto py-2.5 resize-y`} />
+        </div>
+      </div>
+    );
+  };
+
   return (
+    <div className="space-y-3">
+      <VideoNamesCard booking={booking} onSaved={onSaved} />
+      {(["video_editor", "photo_editor"] as const).map(role => (
+        <ProgramVideos key={role} mode={role === "photo_editor" ? "photo" : "video"} bookingId={booking.id} days={programDays} dates={dates} videos={videos} whoHas={whoHas}
+          people={peopleFor(role)} chosenFor={chosenFor(role)} wholeEditors={wholeOf(role)}
+          onAssign={(key, ids) => assign(role, key, ids)} onAssignAll={id => assignAll(role, id)}
+          onSaved={list => { const gone = videos.filter(v => !list.some(x => x.key === v.key)).map(v => v.key); setVideos(list); reload(true, gone); }} />
+      ))}
     <div className="rounded-2xl border border-[#E6E2EE] overflow-clip">
       <div className="flex items-center gap-3 p-3">
         <Tile icon={Clapperboard} color="violet" size={36} />
         <div className="flex-1 min-w-0">
           <p className="text-[14px] font-bold text-[#17151F]">Editors</p>
-          <p className="text-[12.5px] text-[#6B6680] truncate">{loading ? "…" : assignments.length ? `${assignments.length} assigned` : "Nobody assigned yet"}</p>
-        </div>
-        <button type="button" onClick={() => { if (editing) reload(true); setEditing(!editing); }} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">{editing ? "Cancel" : "Assign"}</button>
-      </div>
-
-      <div className="px-3 pb-3">
-        <div className="space-y-2.5">
-          <ProgramVideos bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
-            onSaved={list => { setVideos(list); reload(true); }} />
-          <ProgramVideos mode="photo" bookingId={booking.id} days={programDays} videos={videos} whoHas={k => whoHas(k)}
-            onSaved={list => { setVideos(list); reload(true); }} />
+          <p className="text-[12.5px] text-[#6B6680]">{loading ? "…" : rows.length ? `${rows.length} on this program. Open one for dates, instructions and their work.` : "Nobody yet. Click a video or photo work above to choose its editor."}</p>
         </div>
       </div>
 
-      {editing ? (
-        <div className="p-3 pt-0 space-y-4">
-          {editorMembers.length === 0 ? (
-            <p className="text-xs text-[#8A8599] text-center">No members with editor roles found</p>
-          ) : (
-            <div className="space-y-4">
-              {editorMembers.map(m => (
-                <div key={m.id} className="rounded-xl border border-[#F1EFF6] p-3 space-y-2">
-                  <p className="text-sm font-semibold text-[#33303F]">{m.firstName} {m.lastName ?? ""}</p>
-                  <div className="flex gap-2 flex-wrap">
-                    {m.memberRoles.includes("photo_editor") && (
-                      <button onClick={() => toggleEditor(m.id, "photo_editor")}
-                        className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-colors ${draft.find(e => e.userId === m.id && e.role === "photo_editor") ? "bg-[#7D5CEF] text-white border-[#7D5CEF]" : "border-[#E4E0EC] text-[#4A4658] hover:border-indigo-300"}`}>
-                        Photo Editor
-                      </button>
-                    )}
-                    {m.memberRoles.includes("video_editor") && (
-                      <button onClick={() => toggleEditor(m.id, "video_editor")}
-                        className={`text-xs px-2.5 py-1 rounded-lg border font-medium transition-colors ${draft.find(e => e.userId === m.id && e.role === "video_editor") ? "bg-[#7D5CEF] text-white border-[#7D5CEF]" : "border-[#E4E0EC] text-[#4A4658] hover:border-purple-300"}`}>
-                        Video Editor
-                      </button>
-                    )}
-                  </div>
-                  {draft.filter(e => e.userId === m.id).map(e => (
-                    <div key={e.role} className="space-y-2 pt-1">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <p className="text-xs text-[#8A8599] mb-0.5">Editing Deadline</p>
-                          <input type="date" value={e.editingDeadline ?? ""}
-                            onChange={ev => updateDraftField(m.id, e.role, "editingDeadline", ev.target.value)}
-                            className="w-full h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
-                        </div>
-                        <div>
-                          <p className="text-xs text-[#8A8599] mb-0.5">Delivery Deadline</p>
-                          <input type="date" value={e.deliveryDeadline ?? ""}
-                            onChange={ev => updateDraftField(m.id, e.role, "deliveryDeadline", ev.target.value)}
-                            className="w-full h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#8A8599] mb-1">{e.role === "video_editor" ? "Videos this editor makes" : "Photo work this editor does"} <span className="text-[#B5B0C4]">— the client hears once, when all of it is done</span></p>
-                        <VideoTicks videos={videos} photo={e.role === "photo_editor"} value={e.deliverables ?? []} whoElse={k => whoHas(k, m.id)}
-                          onChange={v => setDraft(prev => prev.map(x => x.userId === m.id && x.role === e.role ? { ...x, deliverables: v } : x))} />
-                      </div>
-                      <div>
-                        <p className="text-xs text-[#8A8599] mb-0.5">Studio Note</p>
-                        <input value={e.studioNote ?? ""} onChange={ev => updateDraftField(m.id, e.role, "studioNote", ev.target.value)}
-                          placeholder="Instructions for this editor..."
-                          className="w-full h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13px] text-[#17151F] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-          {/* Always in reach: the list above can be long (videos, photos, every editor). */}
-          <div className="sticky bottom-3 z-10 rounded-2xl bg-white/95 backdrop-blur border border-[#E6E2EE] shadow-[0_8px_24px_-12px_rgba(23,21,31,0.25)] p-2.5 flex items-center gap-3">
-            <p className="flex-1 min-w-0 text-[12.5px] text-[#6B6680] pl-1.5" aria-live="polite">{(() => {
-              const { added, removed } = editorChanges(assignments.map(a => ({ userId: a.userId, role: a.role })), draft);
-              if (!added.length && !removed.length) return "No changes yet";
-              return [added.length ? `${added.length} new` : "", removed.length ? `${removed.length} taken off` : ""].filter(Boolean).join(" · ");
-            })()}</p>
-            <button type="button" onClick={save} disabled={saving}
-              className="h-10 px-4 bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-60 text-white text-[13px] font-semibold rounded-full flex items-center justify-center gap-2 flex-shrink-0">
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save editors
-            </button>
-          </div>
-        </div>
-      ) : loading ? (
+      {loading ? (
         <div className="py-4 flex justify-center border-t border-[#EEEBF4]"><Loader2 className="w-4 h-4 animate-spin text-[#8A8599]" /></div>
-      ) : assignments.length > 0 ? (
+      ) : (rows.length > 0 || gone.length > 0) && (
         <div className="divide-y divide-[#F1EFF6] border-t border-[#EEEBF4]">
-          {assignments.map(a => {
+          {gone.map(a => (
+            <div key={`gone-${a.id}`} className="flex items-center gap-3 px-4 py-3 bg-[#FEF7F8]">
+              <p className="flex-1 min-w-0 text-[13.5px] text-[#9C2340]"><b className="font-semibold">{nameOf(a.userId) || "An editor"}</b> is taken off when you save</p>
+              <button type="button" onClick={() => setDraft(prev => [...prev, base.find(b => b.userId === a.userId && b.role === a.role)!])} className="h-10 px-3.5 rounded-full bg-white border border-[#F3C4CF] text-[13px] font-semibold text-[#9C2340]">Undo</button>
+            </div>
+          ))}
+          {rows.map(({ e, a }) => {
+            if (!a) {
+              const nm = nameOf(e.userId) || "An editor", photo = e.role === "photo_editor", key = `new-${e.userId}-${e.role}`, isOpen = edOpen[key] ?? false;
+              return (
+                <div key={key} className="bg-[#FBFDFC]">
+                  <button type="button" aria-expanded={isOpen} onClick={() => setEdOpen(o => ({ ...o, [key]: !isOpen }))} className="w-full flex items-center gap-3 px-4 py-3 text-left">
+                    <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold flex-shrink-0 ${photo ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#E3F4EE] text-[#0A5C47]"}`} aria-hidden>{nm.charAt(0).toUpperCase()}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] font-semibold text-[#17151F] truncate">{nm}</span>
+                      <span className="block text-[12.5px] text-[#8A5200]">{photo ? "Photo editor" : "Video editor"}, not saved yet</span>
+                      {!isOpen && <span className="block text-[12.5px] text-[#6B6680]">{e.deliverables.length ? e.deliverables.map(k => titleOf(k)).join(", ") : "All of it"}</span>}
+                    </span>
+                    {!isOpen && <span className="text-[13px] font-semibold text-[#0A7259] text-right">{e.editingDeadline || e.studioNote ? "Edit dates and note" : "Add dates and note"}</span>}
+                    <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                  </button>
+                  {isOpen && <div className="px-4 pb-4">{details(e)}</div>}
+                </div>
+              );
+            }
             const name = `${a.user?.firstName ?? ""} ${a.user?.lastName ?? ""}`.trim();
             // "Approved" only means what was sent is approved: with work still to come it is "In Progress" (1/5 beside "Approved" read as done).
             const left = (a.progress?.total ?? 0) > (a.progress?.done ?? 0);
@@ -609,6 +655,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
             const toReview = (a.submissions ?? []).filter(x => x.reviewStatus === "pending" || x.reviewStatus === "submitted").length;
             const isOpen = edOpen[a.id] ?? toReview > 0;
             const done = a.progress?.done ?? 0, total = a.progress?.total ?? 0;
+            const pay = editorPay(booking.costEntries, a.userId, a.role);
+            const early = a.status === "assigned" && a.start && !a.start.open && a.start.from;
             return (
               <div key={a.id}>
                 {/* One line per editor; it opens to the work, versions and actions. */}
@@ -620,8 +668,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                       <span className="text-[14px] font-semibold text-[#17151F] truncate">{name}</span>
                       <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${photo ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>{photo ? "Photo editor" : "Video editor"}</span>
                     </span>
-                    <span className="mt-1 flex items-center gap-2">
-                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${statusCfg.cls}`}>{statusCfg.label}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${early ? "bg-[#E6F0FB] text-[#1F5C99]" : statusCfg.cls}`}>{early ? `Waits for the shoot, ${fmtDate(a.start!.from!)}` : statusCfg.label}</span>
                       {/* A finished editor needs no bar: a stale "0/2" beside "Delivered" reads as a contradiction. */}
                       {total > 0 && a.status !== "delivered" && (
                         <span className="flex items-center gap-1.5 min-w-0">
@@ -634,12 +682,20 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                   </span>
                   <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
                 </button>
+                {/* Editors are often chosen after the program is made: their pay is then on no bill (Faisal 23-DEC-2026). */}
+                {pay === null && onPay && (
+                  <button type="button" onClick={() => onPay(a.userId)}
+                    className="mx-4 mb-3 min-h-[44px] w-[calc(100%-2rem)] rounded-[14px] bg-[#FFF1DC] hover:bg-[#FFE8C6] px-3.5 py-2 flex items-center gap-2.5 text-left transition-colors">
+                    <Wallet className="w-4 h-4 text-[#8A5200] flex-shrink-0" aria-hidden />
+                    <span className="flex-1 min-w-0 text-[13px] text-[#6B4000]"><b className="font-bold">Pay not set.</b> {name || "This editor"}&apos;s pay is not on this program&apos;s bill yet.</span>
+                    <span className="text-[13px] font-bold text-[#8A5200] whitespace-nowrap inline-flex items-center gap-0.5">Add pay<ChevronRight className="w-4 h-4" aria-hidden /></span>
+                  </button>
+                )}
                 {isOpen && (
-              <div className="px-4 pb-3 space-y-1.5 sp-fade-in">
-                <div className="flex items-center gap-2 flex-wrap empty:hidden">
-                  {a.editingDeadline && <span className="text-xs text-[#8A8599]">Edit by {fmtDate(a.editingDeadline)}</span>}
-                  {a.deliveryDeadline && <span className="text-xs text-[#8A8599]">Deliver by {fmtDate(a.deliveryDeadline)}</span>}
-                </div>
+              <div className="px-4 pb-3 space-y-2.5 sp-fade-in">
+                {pay !== null && onPay && (
+                  <button type="button" onClick={() => onPay(a.userId)} className="min-h-[36px] text-[13px] text-[#4A4658] inline-flex items-center gap-1.5"><Wallet className="w-4 h-4 text-[#0B7F60]" aria-hidden />Pay for this program: <b className="font-semibold text-[#17151F]">{formatCurrency(pay, booking.currency)}</b><span className="font-semibold text-[#0A7259]">Change</span></button>
+                )}
                 {a.progress && (a.progress.plan.length > 0 || a.progress.done > 0) && (
                   <div className="rounded-xl bg-[#F7F5FB] px-3 py-2 space-y-2">
                     <div className="flex items-center gap-2">
@@ -694,7 +750,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                   </div>
                 )}
                 <Submissions bookingId={booking.id} a={a} onChanged={silentReload} onDelivered={onSaved} />
-                {a.studioNote && <p className="text-xs text-[#4A4658] bg-[#F7F5FB] rounded-lg px-2 py-1">{a.studioNote}</p>}
+                {details(e)}
                 {a.status !== "delivered" && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button type="button" onClick={() => setWork({ kind: "add", a })} title="You add the editor's finished files yourself"
@@ -704,6 +760,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
                     <button type="button" onClick={() => setHelp(true)} className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#0A7259] hover:bg-[#F2FAF7] inline-flex items-center gap-1.5">
                       <HelpCircle className="w-4 h-4" />How it works
                     </button>
+                    <button type="button" onClick={() => takeOff(e)} className="ml-auto h-9 px-3 rounded-full text-[13px] font-semibold text-[#A3243F] hover:bg-[#FDECEF]">Take off</button>
                   </div>
                 )}
               </div>
@@ -712,9 +769,19 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed }: { 
             );
           })}
         </div>
-      ) : (
-        <div className="px-4 py-3 text-center bg-white">
-          <p className="text-xs text-[#8A8599]">No editors assigned — click Assign</p>
+      )}
+    </div>
+      {/* Always in reach while something is not saved; one message per editor. */}
+      {dirty && (
+        <div className="sticky bottom-20 lg:bottom-3 z-20 rounded-2xl bg-white/95 backdrop-blur border border-[#CFE3DC] shadow-[0_8px_24px_-12px_rgba(23,21,31,0.3)] p-2.5 flex flex-wrap items-center gap-2">
+          <p className="flex-1 max-sm:basis-full min-w-[150px] text-[13px] text-[#4A4658] pl-1.5" aria-live="polite"><b className="font-semibold text-[#17151F]">Not saved yet.</b> {[
+            added.length ? `${added.length} new editor${added.length > 1 ? "s" : ""}` : "", more.length ? `more work for ${more.length}` : "", removed.length ? `${removed.length} taken off` : "",
+          ].filter(Boolean).join(", ") || "Changes to editors"}</p>
+          <button type="button" onClick={() => setDraft(base)} disabled={saving} className="h-11 px-5 max-sm:flex-1 rounded-full bg-[#EEF2F1] text-[13.5px] font-semibold text-[#17151F]">Undo</button>
+          <button type="button" onClick={save} disabled={saving}
+            className="h-11 px-5 max-sm:flex-[1.6] bg-[#0B7F60] hover:bg-[#0A7259] disabled:opacity-60 text-white text-[13.5px] font-bold rounded-full inline-flex items-center justify-center gap-2">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Save editors
+          </button>
         </div>
       )}
       {help && <WorkHelp onClose={() => setHelp(false)} />}

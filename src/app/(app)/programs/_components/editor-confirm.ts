@@ -25,21 +25,25 @@ export async function confirmEditorChanges(before: EditorKey[], after: EditorKey
   sentBy?: (e: EditorKey) => number;
   /** What happens with the save itself, e.g. "the program is saved too". */
   also?: string;
+  /** New items for editors who already have work here (they are told too). */
+  more?: { userId: string; role: string; count: number }[];
 }): Promise<boolean> {
   const { added, removed } = editorChanges(before, after);
-  if (!added.length && !removed.length) return true;
+  const more = opts.more ?? [];
+  if (!added.length && !removed.length && !more.length) return true;
   const lost = removed.filter(e => (opts.sentBy?.(e) ?? 0) > 0);
   // Settings → Notifications → "Ask before emailing the team" off: save straight away — unless sent work would be deleted.
   if (!lost.length && !(await teamMailAsks())) return true;
   const who = (e: EditorKey) => `• ${opts.nameOf(e.userId) || "An editor"} — ${roleLabel(e.role)}`;
   const parts: string[] = [];
   if (added.length) parts.push(`Gets this editing work (email and phone notification):\n${added.map(who).join("\n")}`);
+  if (more.length) parts.push(`Gets more editing work (email and phone notification):\n${more.map(e => `${who(e)}, ${e.count} new`).join("\n")}`);
   if (removed.length) parts.push(`Taken off this work (they are told):\n${removed.map(e => {
     const n = opts.sentBy?.(e) ?? 0;
     return who(e) + (n > 0 ? ` — the ${n} version${n === 1 ? "" : "s"} they sent will be deleted` : "");
   }).join("\n")}`);
   if (opts.also) parts.push(opts.also);
-  const n = added.length + removed.length;
+  const n = added.length + removed.length + more.length;
   return askConfirm({
     title: lost.length ? "Delete work an editor already sent?" : `Tell ${n} editor${n === 1 ? "" : "s"} now?`,
     message: parts.join("\n\n"),

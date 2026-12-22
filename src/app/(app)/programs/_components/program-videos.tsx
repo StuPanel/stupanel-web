@@ -2,10 +2,13 @@
 
 /**
  * The program's videos (Faisal 5-DEC-2026): the studio writes each one once — a day and a name, "Holud" + "Full film".
- * Editors tick theirs from this list, and the client's music parts are made from it.
+ * Each one is given to an editor right here (click it → a short list opens under it), and the client's music parts are
+ * made from the same list.
  */
 import { useState } from "react";
-import { BookOpen, Camera, ChevronDown, Clapperboard, Film, Loader2, Plus, Smartphone, Sparkles, X, Zap } from "lucide-react";
+import { BookOpen, Camera, ChevronDown, Clapperboard, Film, Loader2, Plus, Smartphone, Sparkles, UserPlus, Users, X, Zap } from "lucide-react";
+import { PersonPicker, type PickPerson } from "./person-picker";
+import { fmtDate } from "./constants";
 import { Tile } from "@/components/ui/apple";
 import { askConfirm, notify } from "@/components/feedback";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -28,7 +31,7 @@ const kindName = (key: string, name: string, fallback: string) => typeOf(key) ==
 
 export const WHOLE = "";
 
-export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, mode = "video" }: {
+export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, mode = "video", people, chosenFor, onAssign, wholeEditors, onAssignAll, dates = {} }: {
   bookingId: string;
   /** "photo": the program's photo work (Photos, Album…) for photo editors; same list underneath. */
   mode?: "video" | "photo";
@@ -38,6 +41,17 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
   /** Editor names for a video key. */
   whoHas: (key: string) => string[];
   onSaved: (list: ProgramVideo[]) => void;
+  /** Who can be chosen, and who has each item now (ids). */
+  people: PickPerson[];
+  chosenFor: (key: string) => string[];
+  /** The editors of one item, after a choice. */
+  onAssign: (key: string, ids: string[]) => void;
+  /** Editors on the program without a list of their own: they do all of it. */
+  wholeEditors: { id: string; name: string }[];
+  /** Give everything that has no editor yet (or, with no list, the whole work) to one person. */
+  onAssignAll: (id: string) => void;
+  /** The date of each day by its name. */
+  dates?: Record<string, string>;
 }) {
   const photo = mode === "photo";
   // One list holds both; each card shows its own kind.
@@ -50,6 +64,10 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
   const [chosen, setChosen] = useState<boolean | null>(() => {
     try { const v = localStorage.getItem(photo ? `${OPEN_KEY}-photos` : OPEN_KEY); return v ? v === "1" : null; } catch { return null; }
   });
+  /** The item whose list of editors is open ("*": everything at once). */
+  const [pick, setPickRaw] = useState<string | null>(null);
+  // Once someone is choosing here the card stays open, also when the last item got its editor.
+  const setPick = (k: string | null) => { setPickRaw(k); if (chosen === null) setChosen(true); };
   const open = chosen ?? (!videos.length || videos.some(v => !whoHas(v.key).length));
 
   async function save(next: { day: string; name: string; key?: string; as?: "photo" }[], ok?: string) {
@@ -111,44 +129,84 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
               </span>
               {groups.map(g => <span key={g.day || "whole"} className="whitespace-nowrap"><b className="text-[#17151F] font-semibold">{g.day || "Whole program"}</b> {g.list.length}</span>)}
             </p>
-          ) : <p className="text-[12.5px] text-[#6B6680]">{photo ? "Write the photo work (Holud photos, Wedding album…). Photo editors tick theirs." : "Write the program\u2019s videos. Editors tick theirs, and Music uses the same list."}</p>}
+          ) : <p className="text-[12.5px] text-[#6B6680]">{photo ? "Write the photo work (Holud photos, Wedding album…), then choose who edits each." : "Write the program\u2019s videos, then choose who edits each. Music uses the same list."}</p>}
         </div>
         <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
 
       {open && (
       <div className="px-3 pb-3 space-y-3">
+        {(free > 1 || !videos.length || wholeEditors.length > 0) && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {wholeEditors.map(e => (
+                <span key={e.id} className="h-9 pl-1 pr-3 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[13px] font-semibold inline-flex items-center gap-2 min-w-0 max-w-full">
+                  <span className="w-7 h-7 rounded-full bg-[#0B7F60] text-white text-[12px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{e.name.charAt(0).toUpperCase()}</span>
+                  <span className="truncate">{e.name} · {videos.length ? "nothing chosen yet" : `all ${photo ? "photo" : "video"} work`}</span>
+                </span>
+              ))}
+              {(free > 1 || !videos.length) && (
+                <button type="button" aria-expanded={pick === "*"} onClick={() => setPick(pick === "*" ? null : "*")}
+                  className="h-10 px-4 rounded-full bg-[#0B7F60] hover:bg-[#0A7259] text-white text-[13px] font-bold inline-flex items-center gap-1.5">
+                  <Users className="w-4 h-4" />{free > 1 ? `One editor for ${free === videos.length ? "all" : "the other"} ${free}` : `Choose ${photo ? "a photo" : "a video"} editor`}
+                </button>
+              )}
+            </div>
+            {pick === "*" && (
+              <PersonPicker label={photo ? "Photo editor for all of it" : "Video editor for all of it"} people={people} chosen={videos.length ? [] : wholeEditors.map(e => e.id)}
+                onPick={id => { onAssignAll(id); setPick(null); }} onClose={() => setPick(null)} />
+            )}
+          </div>
+        )}
         {groups.map(g => (
           <div key={g.day || "whole"} className="rounded-[16px] bg-[#F2F8F6] border-l-[3px] border-[#0B7F60] p-2.5 space-y-1.5">
             <p className="flex items-center gap-2 px-1">
               <span className="text-[13.5px] font-bold text-[#0F2E2A]">{g.day || "Whole program"}</span>
+              {dates[g.day] && <span className="text-[12.5px] text-[#4A6762]">{fmtDate(dates[g.day])}</span>}
               <span className="h-5 px-2 rounded-full bg-white text-[11.5px] font-bold text-[#0A5C47] inline-flex items-center tabular-nums">{g.list.length}</span>
             </p>
             {g.list.map(v => {
               const who = whoHas(v.key);
               const k = KIND[typeOf(v.key)] ?? KIND.other;
               return (
-                <div key={v.key} className="flex items-center gap-2.5 rounded-[12px] bg-white border border-[#E3EEEA] pl-2 pr-1.5 py-1.5">
-                  <span className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: k.bg, color: k.fg }}><k.icon className="w-4 h-4" aria-hidden /></span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-[14px] font-semibold text-[#17151F] truncate" title={v.label}>{v.label}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-[#8A8599]">
-                      {kindName(v.key, v.name, k.name)}
-                      {who.length ? (
-                        <span className="h-6 pl-0.5 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full">
-                          <span className="w-5 h-5 rounded-full bg-[#0B7F60] text-white text-[10.5px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
-                          <span className="truncate">{who.join(", ")}</span>
+                <div key={v.key} className="space-y-1.5">
+                  <div className={`flex items-center rounded-[12px] bg-white border pr-1.5 transition-colors ${pick === v.key ? "border-[#0B7F60]" : "border-[#E3EEEA] hover:border-[#A9D3C5]"}`}>
+                    {/* The whole row opens the editors for it. */}
+                    <button type="button" aria-expanded={pick === v.key} onClick={() => setPick(pick === v.key ? null : v.key)}
+                      aria-label={`${v.label}: ${who.length ? `${who.join(", ")}, change the editor` : "choose an editor"}`}
+                      className="flex-1 min-w-0 min-h-[52px] flex items-center gap-2.5 pl-2 py-1.5 text-left">
+                      <span className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: k.bg, color: k.fg }}><k.icon className="w-4 h-4" aria-hidden /></span>
+                      <span className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-x-3 gap-y-1">
+                        <span className="min-w-0 sm:flex-1">
+                          <span className="block text-[14px] font-semibold text-[#17151F] truncate" title={v.label}>{v.label}</span>
+                          <span className="block text-[12px] text-[#6B6680]">{kindName(v.key, v.name, k.name)}</span>
                         </span>
-                      ) : (
-                        <span className="h-6 px-2 rounded-full bg-[#FFF1DC] text-[#8A5200] text-[12px] font-semibold inline-flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#E08A00]" aria-hidden />No editor yet
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  {v.own && (
-                    <button type="button" aria-label={`Remove ${v.label}`} disabled={busy} onClick={() => remove(v)}
-                      className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#8A8599] hover:bg-[#F4F7F6] flex-shrink-0"><X className="w-4 h-4" /></button>
+                        {who.length ? (
+                          <span className="self-start sm:self-auto h-8 pl-1 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12.5px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-[240px]">
+                            <span className="w-6 h-6 rounded-full bg-[#0B7F60] text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
+                            <span className="truncate">{who.join(", ")}</span>
+                            <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />
+                          </span>
+                        ) : (
+                          <span className="self-start sm:self-auto h-8 px-3 rounded-full border border-[#0B7F60] text-[#0A7259] text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+                            <UserPlus className="w-3.5 h-3.5" aria-hidden />Choose editor
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    {v.own && (
+                      <button type="button" aria-label={`Remove ${v.label} from the list`} title="Remove from the list" disabled={busy} onClick={() => remove(v)}
+                        className="w-10 h-10 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-[#F4F7F6] flex-shrink-0"><X className="w-4 h-4" /></button>
+                    )}
+                  </div>
+                  {pick === v.key && (
+                    <PersonPicker label={`Editor for ${v.label}`} people={people} chosen={chosenFor(v.key)} manyLabel="More than one editor"
+                      onPick={(id, add) => {
+                        const now = chosenFor(v.key);
+                        if (add) { onAssign(v.key, now.includes(id) ? now.filter(x => x !== id) : [...now, id]); return; }
+                        onAssign(v.key, [id]); setPick(null);
+                      }}
+                      onClear={() => { onAssign(v.key, []); setPick(null); }} onClose={() => setPick(null)} />
                   )}
                 </div>
               );
@@ -183,32 +241,6 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
         </div>
       </div>
       )}
-    </div>
-  );
-}
-
-/** Tick which videos one editor makes. */
-export function VideoTicks({ videos: all, value, onChange, whoElse, photo = false }: {
-  videos: ProgramVideo[]; value: string[]; onChange: (v: string[]) => void; whoElse: (key: string) => string[];
-  /** A photo editor: tick photo work (Photos, Album…) instead of videos. */
-  photo?: boolean;
-}) {
-  const videos = all.filter(v => isPhotoKey(v.key) === photo);
-  if (!videos.length) return <p className="text-[12.5px] text-[#9A5B00] bg-[#FFF3E0] rounded-xl px-3 py-2">{photo ? "Add the photo work in \u201cPhotos in this program\u201d above first, then tick what this editor does." : "Add the program\u2019s videos above first, then tick the ones this editor makes."}</p>;
-  return (
-    <div className="space-y-1.5" role="group" aria-label={photo ? "Photo work this editor does" : "Videos this editor makes"}>
-      {videos.map(v => {
-        const on = value.includes(v.key);
-        const others = whoElse(v.key);
-        return (
-          <label key={v.key} className={`flex items-center gap-2.5 rounded-xl px-3 min-h-[44px] cursor-pointer ${on ? "bg-[#E3F4EE]" : "bg-[#F7F5FB]"}`}>
-            <input type="checkbox" aria-label={v.label} checked={on} onChange={() => onChange(on ? value.filter(k => k !== v.key) : [...value, v.key])}
-              className="w-[18px] h-[18px] accent-[#0B7F60]" />
-            <span className={`flex-1 min-w-0 text-[13.5px] truncate ${on ? "font-bold text-[#0A7259]" : "font-semibold text-[#33303F]"}`}>{v.label}</span>
-            {others.length > 0 && <span className="text-[11.5px] text-[#6B6680] truncate max-w-[40%]">{others.join(", ")}</span>}
-          </label>
-        );
-      })}
     </div>
   );
 }

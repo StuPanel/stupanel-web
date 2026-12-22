@@ -616,10 +616,12 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
 /** A new program started from a lead: event, dates, place and price filled in. */
 export type ProgramDraft = { eventName?: string; dates?: string[]; location?: string; total?: number; notes?: string };
 
-export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, initialBooking, initialClient, initialDraft, resume, seat }: {
+export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, initialBooking, initialClient, initialDraft, resume, seat, payFor }: {
   open: boolean; onClose: () => void; onSaved: () => void;
   packages: Package[]; teamMembers: TeamMember[];
   initialBooking?: Booking | null;
+  /** Open at this person's pay (an editor whose pay is not on the bill yet). */
+  payFor?: string | null;
   /** Start a new program for this client. */
   initialClient?: Client | null;
   initialDraft?: ProgramDraft | null;
@@ -1079,6 +1081,22 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   // A finished program's team bill is locked: show what was saved, unless the owner unlocks it.
   const billLocked = isEdit && BILL_LOCKED_STATUSES.includes(initialBooking?.status ?? "") && !unlocked;
   const entries = billLocked ? kept : bill.entries;
+  // Opened from "Pay not set": go to that person's amount once the editors and prices have loaded.
+  const payJumped = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || !payFor) { payJumped.current = null; return; }
+    if (payJumped.current === payFor) return;
+    const e = entries.find(x => x.memberId === payFor);
+    if (e) setOpenBill(e.id);
+    // The line without an amount, else the editing line, else the person (a locked bill shows only the section).
+    const work = (e?.lines ?? []).filter(l => l.role === "photo_editor" || l.role === "video_editor");
+    const line = work.find(l => !Number(l.amount)) ?? work[0];
+    const t = setTimeout(() => {
+      payJumped.current = payFor;
+      jumpToField(line && !billLocked ? `pay-line-${line.id}` : e ? `pay-${e.id}` : "teamPay", { tone: "info", toMessage: false, focus: !!line && !billLocked });
+    }, e && line ? 600 : 2500);
+    return () => clearTimeout(t);
+  }, [open, payFor, entries, billLocked]);
   const teamCost = entries.reduce((s, e) => s + Number(e.totalBill || 0), 0);
   const equip = bill.rentedFromOutside + num(money.equipExtra);
   // Travel and food written for each place (kept on the day) count in Transport and Other.
@@ -1639,7 +1657,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                 </Card>
               </Section>
 
-              <Section n={5} title="Team pay" sub={billLocked ? "Program is finished — the bill is locked" : "Built from each person's prices — change any amount"} done={entries.length > 0}
+              <Section n={5} name="teamPay" title="Team pay" sub={billLocked ? "Program is finished — the bill is locked" : "Built from each person's prices — change any amount"} done={entries.length > 0}
                 right={billLocked ? <button type="button" onClick={() => setUnlocked(true)} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#C2304F] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)]"><Lock className="w-3.5 h-3.5" />Unlock to edit</button> : undefined}>
                 {entries.length === 0 ? (
                   <Card className="p-4 text-sm text-[#A29DB3]">Add people to shifts above — their pay shows here.</Card>
@@ -1674,7 +1692,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <span className="text-[13.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(l.amount)}</span>
                                 </div>
                               ) : (
-                                <div key={l.id} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", l.kind === "work" && !Number(l.amount) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
+                                <div key={l.id} data-field={`pay-line-${l.id}`} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", l.kind === "work" && !Number(l.amount) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
                                   <div className="flex-1 min-w-0">
                                     {l.auto ? <p className="text-[13px] font-semibold text-[#17151F] truncate">{l.label}</p>
                                       : <input value={l.label} onChange={ev => renameLine(e.memberId!, l.id, ev.target.value)} aria-label="Line name" className="w-full bg-transparent text-[13px] font-semibold text-[#17151F] outline-none" />}

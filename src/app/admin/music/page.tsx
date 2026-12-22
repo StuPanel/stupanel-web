@@ -8,7 +8,7 @@
  */
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Ban, Bot, Building2, Check, CheckCircle2, CopyX, ExternalLink, Flame, GitMerge, Headphones, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
+import { AlertTriangle, Ban, Bot, Building2, Check, CheckCircle2, CopyX, ExternalLink, Flame, GitMerge, Headphones, Languages, SlidersHorizontal, ListChecks, FolderX, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TEMPOS, VOCALS } from "@/lib/music";
 import { API_URL as API } from "@/lib/api";
@@ -20,6 +20,9 @@ import { SongTags, type SongTagValues } from "./song-tags";
 import { AiAudit } from "./ai-audit";
 import { TagOrganizer } from "./tag-organizer";
 import { Duplicates } from "./duplicates";
+import { FilterBar, NO_FILTERS, type Filters } from "./filter-bar";
+import { BULK_MAX, OLD_PIN_DAYS, NEW_DAYS, byTrend, daysSince, filterPicks, inView, oldPin, type View } from "./picks-kit";
+import { BulkBar, FolderPicker, UndoBar, type BulkAction } from "./bulk-bar";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
 type Tag = { id: string; name: string };
@@ -28,7 +31,9 @@ type Row = {
   events: string[]; videos: string[]; moods: string[]; language: string | null; altNames?: string | null;
   tempo?: string | null; vocals?: string | null; year?: number | null; trendingAt?: string | null;
   isPick: boolean; blocked: boolean; mergeInto?: string | null; countries?: string[];
-  studios?: number; chosen?: number; shown?: boolean;
+  studios?: number; chosen?: number; shown?: boolean; createdAt?: string;
+  /** Under New & Trending by itself: this many studios used it in the last 30 days */
+  trendStudios?: number;
 };
 type Data = { catalog: Row[]; community: Row[]; studiosSharing: number };
 
@@ -39,6 +44,13 @@ type TagData = { events: FullTag[]; videos: FullTag[]; moods: FullTag[]; languag
 const KINDS: { kind: TagKind; key: "events" | "videos" | "moods" | "languages"; title: string }[] = [
   { kind: "event", key: "events", title: "Events" }, { kind: "video", key: "videos", title: "Kinds of video" },
   { kind: "mood", key: "moods", title: "Moods" }, { kind: "language", key: "languages", title: "Languages" },
+];
+const VIEWS: { id: View; label: string; Icon: typeof Flame; empty: string }[] = [
+  { id: "all", label: "All", Icon: Sparkles, empty: "" },
+  { id: "trending", label: "Trending", Icon: Flame, empty: "No song is trending now. Press Pin on a song to show it first in every studio." },
+  { id: "new", label: "New", Icon: Plus, empty: `No pick was added in the last ${NEW_DAYS} days.` },
+  { id: "nofolder", label: "No folder", Icon: FolderX, empty: "Every song is in a folder." },
+  { id: "nolang", label: "No language", Icon: Languages, empty: "Every song has a language." },
 ];
 const nameOf = (l: Tag[], id: string) => l.find(t => t.id === id)?.name ?? id;
 
@@ -71,12 +83,24 @@ export default function AdminMusicPage() {
   useEffect(() => { const id = setTimeout(() => setChecked(loadChecked()), 0); return () => clearTimeout(id); }, []);
   const [eventFilter, setEventFilter] = useState("");
   const [onlyNew, setOnlyNew] = useState(false);
+  // Picks: a ready list (Trending, New…), filters, and ticking songs to change them together.
+  const [view, setView] = useState<View>("all");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false); // phones only; always open on a computer
+  const [now, setNow] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  const [folderOpen, setFolderOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkUndo, setBulkUndo] = useState<{ text: string; key: string } | null>(null);
+  useBackClose(folderOpen, () => setFolderOpen(false));
+  const stopSelecting = () => { setSelecting(false); setTicked(new Set()); setFolderOpen(false); };
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
 
   const load = useCallback(async () => {
     const r = await fetch(`${API}/admin/music`, { headers: authH() });
     if (mustStop(r)) return;
-    if (r.ok) setData(await r.json());
+    if (r.ok) { setData(await r.json()); setNow(Date.now()); }
     const t = await fetch(`${API}/admin/music/tags`, { headers: authH() });
     if (t.ok) setTags(await t.json());
     // How many pairs of picks look like the same song (the Possible duplicates tab).
@@ -123,9 +147,18 @@ export default function AdminMusicPage() {
   const listening = tab === "picks" || tab === "community";
   const base = useMemo(() => (tab === "picks" ? picks : tab === "community" ? data?.community ?? [] : removed), [tab, picks, data, removed]);
   const eventsInList = useMemo(() => [...new Set(base.flatMap(r => r.events))], [base]);
-  const list = base
-    .filter(r => { const k = q.trim().toLowerCase(); return !k || r.title.toLowerCase().includes(k) || (r.channel ?? "").toLowerCase().includes(k) || r.youtubeId === k; })
-    .filter(r => !listening || !eventFilter || r.events.includes(eventFilter))
+  const viewCounts = useMemo(() => Object.fromEntries(VIEWS.map(v => [v.id, picks.filter(inView(v.id, EVENTS, now)).length])) as Record<View, number>, [picks, EVENTS, now]);
+  const { found, facets } = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    let rows = base.filter(r => !k || r.title.toLowerCase().includes(k) || (r.channel ?? "").toLowerCase().includes(k) || (r.altNames ?? "").toLowerCase().includes(k) || r.youtubeId === k);
+    if (tab !== "picks") return { found: rows, facets: null };
+    rows = rows.filter(inView(view, EVENTS, now));
+    if (view === "trending") rows = [...rows].sort(byTrend);
+    const f = filterPicks(rows, filters, EVENTS);
+    return { found: f.list, facets: f.facets };
+  }, [base, q, tab, view, filters, EVENTS, now]);
+  const list = found
+    .filter(r => tab !== "community" || !eventFilter || r.events.includes(eventFilter))
     .filter(r => !listening || !onlyNew || !checked.has(r.youtubeId) || r.youtubeId === playing);
   const keptHere = base.filter(r => checked.has(r.youtubeId)).length;
   const songs: ReviewSong[] = list.map(r => ({ youtubeId: r.youtubeId, title: r.title, channel: r.channel, url: r.url,
@@ -155,6 +188,48 @@ export default function AdminMusicPage() {
     notify(parent ? `“${name}” added as a part — for every studio` : `“${name}” added — for every studio`);
     return d.id as string;
   }
+
+  /** Pin, take the pin off or put in a folder: one song or many, always with Undo. */
+  async function bulk(ids: string[], a: BulkAction) {
+    if (bulkBusy || !ids.length) return;
+    setBulkBusy(true);
+    try {
+      const r = await fetch(`${API}/admin/music/bulk`, { method: "POST", headers: authH(), body: JSON.stringify({ ids, ...a }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't save", { error: true }); return; }
+      const songsN = (n: number) => `${n} song${n === 1 ? "" : "s"}`;
+      const full = d.full ? ` ${songsN(d.full)} could not take one more folder.` : "";
+      if (!d.changed) notify(`Nothing to change.${full || (a.action === "folder" ? " They are in it already." : "")}`);
+      else {
+        const one = ids.length === 1 ? picks.find(p => p.youtubeId === ids[0])?.title : undefined;
+        const what = one ? `“${one}”` : songsN(d.changed);
+        const same = d.same ? ` ${songsN(d.same)} already ${a.action === "folder" ? "there" : "so"}.` : "";
+        setBulkUndo({ key: d.undo, text: `${what} ${a.action === "folder" ? `put in ${a.name}.` : a.action === "pin" ? "pinned as trending." : "taken out of trending."}${same}${full}` });
+        stopSelecting();
+      }
+      await load();
+    } catch { notify("Couldn't save", { error: true }); }
+    finally { setBulkBusy(false); }
+  }
+  async function undoBulk() {
+    if (!bulkUndo || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const r = await fetch(`${API}/admin/music/bulk/undo`, { method: "POST", headers: authH(), body: JSON.stringify({ key: bulkUndo.key }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { notify(d.message || "Couldn't undo", { error: true }); if (r.status === 404) setBulkUndo(null); return; }
+      setBulkUndo(null);
+      notify(d.left ? `Put back, except ${d.left} changed again since then` : "Put back");
+      await load();
+    } catch { notify("Couldn't undo", { error: true }); }
+    finally { setBulkBusy(false); }
+  }
+  const filtersOn = Object.values(filters).filter(Boolean).length;
+  const tick = (id: string) => setTicked(t => { const n = new Set(t); if (!n.delete(id)) n.add(id); return n; });
+  const oldPins = picks.filter(r => oldPin(r, now));
+  const outsideTrend = (data?.community ?? []).filter(r => r.trendStudios && !r.isPick && !r.blocked).length;
+  const pinnedOn = (r: Row) => new Date(r.trendingAt as string).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Dhaka" });
+  const ago = (n: number) => (n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`);
 
   function keep(id: string) {
     const s = new Set(checked); s.add(id); setChecked(s); saveChecked(s);
@@ -191,33 +266,68 @@ export default function AdminMusicPage() {
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap w-[calc(100%+3rem)] sm:w-auto -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0">
         {([["picks", `Picks (${picks.length})`, Sparkles], ["community", `Shared by studios (${data?.community.length ?? 0})`, Building2], ["removed", `Removed & merged (${removed.length})`, Ban], ["dupes", `Possible duplicates${dupeCount ? ` (${dupeCount})` : ""}`, CopyX], ["tags", `Tags${tags?.suggested.length ? ` (${tags.suggested.length} new)` : ""}`, Tags], ["ai", `AI audit${aiCount ? ` (${aiCount})` : ""}`, Bot]] as const).map(([id, label, Icon]) => (
-          <button key={id} type="button" onClick={() => { setTab(id); setPlaying(null); setEventFilter(""); setUndo(null); }} className={cn("h-9 px-3.5 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5", tab === id ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}><Icon className="w-4 h-4" />{label}</button>
+          <button key={id} type="button" onClick={() => { setTab(id); setPlaying(null); setEventFilter(""); setUndo(null); stopSelecting(); setBulkUndo(null); }} className={cn("h-9 px-3.5 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0", tab === id ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}><Icon className="w-4 h-4" />{label}</button>
         ))}
+        </div>
         <div className={cn("relative w-full sm:w-auto sm:ml-auto", (tab === "tags" || tab === "ai" || tab === "dupes") && "hidden")}>
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or channel" className="h-9 w-full sm:w-64 pl-9 pr-3 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500" />
         </div>
       </div>
 
+      {tab === "picks" && data && tags && picks.length > 0 && facets && (
+        <div className="space-y-3">
+          <div role="group" aria-label="Ready lists" className="flex items-center gap-2 overflow-x-auto sm:flex-wrap -mx-6 px-6 sm:mx-0 sm:px-0 pb-1 sm:pb-0">
+            {VIEWS.map(({ id, label, Icon }) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setPlaying(null); }}
+                className={cn("h-9 px-3.5 rounded-full border text-sm font-semibold whitespace-nowrap flex-shrink-0 inline-flex items-center gap-1.5", view === id ? (id === "trending" ? "bg-pink-500/25 border-pink-400/70 text-white" : "bg-indigo-500/25 border-indigo-400/70 text-white") : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500")}>
+                <Icon className="w-4 h-4" />{label}<span className="tabular-nums font-medium opacity-70">{viewCounts[id]}</span>
+              </button>
+            ))}
+          </div>
+          <div id="pick-filters" className={cn(!filtersOpen && "hidden sm:block")}><FilterBar lists={{ EVENTS, MOODS, LANGS }} facets={facets} value={filters} onChange={f => { setFilters(f); setPlaying(null); }} /></div>
+          {view === "trending" && viewCounts.trending > 0 && (
+            <p className="text-xs text-slate-400">
+              Studios see these first under New &amp; Trending, in this order. A song two or more studios used in the last 30 days joins by itself.
+              {outsideTrend > 0 && <> {outsideTrend} more {outsideTrend === 1 ? "is a song" : "are songs"} studios share, not {outsideTrend === 1 ? "a pick" : "picks"} (see Shared by studios).</>}
+              {oldPins.length > 0 && <> <button type="button" onClick={() => { setPlaying(null); setBulkUndo(null); setSelecting(true); setTicked(new Set(oldPins.slice(0, BULK_MAX).map(r => r.youtubeId))); }} className="text-amber-200 hover:text-white font-semibold">{oldPins.length} pinned over {OLD_PIN_DAYS} days ago: choose {oldPins.length === 1 ? "it" : "them"}</button></>}
+            </p>
+          )}
+        </div>
+      )}
+
       {listening && data && base.length > 0 && (
         <div className="flex items-center gap-2 flex-wrap bg-slate-800/60 border border-slate-700 rounded-xl p-2.5">
-          <button type="button" onClick={() => { const first = list.find(r => !checked.has(r.youtubeId)) ?? list[0]; if (first) { setPlaying(first.youtubeId); setUndo(null); } }}
-            disabled={list.length === 0}
+          <button type="button" onClick={() => { const first = list.find(r => !checked.has(r.youtubeId)) ?? list[0]; if (first) { stopSelecting(); setPlaying(first.youtubeId); setUndo(null); } }}
+            disabled={list.length === 0} aria-label="Listen one by one"
             className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40">
-            <Headphones className="w-4 h-4" />Listen one by one
+            <Headphones className="w-4 h-4" />Listen<span className="hidden sm:inline -ml-0.5"> one by one</span>
           </button>
-          <select value={eventFilter} onChange={e => setEventFilter(e.target.value)} aria-label="Event"
+          {tab === "picks" && <button type="button" aria-label="Choose songs" aria-pressed={selecting} onClick={() => { if (selecting) stopSelecting(); else { setPlaying(null); setBulkUndo(null); setSelecting(true); } }}
+            className={cn("h-9 px-3.5 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5", selecting ? "bg-white text-slate-900" : "bg-slate-700 hover:bg-slate-600 text-slate-200")}><ListChecks className="w-4 h-4" />Choose<span className="hidden sm:inline -ml-0.5"> songs</span></button>}
+          {tab === "picks" && <button type="button" aria-expanded={filtersOpen} aria-controls="pick-filters" onClick={() => setFiltersOpen(o => !o)}
+            className={cn("sm:hidden h-9 px-3 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5", filtersOn ? "bg-indigo-500/25 text-white" : "bg-slate-700 text-slate-200")}><SlidersHorizontal className="w-4 h-4" />Filters{filtersOn ? ` (${filtersOn})` : ""}</button>}
+          {tab === "community" && <select value={eventFilter} onChange={e => setEventFilter(e.target.value)} aria-label="Event"
             className="h-9 px-2.5 rounded-lg bg-slate-800 border border-slate-700 text-sm text-white outline-none focus:border-indigo-500 max-w-[14rem]">
             <option value="">All events</option>
             {eventsInList.map(e => <option key={e} value={e}>{nameOf(EVENTS, e)} ({base.filter(r => r.events.includes(e)).length})</option>)}
-          </select>
+          </select>}
           <label className="h-9 px-3 rounded-lg bg-slate-800 border border-slate-700 text-sm text-slate-200 inline-flex items-center gap-2 cursor-pointer select-none">
             <input type="checkbox" checked={onlyNew} onChange={e => setOnlyNew(e.target.checked)} className="accent-indigo-500 w-4 h-4" />Not kept yet
           </label>
+          {tab === "picks" && <span className="text-sm text-slate-300 tabular-nums px-1" aria-live="polite">{list.length} song{list.length === 1 ? "" : "s"}</span>}
           <span className="text-xs text-slate-400 ml-auto tabular-nums">Kept {keptHere} of {base.length}{checked.size > 0 && <button type="button" onClick={async () => { if (await askConfirm({ title: "Start the checking again?", message: "Forgets which songs you kept in this browser. No song is removed.", confirmLabel: "Start again" })) { const s2 = new Set<string>(); setChecked(s2); saveChecked(s2); } }} className="ml-2 text-indigo-300 hover:text-white">Start again</button>}</span>
         </div>
       )}
+
+      {tab === "picks" && selecting ? (
+        <BulkBar count={ticked.size} away={picks.filter(r => ticked.has(r.youtubeId)).length - list.filter(r => ticked.has(r.youtubeId)).length} pinned={picks.filter(r => ticked.has(r.youtubeId) && r.trendingAt).length}
+          shown={list.length} allShown={list.slice(0, BULK_MAX).every(r => ticked.has(r.youtubeId))} busy={bulkBusy}
+          onAll={() => setTicked(new Set(list.slice(0, BULK_MAX).map(r => r.youtubeId)))} onClear={() => setTicked(new Set())} onClose={stopSelecting}
+          onAct={a => void bulk([...ticked], a)} onFolder={() => setFolderOpen(true)} />
+      ) : tab === "picks" && bulkUndo ? <UndoBar text={bulkUndo.text} busy={bulkBusy} onUndo={() => void undoBulk()} onClose={() => setBulkUndo(null)} /> : null}
 
       {tab === "dupes" ? (
         <Duplicates onCount={setDupeCount} onChanged={load} />
@@ -257,13 +367,14 @@ export default function AdminMusicPage() {
         : list.length === 0 ? (
           <div className="text-center py-16 bg-slate-800 border border-slate-700 rounded-xl">
             <Music2 className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-            <p className="text-slate-400 text-sm">{tab === "picks" ? "No picks yet. Add songs for each kind of video — new studios' clients see them from the first day." : tab === "community" ? "No studio has shared a song yet." : "Nothing removed or merged."}</p>
+            <p className="text-slate-400 text-sm px-6">{tab === "picks" && picks.length ? (q.trim() || Object.values(filters).some(Boolean) || onlyNew ? "No song here fits what you chose." : VIEWS.find(v => v.id === view)?.empty) : tab === "picks" ? "No picks yet. Add songs for each kind of video — new studios' clients see them from the first day." : tab === "community" ? "No studio has shared a song yet." : "Nothing removed or merged."}</p>
           </div>
         ) : (
           <div className="bg-slate-800 border border-slate-700 rounded-xl divide-y divide-slate-700/70 overflow-hidden">
             {list.map(r => (
-              <div key={r.youtubeId} className={cn("p-3 flex items-center gap-3 flex-wrap transition-colors", playing === r.youtubeId && "bg-indigo-600/15")}>
-                <button type="button" onClick={() => { setPlaying(playing === r.youtubeId ? null : r.youtubeId); setUndo(null); }} aria-label={playing === r.youtubeId ? `Stop ${r.title}` : `Play ${r.title}`}
+              <div key={r.youtubeId} className={cn("p-3 flex items-center gap-3 flex-wrap transition-colors", (playing === r.youtubeId || (selecting && ticked.has(r.youtubeId))) && "bg-indigo-600/15")}>
+                {selecting && tab === "picks" && <label className="w-8 h-[54px] -mr-1 flex items-center justify-center cursor-pointer flex-shrink-0"><input type="checkbox" checked={ticked.has(r.youtubeId)} onChange={() => tick(r.youtubeId)} aria-label={`Choose ${r.title}`} className="w-5 h-5 accent-indigo-500 cursor-pointer" /></label>}
+                <button type="button" onClick={() => { if (selecting) { tick(r.youtubeId); return; } setPlaying(playing === r.youtubeId ? null : r.youtubeId); setUndo(null); }} aria-label={selecting ? `Choose ${r.title}` : playing === r.youtubeId ? `Stop ${r.title}` : `Play ${r.title}`}
                   className="group relative w-24 h-[54px] rounded-lg overflow-hidden bg-slate-700 flex-shrink-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={r.thumb} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -273,7 +384,7 @@ export default function AdminMusicPage() {
                     </span>
                   </span>
                 </button>
-                <div className="min-w-0 flex-1 basis-56">
+                <div className={cn("min-w-0 flex-1 basis-56", selecting && "cursor-pointer basis-24")} onClick={selecting ? () => tick(r.youtubeId) : undefined}>
                   <p className="text-sm font-semibold text-white truncate">{listening && checked.has(r.youtubeId) && <CheckCircle2 className="w-4 h-4 text-emerald-400 inline -mt-0.5 mr-1.5" aria-label="Kept" />}{r.title}</p>
                   <p className="text-xs text-slate-400 truncate">{r.channel}
                     {r.studios !== undefined && <span className="ml-2 text-indigo-300 inline-flex items-center gap-1"><Building2 className="w-3 h-3" />{r.studios} studio{r.studios === 1 ? "" : "s"}</span>}
@@ -283,6 +394,9 @@ export default function AdminMusicPage() {
                     {r.blocked && <span className="ml-2 text-rose-300">removed from the community list</span>}
                   </p>
                   <div className="flex flex-wrap gap-1 mt-1.5">
+                    {tab === "picks" && view === "trending" && r.trendingAt && <span className={cn("h-5 px-1.5 rounded text-[11px] font-semibold inline-flex items-center whitespace-nowrap gap-1", oldPin(r, now) ? "bg-amber-500 text-slate-950" : "bg-pink-500/20 text-pink-200")}>Pinned {pinnedOn(r)} · {ago(daysSince(r.trendingAt, now))}{oldPin(r, now) && " · old"}</span>}
+                    {!!r.trendStudios && <span title="Used by this many studios in the last 30 days, so it is under New & Trending by itself" className="h-5 px-1.5 rounded bg-pink-500/20 text-pink-200 text-[11px] font-semibold inline-flex items-center whitespace-nowrap gap-1"><Flame className="w-3 h-3" />{r.trendStudios} studios lately</span>}
+                    {tab === "picks" && view === "new" && r.createdAt && <span className="h-5 px-1.5 rounded bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold inline-flex items-center whitespace-nowrap">Added {ago(daysSince(r.createdAt, now))}</span>}
                     {r.events.map(e => <span key={e} className="h-5 px-1.5 rounded bg-indigo-500/20 text-indigo-200 text-[11px] font-semibold inline-flex items-center">{nameOf(EVENTS, e)}</span>)}
                     {r.videos.map(v => <span key={v} className="h-5 px-1.5 rounded bg-sky-500/20 text-sky-200 text-[11px] font-semibold inline-flex items-center">{nameOf(VIDEOS, v)}</span>)}
                     {r.language && <span className="h-5 px-1.5 rounded bg-slate-700 text-slate-300 text-[11px] font-semibold inline-flex items-center">{nameOf(LANGS, r.language)}</span>}
@@ -290,17 +404,17 @@ export default function AdminMusicPage() {
                     {tab === "community" && r.isPick && <span className="h-5 px-1.5 rounded bg-amber-500/20 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1"><Sparkles className="w-3 h-3" />Pick</span>}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                {!selecting && <div className="flex items-center gap-1.5">
                   {tab === "community" && !r.isPick && <button type="button" onClick={() => setForm({ ...r, url: r.url, isPick: true, countries: [] })} className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" />Make a pick</button>}
                   {tab === "community" && <button type="button" title="This is another upload of a song that is already in the list" onClick={() => setForm({ ...r, url: r.url, isPick: false, mergeInto: "" })} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"><GitMerge className="w-3.5 h-3.5" />Same as…</button>}
                   {tab === "community" && <button type="button" onClick={async () => { if (await askConfirm({ title: "Take this song out of the community list?", message: `${r.title}\nNo studio will see it under "Popular in studios". Studios that added it keep it in their own library.`, confirmLabel: "Take out", danger: true })) save({ url: r.url, blocked: true, isPick: false }, "Taken out of the community list"); }} className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-rose-600 text-slate-200 inline-flex items-center justify-center" aria-label="Take out of the community list" title="Take out of the community list"><Ban className="w-3.5 h-3.5" /></button>}
                   {tab === "picks" && <button type="button" aria-pressed={!!r.trendingAt} title={r.trendingAt ? "Pinned as trending: shown first under New & Trending. Click to take the pin off." : "Pin as trending: shows this song first under New & Trending in every studio"}
-                    onClick={() => void save({ url: r.url, trending: !r.trendingAt }, r.trendingAt ? "Trending pin taken off" : "Pinned as trending")}
-                    className={cn("h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1", r.trendingAt ? "bg-pink-500/25 text-pink-200 hover:bg-pink-500/35" : "bg-slate-700 hover:bg-slate-600 text-slate-200")}><Flame className="w-3.5 h-3.5" />{r.trendingAt ? "Trending" : "Pin"}</button>}
+                    disabled={bulkBusy} onClick={() => void bulk([r.youtubeId], { action: r.trendingAt ? "unpin" : "pin" })}
+                    className={cn("h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1", r.trendingAt ? "bg-pink-500/25 text-pink-200 hover:bg-pink-500/35" : "bg-slate-700 hover:bg-slate-600 text-slate-200")}><Flame className="w-3.5 h-3.5" />{r.trendingAt ? (view === "trending" ? "Take out" : "Trending") : "Pin"}</button>}
                   {tab === "picks" && <button type="button" onClick={() => setForm({ ...r, url: r.url })} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"><Pencil className="w-3.5 h-3.5" />Edit</button>}
                   {tab !== "community" && <button type="button" onClick={() => remove(r)} className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-rose-600 text-slate-200 inline-flex items-center justify-center" aria-label="Remove" title={tab === "removed" ? "Put it back" : "Remove"}><Trash2 className="w-3.5 h-3.5" /></button>}
                   <a href={r.url} target="_blank" rel="noreferrer" className="h-8 w-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 inline-flex items-center justify-center" aria-label="Open on YouTube"><ExternalLink className="w-3.5 h-3.5" /></a>
-                </div>
+                </div>}
               </div>
             ))}
           </div>
@@ -313,6 +427,7 @@ export default function AdminMusicPage() {
           side={playingRow ? <SongTags value={{ events: playingRow.events, videos: playingRow.videos, moods: playingRow.moods, language: playingRow.language }} lists={{ EVENTS, VIDEOS, MOODS, LANGS }} busy={tagBusy} onChange={p => void setSongTags(playingRow, p)} onCreate={addEventTag} /> : undefined} />
       )}
 
+      {folderOpen && tab === "picks" && <FolderPicker events={EVENTS} counts={tagCounts.event} songs={ticked.size} busy={bulkBusy} onClose={() => setFolderOpen(false)} onPick={(t, name) => void bulk([...ticked], { action: "folder", event: t.id, name })} />}
       {tagForm && tags && <TagForm kind={tagForm.kind} tag={tagForm.tag} suggestion={tagForm.suggestion} list={tags[KINDS.find(k => k.kind === tagForm.kind)!.key]} onClose={() => setTagForm(null)}
         onSave={async (path, body, text) => { if (await tagCall(path, body, text)) setTagForm(null); }} />}
       {form && <PickForm key={form.youtubeId ?? "new"} tags={{ EVENTS, VIDEOS, MOODS, LANGS }} start={form} onClose={() => setForm(null)}

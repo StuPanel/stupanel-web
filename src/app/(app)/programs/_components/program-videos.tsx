@@ -176,19 +176,19 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
                       aria-label={`${v.label}: ${who.length ? `${who.join(", ")}, change the editor` : "choose an editor"}`}
                       className="flex-1 min-w-0 min-h-[52px] flex items-center gap-2.5 pl-2 py-1.5 text-left">
                       <span className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ backgroundColor: k.bg, color: k.fg }}><k.icon className="w-4 h-4" aria-hidden /></span>
-                      <span className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-x-3 gap-y-1">
-                        <span className="min-w-0 sm:flex-1">
+                      <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="min-w-0 grow basis-[170px]">
                           <span className="block text-[14px] font-semibold text-[#17151F] truncate" title={v.label}>{v.label}</span>
                           <span className="block text-[12px] text-[#6B6680]">{kindName(v.key, v.name, k.name)}</span>
                         </span>
                         {who.length ? (
-                          <span className="self-start sm:self-auto h-8 pl-1 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12.5px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-[240px]">
+                          <span className="h-8 pl-1 pr-2 rounded-full bg-[#E3F4EE] text-[#0A5C47] text-[12.5px] font-semibold inline-flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-[240px]">
                             <span className="w-6 h-6 rounded-full bg-[#0B7F60] text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0" aria-hidden>{who[0].charAt(0).toUpperCase()}</span>
                             <span className="truncate">{who.join(", ")}</span>
                             <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />
                           </span>
                         ) : (
-                          <span className="self-start sm:self-auto h-8 px-3 rounded-full border border-[#0B7F60] text-[#0A7259] text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="h-8 px-3 rounded-full border border-[#0B7F60] text-[#0A7259] text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
                             <UserPlus className="w-3.5 h-3.5" aria-hidden />Choose editor
                           </span>
                         )}

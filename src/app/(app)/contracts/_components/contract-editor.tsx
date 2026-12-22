@@ -1,4 +1,5 @@
 "use client";
+import { RecordHistory } from "@/components/activity/record-history";
 import { useStudioAdvancePct } from "@/lib/studio-advance";
 
 /**
@@ -298,9 +299,10 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
                 {program && <Link href={`/programs?view=${program.id}`} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#17151F] text-[13px] font-semibold inline-flex items-center gap-1.5"><Camera className="w-3.5 h-3.5" />Open program</Link>}
                 <button type="button" onClick={onDelete} className="h-9 px-3.5 rounded-full text-[#C2304F] hover:bg-[#FDECEF] text-[13px] font-semibold inline-flex items-center gap-1.5 ml-auto"><Trash2 className="w-3.5 h-3.5" />Delete</button>
               </div>
+              <RecordHistory type="contract" id={saved.id} className="mt-3" />
               {(saved.activity?.length ?? 0) > 0 && (
                 <details className="mt-3 group">
-                  <summary className="text-[13px] font-semibold text-[#5B3FD0] cursor-pointer list-none">History{saved.viewCount ? ` · opened ${saved.viewCount} time${saved.viewCount === 1 ? "" : "s"}` : ""}</summary>
+                  <summary className="text-[13px] font-semibold text-[#5B3FD0] cursor-pointer list-none">Sent, opened and signed{saved.viewCount ? ` · opened ${saved.viewCount} time${saved.viewCount === 1 ? "" : "s"}` : ""}</summary>
                   <ul className="mt-2 space-y-1.5">
                     {[...saved.activity].reverse().slice(0, 20).map((a, i) => (
                       <li key={i} className="flex items-baseline gap-2 text-[13px]">

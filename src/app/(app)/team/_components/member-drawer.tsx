@@ -586,7 +586,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                   <span className="text-[13px] text-[#6B6680]">{access.areas.length} of {AREAS.length} ticked</span>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setAccess(a => ({ ...a, areas: [...new Set([...a.areas, ...SAFE_AREAS])] }))}
-                      disabled={SAFE_AREAS.every(k => access.areas.includes(k))} title="Everything except the settings marked Risky"
+                      disabled={SAFE_AREAS.every(k => access.areas.includes(k))} title="Everything except what is marked Risky"
                       className="h-9 px-3 rounded-[10px] bg-[#EEE8FD] text-[13px] font-semibold text-[#5B3FD0] disabled:opacity-50">Give full access</button>
                     <button type="button" onClick={() => setAccess(a => ({ ...a, areas: [] }))} disabled={!access.areas.length}
                       className="h-9 px-3 rounded-[10px] border border-[#E4E0EC] text-[13px] font-medium text-[#3D3950] disabled:opacity-50">Clear</button>
@@ -595,7 +595,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                 {FEATURE_GROUPS.map(g => {
                   const items = AREAS.filter(ar => ar.group === g);
                   // Settings: the button ticks the everyday pages; risky ones are ticked by hand.
-                  const pickable = g === "Settings" ? items.filter(ar => !RISKY.has(ar.key)) : items;
+                  const pickable = items.filter(ar => !RISKY.has(ar.key));
                   const allOn = (g === "Settings" ? items : pickable).every(ar => access.areas.includes(ar.key));
                   const safeOn = pickable.every(ar => access.areas.includes(ar.key));
                   return (

@@ -16,6 +16,8 @@ import { API_URL as API } from "@/lib/api";
 import { CURRENCY_OPTIONS, currencyPad, currencySymbol, getStudioCurrency, fmtDate, formatCurrency, localDateStr } from "@/lib/format";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { DocCard, DocDrawer, DocLine, PillButton, StatusChip } from "@/components/ui/doc-drawer";
+import { RecordHistory } from "@/components/activity/record-history";
+import { ReceiverPicker } from "@/components/activity/receiver-picker";
 import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { InvoiceDocument, type DocData } from "@/components/invoice-doc/invoice-document";
 import { PAPER, withDefaults } from "@/components/invoice-doc/design";
@@ -78,7 +80,7 @@ interface InvoiceItem {
 interface InvoicePayment {
   id: string; amount: number; paymentMethod: string; paymentDate: string;
   referenceNumber?: string; transactionId?: string; notes?: string;
-  paymentStatus?: string; receiptNumber?: string | null;
+  paymentStatus?: string; receiptNumber?: string | null; receiver?: { id: string; name: string } | null;
 }
 interface ServiceCatalogItem {
   id: string; name: string; description?: string; category?: string;
@@ -94,7 +96,7 @@ const STATE: Record<string, { label: string; bg: string; text: string }> = {
 };
 
 interface Invoice {
-  id: string; invoiceNumber: string; status: string; publicToken: string; state?: string; docType?: string;
+  id: string; updatedAt?: string; invoiceNumber: string; status: string; publicToken: string; state?: string; docType?: string;
   subtotal: number; discountAmount: number; taxLabel?: string; taxPercent: number;
   taxAmount: number; grandTotal: number; paidAmount: number; balanceDue: number;
   currency: string; issueDate: string; dueDate?: string;
@@ -280,6 +282,7 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
   const [ref, setRef] = useState("");
   const [notes, setNotes] = useState("");
   const [walletId, setWalletId] = useState("");
+  const [receivedBy, setReceivedBy] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -301,6 +304,7 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
           referenceNumber: ref || undefined,
           notes: notes || undefined,
           walletId,
+          receivedBy: receivedBy || undefined,
         }),
       });
       const d = await r.json();
@@ -343,6 +347,7 @@ function RecordPaymentForm({ inv, onDone, onClose }: { inv: Invoice; onDone: () 
           <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={payDate} max={localDateStr()} onChange={e => setPayDate(e.target.value)} className={inputCls} />}</Field>
         </div>
         <div className="px-4 py-3.5"><AccountPicker value={walletId} onChange={setWalletId} method={method} /></div>
+        <ReceiverPicker value={receivedBy} onChange={setReceivedBy} />
       </FormGroup>
 
       <FormGroup>
@@ -904,7 +909,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
                     <span className="w-9 h-9 rounded-full bg-[#E9F5EF] text-[#1F8A5B] flex items-center justify-center flex-shrink-0"><Wallet className="w-4 h-4" /></span>
                     <div className="flex-1 min-w-0">
                       <p className="text-[14px] font-semibold text-[#17151F]">{METHOD_LABEL[pay.paymentMethod] ?? pay.paymentMethod.replace("_", " ")}</p>
-                      <p className="text-[12.5px] text-[#6B6680] truncate">{fmtDate(pay.paymentDate)}{pay.referenceNumber ? ` · ${pay.referenceNumber}` : ""}</p>
+                      <p className="text-[12.5px] text-[#6B6680] truncate">{fmtDate(pay.paymentDate)}{pay.receiver ? ` · Received by ${pay.receiver.name}` : ""}{pay.referenceNumber ? ` · ${pay.referenceNumber}` : ""}</p>
                     </div>
                     <p className="text-[14px] font-bold text-[#1F8A5B] tabular-nums flex-shrink-0">+{money(pay.amount)}</p>
                   </div>
@@ -935,6 +940,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         {inv.notes && (
           <DocCard title="Notes"><p className="text-[13.5px] text-[#4A4658] leading-relaxed whitespace-pre-line">{inv.notes}</p></DocCard>
         )}
+        <DocCard className="py-2"><RecordHistory type="invoice" id={inv.id} version={inv.updatedAt} /></DocCard>
       </DocDrawer>
 
       {viewing && <DocSheet token={inv.publicToken} url={url} clientPhone={inv.client.phone} onClose={() => setViewing(false)} />}

@@ -214,7 +214,7 @@ export function TransferForm({ accounts, onDone }: { accounts: Account[]; onDone
   }
   return (
     <>
-      <FormHead icon={ArrowLeftRight} color="violet" title="Move money" sub="e.g. bKash cash-out, cash to bank" />
+      <FormHead icon={ArrowLeftRight} color="violet" title="Transfer" sub="e.g. bKash cash-out, cash to bank" />
       <div className="px-6 pb-6 space-y-4">
         <Field label="From"><select value={f.fromId} onChange={e => setF({ ...f, fromId: e.target.value })} className={inputCls}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name} — {money(a.balance)}</option>)}</select></Field>
         <Field label="To"><select value={f.toId} onChange={e => setF({ ...f, toId: e.target.value })} className={inputCls}>{accounts.filter(a => a.id !== f.fromId).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
@@ -228,7 +228,7 @@ export function TransferForm({ accounts, onDone }: { accounts: Account[]; onDone
           <Field label="Note (optional)"><input value={f.note} onChange={e => setF({ ...f, note: e.target.value })} className={inputCls} /></Field>
         </div>
       </div>
-      <SaveBar saving={saving} disabled={!f.fromId || !f.toId || f.fromId === f.toId || amt <= 0} label={`Move${amt ? ` ${money(amt)}` : ""}`} onClick={save} />
+      <SaveBar saving={saving} disabled={!f.fromId || !f.toId || f.fromId === f.toId || amt <= 0} label={`Transfer${amt ? ` ${money(amt)}` : ""}`} onClick={save} />
     </>
   );
 }

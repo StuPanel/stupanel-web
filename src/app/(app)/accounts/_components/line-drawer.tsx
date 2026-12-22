@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
 import { FormDrawer, FormGroup } from "@/components/ui/form-kit";
-import { SOURCE, dayName, iconOf, isTransfer, label, money, type Line } from "./shared";
+import { SOURCE, dayName, iconOf, isTransfer, label, money, signed, type Line } from "./shared";
 
 interface Change { at: string | null; by: string | null; fields: { field: string; from: string | number | null; to: string | number | null }[] }
 interface Detail { id: string; createdAt: string; createdBy: string | null; changes: Change[] }
@@ -78,7 +78,7 @@ export function LineDrawer({ line: l, onClose, onEdit, onDeleted }: { line: Line
 
   return (
     <FormDrawer open onClose={onClose} icon={iconOf(l.sourceType, l.category, l.direction)} color={moved ? "violet" : l.direction === "in" ? "green" : "red"}
-      title={moved ? "Money moved" : l.direction === "in" ? "Money in" : "Money out"} sub={SOURCE[l.sourceType ?? ""] ?? "Entry"}
+      title={moved ? "Transfer" : l.direction === "in" ? "Money in" : "Money out"} sub={moved ? "Between your own accounts" : SOURCE[l.sourceType ?? ""] ?? "Entry"}
       footer={canDelete ? (
         <>
           <button type="button" onClick={remove} disabled={busy} className={cn("sp-press h-12 rounded-full bg-[#FDECEF] text-[#C2304F] text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60", l.editable ? "px-6" : "flex-1")}>
@@ -89,7 +89,7 @@ export function LineDrawer({ line: l, onClose, onEdit, onDeleted }: { line: Line
       ) : <button type="button" onClick={onClose} className="sp-press flex-1 h-12 rounded-full bg-[#EEEBF4] text-[#17151F] text-[15px] font-semibold">Close</button>}>
       <div className="px-1 pb-5">
         <p className={cn("text-[34px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", moved ? "text-[#17151F]" : l.direction === "in" ? "text-[#1F8A5B]" : "text-[#C2304F]")}>
-          {moved ? "" : l.direction === "in" ? "+" : "−"}{money(l.amount)}
+          {moved ? money(l.amount) : signed(l.direction, l.amount)}
         </p>
         <p className="mt-2 text-[15px] text-[#17151F] break-words">{l.description}</p>
       </div>
@@ -97,7 +97,7 @@ export function LineDrawer({ line: l, onClose, onEdit, onDeleted }: { line: Line
         <dl className="divide-y divide-[#EEEBF4]">
           <Row k="Date">{["Today", "Yesterday"].includes(dayName(l.day)) ? `${dayName(l.day)}, ` : ""}{fmtDate(`${l.day}T00:00:00`)}</Row>
           {moved && l.transfer?.from && l.transfer.to
-            ? <Row k="Moved"><span className="inline-flex items-center gap-1.5 flex-wrap justify-end">{l.transfer.from}<ArrowRight className="w-3.5 h-3.5 text-[#6B6680]" aria-label="to" />{l.transfer.to}</span></Row>
+            ? <Row k="From → to"><span className="inline-flex items-center gap-1.5 flex-wrap justify-end">{l.transfer.from}<ArrowRight className="w-3.5 h-3.5 text-[#6B6680]" aria-label="to" />{l.transfer.to}</span></Row>
             : <Row k={l.direction === "in" ? "Went into" : "Came from"}>{l.account.name}</Row>}
           {l.balanceAfter !== null && <Row k={`${l.account.name} after this`}>{money(l.balanceAfter)}</Row>}
           {l.category && (l.sourceType === "expense" || l.sourceType === "other_income") && <Row k="Category">{label(l.category)}</Row>}

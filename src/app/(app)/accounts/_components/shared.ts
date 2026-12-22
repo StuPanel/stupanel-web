@@ -19,7 +19,7 @@ export const TYPE = Object.fromEntries(TYPES.map(t => [t.key, t])) as Record<str
 
 export const SOURCE: Record<string, string> = {
   client_payment: "Client payment", other_income: "Other income", expense: "Expense", team_payment: "Team pay", referral_payment: "Referral pay",
-  salary: "Salary", refund: "Given back to client", transfer_in: "Moved in", transfer_out: "Moved out",
+  salary: "Salary", refund: "Given back to client", transfer_in: "Transfer in", transfer_out: "Transfer out",
   owner_draw: "Owner took", owner_put: "Owner put in",
 };
 const SOURCE_ICON: Record<string, React.ElementType> = {
@@ -39,8 +39,9 @@ export const CAT_LABEL: Record<string, string> = {
 };
 export const GEAR_KINDS = [["camera", "Camera"], ["light", "Light"], ["gimbal", "Gimbal"], ["drone", "Drone"], ["audio", "Audio"], ["other", "Other"]] as const;
 export const label = (s?: string | null) => (s ? CAT_LABEL[s] ?? s.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "");
-/** "−৳5,500", not "৳-5,500". */
-export const money = (n: number) => (n < 0 ? "−" : "") + formatCurrency(Math.abs(Math.round(n * 100) / 100));
+/** "− ৳5,500" (thin space), not "৳-5,500"; "৳10.50", not "৳10.5". */
+export const signed = (direction: "in" | "out", n: number) => `${direction === "in" ? "+" : "−"}\u2009${money(n)}`;
+export const money = (n: number) => (n < 0 ? "−\u2009" : "") + formatCurrency(Math.abs(Math.round(n * 100) / 100)).replace(/(\.\d)$/, "$10");
 
 export type EntryKind = "income" | "expense" | "owner_draw" | "owner_put";
 export const kindOf = (l: Line): EntryKind => l.sourceType === "owner_draw" ? "owner_draw" : l.sourceType === "owner_put" ? "owner_put" : l.direction === "in" ? "income" : "expense";

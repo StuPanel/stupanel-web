@@ -4,7 +4,7 @@
  * Accounts: where the studio's money is, and every taka in and out by day (reorganized 22-DEC-2026).
  * Top to bottom: the accounts → the month (or year, all time, dates) → what came in and went out → the lines, day by day.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Loader2, Pencil, Plus, Star, UserRound, Wallet, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -15,7 +15,7 @@ import type { StudioAccount } from "@/lib/pay-accounts";
 import { CARD_SHADOW, Chips, EmptyState, PageHeader, RowsSkeleton, SearchField, Tile } from "@/components/ui/apple";
 import { DrawerShell, EntryForm, TransferForm } from "./_components/forms";
 import { LineDrawer } from "./_components/line-drawer";
-import { MONTHS, SOURCE, TYPE, dayName, iconOf, isTransfer, kindLabel, kindOf, label, money, type Account, type EntryKind, type Line } from "./_components/shared";
+import { MONTHS, SOURCE, TYPE, dayName, iconOf, isTransfer, kindLabel, kindOf, label, money, signed, type Account, type EntryKind, type Line } from "./_components/shared";
 
 type Dir = "all" | "in" | "out" | "transfer";
 type Kind = { sourceType: string; category?: string; direction: "in" | "out"; name: string };
@@ -148,20 +148,24 @@ function AccountsInner() {
 
   const groups = useMemo(() => {
     const out: { day: string; rows: Line[] }[] = [];
-    for (const l of lines ?? []) { const g = out[out.length - 1]; if (g?.day === l.day) g.rows.push(l); else out.push({ day: l.day, rows: [l] }); }
+    // With every account shown, a transfer is one row (Cash → bKash), not an "out" and an "in".
+    const outs = new Set((lines ?? []).filter(l => l.sourceType === "transfer_out").map(l => l.transferId));
+    for (const l of lines ?? []) {
+      if (!accountId && l.sourceType === "transfer_in" && outs.has(l.transferId)) continue;
+      const g = out[out.length - 1]; if (g?.day === l.day) g.rows.push(l); else out.push({ day: l.day, rows: [l] }); }
     return out;
-  }, [lines]);
+  }, [lines, accountId]);
 
   const actions = [
     { name: "Money in", icon: ArrowDownLeft, tone: "text-[#1F8A5B] bg-[#E9F5EF]", go: () => setDrawer({ kind: "entry", dir: "income" }) },
     { name: "Expense", icon: ArrowUpRight, tone: "text-[#C2304F] bg-[#FDECEF]", go: () => setDrawer({ kind: "entry", dir: "expense" }) },
-    { name: "Move money", icon: ArrowLeftRight, tone: "text-[#5B3FD0] bg-[#EEE8FD]", go: () => setDrawer({ kind: "transfer" }), off: active.length < 2 },
-    { name: "Owner money", icon: UserRound, tone: "text-[#4A4658] bg-[#F1EFF5]", go: () => setDrawer({ kind: "entry", dir: "owner_draw" }) },
+    { name: "Transfer", icon: ArrowLeftRight, tone: "text-[#5B3FD0] bg-[#EEE8FD]", go: () => setDrawer({ kind: "transfer" }), off: active.length < 2 },
+    { name: "Owner", icon: UserRound, tone: "text-[#4A4658] bg-[#F1EFF5]", go: () => setDrawer({ kind: "entry", dir: "owner_draw" }) },
   ];
 
   return (
     <div>
-      <PageHeader icon={Landmark} color="blue" title="Accounts" sub="Where your money is, and every taka in and out">
+      <PageHeader icon={Landmark} color="blue" title="Accounts" sub="All your money, in and out, by day">
         <div className="grid grid-cols-4 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:justify-end">
           {actions.map(a => (
             <button key={a.name} type="button" onClick={a.go} disabled={!data || a.off} title={a.off ? "Add a second account to move money between them" : undefined}
@@ -174,12 +178,16 @@ function AccountsInner() {
       </PageHeader>
 
       {/* ── Where the money is ── */}
-      <section aria-label="Your accounts" className="mb-8">
-        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-1 -mx-1 px-1 py-1 [scrollbar-width:none] sm:grid sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:overflow-visible">
-          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[124px] min-w-[200px] rounded-[20px]" />) : (
+      <section aria-label="Your accounts" className="mb-7">
+        <div className="flex items-center justify-between gap-3 mb-1.5">
+          <h2 className="text-[18px] font-extrabold tracking-[-0.01em] text-[#17151F]">Your accounts</h2>
+          <button type="button" onClick={() => setDrawer({ kind: "account" })} disabled={!data} className="sp-press h-10 px-3 -mr-1 rounded-full text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 hover:bg-white/70"><Plus className="w-4 h-4" />Add account</button>
+        </div>
+        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-3 -mx-3 px-3 pt-1 pb-6 -mb-4 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-1 sm:mb-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:overflow-visible">
+          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[124px] min-w-[224px] sm:min-w-0 rounded-[20px]" />) : (
             <>
               <button type="button" aria-pressed={!accountId} onClick={() => setAccountId("")}
-                className={cn("sp-press snap-start min-w-[200px] min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", !accountId ? "ring-2 ring-[#0F5B56] ring-offset-2 ring-offset-transparent" : "opacity-85 hover:opacity-100")}>
+                className={cn("sp-press snap-start min-w-[224px] sm:min-w-0 min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", accountId && "opacity-75 hover:opacity-100")}>
                 <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-white/85">All accounts{!accountId && <Check className="w-4 h-4" aria-hidden />}</span>
                 <span className="mt-auto text-[26px] font-extrabold tracking-[-0.02em] leading-tight"><Rolling value={data.total} /></span>
                 <span className="text-xs text-white/80">in {active.length === 1 ? "1 account" : `${active.length} accounts`} now</span>
@@ -187,9 +195,10 @@ function AccountsInner() {
               {data.accounts.map(a => {
                 const t = TYPE[a.type] ?? TYPE.other, on = accountId === a.id;
                 return (
-                  <div key={a.id} className={cn("relative snap-start min-w-[200px]", !a.isActive && "opacity-60")}>
+                  <div key={a.id} className={cn("relative snap-start min-w-[224px] sm:min-w-0", !a.isActive && "opacity-60")}>
                     <button type="button" aria-pressed={on} onClick={() => setAccountId(on ? "" : a.id)}
-                      className={cn("sp-press w-full h-full min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-white transition-shadow", CARD_SHADOW, on && "ring-2 ring-[#126B66]")}>
+                      className={cn("sp-press w-full h-full min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-white", CARD_SHADOW)}>
+                      {on && <span aria-hidden className="sp-fade-in pointer-events-none absolute inset-0 rounded-[20px] border-2 border-[#126B66]" />}
                       <span className="flex items-center gap-2.5 pr-8 min-w-0 w-full">
                         <Tile icon={t.icon} color={t.tile} size={32} />
                         <span className="min-w-0">
@@ -203,9 +212,6 @@ function AccountsInner() {
                   </div>
                 );
               })}
-              <button type="button" onClick={() => setDrawer({ kind: "account" })} className="sp-press snap-start min-w-[150px] min-h-[124px] rounded-[20px] border-2 border-dashed border-[#CFC9DE] text-[14px] font-semibold text-[#4A4658] hover:bg-white/60 flex flex-col items-center justify-center gap-1.5">
-                <Plus className="w-5 h-5" />Add account
-              </button>
             </>
           )}
         </div>
@@ -233,14 +239,15 @@ function AccountsInner() {
           {kind ? (
             <button type="button" onClick={() => setKind(null)} className="sp-fade-in self-start h-9 mb-4 pl-3.5 pr-2.5 rounded-full bg-[#16141D] text-white text-[13px] font-semibold inline-flex items-center gap-1.5">Only: {kind.name}<X className="w-4 h-4" aria-label="Remove this filter" /></button>
           ) : (
-            <Chips label="Show" value={dir} onChange={pickDir} options={[{ value: "all", label: "All" }, { value: "in", label: "Money in" }, { value: "out", label: "Money out" }, { value: "transfer", label: "Moved" }]} />
+            <Chips label="Show" value={dir} onChange={pickDir} options={[{ value: "all", label: "All" }, { value: "in", label: "Money in" }, { value: "out", label: "Money out" }, { value: "transfer", label: "Transfers" }]} />
           )}
           <SearchField value={typed} onChange={setTyped} placeholder="Search name, program or note" className="w-full md:w-72 md:ml-auto mb-4" busy={busy && !!typed} />
         </div>
 
         {filtered && lines && !busy && meta.total > 0 && (
           <p className="sp-fade-in px-1 mb-3 text-[13px] text-[#6B6680] tabular-nums">
-            {meta.total} {meta.total === 1 ? "entry" : "entries"}{totals.in > 0 && <> · in <b className="text-[#1F8A5B]">{money(totals.in)}</b></>}{totals.out > 0 && <> · out <b className="text-[#C2304F]">{money(totals.out)}</b></>}
+            {!sel && dir === "transfer" ? <>Transferred <b className="text-[#17151F]">{money(totals.out)}</b> between your accounts</> : <>
+            {meta.total} {meta.total === 1 ? "entry" : "entries"}{totals.in > 0 && <> · in <b className="text-[#1F8A5B]">{money(totals.in)}</b></>}{totals.out > 0 && <> · out <b className="text-[#C2304F]">{money(totals.out)}</b></>}</>}
           </p>
         )}
 
@@ -260,8 +267,8 @@ function AccountsInner() {
                 <div className="flex items-baseline justify-between gap-3 px-1 mb-2">
                   <h3 className="text-[14px] font-bold text-[#17151F]">{dayName(g.day)}</h3>
                   <p className="text-[13px] font-semibold tabular-nums flex gap-3">
-                    {(days[g.day]?.in ?? 0) > 0 && <span className="text-[#1F8A5B]"><span className="sr-only">In </span>+{money(days[g.day].in)}</span>}
-                    {(days[g.day]?.out ?? 0) > 0 && <span className="text-[#C2304F]"><span className="sr-only">Out </span>−{money(days[g.day].out)}</span>}
+                    {(days[g.day]?.in ?? 0) > 0 && <span className="text-[#1F8A5B]"><span className="sr-only">In </span>{signed("in", days[g.day].in)}</span>}
+                    {(days[g.day]?.out ?? 0) > 0 && <span className="text-[#C2304F]"><span className="sr-only">Out </span>{signed("out", days[g.day].out)}</span>}
                   </p>
                 </div>
                 <div className={cn("bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
@@ -292,20 +299,24 @@ function AccountsInner() {
   );
 }
 
+function KindIcon({ source, category, direction, className }: { source?: string | null; category?: string | null; direction: "in" | "out"; className?: string }) {
+  return createElement(iconOf(source, category, direction), { className });
+}
+
 function LineRow({ l, showAccount, onOpen }: { l: Line; showAccount: boolean; onOpen: () => void }) {
-  const Icon = iconOf(l.sourceType, l.category, l.direction), moved = isTransfer(l);
+  const moved = isTransfer(l);
   const program = l.bookingId ? (l.programDeleted || !l.program ? "Deleted program" : l.program.name || l.program.number) : null;
   // The description often holds the program already; don't say it twice.
   const under = [kindLabel(l), showAccount && !moved ? l.account.name : null, program && !l.description.includes(program) ? program : null, l.edited ? "edited" : null].filter(Boolean).join(" · ");
   return (
     <button type="button" onClick={onOpen} className="w-full flex items-center gap-3 px-4 sm:px-5 py-3 min-h-[64px] text-left transition-colors hover:bg-[#F7F5FB] active:bg-[#F1EFF5]">
-      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", moved ? "bg-[#EEE8FD] text-[#5B3FD0]" : l.direction === "in" ? "bg-[#E9F5EF] text-[#1F8A5B]" : "bg-[#FDECEF] text-[#C2304F]")}><Icon className="w-[18px] h-[18px]" /></span>
+      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", moved ? "bg-[#EEE8FD] text-[#5B3FD0]" : l.direction === "in" ? "bg-[#E9F5EF] text-[#1F8A5B]" : "bg-[#FDECEF] text-[#C2304F]")}><KindIcon source={l.sourceType} category={l.category} direction={l.direction} className="w-[18px] h-[18px]" /></span>
       <span className="flex-1 min-w-0">
         <span className="block text-[15px] font-semibold text-[#17151F] truncate">{l.description}</span>
         <span className="block text-[13px] text-[#6B6680] truncate">{under}</span>
       </span>
       <span className="text-right flex-shrink-0">
-        <span className={cn("block text-[15px] font-bold tabular-nums", moved && showAccount ? "text-[#4A4658]" : l.direction === "in" ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{l.direction === "in" ? "+" : "−"}{money(l.amount)}</span>
+        <span className={cn("block text-[15px] font-bold tabular-nums", moved && showAccount ? "text-[#4A4658]" : l.direction === "in" ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{moved && showAccount ? money(l.amount) : signed(l.direction, l.amount)}</span>
         {l.balanceAfter !== null && <span className="block text-xs text-[#6B6680] tabular-nums"><span className="sr-only">Balance after: </span>{money(l.balanceAfter)}</span>}
       </span>
     </button>
@@ -386,7 +397,7 @@ function Side({ side, total, kinds, kind, onKind }: { side: "in" | "out"; total:
     }
     return [...m.entries()].map(([id, r]) => ({ id, ...r })).sort((a, b) => b.amount - a.amount);
   }, [kinds, side]);
-  const shown = all ? rows : rows.slice(0, 4);
+  const shown = all ? rows : rows.slice(0, 3);
   const green = side === "in";
   return (
     <div className="p-4 sm:p-5 min-w-0">
@@ -396,11 +407,10 @@ function Side({ side, total, kinds, kind, onKind }: { side: "in" | "out"; total:
         {rows.length === 0 && <p className="px-2 text-[13.5px] text-[#6B6680]">{green ? "Nothing came in." : "Nothing went out."}</p>}
         {shown.map(r => {
           const on = !!kind && !!r.k && kind.sourceType === r.k.sourceType && kind.category === r.k.category;
-          const Icon = iconOf(r.source, r.category, side);
           return (
             <button key={r.id} type="button" disabled={!r.k} aria-pressed={on} onClick={() => onKind(on ? null : r.k)} className={cn("w-full text-left px-2 py-2 rounded-[14px] transition-colors", on ? "bg-[#EEE8FD]" : "hover:bg-[#F7F5FB]")}>
               <span className="flex items-center gap-2 text-[14px]">
-                <Icon className="w-4 h-4 text-[#6B6680] flex-shrink-0" />
+                <KindIcon source={r.source} category={r.category} direction={side} className="w-4 h-4 text-[#6B6680] flex-shrink-0" />
                 <span className="flex-1 min-w-0 truncate text-[#17151F]">{r.name}</span>
                 <span className="font-semibold text-[#17151F] tabular-nums">{money(r.amount)}</span>
               </span>
@@ -410,7 +420,7 @@ function Side({ side, total, kinds, kind, onKind }: { side: "in" | "out"; total:
             </button>
           );
         })}
-        {rows.length > 4 && <button type="button" onClick={() => setAll(v => !v)} className="px-2 min-h-[40px] text-[13px] font-semibold text-[#5B3FD0]">{all ? "Show less" : `Show ${rows.length - 4} more`}</button>}
+        {rows.length > 3 && <button type="button" onClick={() => setAll(v => !v)} className="px-2 min-h-[40px] text-[13px] font-semibold text-[#5B3FD0]">{all ? "Show less" : `Show ${rows.length - 3} more`}</button>}
       </div>
     </div>
   );

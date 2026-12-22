@@ -1138,6 +1138,14 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     if (!step2) return stop("Give the program a name.", "eventName");
     if (!days.length) return stop("Add at least one day.", "days");
     if (!step3) { const d = days.find(x => !x.date); return stop("Every day needs a date.", d ? `day-date-${d.id}` : "days"); }
+    // Every shift needs a time, so nobody can be put on two programs at once by mistake (Faisal 22-DEC-2026).
+    // A shift named like one in Settings → Shifts takes that usual time.
+    for (const d of days) for (const sh of d.shifts) {
+      const usual = studio.shifts.find(x => x.name.trim().toLowerCase() === sh.label.trim().toLowerCase());
+      if ((sh.start && sh.end) || (!sh.start && !sh.end && usual?.start && usual?.end)) continue;
+      setTimeOpen(sh.id);
+      return stop(`Give the ${sh.label || "shift"} on ${d.date ? fmtDate(d.date) : d.eventType || "this day"} a start and end time.`, `shift-time-${sh.id}`);
+    }
     if (!step4) return stop("Write the price.", "total");
     if (looseList.length > 0 && linkChoice === undefined) return stop(`Say whether ${looseList.length === 1 ? looseList[0].invoiceNumber : "one of the invoices"} is for this program.`, "client");
     if (!isEdit && advance > payable) return stop("Advance can't be more than the total.", "advance");
@@ -1506,7 +1514,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                               })()}
                               {timeOpen === s.id && (
                                 <div className="mb-2.5 flex items-center gap-2 flex-wrap animate-in fade-in duration-150">
-                                  <input type="time" value={s.start ?? ""} onChange={e => setShift(d.id, s.id, { start: e.target.value })} aria-label={`${s.label} starts`} className={cn(inputCls, "h-10 w-[128px] text-sm")} />
+                                  <input type="time" data-field={`shift-time-${s.id}`} value={s.start ?? ""} onChange={e => setShift(d.id, s.id, { start: e.target.value })} aria-label={`${s.label} starts`} className={cn(inputCls, "h-10 w-[128px] text-sm")} />
                                   <span className="text-[#9893A8]">–</span>
                                   <input type="time" value={s.end ?? ""} onChange={e => setShift(d.id, s.id, { end: e.target.value })} aria-label={`${s.label} ends`} className={cn(inputCls, "h-10 w-[128px] text-sm")} />
                                   <button type="button" onClick={() => setTimeOpen(null)} className="h-10 px-3 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#5B3FD0]">Done</button>

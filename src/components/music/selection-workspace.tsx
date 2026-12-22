@@ -685,8 +685,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
             {live.map(p => {
               const cap = limitOf(p, perPart), n = totalOf(p), few = n !== undefined && n < Math.max(1, cap);
               return (
-                <li key={p.key} className="rounded-[18px] bg-white p-4 flex flex-wrap items-center gap-x-3 gap-y-3">
-                  <div className="flex-1 basis-[170px] min-w-0">
+                <li key={p.key} className="rounded-[18px] bg-white border border-[#E6E2EE] p-4 flex flex-wrap items-center gap-x-3 gap-y-3">
+                  <div className="flex-1 basis-[120px] min-w-0">
                     <p className="text-[15px] font-bold text-[#17151F] break-words">{p.label}</p>
                     <p className={cn("mt-0.5 text-[13px]", few ? "text-[#8A5A00] font-semibold" : "text-[#6B6680]")}>{n === undefined ? "Counting songs…" : n === 0 ? "No songs to choose from yet" : few ? `Only ${plural(n, "song")} to choose from` : `${plural(n, "song")} to choose from`}</p>
                     {few && <button type="button" onClick={() => { setChecking(false); setCur(p.key); setPhoneView("video"); }} className="mt-1 h-8 text-[13px] font-bold text-[#5B3FD0]">Add songs</button>}
@@ -737,7 +737,7 @@ function ChosenSong({ n, s, player, host, onPlay }: { n: number; s: MusicSelecti
   const icon = "sp-press w-10 h-10 rounded-full text-[#4A4658] hover:bg-[#F5F3FA] hover:text-[#5B3FD0] flex items-center justify-center flex-shrink-0 transition-colors";
   const text = (
     <span className="min-w-0 flex-1">
-      <span className={cn("block text-[14px] font-semibold break-words line-clamp-2", on ? "text-[#5B3FD0]" : "text-[#17151F]")}>{s.title}</span>
+      <span className={cn("block text-[14px] font-semibold break-words line-clamp-3 sm:line-clamp-2", on ? "text-[#5B3FD0]" : "text-[#17151F]")}>{s.title}</span>
       {s.from === "client" && <span className="mt-0.5 inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">{s.byName ? "Client wrote this name, no link" : "Client\u2019s own song"}</span>}
       {s.note && <span className="block text-[13px] text-[#4A4658] mt-0.5 break-words">{s.note}</span>}
     </span>
@@ -768,8 +768,11 @@ function ChosenSong({ n, s, player, host, onPlay }: { n: number; s: MusicSelecti
           {text}
         </button>
       )}
+      {/* One above the other on a phone, so the song's name has room. */}
+      <span className="flex flex-col sm:flex-row flex-shrink-0">
       {!noLink && <button type="button" onClick={() => copySongLink(s.url)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className={icon}><Copy className="w-4 h-4" /></button>}
       <a href={s.url} target="_blank" rel="noreferrer" aria-label={noLink ? `Look for ${s.title} on YouTube` : `Open ${s.title} on YouTube`} title={noLink ? "Look for it on YouTube" : "Open on YouTube"} className={icon}><ExternalLink className="w-4 h-4" /></a>
+      </span>
     </li>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { FloatMenu } from "@/components/ui/float-menu";
 import { DocCard, DocDrawer, DocLine, PillButton, StatusChip } from "@/components/ui/doc-drawer";
+import { RecordHistory } from "@/components/activity/record-history";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { AccountPicker } from "@/components/account-picker";
 import { API_URL as API } from "@/lib/api";
@@ -60,7 +61,7 @@ interface Client { id: string; firstName: string; lastName?: string; phone?: str
 type QuoteItem = QLine;
 interface ViewLog { id: string; viewedAt: string; ipAddress?: string; deviceType?: string; browser?: string; action?: string; }
 interface Quote {
-  id: string; quoteNumber: string; status: string; version: number;
+  id: string; updatedAt?: string; quoteNumber: string; status: string; version: number;
   eventType?: string; eventDate?: string; eventEndDate?: string; venue?: string; currency: string; eventDays?: QDay[]; coverageSide?: string | null;
   programId?: string | null; discountType?: string | null; discountValue?: number; taxPercent?: number;
   subtotal: number; discountAmount: number; taxAmount: number; grandTotal: number;
@@ -353,6 +354,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
         </>
       )}
       {converting && <ConfirmBookingDrawer quote={q} onClose={() => setConverting(false)} onDone={onBooked} />}
+      <DocCard className="py-2"><RecordHistory type="quote" id={q.id} version={q.updatedAt} /></DocCard>
     </DocDrawer>
   );
 }

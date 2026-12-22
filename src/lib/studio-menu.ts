@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import {
   LayoutDashboard, CalendarDays, Users, Camera, CreditCard, Package, ImageIcon, BarChart3,
   MessageCircle, FileText, Wrench, Wallet, Landmark, Handshake, Receipt, Target, Music2, Images,
-  ScanFace, FileSignature, UserCog, Globe, BookOpen, ListMusic,
+  ScanFace, FileSignature, UserCog, Globe, BookOpen, ListMusic, ClipboardList,
 } from "lucide-react";
 import type { TileColor } from "@/components/ui/apple";
 import { API_URL as API, apiFetch } from "@/lib/api";
@@ -58,6 +58,7 @@ export const DEFAULT_MENU: MenuGroup[] = [
     I("team", "Team", "/team", UserCog, "blue"),
     I("team-pay", "Team pay", "/team-pay", Wallet, "green"),
     I("equipment", "Equipment", "/equipment", Wrench, "ink"),
+    I("activity", "Activity log", "/activity", ClipboardList, "ink", "Activity"),
   ] },
 ];
 

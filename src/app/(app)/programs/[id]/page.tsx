@@ -37,6 +37,7 @@ import { ContractCard } from "../_components/contract-card";
 import { RawDriveSection } from "../_components/raw-drive-section";
 import { ClientChanges } from "../_components/client-changes";
 import { CameThrough } from "@/components/came-through";
+import { RecordHistory } from "@/components/activity/record-history";
 import { CreativeBriefSection, DeliveryOverview, EditorsSection, PrivateNotes, ROLE_LABEL, SETUP_LABEL } from "../_components/sections";
 import { DeliveryModal } from "../../delivery/_components/delivery-modal";
 import { PortalCoverCard } from "../_components/portal-cover-card";
@@ -47,7 +48,7 @@ import { shiftSeats } from "../_components/seats";
 
 const TABS = ["overview", "money", "team", "raw", "editing", "delivery", "documents"] as const;
 type Tab = (typeof TABS)[number];
-type Pay = { id: string; amount: number | string; paymentDate?: string; paymentMethod?: string; receiptNumber?: string | null; receiptToken?: string | null; notes?: string | null };
+type Pay = { id: string; amount: number | string; paymentDate?: string; paymentMethod?: string; receiptNumber?: string | null; receiptToken?: string | null; notes?: string | null; receiver?: { id: string; name: string } | null };
 type Todo = { tone: "red" | "amber" | "violet"; icon: React.ElementType; title: string; sub: string; run: () => void };
 
 const METHOD: Record<string, string> = { cash: "Cash", bkash: "bKash", nagad: "Nagad", rocket: "Rocket", bank_transfer: "Bank", card: "Card", cheque: "Cheque", online: "Online", mobile_banking: "Mobile wallet" };
@@ -365,7 +366,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     <Row key={p.id} onClick={p.receiptToken ? () => setSheet({ kind: "receipt", token: p.receiptToken! }) : undefined}
       lead={<span className="w-[38px] h-[38px] rounded-full bg-[#E7F5EE] text-[#1F8A5B] flex items-center justify-center flex-shrink-0"><ArrowDownLeft className="w-[18px] h-[18px]" /></span>}
       title={p.paymentDate ? fmtDate(p.paymentDate) : "Payment"}
-      sub={[METHOD[p.paymentMethod ?? ""] ?? p.paymentMethod?.replace(/_/g, " "), p.receiptNumber ? `Receipt ${p.receiptNumber}` : null, p.notes].filter(Boolean).join(" · ") || "Payment"}
+      sub={[METHOD[p.paymentMethod ?? ""] ?? p.paymentMethod?.replace(/_/g, " "), p.receiptNumber ? `Receipt ${p.receiptNumber}` : null, p.receiver ? `Received by ${p.receiver.name}` : null, p.notes].filter(Boolean).join(" · ") || "Payment"}
       right={<span className="text-[14.5px] font-bold text-[#1F8A5B] tabular-nums">+{formatCurrency(Number(p.amount), b.currency)}</span>} />
   );
   const refunds = (b.refunds ?? []).filter(r => r.id);
@@ -420,6 +421,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             {b.referrer
               ? <CameThrough referrer={b.referrer} className="mt-3 pt-3 border-t border-[#EEEBF4]" />
               : <CameThrough lead="Client " referrer={b.clientReferrer} legacyName={b.client.referredByName} source={b.client.source} className="mt-3 pt-3 border-t border-[#EEEBF4]" />}
+            <RecordHistory type="booking" id={b.id} version={b.updatedAt} className="mt-3 pt-2 border-t border-[#EEEBF4]" />
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
               <QuickAction icon={Wallet} label="Payment" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setPaymentOpen(true)} disabled={due <= 0} />
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setWaOpen(true)} disabled={!b.client.phone} />

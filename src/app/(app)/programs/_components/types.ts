@@ -163,6 +163,7 @@ export interface CostEntry {
 
 export interface Booking {
   id: string;
+  updatedAt?: string;
   /** The studio opened delivery for the client although money is due. */
   deliveryUnlocked?: boolean;
   bookingNumber: string;

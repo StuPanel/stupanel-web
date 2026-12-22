@@ -26,6 +26,7 @@ const PROTECTED_PREFIXES = [
   "/salary",
   "/team-pay",
   "/accounts",
+  "/activity",
   "/statement",
   "/expenses",
   "/reports",

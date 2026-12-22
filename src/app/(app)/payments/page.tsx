@@ -1,5 +1,6 @@
 "use client";
 
+import { ReceiverPicker } from "@/components/activity/receiver-picker";
 import { apiFetch } from "@/lib/api";
 
 import { Suspense, useState, useEffect, useCallback } from "react";
@@ -49,6 +50,9 @@ interface Payment {
   wallet?: { id: string; name: string; type: string } | null;
   receiptNumber?: string | null;
   receiptToken?: string | null;
+  /** Who took the money, and who wrote it down. */
+  receiver?: { id: string; name: string } | null;
+  writtenBy?: { id: string; name: string } | null;
 }
 
 interface Stats {
@@ -122,7 +126,7 @@ function PaymentDrawer({
     paymentStatus: "completed" as PaymentStatus,
     paymentDate: today(),
     paymentType: "",
-    referenceNumber: "", transactionId: "", notes: "", walletId: "",
+    referenceNumber: "", transactionId: "", notes: "", walletId: "", receivedBy: "",
   };
 
   const [form, setForm] = useState(blank);
@@ -147,6 +151,7 @@ function PaymentDrawer({
           transactionId: editing.transactionId ?? "",
           notes: editing.notes ?? "",
           walletId: editing.wallet?.id ?? "",
+          receivedBy: editing.receiver?.id ?? "",
         });
       } else if (preset) {
         setForm({ ...blank, bookingId: preset.bookingId, amount: String(preset.amount), paymentType: "final" });
@@ -197,6 +202,7 @@ function PaymentDrawer({
       transactionId: form.transactionId || undefined,
       notes: form.notes || undefined,
       walletId: form.walletId,
+      receivedBy: form.receivedBy || undefined,
     };
 
     try {
@@ -288,6 +294,7 @@ function PaymentDrawer({
             <AccountPicker key={editing?.id ?? "new"} value={form.walletId} method={form.paymentMethod}
               onChange={id => setForm(prev => ({ ...prev, walletId: id }))} />
           </div>
+          <ReceiverPicker value={form.receivedBy} onChange={id => setForm(prev => ({ ...prev, receivedBy: id }))} />
           <div className="grid grid-cols-2">
             <Field label="Date" required className="min-w-0">{id => <input id={id} type="date" value={form.paymentDate} max={localDateStr()} onChange={set("paymentDate")} className={inputCls} />}</Field>
             <Field label="Status" className="pl-0 min-w-0">{id => (
@@ -301,6 +308,7 @@ function PaymentDrawer({
         {isEdit && editing?.receiptNumber && (
           <p className="-mt-3 mb-5 px-1 text-xs text-[#6B6680] leading-relaxed">If you change the amount, date, method, account or transaction ID, receipt {editing.receiptNumber} is cancelled and a new number is given.</p>
         )}
+        {isEdit && editing?.writtenBy && editing.writtenBy.id !== editing.receiver?.id && <p className="-mt-3 mb-5 px-1 text-xs text-[#6B6680]">Written down by {editing.writtenBy.name}.</p>}
 
         <FormGroup title="Optional">
           <div className="grid grid-cols-1 sm:grid-cols-2">
@@ -393,6 +401,7 @@ function PaymentListRow({
         <p className="text-xs text-[#6B6680] truncate mt-0.5">
           {payment.receiptNumber && <span className="font-semibold text-[#4A4658]">{payment.receiptNumber} · </span>}
           {clientName(payment.client)} · {payment.wallet ? payment.wallet.name : M.label} · <span className="capitalize">{type}</span>
+          {payment.receiver ? ` · Received by ${payment.receiver.name}` : ""}
           {payment.referenceNumber ? ` · Ref ${payment.referenceNumber}` : ""}
         </p>
       </div>

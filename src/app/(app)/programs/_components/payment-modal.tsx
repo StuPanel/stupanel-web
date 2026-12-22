@@ -11,6 +11,7 @@ import { PAYMENT_METHODS } from "./constants";
 import type { Booking } from "./types";
 import { currencyPad, currencySymbol, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
 import { AccountPicker } from "@/components/account-picker";
+import { ReceiverPicker } from "@/components/activity/receiver-picker";
 import { jumpToField } from "@/lib/jump-to-field";
 
 export function PaymentModal({ booking, onClose, onSaved }: {
@@ -24,6 +25,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
   const [ref, setRef] = useState("");
   const [note, setNote] = useState("");
   const [walletId, setWalletId] = useState("");
+  const [receivedBy, setReceivedBy] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,7 +33,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
     if (booking) {
       const due = Number(booking.grandTotal) - Number(booking.paidAmount);
       setAmount(due > 0 ? String(due) : "");
-      setMethod("cash"); setRef(""); setNote(""); setError("");
+      setMethod("cash"); setRef(""); setNote(""); setReceivedBy(""); setError("");
       setDate(localDateStr());
     }
   }, [booking]);
@@ -70,6 +72,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
           notes: note || undefined,
           paymentStatus: "completed",
           walletId,
+          receivedBy: receivedBy || undefined,
         }),
       });
       const d = await r.json();
@@ -119,6 +122,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
           <Field label="Date" className="pl-0">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
         </div>
         <div className="px-4 py-3.5"><AccountPicker value={walletId} onChange={setWalletId} method={method} /></div>
+        <ReceiverPicker value={receivedBy} onChange={setReceivedBy} />
       </FormGroup>
 
       <FormGroup>

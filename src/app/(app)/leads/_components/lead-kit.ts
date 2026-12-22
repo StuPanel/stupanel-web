@@ -6,6 +6,7 @@ export interface LeadActivity { at: string; by?: string; byName?: string; kind: 
 
 export interface Lead {
   id: string;
+  updatedAt?: string;
   name: string;
   phone: string | null;
   email: string | null;

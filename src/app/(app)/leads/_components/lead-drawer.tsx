@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, PillPicker, inputCls } from "@/components/ui/form-kit";
+import { RecordHistory } from "@/components/activity/record-history";
 import { CLIENT_SOURCES } from "@/components/client-form-fields";
 import { waLink } from "@/lib/portal-session";
 import {
@@ -574,6 +575,7 @@ export function LeadDrawer({ open, lead, workTypes, onClose, onSaved }: {
           <XCircle className="w-4 h-4" />Open it again
         </button>
       )}
+      {!isNew && l && <FormGroup><div className="px-4 py-2"><RecordHistory type="lead" id={l.id} version={l.updatedAt} /></div></FormGroup>}
     </FormDrawer>
   );
 }

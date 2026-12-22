@@ -4,6 +4,7 @@
  * Super Admin → Support (Faisal 22-DEC-2026): a work queue, not an inbox. What StuPanel owes an answer is on top,
  * the one due soonest first; every ticket has one person; running the desk (report, team, saved replies) has its own tabs.
  */
+import { SettingsLink } from "../_components/settings-link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Inbox, Loader2, MessageCircle, PenLine, Search } from "lucide-react";
@@ -39,11 +40,12 @@ function Desk() {
   const loadSaved = useCallback(() => { deskApi<Saved[]>("/saved").then(setSaved).catch(() => {}); }, []);
   useEffect(() => { loadSaved(); }, [loadSaved]);
 
-  const TABS = [["tickets", "Tickets"], ...(manage ? [["report", "Report"]] : []), ["saved", "Saved replies"], ["team", manage ? "Team & settings" : "Team"]];
+  const TABS = [["tickets", "Tickets"], ...(manage ? [["report", "Report"]] : []), ["saved", "Saved replies"], ["team", "Team"]];
   return (
     <div className="p-4 sm:p-6 md:p-8 pb-28 sm:pb-8">
       <div className={cn("flex flex-wrap items-center gap-3 mb-4", openId && tab === "tickets" && "hidden lg:flex")}>
         <h1 className="flex-1 text-2xl font-bold text-white">Support</h1>
+        <SettingsLink href="/admin/settings/support" />
         {canReply && <button type="button" onClick={() => setWriting(true)} className="h-10 px-4 rounded-full bg-slate-700 hover:bg-slate-600 text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><PenLine className="w-4 h-4" />Write to a studio</button>}
         <div role="tablist" aria-label="Support" className="w-full flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go({ tab: k === "tickets" ? null : k, ticket: null })} className={cn("h-10 px-4 rounded-full text-sm font-medium whitespace-nowrap", tab === k ? "bg-white text-slate-900" : "bg-slate-800 text-slate-300 hover:bg-slate-700")}>{l}</button>)}

@@ -1,5 +1,5 @@
 "use client";
-/** Super Admin → Music → Tags & settings: how every studio's song lists are ordered. */
+/** Settings → Music: how every studio's song lists are ordered. */
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";

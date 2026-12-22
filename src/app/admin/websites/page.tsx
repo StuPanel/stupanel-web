@@ -5,19 +5,20 @@
  *  • Websites — each studio's site and whether visitors can see it; take one offline (and put it back).
  *  • Addresses — addresses nobody may take for now: a deleted studio's, an old one after a rename, or blocked
  *    by StuPanel. Free any of them at once, or block a new one.
- *  • Rules — how long addresses stay held, and how long a site stays online after a plan ends unpaid.
+ * How long addresses stay held and how long a site stays online unpaid: Settings → Studio websites.
  * Lists are paged (50 at a time) so this stays quick with any number of studios.
  */
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, Ban, ChevronLeft, ChevronRight, ExternalLink, Globe, Loader2, Lock, Power, Search, Settings2, ShieldBan, Unlock } from "lucide-react";
+import { BarChart3, Ban, ChevronLeft, ChevronRight, ExternalLink, Globe, Loader2, Lock, Power, Search, ShieldBan, Unlock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { askConfirm, askText, notify } from "@/components/feedback";
 import { can, getPlatformUser } from "@/lib/platform-api";
 import { siteUrl } from "@/lib/site-url";
 import { DomainPanel } from "./domain-panel";
+import { SettingsLink } from "../_components/settings-link";
 import { StatsTab } from "./stats-tab";
 
 const authH = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
@@ -30,7 +31,6 @@ type Site = {
   /** The studio's own domain */ customDomain: string | null; customDomainState: "pending" | "live" | null;
 };
 type Hold = { slug: string; reason: "deleted" | "renamed" | "blocked"; redirectTo: string | null; releaseAt: string | null; note: string | null; studioName: string | null; createdAt: string; daysLeft: number | null };
-type Rules = { holdDeletedDays: number; holdRenamedDays: number; unpaidGraceDays: number };
 
 const STATE: Record<string, [string, string]> = {
   online: ["Online", "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"],
@@ -58,8 +58,7 @@ export default function AdminWebsitesPage() {
   const router = useRouter();
   const me = getPlatformUser();
   const mayChange = !me || can(me, "studios.suspend");
-  const mayRules = !me || can(me, "settings.manage");
-  const [tab, setTab] = useState<"sites" | "stats" | "names" | "rules">("sites");
+  const [tab, setTab] = useState<"sites" | "stats" | "names">("sites");
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "sites", () => setTab("sites"));
   /** A studio's own domain open in the side panel (also /admin/websites?company=<id>, e.g. from a support ticket). */
@@ -72,10 +71,13 @@ export default function AdminWebsitesPage() {
   }, []);
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t !== "sites" && t !== "stats" && t !== "names" && t !== "rules") return;
+    if (t !== "sites" && t !== "stats" && t !== "names") return;
     const id = setTimeout(() => setTab(t), 0);
     return () => clearTimeout(id);
   }, []);
+
+  // Its settings moved into Settings (23-DEC-2026): old links still work.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "rules") router.replace("/admin/settings/websites"); }, [router]);
 
   // Websites
   const [q, setQ] = useState("");
@@ -87,9 +89,6 @@ export default function AdminWebsitesPage() {
   const [reason, setReason] = useState("");
   const [npage, setNpage] = useState(1);
   const [names, setNames] = useState<{ total: number; pageSize: number; counts: Record<string, number>; names: Hold[] } | null>(null);
-  // Rules
-  const [rules, setRules] = useState<Rules | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const get = useCallback(async (path: string) => {
     const r = await fetch(`${API}/admin/websites${path}`, { headers: authH() });
@@ -120,11 +119,6 @@ export default function AdminWebsitesPage() {
     const id = setTimeout(() => { void loadNames(); }, nq ? 300 : 0);
     return () => clearTimeout(id);
   }, [tab, loadNames, nq]);
-  useEffect(() => {
-    if (tab === "sites" || rules) return;
-    const id = setTimeout(async () => setRules(await get("/settings")), 0);
-    return () => clearTimeout(id);
-  }, [tab, rules, get]);
 
   async function post(path: string, body: unknown, done: string, method = "POST") {
     const r = await fetch(`${API}/admin/websites${path}`, { method, headers: authH(), body: JSON.stringify(body ?? {}) });
@@ -155,26 +149,21 @@ export default function AdminWebsitesPage() {
     if (note === null) return;
     if (await post("/names", { slug, note }, "Address blocked")) { setReason(""); setNpage(1); void loadNames(); }
   }
-  async function saveRules() {
-    if (!rules) return;
-    setSaving(true);
-    const d = await post("/settings", rules, "Rules saved", "PUT");
-    setSaving(false);
-    if (d) setRules(d);
-  }
 
   const tabs = [
     ["sites", "Websites", Globe],
     ["stats", "Visits & bookings", BarChart3],
     ["names", `Held addresses${names ? ` (${Object.values(names.counts).reduce((a, b) => a + b, 0)})` : ""}`, Lock],
-    ...(!me || can(me, "settings.manage") ? [["rules", "Rules", Settings2] as const] : []),
   ] as const;
 
   return (
     <div className="p-6 md:p-8 space-y-5">
-      <div>
+      <div className="flex items-start justify-between gap-3">
+        <div>
         <h1 className="text-2xl font-bold text-white">Studio sites</h1>
-        <p className="text-sm text-slate-400 mt-0.5">Every studio&apos;s website, the addresses nobody may take for now, and the rules for both</p>
+        <p className="text-sm text-slate-400 mt-0.5">Every studio&apos;s website, and the addresses nobody may take for now</p>
+      </div>
+        <SettingsLink href="/admin/settings/websites" />
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
@@ -250,7 +239,7 @@ export default function AdminWebsitesPage() {
       {tab === "names" && (
         <section className="space-y-3">
           <p className="text-sm text-slate-400 max-w-3xl">
-            A deleted studio&apos;s address waits {rules ? `${rules.holdDeletedDays} days` : "a while"} so its old links and Google results don&apos;t lead to another studio.
+            A deleted studio&apos;s address waits for the days set in Settings so its old links and Google results don&apos;t lead to another studio.
             After a rename the old address sends visitors to the new one for a while, and only that studio can take it back. Blocked addresses stay until you free them.
           </p>
           <div className="flex items-center gap-2 flex-wrap">
@@ -295,35 +284,6 @@ export default function AdminWebsitesPage() {
         </section>
       )}
 
-      {tab === "rules" && (
-        <section className="max-w-2xl space-y-4">
-          {!rules ? <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-500" /></div> : (
-            <>
-              {([
-                ["holdDeletedDays", "Deleted studio's address", "Days nobody else can take it after the studio is deleted. 0 = free at once. A single studio can also be freed at once from Held addresses, or when you delete it.", 3650],
-                ["holdRenamedDays", "Old address after a rename", "Days the old address sends visitors to the new one and stays the studio's. 0 = free at once.", 3650],
-                ["unpaidGraceDays", "Website after a plan ends unpaid", "Days the website stays online after the plan's end date, then visitors see \"not available\". It comes back as soon as the studio pays.", 365],
-              ] as const).map(([key, title, help, max]) => (
-                <label key={key} className="block rounded-xl border border-slate-700 bg-slate-800/40 p-4">
-                  <span className="block font-semibold text-white">{title}</span>
-                  <span className="block text-sm text-slate-400 mt-0.5">{help}</span>
-                  <span className="mt-3 inline-flex items-center gap-2">
-                    <input type="number" min={0} max={max} inputMode="numeric" value={rules[key]} disabled={!mayRules}
-                      onChange={e => setRules({ ...rules, [key]: Math.max(0, Math.min(max, Math.round(Number(e.target.value) || 0))) })}
-                      className="h-10 w-28 px-3 rounded-lg bg-slate-900 border border-slate-700 text-white tabular-nums outline-none focus:border-indigo-500 disabled:opacity-60" />
-                    <span className="text-sm text-slate-400">days</span>
-                  </span>
-                </label>
-              ))}
-              {mayRules && (
-                <button type="button" onClick={saveRules} disabled={saving} className="h-10 px-5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60">
-                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}Save rules
-                </button>
-              )}
-            </>
-          )}
-        </section>
-      )}
     </div>
   );
 }

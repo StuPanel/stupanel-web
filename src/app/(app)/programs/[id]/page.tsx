@@ -147,8 +147,10 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const due = b.status === "cancelled" || b.status === "refunded" ? 0 : Math.max(0, net - paid);
   const entries = b.costEntries ?? [];
   // Cancelled: the money kept minus what the team was really paid (same rule as Reports).
+  // Expenses entered in Accounts for this program (Faisal 22-DEC-2026) stay a cost even when it is cancelled.
+  const spent = Number(b.spentCost ?? 0);
   const profit = b.status === "cancelled" || b.status === "refunded"
-    ? paid - entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0)
+    ? paid - entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0) - spent
     : Number(b.profitAmount);
   const pct = net > 0 ? Math.min(100, Math.round((paid / net) * 100)) : 0;
   const teamCost = entries.reduce((s, e) => s + Number(e.totalBill || 0), 0);
@@ -156,8 +158,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const isCancelled = b.status === "cancelled" || b.status === "refunded";
   // Cancelled: only what the team was really paid is a cost (same rule as Reports).
   const costs = isCancelled
-    ? ([["Team pay (paid)", entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0)]] as [string, number][]).filter(([, v]) => v > 0)
-    : ([["Team pay", teamCost], ["Equipment rent", Number(b.equipCost)], ["Transport", Number(b.transportCost)], ["Album / print", Number(b.albumCost)], ["Other", Number(b.otherCost)]] as [string, number][]).filter(([, v]) => v > 0);
+    ? ([["Team pay (paid)", entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0)], ["Paid from Accounts", spent]] as [string, number][]).filter(([, v]) => v > 0)
+    : ([["Team pay", teamCost], ["Equipment rent", Number(b.equipCost)], ["Transport", Number(b.transportCost)], ["Album / print", Number(b.albumCost)], ["Other", Number(b.otherCost)], ["Paid from Accounts", spent]] as [string, number][]).filter(([, v]) => v > 0);
   const pays = ((b.payments ?? []) as Pay[]);
 
   // ── Who / when ──

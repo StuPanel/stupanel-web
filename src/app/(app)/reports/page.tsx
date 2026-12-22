@@ -2,7 +2,6 @@
 
 import { BarChart3 as HeaderIcon } from "lucide-react";
 import { CARD_SHADOW, PageHeader, StatCard as AStat, Tile } from "@/components/ui/apple";
-import { PillSelect } from "@/components/ui/pill-select";
 
 import { apiFetch } from "@/lib/api";
 
@@ -10,7 +9,7 @@ import { useState, useEffect, useCallback } from "react";
 import {
   TrendingUp, TrendingDown, DollarSign, Camera, Users, BarChart2,
   Loader2, ChevronDown, ChevronUp, ArrowUpRight, ArrowDownRight,
-  Percent, Layers, CreditCard, Package, Truck, Image, Wrench, Handshake,
+  Percent, Layers, CreditCard, Package, Truck, Image, Wrench, Handshake, ChevronLeft, ChevronRight, Wallet, PiggyBank,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
@@ -18,6 +17,10 @@ import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
 
 
 const MONTHS_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONTHS_LONG = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+/** Expense kinds from Accounts, as the studio reads them. */
+const CAT_LABEL: Record<string, string> = { rent: "Rent", utilities: "Electricity & bills", internet: "Internet", marketing: "Marketing", transport: "Transport", food: "Food", equipment: "Gear rent & repair", printing: "Printing", album: "Album", bank_charge: "Bank & bKash charges", misc: "Other" };
+const catLabel = (c: string) => CAT_LABEL[c] ?? c.replace(/_/g, " ").replace(/^\w/, x => x.toUpperCase());
 
 const STATUS_LABEL: Record<string, string> = {
   inquiry: "Inquiry", quote_sent: "Quote Sent", confirmed: "Confirmed",
@@ -39,11 +42,17 @@ interface Summary {
   year: number; totalPrograms: number; contractValue: number; netRevenue: number;
   collected: number; outstanding: number; totalDiscount: number;
   teamCost: number; transportCost: number; albumCost: number; equipCost: number;
-  otherCost: number; totalCost: number; netProfit: number; margin: number;
+  otherCost: number; spentCost?: number; totalCost: number; netProfit: number; margin: number;
+  month?: number | null;
+  /** The studio's own money (Faisal 22-DEC-2026): real profit = programs' profit + other income − office − salaries. */
+  studio?: {
+    otherIncome: number; office: number; salaries: number; gear: number; ownerTook: number; ownerPut: number;
+    byCategory: Record<string, number>; invoicesWithoutProgram: number; realProfit: number;
+  };
   /** Only when the studio pays referrals (Settings → Referrals); counted in totalCost and netProfit. */
   referralPay?: { earned: number; paid: number; owed: number; waiting: number } | null;
 }
-interface MonthlyData { month: number; programs: number; revenue: number; costs: number; profit: number; }
+interface MonthlyData { month: number; programs: number; revenue: number; costs: number; profit: number; realProfit?: number; otherIncome?: number; office?: number; salaries?: number; gear?: number; }
 interface TopClient { client: { id: string; firstName: string; lastName?: string; phone?: string }; revenue: number; programs: number; }
 interface StatusItem { status: string; count: number; revenue: number; }
 interface TeamEarning { memberName: string; totalEarned: number; paid?: number; owed?: number; programs: number; }
@@ -52,6 +61,10 @@ interface TeamEarning { memberName: string; totalEarned: number; paid?: number; 
 export default function ReportsPage() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
+  /** 0 = the whole year, 1–12 = one month. */
+  const [month, setMonth] = useState(0);
+  const [years, setYears] = useState<number[]>([currentYear]);
+  const [officeOpen, setOfficeOpen] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [monthly, setMonthly] = useState<MonthlyData[]>([]);
   const [topClients, setTopClients] = useState<TopClient[]>([]);
@@ -59,19 +72,20 @@ export default function ReportsPage() {
   const [teamEarnings, setTeamEarnings] = useState<TeamEarning[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [chartMetric, setChartMetric] = useState<"revenue" | "profit" | "programs">("revenue");
+  const [chartMetric, setChartMetric] = useState<"revenue" | "profit" | "realProfit" | "programs">("revenue");
   const [costsOpen, setCostsOpen] = useState(false);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setError(false);
     try {
+      const q = `year=${year}${month ? `&month=${month}` : ""}`;
       const [s, m, tc, sb, te] = await Promise.all([
-        apiFetch(`${API}/dashboard/reports/summary?year=${year}`).then(r => r.json()),
+        apiFetch(`${API}/dashboard/reports/summary?${q}`).then(r => r.json()),
         apiFetch(`${API}/dashboard/reports/monthly?year=${year}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/top-clients?year=${year}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/status-breakdown?year=${year}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/team-earnings?year=${year}`).then(r => r.json()),
+        apiFetch(`${API}/dashboard/reports/top-clients?${q}`).then(r => r.json()),
+        apiFetch(`${API}/dashboard/reports/status-breakdown?${q}`).then(r => r.json()),
+        apiFetch(`${API}/dashboard/reports/team-earnings?${q}`).then(r => r.json()),
       ]);
       setSummary(s?.year ? s : null);
       setMonthly(Array.isArray(m) ? m : []);
@@ -81,33 +95,40 @@ export default function ReportsPage() {
     } catch {
       setError(true);
     } finally { setLoading(false); }
-  }, [year]);
+  }, [year, month]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
+  // Every year with programs or money, next year's bookings included (Faisal 22-DEC-2026).
+  useEffect(() => {
+    apiFetch(`${API}/dashboard/reports/years`).then(r => (r.ok ? r.json() : null)).then((ys: unknown) => {
+      if (Array.isArray(ys) && ys.length) setYears(ys.map(Number).filter(Boolean));
+    }).catch(() => {});
+  }, []);
 
-  if (loading) return (
+  if (loading && !summary) return (
     <div className="flex items-center justify-center py-24">
       <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
     </div>
   );
 
-  if (error) return (
+  if (error && !summary) return (
     <div className="flex flex-col items-center justify-center py-24 gap-3">
       <p className="text-[#6B6680]">Failed to load reports. Please try again.</p>
       <button onClick={fetchAll} className="text-sm text-[#7D5CEF] underline">Retry</button>
     </div>
   );
 
-  const chartData = monthly.map(m => ({ ...m, value: m[chartMetric] }));
-  const chartMax = Math.max(...chartData.map(d => d.value), 1);
+  const chartData = monthly.map(m => ({ ...m, value: Number(m[chartMetric] ?? 0) }));
+  const chartMax = Math.max(...chartData.map(d => Math.abs(d.value)), 1);
+  const periodName = month ? `${MONTHS_LONG[month - 1]} ${year}` : String(year);
+  const st = summary?.studio;
   const totalStatusCount = statusBreakdown.reduce((s, i) => s + i.count, 0);
 
   return (
     <div className="space-y-5">
       {/* Header */}
-      <PageHeader icon={HeaderIcon} color="blue" title="Reports" sub={<>Money, programs, clients and team for the year. Each program counts in the month it happens.</>}>
-        <PillSelect label="Year" value={String(year)} onChange={v => setYear(Number(v))}
-          options={[currentYear, currentYear - 1, currentYear - 2].map(y => ({ value: String(y), label: String(y) }))} />
+      <PageHeader icon={HeaderIcon} color="blue" title="Reports" sub={<>Money, programs, clients and team. Each program counts in the month it happens.</>}>
+        <PeriodPicker years={years} year={year} month={month} onYear={y => setYear(y)} onMonth={setMonth} />
       </PageHeader>
 
       {summary && (
@@ -120,16 +141,18 @@ export default function ReportsPage() {
             <AStat label="Still due" value={fmt(summary.outstanding)} icon={DollarSign} color="red" sub="From clients" />
           </div>
 
-          {/* Profit & loss */}
+          {/* Profit & loss in two steps (Faisal 22-DEC-2026): what the programs made, then the studio's own
+              money — other income in, office and salaries out — gives the real profit. */}
           <section>
-            <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Profit &amp; loss — {year}</h2>
+            <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Profit &amp; loss — {periodName}</h2>
             <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
                 {[
                   { label: "Sales", value: fmt(summary.netRevenue), cls: "text-[#17151F]" },
-                  { label: "Costs", value: fmt(summary.totalCost), cls: "text-[#C2304F]" },
-                  { label: "Profit", value: fmt(summary.netProfit), cls: summary.netProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" },
-                  { label: "Margin", value: `${summary.margin}%`, cls: summary.margin >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" },
+                  { label: "Program costs", value: fmt(summary.totalCost), cls: "text-[#C2304F]" },
+                  { label: "Program profit", value: fmt(summary.netProfit), cls: summary.netProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" },
+                  ...(st ? [{ label: "Real profit", value: fmt(st.realProfit), cls: st.realProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" }]
+                    : [{ label: "Margin", value: `${summary.margin}%`, cls: summary.margin >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" }]),
                 ].map(x => (
                   <div key={x.label}>
                     <p className="text-[13px] font-semibold text-[#4A4658]">{x.label}</p>
@@ -137,52 +160,83 @@ export default function ReportsPage() {
                   </div>
                 ))}
               </div>
-              {summary.netRevenue > 0 && (
-                <div className="space-y-1.5">
-                  <div className="h-2.5 bg-[#EEEBF4] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#1F8A5B] rounded-full transition-all"
-                      style={{ width: `${Math.max(0, Math.min(100, (summary.netProfit / summary.netRevenue) * 100))}%` }} />
+
+              {/* The sum, line by line */}
+              <div className="rounded-[16px] bg-[#F7F6FB] divide-y divide-[#ECEAF2]">
+                <Step label="Sales from programs" value={summary.netRevenue} />
+                <Step label="Program costs" hint="Team, transport, album, gear rent, referral pay and expenses entered for a program" value={-summary.totalCost}
+                  toggle={{ open: costsOpen, onClick: () => setCostsOpen(o => !o) }} />
+                {costsOpen && (
+                  <div className="px-4 py-2 bg-white/60">
+                    {[
+                      { label: "Team", value: summary.teamCost, icon: Users, color: "blue" },
+                      { label: "Transport", value: summary.transportCost, icon: Truck, color: "teal" },
+                      { label: "Album & print", value: summary.albumCost, icon: Image, color: "orchid" },
+                      { label: "Equipment", value: summary.equipCost, icon: Wrench, color: "ink" },
+                      { label: "Other", value: summary.otherCost, icon: Package, color: "violet" },
+                      ...((summary.spentCost ?? 0) > 0 ? [{ label: "Paid from Accounts", value: summary.spentCost ?? 0, icon: Wallet, color: "red" }] : []),
+                      ...(summary.referralPay ? [{ label: "Referral pay", value: summary.referralPay.earned, icon: Handshake, color: "green" }] : []),
+                    ].filter(x => x.value > 0).map(({ label, value, icon, color }) => (
+                      <div key={label} className="flex items-center gap-3 py-2">
+                        <Tile icon={icon} color={color} size={28} />
+                        <span className="flex-1 text-sm text-[#17151F]">{label}</span>
+                        <span className="text-xs text-[#6B6680] tabular-nums">{summary.totalCost > 0 ? Math.round((value / summary.totalCost) * 100) : 0}%</span>
+                        <span className="text-sm font-semibold text-[#17151F] tabular-nums w-24 text-right">{fmtFull(value)}</span>
+                      </div>
+                    ))}
+                    {summary.totalCost <= 0 && <p className="py-2 text-sm text-[#6B6680]">No program costs.</p>}
                   </div>
-                  <p className="text-xs text-[#6B6680]">You keep {summary.margin}% of what your programs are worth, after costs. Received so far: {fmt(summary.collected)}.</p>
+                )}
+                <Step label="Program profit" value={summary.netProfit} strong />
+                {st && (
+                  <>
+                    <Step label="Other money in" hint="Not from a program: gear rent, print sale, invoices without a program" value={st.otherIncome + st.invoicesWithoutProgram} />
+                    <Step label="Office expenses" hint="Rent, electricity, internet, marketing… from Accounts" value={-st.office}
+                      toggle={Object.keys(st.byCategory).length ? { open: officeOpen, onClick: () => setOfficeOpen(o => !o) } : undefined} />
+                    {officeOpen && (
+                      <div className="px-4 py-2 bg-white/60">
+                        {Object.entries(st.byCategory).sort((a, b) => b[1] - a[1]).map(([c, v]) => (
+                          <div key={c} className="flex items-center gap-3 py-1.5">
+                            <span className="flex-1 text-sm text-[#17151F]">{catLabel(c)}</span>
+                            <span className="text-sm font-semibold text-[#17151F] tabular-nums">{fmtFull(v)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <Step label="Salaries" hint="Monthly pay from Team → Salary" value={-st.salaries} />
+                    <Step label="Real profit" value={st.realProfit} strong big />
+                  </>
+                )}
+              </div>
+
+              {/* Money that moved but is not profit or loss */}
+              {st && (st.gear > 0 || st.ownerTook > 0 || st.ownerPut > 0) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <span className="text-[12.5px] text-[#6B6680] self-center">Not in profit:</span>
+                  {st.gear > 0 && <NoteChip icon={Camera} text={`Gear bought ${fmtFull(st.gear)}`} />}
+                  {st.ownerTook > 0 && <NoteChip icon={Wallet} text={`Owner took ${fmtFull(st.ownerTook)}`} />}
+                  {st.ownerPut > 0 && <NoteChip icon={PiggyBank} text={`Owner put in ${fmtFull(st.ownerPut)}`} />}
                 </div>
               )}
-              <button onClick={() => setCostsOpen(o => !o)} aria-expanded={costsOpen}
-                className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#5B3FD0] min-h-[40px] px-2 -mx-2 rounded-full hover:bg-[#F1EEF9]">
-                {costsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                Where the costs went
-              </button>
+              <p className="mt-3 text-xs text-[#6B6680]">
+                Programs count in the month they happen; Accounts entries in the month of their date. Received so far: {fmt(summary.collected)}.
+              </p>
             </div>
-            {costsOpen && (
-              <div className={cn("mt-3 bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
-                {[
-                  { label: "Team", value: summary.teamCost, icon: Users, color: "blue" },
-                  { label: "Transport", value: summary.transportCost, icon: Truck, color: "teal" },
-                  { label: "Album & print", value: summary.albumCost, icon: Image, color: "orchid" },
-                  { label: "Equipment", value: summary.equipCost, icon: Wrench, color: "ink" },
-                  { label: "Other", value: summary.otherCost, icon: Package, color: "violet" },
-                  ...(summary.referralPay ? [{ label: "Referral pay", value: summary.referralPay.earned, icon: Handshake, color: "green" }] : []),
-                ].map(({ label, value, icon, color }) => (
-                  <div key={label} className="flex items-center gap-3 px-4 sm:px-5 py-3">
-                    <Tile icon={icon} color={color} size={32} />
-                    <span className="flex-1 text-sm font-semibold text-[#17151F]">{label}</span>
-                    <span className="text-xs text-[#6B6680] tabular-nums">{summary.totalCost > 0 ? Math.round((value / summary.totalCost) * 100) : 0}%</span>
-                    <span className="text-sm font-bold text-[#17151F] tabular-nums w-28 text-right">{fmtFull(value)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </section>
 
           {/* Monthly chart */}
           <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
             <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <h2 className="font-bold text-[#17151F] text-[15px]">Monthly Breakdown — {year}</h2>
-              <div className="flex gap-1">
-                {(["revenue", "profit", "programs"] as const).map(m => (
-                  <button key={m} onClick={() => setChartMetric(m)}
-                    className={cn("h-8 px-3.5 rounded-full text-xs font-semibold capitalize transition-all",
+              <div>
+                <h2 className="font-bold text-[#17151F] text-[15px]">Month by month — {year}</h2>
+                <p className="text-xs text-[#6B6680] mt-0.5">Tap a month to see only that month.</p>
+              </div>
+              <div className="flex gap-1 flex-wrap">
+                {([["revenue", "Sales"], ["profit", "Program profit"], ["realProfit", "Real profit"], ["programs", "Programs"]] as const).map(([m, l]) => (
+                  <button key={m} type="button" onClick={() => setChartMetric(m)} aria-pressed={chartMetric === m}
+                    className={cn("h-8 px-3.5 rounded-full text-xs font-semibold transition-all",
                       chartMetric === m ? "bg-[#16141D] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:text-[#17151F]")}>
-                    {m}
+                    {l}
                   </button>
                 ))}
               </div>
@@ -190,39 +244,39 @@ export default function ReportsPage() {
 
             <div className="flex items-end gap-1.5" style={{ height: "9rem" }}>
               {chartData.map((d, i) => {
-                const h = Math.max(3, (d.value / chartMax) * 100);
-                const isCurrent = i === new Date().getMonth() && year === currentYear;
+                const h = Math.max(3, (Math.abs(d.value) / chartMax) * 100);
+                const picked = month === i + 1;
                 const isNeg = d.value < 0;
+                const money = chartMetric !== "programs";
                 return (
-                  <div key={i} className="flex-1 flex flex-col justify-end items-center gap-1 h-full group"
-                    title={`${MONTHS_SHORT[i]}: ${chartMetric === "programs" ? d.value : fmtFull(d.value)}`}>
+                  <button key={i} type="button" onClick={() => setMonth(picked ? 0 : i + 1)} aria-pressed={picked}
+                    aria-label={`${MONTHS_LONG[i]}: ${money ? fmtFull(d.value) : d.value}${picked ? " (showing)" : ""}`}
+                    className="flex-1 flex flex-col justify-end items-center gap-1 h-full group rounded-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7D5CEF]"
+                    title={`${MONTHS_SHORT[i]}: ${money ? fmtFull(d.value) : d.value}`}>
                     <div className={cn("w-full rounded-[6px] transition-colors",
-                      isNeg ? "bg-[#EDA6B5] group-hover:bg-[#DA6A82]"
-                      : isCurrent ? "bg-[#7D5CEF]"
-                      : chartMetric === "profit" ? "bg-[#9AD5B6] group-hover:bg-[#4FB884]"
+                      isNeg ? (picked ? "bg-[#C2304F]" : "bg-[#EDA6B5] group-hover:bg-[#DA6A82]")
+                      : picked ? "bg-[#7D5CEF]"
+                      : chartMetric === "profit" || chartMetric === "realProfit" ? "bg-[#9AD5B6] group-hover:bg-[#4FB884]"
                       : "bg-[#CFC2F8] group-hover:bg-[#B29DF8]")}
                       style={{ height: `${h}%` }} />
-                    <span className="text-xs text-[#8A8599]">{MONTHS_SHORT[i][0]}</span>
-                  </div>
+                    <span className={cn("text-xs", picked ? "font-bold text-[#17151F]" : "text-[#8A8599]")}>{MONTHS_SHORT[i][0]}</span>
+                  </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-[#F1EFF6]">
-              <div>
-                <p className="text-xs text-[#8A8599]">Total sales</p>
-                <p className="font-bold text-[#17151F]">{fmtFull(monthly.reduce((s, m) => s + m.revenue, 0))}</p>
-              </div>
-              <div>
-                <p className="text-xs text-[#8A8599]">Total Costs</p>
-                <p className="font-bold text-[#17151F]">{fmtFull(monthly.reduce((s, m) => s + m.costs, 0))}</p>
-              </div>
-              <div>
-                <p className="text-xs text-[#8A8599]">Net Profit</p>
-                <p className={cn("font-bold", monthly.reduce((s, m) => s + m.profit, 0) >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>
-                  {fmtFull(monthly.reduce((s, m) => s + m.profit, 0))}
-                </p>
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-[#F1EFF6]">
+              {[
+                { l: "Sales", v: monthly.reduce((t, m) => t + m.revenue, 0) },
+                { l: "Program costs", v: monthly.reduce((t, m) => t + m.costs, 0), plain: true },
+                { l: "Program profit", v: monthly.reduce((t, m) => t + m.profit, 0) },
+                { l: "Real profit", v: monthly.reduce((t, m) => t + (m.realProfit ?? m.profit), 0) },
+              ].map(x => (
+                <div key={x.l}>
+                  <p className="text-xs text-[#8A8599]">{x.l} · {year}</p>
+                  <p className={cn("font-bold tabular-nums", x.plain || x.l === "Sales" ? "text-[#17151F]" : x.v >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{fmtFull(x.v)}</p>
+                </div>
+              ))}
             </div>
           </div>
         </>
@@ -231,7 +285,7 @@ export default function ReportsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Status Breakdown */}
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
-          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Programs by Status</h2>
+          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Programs by status — {periodName}</h2>
           {statusBreakdown.length === 0 ? (
             <p className="text-sm text-[#8A8599] text-center py-8">No data</p>
           ) : (
@@ -263,7 +317,7 @@ export default function ReportsPage() {
 
         {/* Top Clients */}
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
-          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Top Clients — {year}</h2>
+          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Top clients — {periodName}</h2>
           {topClients.length === 0 ? (
             <p className="text-sm text-[#8A8599] text-center py-8">No data</p>
           ) : (
@@ -302,7 +356,7 @@ export default function ReportsPage() {
       {/* Team Earnings */}
       {teamEarnings.length > 0 && (
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
-          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Team Earnings — {year}</h2>
+          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Team earnings — {periodName}</h2>
           <div className="space-y-2.5">
             {teamEarnings.map((te, i) => {
               const maxEarned = teamEarnings[0]?.totalEarned ?? 1;
@@ -336,6 +390,82 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** One line of the profit sum: label, a short note, and the amount (− in red for money out). */
+function Step({ label, hint, value, strong, big, toggle }: {
+  label: string; hint?: string; value: number; strong?: boolean; big?: boolean;
+  toggle?: { open: boolean; onClick: () => void };
+}) {
+  const out = value < 0;
+  const body = (
+    <>
+      <span className="flex-1 min-w-0 text-left">
+        <span className={cn("block text-sm", strong ? "font-bold text-[#17151F]" : "font-semibold text-[#33303F]")}>
+          {label}{toggle && (toggle.open ? <ChevronUp className="inline w-4 h-4 ml-1 text-[#5B3FD0]" /> : <ChevronDown className="inline w-4 h-4 ml-1 text-[#5B3FD0]" />)}
+        </span>
+        {hint && <span className="block text-[12px] text-[#8A8599] mt-0.5">{hint}</span>}
+      </span>
+      <span className={cn("tabular-nums text-right flex-shrink-0", big ? "text-[20px] font-extrabold" : strong ? "text-[15px] font-bold" : "text-sm font-semibold",
+        strong ? (value >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]") : out ? "text-[#C2304F]" : "text-[#17151F]")}>
+        {out ? "− " : strong ? "" : "+ "}{fmtFull(Math.abs(value))}
+      </span>
+    </>
+  );
+  const cls = cn("w-full flex items-center gap-3 px-4", big ? "py-4" : "py-3");
+  return toggle
+    ? <button type="button" onClick={toggle.onClick} aria-expanded={toggle.open} className={cn(cls, "hover:bg-white/70 rounded-[12px]")}>{body}</button>
+    : <div className={cls}>{body}</div>;
+}
+
+function NoteChip({ icon: Icon, text }: { icon: React.ElementType; text: string }) {
+  return (
+    <span className="h-8 px-3 rounded-full bg-[#F1EFF6] text-[12.5px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5">
+      <Icon className="w-3.5 h-3.5 text-[#6B6680]" aria-hidden />{text}
+    </span>
+  );
+}
+
+/**
+ * Which period Reports shows: a year (arrows step through every year that has programs or money, next year's
+ * bookings included) and the whole year or one month (Faisal 22-DEC-2026).
+ */
+function PeriodPicker({ years, year, month, onYear, onMonth }: {
+  years: number[]; year: number; month: number; onYear: (y: number) => void; onMonth: (m: number) => void;
+}) {
+  const list = years.includes(year) ? years : [...years, year].sort((a, b) => b - a);
+  const i = list.indexOf(year);
+  const newer = i > 0 ? list[i - 1] : null;
+  const older = i < list.length - 1 ? list[i + 1] : null;
+  const arrow = "w-10 h-10 rounded-full inline-flex items-center justify-center text-[#4A4658] hover:bg-[#F1EFF6] disabled:opacity-30 disabled:hover:bg-transparent";
+  return (
+    <div className="flex items-center gap-2 w-full sm:w-auto">
+      <div className={cn("h-11 pl-0.5 pr-0.5 rounded-full bg-white inline-flex items-center", CARD_SHADOW)} role="group" aria-label="Year">
+        <button type="button" className={arrow} disabled={older === null} onClick={() => older !== null && onYear(older)} aria-label={older ? `Show ${older}` : "No older year"}>
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <label className="relative">
+          <span className="sr-only">Year</span>
+          <select value={year} onChange={e => onYear(Number(e.target.value))}
+            className="appearance-none bg-transparent h-10 px-2 text-[15px] font-bold text-[#17151F] tabular-nums cursor-pointer text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7D5CEF] rounded-full">
+            {list.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </label>
+        <button type="button" className={arrow} disabled={newer === null} onClick={() => newer !== null && onYear(newer)} aria-label={newer ? `Show ${newer}` : "No newer year"}>
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+      <label className={cn("relative h-11 flex-1 sm:flex-none sm:w-[170px] rounded-full bg-white inline-flex items-center", CARD_SHADOW)}>
+        <span className="sr-only">Month</span>
+        <select value={month} onChange={e => onMonth(Number(e.target.value))}
+          className="appearance-none w-full h-full bg-transparent pl-4 pr-9 text-[14px] font-semibold text-[#17151F] cursor-pointer rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7D5CEF]">
+          <option value={0}>Whole year</option>
+          {MONTHS_LONG.map((m, k) => <option key={m} value={k + 1}>{m}</option>)}
+        </select>
+        <ChevronDown className="w-4 h-4 text-[#6B6680] absolute right-3.5 pointer-events-none" aria-hidden />
+      </label>
     </div>
   );
 }

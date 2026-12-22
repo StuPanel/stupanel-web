@@ -4,8 +4,8 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, History, Landmark, Loader2, Pencil, Plus,
-  Smartphone, Star, Trash2, Wallet, X,
+  AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, Camera, History, Landmark, Loader2, Pencil, PiggyBank, Plus,
+  Search, Smartphone, Star, Trash2, UserRound, Wallet, X,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
@@ -30,10 +30,21 @@ const TYPE = Object.fromEntries(TYPES.map(t => [t.key, t])) as Record<string, (t
 const SOURCE: Record<string, string> = {
   client_payment: "Client payment", other_income: "Other income", expense: "Expense", team_payment: "Team pay", referral_payment: "Referral pay",
   salary: "Salary", refund: "Refund", transfer_in: "Transfer in", transfer_out: "Transfer out",
+  owner_draw: "Owner took", owner_put: "Owner put in",
 };
-const EXPENSE_CATS = ["transport", "food", "equipment", "rent", "utilities", "marketing", "printing", "album", "internet", "bank_charge", "misc"];
+/** Gear bought (camera, lens, computer…): shown apart in Reports, not taken off the month's profit (Faisal 22-DEC-2026). */
+const GEAR = "gear_purchase";
+const EXPENSE_CATS = ["rent", "utilities", "internet", "marketing", "transport", "food", "equipment", "printing", "album", "bank_charge", GEAR, "misc"];
 const INCOME_CATS = ["equipment_rent", "print_sale", "album_sale", "other"];
-const label = (s?: string | null) => (s ?? "").replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase());
+const CAT_LABEL: Record<string, string> = {
+  rent: "Rent", utilities: "Electricity & bills", internet: "Internet", marketing: "Marketing", transport: "Transport", food: "Food",
+  equipment: "Gear rent & repair", printing: "Printing", album: "Album", bank_charge: "Bank & bKash charges", misc: "Other",
+  [GEAR]: "Gear bought (camera, lens, computer…)", equipment_rent: "Gear rent", print_sale: "Print sale", album_sale: "Album sale", other: "Other",
+};
+const GEAR_KINDS = [["camera", "Camera"], ["light", "Light"], ["gimbal", "Gimbal"], ["drone", "Drone"], ["audio", "Audio"], ["other", "Other"]] as const;
+const label = (s?: string | null) => (s ? CAT_LABEL[s] ?? s.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "");
+type EntryKind = "income" | "expense" | "owner_draw" | "owner_put";
+const kindOf = (l: Line): EntryKind => l.sourceType === "owner_draw" ? "owner_draw" : l.sourceType === "owner_put" ? "owner_put" : l.direction === "in" ? "income" : "expense";
 const money = (n: number) => formatCurrency(Math.round(n * 100) / 100);
 
 interface Account {
@@ -43,11 +54,12 @@ interface Account {
 interface Line {
   id: string; direction: "in" | "out"; amount: number; date: string; description: string; category?: string | null;
   sourceType?: string | null; bookingId?: string | null; programDeleted?: boolean; transferId?: string | null; account: { id: string; name: string; type: string };
+  program?: { id: string; number: string; name?: string | null } | null;
   createdBy?: string | null; edited: boolean; balanceAfter: number | null; editable: boolean;
 }
 type Drawer =
   | { kind: "account"; account?: Account }
-  | { kind: "entry"; dir: "income" | "expense"; line?: Line }
+  | { kind: "entry"; dir: EntryKind; line?: Line }
   | { kind: "transfer" }
   | null;
 
@@ -105,9 +117,12 @@ function AccountsInner() {
   return (
     <div>
       <PageHeader icon={Landmark} color="blue" title="Accounts" sub="Cash, bank, mobile wallets — where your money is">
+        <div className="flex flex-wrap gap-2">
         <button onClick={() => setDrawer({ kind: "entry", dir: "income" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#1F8A5B] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><ArrowDownLeft className="w-4 h-4" />Money in</button>
         <button onClick={() => setDrawer({ kind: "entry", dir: "expense" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#C2304F] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><ArrowUpRight className="w-4 h-4" />Expense</button>
+        <button onClick={() => setDrawer({ kind: "entry", dir: "owner_draw" })} className="h-10 px-4 rounded-full bg-white text-[14px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#F7F5FB]"><UserRound className="w-4 h-4" />Owner money</button>
         <button onClick={() => setDrawer({ kind: "transfer" })} disabled={active.length < 2} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white text-[14px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><ArrowLeftRight className="w-4 h-4" />Transfer</button>
+        </div>
       </PageHeader>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
@@ -163,7 +178,7 @@ function AccountsInner() {
                 {l.edited && <span className="inline-flex items-center gap-0.5 ml-1 text-[#9E3A8C]"><History className="w-3 h-3" />edited</span>}
                 {l.bookingId && (l.programDeleted
                   ? <> · <span className="text-[#6B6680]">Deleted program</span></>
-                  : <> · <Link href={`/programs/${l.bookingId}?tab=money`} className="text-[#5B3FD0] font-semibold">Program</Link></>)}
+                  : <> · <Link href={`/programs/${l.bookingId}?tab=money`} className="text-[#5B3FD0] font-semibold">{l.program ? (l.program.name || l.program.number) : "Program"}</Link></>)}
               </p>
             </div>
             <div className="text-right flex-shrink-0">
@@ -172,7 +187,7 @@ function AccountsInner() {
             </div>
             {(l.editable || l.transferId) && (
               <div className="flex">
-                {l.editable && !l.transferId && <button onClick={() => setDrawer({ kind: "entry", dir: l.direction === "in" ? "income" : "expense", line: l })} aria-label="Edit entry" className="p-2 rounded-full text-[#6B6680] hover:bg-[#F5F3FA]"><Pencil className="w-4 h-4" /></button>}
+                {l.editable && !l.transferId && <button onClick={() => setDrawer({ kind: "entry", dir: kindOf(l), line: l })} aria-label="Edit entry" className="p-2 rounded-full text-[#6B6680] hover:bg-[#F5F3FA]"><Pencil className="w-4 h-4" /></button>}
                 <button onClick={() => removeLine(l)} aria-label="Delete entry" className="p-2 rounded-full text-[#6B6680] hover:text-[#C2304F] hover:bg-[#FDECEF]"><Trash2 className="w-4 h-4" /></button>
               </div>
             )}
@@ -224,45 +239,153 @@ function SaveBar({ saving, label: l, disabled, onClick }: { saving: boolean; lab
   );
 }
 
-function EntryForm({ dir, line, accounts, onDone }: { dir: "income" | "expense"; line?: Line; accounts: Account[]; onDone: () => void }) {
+type ProgPick = { id: string; number: string; name?: string | null };
+
+function EntryForm({ dir: startDir, line, accounts, onDone }: { dir: EntryKind; line?: Line; accounts: Account[]; onDone: () => void }) {
   const def = accounts.find(a => a.isDefault) ?? accounts[0];
+  // Owner money: one form, "took out" or "put in" (an existing line keeps its kind).
+  const [dir, setDir] = useState<EntryKind>(startDir);
+  const owner = dir === "owner_draw" || dir === "owner_put";
+  const out = dir === "expense" || dir === "owner_draw";
   const [f, setF] = useState({
     walletId: line?.account.id ?? def?.id ?? "", amount: line ? String(line.amount) : "", date: line ? line.date.slice(0, 10) : localDateStr(),
     description: line?.description ?? "", category: line?.category ?? (dir === "expense" ? "misc" : "other"),
   });
+  const [program, setPickedProgram] = useState<ProgPick | null>(line?.program ?? null);
+  // Changed by hand only: an old line whose program was deleted keeps its link unless the user picks again.
+  const [programTouched, setProgramTouched] = useState(false);
+  const setProgram = (p: ProgPick | null) => { setPickedProgram(p); setProgramTouched(true); };
+  const [toGear, setToGear] = useState(false);
+  const [gearKind, setGearKind] = useState("camera");
   const [saving, setSaving] = useState(false);
+  const gear = dir === "expense" && f.category === GEAR;
   const acc = accounts.find(a => a.id === f.walletId);
   const amt = Number(f.amount) || 0;
-  const goesNegative = dir === "expense" && acc && acc.balance + (line && line.account.id === acc.id ? line.amount : 0) - amt < 0;
+  const goesNegative = out && acc && acc.balance + (line && line.account.id === acc.id ? line.amount : 0) - amt < 0;
   async function save() {
     setSaving(true);
-    const body = { walletId: f.walletId, amount: amt, date: new Date(`${f.date}T12:00:00+06:00`).toISOString(), description: f.description.trim(), category: f.category || undefined };
+    const body: Record<string, unknown> = { walletId: f.walletId, amount: amt, date: new Date(`${f.date}T12:00:00+06:00`).toISOString(), description: f.description.trim() };
+    if (!owner) body.category = f.category || undefined;
+    if (dir === "expense") {
+      const pid = gear ? null : program?.id ?? null;
+      if (line) { if ((programTouched || gear) && pid !== (line.bookingId ?? null)) body.bookingId = pid; } else if (pid) body.bookingId = pid;
+    }
+    if (!line && gear && toGear) { body.addToEquipment = true; body.equipmentCategory = gearKind; }
     const r = await apiFetch(`${API}/accounts/transactions${line ? `/${line.id}` : ""}`, { method: line ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(line ? body : { ...body, kind: dir }) });
     setSaving(false);
     if (!r.ok) { const b = await r.json().catch(() => ({})); notify(Array.isArray(b.message) ? b.message[0] : b.message || "Could not save", { error: true }); return; }
-    notify(line ? "Saved — the change is kept in the history" : dir === "expense" ? "Expense saved" : "Money in saved"); onDone();
+    notify(line ? "Saved — the change is kept in the history"
+      : dir === "expense" ? (gear && toGear ? "Saved — and added to Equipment" : program ? `Expense saved — counted in ${program.name || program.number}` : "Expense saved")
+      : dir === "owner_draw" ? "Saved — owner took money" : dir === "owner_put" ? "Saved — owner put money in" : "Money in saved");
+    onDone();
   }
+  const head = owner
+    ? { icon: UserRound, color: "ink", title: line ? "Edit owner money" : "Owner money", sub: "Your own money — not income or a cost, not in profit" }
+    : dir === "expense" ? { icon: ArrowUpRight, color: "red", title: line ? "Edit expense" : "New expense", sub: "Rent, bills, a program's extra cost, gear bought…" }
+    : { icon: ArrowDownLeft, color: "green", title: line ? "Edit entry" : "Other money in", sub: "Not from a program — e.g. gear rent, print sale" };
   return (
     <>
-      <FormHead icon={dir === "expense" ? ArrowUpRight : ArrowDownLeft} color={dir === "expense" ? "red" : "green"} title={line ? "Edit entry" : dir === "expense" ? "New expense" : "Other money in"} sub={dir === "expense" ? "Rent, transport, printing…" : "Not from a program — e.g. gear rent, print sale"} />
+      <FormHead icon={head.icon} color={head.color} title={head.title} sub={head.sub} />
       <div className="px-6 pb-6 space-y-4">
+        {owner && !line && (
+          <div role="radiogroup" aria-label="Owner money" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white">
+            {([["owner_draw", "Took out", Wallet], ["owner_put", "Put in", PiggyBank]] as const).map(([k, l, Icon]) => (
+              <button key={k} type="button" role="radio" aria-checked={dir === k} onClick={() => setDir(k)}
+                className={cn("h-10 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-1.5", dir === k ? "bg-[#16141D] text-white" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
+                <Icon className="w-4 h-4" />{l}
+              </button>
+            ))}
+          </div>
+        )}
         <Field label="Amount"><input value={f.amount} onChange={e => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" placeholder="0" autoFocus className={cn(inputCls, "text-[22px] font-bold h-14")} /></Field>
-        <Field label={dir === "expense" ? "Paid from" : "Received in"}>
+        <Field label={out ? (owner ? "Taken from" : "Paid from") : (owner ? "Put into" : "Received in")}>
           <select value={f.walletId} onChange={e => setF({ ...f, walletId: e.target.value })} className={inputCls}>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name} — {money(a.balance)}</option>)}
           </select>
         </Field>
         {goesNegative && <p className="flex items-center gap-1.5 text-[13px] text-[#9E3A8C] bg-[#FBF2FA] rounded-xl px-3 py-2"><AlertTriangle className="w-4 h-4" />{acc?.name} will go below zero. You can still save.</p>}
-        <Field label="What for"><input value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder={dir === "expense" ? "e.g. Office rent — November" : "e.g. Drone rent from a client"} className={inputCls} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Category">
-            <EditableSelect value={f.category} onChange={v => setF({ ...f, category: v })} options={(dir === "expense" ? EXPENSE_CATS : INCOME_CATS).map(c => ({ value: c, label: label(c) }))} />
-          </Field>
+        <Field label="What for"><input value={f.description} onChange={e => setF({ ...f, description: e.target.value })}
+          placeholder={owner ? (dir === "owner_draw" ? "e.g. For home — December" : "e.g. Own money for the new office") : gear ? "e.g. Sony A7 IV with 24-70 lens" : dir === "expense" ? "e.g. Office rent — November" : "e.g. Drone rent from a client"} className={inputCls} /></Field>
+        <div className={cn("grid gap-3", owner ? "grid-cols-1" : "grid-cols-2")}>
+          {!owner && (
+            <Field label="Category">
+              <EditableSelect value={f.category} onChange={v => setF({ ...f, category: v })} options={(dir === "expense" ? EXPENSE_CATS : INCOME_CATS).map(c => ({ value: c, label: label(c) }))} />
+            </Field>
+          )}
           <Field label="Date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} className={inputCls} /></Field>
         </div>
+        {gear && (
+          <div className="rounded-2xl bg-white p-4 space-y-3">
+            <p className="text-[13px] text-[#4A4658]"><Camera className="inline w-4 h-4 mr-1 -mt-0.5 text-[#6B6680]" />Gear bought is the studio&apos;s own: it leaves the account, but it is not taken off the month&apos;s profit. Reports show it on its own line.</p>
+            {!line && (
+              <label className="flex items-center gap-3 min-h-[44px] cursor-pointer">
+                <input type="checkbox" checked={toGear} onChange={e => setToGear(e.target.checked)} className="w-5 h-5 accent-[#7D5CEF]" />
+                <span className="flex-1 text-sm font-semibold text-[#17151F]">Also add it to Equipment</span>
+              </label>
+            )}
+            {!line && toGear && (
+              <Field label="Kind of gear">
+                <select value={gearKind} onChange={e => setGearKind(e.target.value)} className={inputCls}>
+                  {GEAR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </Field>
+            )}
+          </div>
+        )}
+        {dir === "expense" && !gear && (
+          <Field label="For a program (optional)" hint="Pick one and this cost is added to that program — its profit goes down by the same amount.">
+            <ProgramPick value={program} onChange={setProgram} />
+          </Field>
+        )}
       </div>
-      <SaveBar saving={saving} disabled={!f.walletId || amt <= 0 || !f.description.trim()} label={line ? "Save" : dir === "expense" ? `Save expense${amt ? ` · ${money(amt)}` : ""}` : `Save${amt ? ` · ${money(amt)}` : ""}`} onClick={save} />
+      <SaveBar saving={saving} disabled={!f.walletId || amt <= 0 || !f.description.trim()}
+        label={line ? "Save" : dir === "expense" ? `Save expense${amt ? ` · ${money(amt)}` : ""}` : `Save${amt ? ` · ${money(amt)}` : ""}`} onClick={save} />
     </>
+  );
+}
+
+/** Find a program by name, number or client, or clear the one picked. */
+function ProgramPick({ value, onChange }: { value: ProgPick | null; onChange: (p: ProgPick | null) => void }) {
+  const [q, setQ] = useState("");
+  const [list, setList] = useState<ProgPick[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (value || q.trim().length < 2) { setList([]); return; }
+    let on = true;
+    const t = setTimeout(async () => {
+      setBusy(true);
+      const r = await apiFetch(`${API}/bookings?search=${encodeURIComponent(q.trim())}&limit=6`).catch(() => null);
+      const d = r && r.ok ? await r.json() : null;
+      if (on) {
+        const rows = (Array.isArray(d) ? d : d?.data ?? []) as { id: string; bookingNumber: string; eventName?: string | null; client?: { firstName?: string; lastName?: string } }[];
+        setList(rows.map(b => ({ id: b.id, number: b.bookingNumber, name: [b.eventName, b.client ? [b.client.firstName, b.client.lastName].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · ") || null })));
+        setBusy(false);
+      }
+    }, 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, value]);
+  if (value) return (
+    <div className="flex items-center gap-2 h-11 pl-3.5 pr-1.5 rounded-2xl border border-[#E7E3F0] bg-white">
+      <span className="flex-1 min-w-0 truncate text-[15px] text-[#17151F]"><span className="font-mono text-[13px] text-[#6B6680] mr-1.5">{value.number}</span>{value.name}</span>
+      <button type="button" onClick={() => onChange(null)} aria-label="Remove program" className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
+    </div>
+  );
+  return (
+    <div className="relative">
+      <Search className="w-4 h-4 text-[#A29DB3] absolute left-3.5 top-3.5 pointer-events-none" aria-hidden />
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search program or client — leave empty for an office cost" className={cn(inputCls, "pl-10")} />
+      {busy && <Loader2 className="w-4 h-4 animate-spin text-[#A29DB3] absolute right-3.5 top-3.5" />}
+      {list.length > 0 && (
+        <div role="listbox" className="mt-1.5 rounded-2xl bg-white border border-[#EEEBF4] overflow-hidden">
+          {list.map(p => (
+            <button key={p.id} type="button" role="option" aria-selected={false} onClick={() => { onChange(p); setQ(""); }}
+              className="w-full text-left px-3.5 py-2.5 hover:bg-[#F5F3FA] text-[14px] text-[#17151F] truncate">
+              <span className="font-mono text-[12.5px] text-[#6B6680] mr-1.5">{p.number}</span>{p.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

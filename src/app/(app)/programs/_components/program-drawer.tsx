@@ -1084,7 +1084,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   // Travel and food written for each place (kept on the day) count in Transport and Other.
   const placeTravel = days.reduce((n, d) => n + (Number(d.travelCost) || 0), 0), placeFood = days.reduce((n, d) => n + (Number(d.foodCost) || 0), 0);
   const otherCosts = num(money.transport) + placeTravel + num(money.album) + equip + num(money.other) + placeFood;
-  const profit = net - teamCost - otherCosts;
+  // Expenses entered in Accounts for this program (read only here; Faisal 22-DEC-2026).
+  const spentFromAccounts = isEdit ? Number((initialBooking as { spentCost?: number | string } | null | undefined)?.spentCost ?? 0) : 0;
+  const profit = net - teamCost - otherCosts - spentFromAccounts;
   const people = new Set(days.flatMap(d => d.shifts.flatMap(s => s.assignments.map(a => a.id)))).size;
   const datedDays = days.filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
   const dateKey = [...new Set(datedDays.map(d => d.date.slice(0, 10)))].join(",");
@@ -1278,6 +1280,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         <Row l="Team pay" v={`− ${formatCurrency(teamCost)}`} />
         {equip > 0 && <Row l="Equipment rent" v={`− ${formatCurrency(equip)}`} />}
         {otherCosts - equip > 0 && <Row l="Other costs" v={`− ${formatCurrency(otherCosts - equip)}`} />}
+        {spentFromAccounts > 0 && <Row l="Paid from Accounts" v={`− ${formatCurrency(spentFromAccounts)}`} />}
         <Row l="Profit" v={formatCurrency(profit)} strong tone={profit >= 0 ? "green" : "red"} sub={net > 0 ? `${Math.round((profit / net) * 100)}%` : undefined} />
         {profit < 0 && net > 0 && <p role="note" className="text-[12.5px] text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2 mt-1">Costs are more than the price: a loss of {formatCurrency(-profit)}.</p>}
       </div>

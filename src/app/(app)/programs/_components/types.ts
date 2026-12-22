@@ -181,6 +181,8 @@ export interface Booking {
   advanceAmount: number;
   transportCost: number;
   otherCost: number;
+  /** Expenses entered in Accounts for this program (already in profitAmount). */
+  spentCost?: number | string;
   albumCost: number;
   equipCost: number;
   teamBillTotal: number;

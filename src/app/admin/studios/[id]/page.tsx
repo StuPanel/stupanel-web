@@ -10,6 +10,7 @@ import {
   HeartPulse, Images, LifeBuoy, LogIn, Users, Wallet, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { askConfirm } from "@/components/feedback";
 import { API_URL as API } from "@/lib/api";
 import { can, getPlatformUser, isAdminHost } from "@/lib/platform-api";
 import { Btn, Msg, Panel, fmtWhen, inp } from "../../_components/staff-kit";
@@ -185,7 +186,7 @@ export default function Studio360Page() {
           )}
           {can(me, "studios.suspend") && !s.deletedAt && (
             <Btn variant={s.isActive ? "danger" : "ghost"} loading={busy === "suspend"}
-              onClick={() => act("suspend", () => fetch(`${API}/admin/studios/${id}/${s.isActive ? "suspend" : "reactivate"}`, { method: "PATCH", headers: H() }), s.isActive ? "Studio suspended." : "Studio turned back on.")}>
+              onClick={async () => { if (s.isActive && !(await askConfirm({ title: `Suspend ${s.name}?`, message: "Its owner and team can't use StuPanel until you turn it back on. Nothing is deleted.", confirmLabel: "Suspend", danger: true }))) return; void act("suspend", () => fetch(`${API}/admin/studios/${id}/${s.isActive ? "suspend" : "reactivate"}`, { method: "PATCH", headers: H() }), s.isActive ? "Studio suspended." : "Studio turned back on."); }}>
               {s.isActive ? <><Ban className="w-3.5 h-3.5" />Suspend</> : <><CheckCircle className="w-3.5 h-3.5" />Turn back on</>}
             </Btn>
           )}

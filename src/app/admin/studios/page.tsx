@@ -13,197 +13,16 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { can, getPlatformUser, mustStop } from "@/lib/platform-api";
+import { askConfirm, notify } from "@/components/feedback";
 import { StudioDeletionsTab } from "../_components/studio-deletions";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
 function authH() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
 
-function getAdminEmail(): string {
-  try {
-    const token = sessionStorage.getItem("admin_token") ?? "";
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return (payload.email ?? "").toLowerCase();
-  } catch { return ""; }
-}
-
-const statusColors: Record<string, string> = {
-  active:   "bg-emerald-500/20 text-emerald-400 border-emerald-600/30",
-  trialing: "bg-amber-500/20 text-amber-400 border-amber-600/30",
-  canceled: "bg-red-500/20 text-red-400 border-red-600/30",
-  past_due: "bg-orange-500/20 text-orange-400 border-orange-600/30",
-};
-
 function fmtDate(d: string) {
   return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
-function fmtBytes(b: number): string {
-  if (b < 1048576) return `${(b / 1024).toFixed(0)} KB`;
-  if (b < 1073741824) return `${(b / 1048576).toFixed(1)} MB`;
-  return `${(b / 1073741824).toFixed(2)} GB`;
-}
-
-// ─── R2 Settings Modal ────────────────────────────────────────────────────────
-const FILE_TYPES = [
-  { key: "image", label: "🖼️ Images", desc: "JPG, PNG, WEBP, HEIC" },
-  { key: "video", label: "🎥 Videos", desc: "MP4, MOV, AVI" },
-  { key: "pdf",   label: "📑 PDFs",   desc: "PDF documents" },
-  { key: "zip",   label: "🗜️ Archives", desc: "ZIP files" },
-];
-
-function R2Modal({ studio, onClose, onSaved }: {
-  studio: any; onClose: () => void; onSaved: (updated: any) => void;
-}) {
-  const [enabled, setEnabled] = useState(studio.r2Enabled ?? false);
-  const [limitGb, setLimitGb] = useState(
-    studio.r2StorageLimitMb ? String(Math.round(studio.r2StorageLimitMb / 1024 * 10) / 10) : "5"
-  );
-  const [maxFileMb, setMaxFileMb] = useState(String(studio.r2MaxFileSizeMb ?? 500));
-  const [allowedTypes, setAllowedTypes] = useState<string[]>(
-    (studio.r2AllowedTypes as string[])?.length > 0 ? (studio.r2AllowedTypes as string[]) : ["image", "video", "pdf", "zip"]
-  );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const usedBytes = Number(studio.storageUsedBytes ?? 0);
-  const limitBytes = (studio.r2StorageLimitMb ?? 0) * 1024 * 1024;
-  const usedPct = limitBytes > 0 ? Math.min(100, Math.round(usedBytes / limitBytes * 100)) : 0;
-
-  function toggleType(key: string) {
-    setAllowedTypes(prev => prev.includes(key) ? prev.filter(t => t !== key) : [...prev, key]);
-  }
-
-  async function save() {
-    const gb = parseFloat(limitGb);
-    const mb = parseInt(maxFileMb);
-    if (enabled && (isNaN(gb) || gb <= 0)) { setError("Valid storage limit required"); return; }
-    if (enabled && (isNaN(mb) || mb <= 0)) { setError("Valid per-file size limit required"); return; }
-    if (enabled && allowedTypes.length === 0) { setError("At least one file type must be allowed"); return; }
-    setSaving(true); setError("");
-    try {
-      const allSelected = allowedTypes.length === FILE_TYPES.length;
-      const res = await fetch(`${API}/admin/studios/${studio.id}/r2`, {
-        method: "PATCH", headers: authH(),
-        body: JSON.stringify({
-          r2Enabled: enabled,
-          r2StorageLimitMb: enabled ? Math.round(gb * 1024) : 0,
-          r2MaxFileSizeMb: mb,
-          r2AllowedTypes: allSelected ? [] : allowedTypes,
-        }),
-      });
-      const d = await res.json();
-      if (!res.ok) { setError(d.message || "Failed to save"); return; }
-      onSaved(d); onClose();
-    } catch { setError("Something went wrong"); }
-    finally { setSaving(false); }
-  }
-
-  return (
-    <>
-      <div className="fixed inset-0 bg-black/60 z-40" onClick={onClose} />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-y-auto max-h-[90vh]">
-          <div className="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
-            <div><p className="font-bold text-white text-sm">Cloud Storage (R2)</p><p className="text-xs text-slate-400 mt-0.5">{studio.name}</p></div>
-            <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-800 text-slate-400"><X className="w-4 h-4" /></button>
-          </div>
-          <div className="p-5 space-y-5">
-            {/* Usage bar */}
-            {studio.r2Enabled && usedBytes > 0 && (
-              <div className="bg-slate-800 rounded-xl p-3 space-y-2">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-400">Storage Used</span>
-                  <span className="text-white font-medium">{fmtBytes(usedBytes)} / {studio.r2StorageLimitMb ? (studio.r2StorageLimitMb / 1024).toFixed(1) + " GB" : "—"}</span>
-                </div>
-                {limitBytes > 0 && (
-                  <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
-                    <div className={cn("h-full rounded-full", usedPct > 90 ? "bg-red-500" : usedPct > 70 ? "bg-amber-500" : "bg-emerald-500")} style={{ width: `${usedPct}%` }} />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Enable toggle */}
-            <div className="flex items-center justify-between">
-              <div><p className="text-sm font-medium text-white">Enable R2 Storage</p><p className="text-xs text-slate-400 mt-0.5">Allow studio to upload delivery files</p></div>
-              <button onClick={() => setEnabled((v: boolean) => !v)} className={cn("relative w-11 h-6 rounded-full transition-colors", enabled ? "bg-indigo-600" : "bg-slate-700")}>
-                <span className={cn("absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform", enabled ? "translate-x-5" : "translate-x-0")} />
-              </button>
-            </div>
-
-            {enabled && (
-              <>
-                {/* Total storage limit */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Total Storage Limit</label>
-                  <div className="flex items-center gap-2">
-                    <Input type="number" min="0.5" step="0.5" value={limitGb} onChange={e => setLimitGb(e.target.value)} className="bg-slate-800 border-slate-600 text-white h-10 flex-1" placeholder="e.g. 5" />
-                    <span className="text-sm text-slate-400 whitespace-nowrap">GB</span>
-                  </div>
-                  <div className="flex gap-2 flex-wrap">
-                    {["1", "5", "10", "20", "50"].map(v => (
-                      <button key={v} onClick={() => setLimitGb(v)} className={cn("px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors", limitGb === v ? "bg-indigo-600 border-indigo-500 text-white" : "border-slate-600 text-slate-400 hover:border-slate-500 hover:text-white")}>{v} GB</button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-slate-500">≈ ${(parseFloat(limitGb) * 0.015).toFixed(3)}/month max R2 cost</p>
-                </div>
-
-                {/* Per-file size limit */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Max File Size (per file)</label>
-                  <div className="flex items-center gap-2">
-                    <Input type="number" min="1" step="1" value={maxFileMb} onChange={e => setMaxFileMb(e.target.value)} className="bg-slate-800 border-slate-600 text-white h-10 flex-1" placeholder="500" />
-                    <span className="text-sm text-slate-400 whitespace-nowrap">MB</span>
-                  </div>
-                  <div className="flex gap-2 flex-wrap">
-                    {["50", "100", "200", "500", "1000"].map(v => (
-                      <button key={v} onClick={() => setMaxFileMb(v)} className={cn("px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors", maxFileMb === v ? "bg-indigo-600 border-indigo-500 text-white" : "border-slate-600 text-slate-400 hover:border-slate-500 hover:text-white")}>{v} MB</button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Allowed file types */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Allowed File Types</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {FILE_TYPES.map(t => {
-                      const active = allowedTypes.includes(t.key);
-                      return (
-                        <button key={t.key} onClick={() => toggleType(t.key)}
-                          className={cn("flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all",
-                            active ? "bg-indigo-600/20 border-indigo-500 text-white" : "bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600")}>
-                          <div className={cn("mt-0.5 w-4 h-4 rounded flex items-center justify-center flex-shrink-0 border transition-colors",
-                            active ? "bg-indigo-600 border-indigo-500" : "border-slate-600")}>
-                            {active && <span className="text-xs text-white font-bold">✓</span>}
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold leading-none">{t.label}</p>
-                            <p className="text-xs text-slate-500 mt-0.5">{t.desc}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {allowedTypes.length === FILE_TYPES.length ? "All types allowed" : `${allowedTypes.length} of ${FILE_TYPES.length} types allowed`}
-                  </p>
-                </div>
-              </>
-            )}
-
-            {error && <p className="text-xs text-red-400 bg-red-900/20 px-3 py-2 rounded-lg">{error}</p>}
-            <div className="flex gap-3">
-              <Button variant="outline" onClick={onClose} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
-              <Button onClick={save} disabled={saving} className="flex-1 h-10 bg-indigo-600 hover:bg-indigo-700 text-white gap-2">
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Save
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
 /** Deleting for good: type the studio's name and the code from the authenticator app. */
 function DeleteProof({ name, typed, setTyped, code, setCode }: {
   name: string; typed: string; setTyped: (v: string) => void; code: string; setCode: (v: string) => void;
@@ -391,8 +210,9 @@ function ArchivedTab() {
     setActionLoading(id);
     try {
       const res = await fetch(`${API}/admin/studios/${id}/restore`, { method: "POST", headers: authH() });
-      if (res.ok) setItems(prev => prev.filter(s => s.id !== id));
-    } finally { setActionLoading(null); }
+      if (res.ok) { setItems(prev => prev.filter(s => s.id !== id)); notify("The studio is back."); }
+      else notify((await res.json().catch(() => null))?.message || "Could not bring the studio back. Try again.", { error: true });
+    } catch { notify("Could not reach StuPanel. Try again.", { error: true }); } finally { setActionLoading(null); }
   }
 
   async function permanentDelete() {
@@ -442,10 +262,10 @@ function ArchivedTab() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-400">
-                    {s._count.bookings}B · {s._count.clients}C · {s._count.users}U
+                    {s._count.bookings} programs · {s._count.clients} clients · {s._count.users} people
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5">
+                    <div className={cn("flex items-center gap-1.5", !can(getPlatformUser(), "studios.delete") && "hidden")}>
                       <Button size="sm" variant="ghost" onClick={() => restore(s.id)} disabled={actionLoading === s.id}
                         className="h-7 px-2 text-emerald-400 hover:bg-emerald-900/20 gap-1 text-xs">
                         {actionLoading === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}Restore
@@ -519,16 +339,18 @@ export default function AdminStudiosPage() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [r2Target, setR2Target] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
-  const [adminEmail] = useState(() => getAdminEmail());
+  const [error, setError] = useState("");
+  const me = getPlatformUser();
+  const maySuspend = can(me, "studios.suspend"), mayDelete = can(me, "studios.delete");
 
   const load = useCallback(async (p = 1, s = search, st = status) => {
     setLoading(true);
     const q = new URLSearchParams({ page: String(p), limit: "15", ...(s && { search: s }), ...(st && { status: st }) });
     const res = await fetch(`${API}/admin/studios?${q}`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
-    const d = await res.json();
+    if (mustStop(res)) return;
+    const d = await res.json().catch(() => ({}));
+    setError(res.ok ? "" : d.message || "The studios did not load. Try again.");
     setItems(d.items ?? []);
     setTotal(d.total ?? 0);
     setPages(d.pages ?? 1);
@@ -546,15 +368,12 @@ export default function AdminStudiosPage() {
   }, []);
 
   async function toggleSuspend(studio: any) {
+    if (studio.isActive && !(await askConfirm({ title: `Suspend ${studio.name}?`, message: "Its owner and team can't use StuPanel until you turn it back on. Nothing is deleted.", confirmLabel: "Suspend", danger: true }))) return;
     setActionLoading(studio.id);
-    const endpoint = studio.isActive ? "suspend" : "reactivate";
-    await fetch(`${API}/admin/studios/${studio.id}/${endpoint}`, { method: "PATCH", headers: authH() });
-    await load(page);
+    const res = await fetch(`${API}/admin/studios/${studio.id}/${studio.isActive ? "suspend" : "reactivate"}`, { method: "PATCH", headers: authH() }).catch(() => null);
+    if (res?.ok) { notify(studio.isActive ? `${studio.name} is suspended.` : `${studio.name} is on again.`); await load(page); }
+    else notify((await res?.json().catch(() => null))?.message || "Could not change the studio. Try again.", { error: true });
     setActionLoading(null);
-  }
-
-  function onR2Saved(updated: any) {
-    setItems(prev => prev.map(s => s.id === updated.id ? { ...s, ...updated } : s));
   }
 
   function onDeleted(id: string) { setItems(prev => prev.filter(s => s.id !== id)); setTotal(t => t - 1); }
@@ -565,13 +384,13 @@ export default function AdminStudiosPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Studios</h1>
-          <p className="text-sm text-slate-400 mt-0.5">{total} studios on the platform</p>
+          <p className="text-sm text-slate-400 mt-0.5">{total} {search || status ? "found" : "in all"}</p>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="flex gap-1 bg-slate-800 border border-slate-700 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
-        {([["active", "Active Studios"], ["deleting", "Being deleted"], ["archived", "Archived"]] as const).map(([key, label]) => (
+        {([["active", "Studios"], ["deleting", "Being deleted"], ["archived", "Archived"]] as const).map(([key, label]) => (
           <button key={key} onClick={() => setActiveTab(key)}
             className={cn("px-3 sm:px-4 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5",
               activeTab === key ? "bg-slate-700 text-white" : "text-slate-400 hover:text-slate-200")}>
@@ -594,13 +413,15 @@ export default function AdminStudiosPage() {
                 placeholder="Search by name, email..."
                 className="pl-9 bg-slate-800 border-slate-700 text-white placeholder:text-slate-600 h-9" />
             </div>
-            <select value={status} onChange={e => { setStatus(e.target.value); load(1, search, e.target.value); }}
+            <select aria-label="Which studios" value={status} onChange={e => { setStatus(e.target.value); load(1, search, e.target.value); }}
               className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg px-3 h-9 outline-none">
-              <option value="">All Status</option>
-              <option value="active">Active</option>
-              <option value="trialing">Trialing</option>
-              <option value="canceled">Canceled</option>
-              <option value="past_due">Past Due</option>
+              <option value="">All studios</option>
+              <option value="paid">Paid</option>
+              <option value="free">Free access</option>
+              <option value="trial">On trial</option>
+              <option value="ending">Ending (grace days)</option>
+              <option value="expired">Ended, view-only</option>
+              <option value="suspended">Suspended</option>
             </select>
             <Button onClick={() => load(1, search, status)} size="sm" variant="outline"
               className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-9 gap-1.5">
@@ -612,6 +433,8 @@ export default function AdminStudiosPage() {
           <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
             {loading ? (
               <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
+            ) : error ? (
+              <div role="alert" className="text-center py-16 text-red-300 text-sm">{error}</div>
             ) : items.length === 0 ? (
               <div className="text-center py-16 text-slate-500">No studios found</div>
             ) : (
@@ -619,16 +442,15 @@ export default function AdminStudiosPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-700">
-                      {["Studio", "Email", "Status", "R2 Storage", "Users", "Bookings", "Created", "Actions"].map(h => (
+                      {["Studio", "Email", "Status", "StuPanel Storage", "People", "Programs", "Created", "Actions"].map(h => (
                         <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-700/50">
                     {items.map(studio => {
-                      const isOwnStudio = !!adminEmail && (studio.email ?? "").toLowerCase() === adminEmail;
                       return (
-                      <tr key={studio.id} className={cn("hover:bg-slate-700/30 transition-colors", isOwnStudio && "bg-indigo-950/30")}>
+                      <tr key={studio.id} className="hover:bg-slate-700/30 transition-colors">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2 flex-wrap">
                             <div>
@@ -641,24 +463,14 @@ export default function AdminStudiosPage() {
                                 <Trash2 className="w-2.5 h-2.5" />Deleted on {fmtDate(studio.deletionScheduledFor)}
                               </button>
                             )}
-                            {isOwnStudio && (
-                              <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 font-semibold whitespace-nowrap">
-                                Platform Owner
-                              </span>
-                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-slate-300 text-xs">{studio.email ?? "—"}</td>
                         <td className="px-4 py-3">
-                          <span className={cn("inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium", (studio.access ? ACCESS_COLOR[studio.access.state] : statusColors[studio.subscriptionStatus]) ?? "bg-slate-700 text-slate-400 border-slate-600")}>
+                          <span className={cn("inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium", (studio.access ? ACCESS_COLOR[studio.access.state] : "bg-slate-700 text-slate-300 border-slate-600") ?? "bg-slate-700 text-slate-400 border-slate-600")}>
                             {studio.access ? (studio.access.free ? "Free access" : ACCESS_LABEL[studio.access.state] ?? studio.subscriptionStatus) : studio.subscriptionStatus}
                             {studio.access?.daysLeft != null && studio.access.state !== "expired" && studio.access.state !== "suspended" && <span className="opacity-70">· {studio.access.daysLeft}d</span>}
                           </span>
-                          {!studio.isActive && (
-                            <span className="ml-1 inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-900/40 text-red-400 border border-red-800 font-medium">
-                              <Ban className="w-2.5 h-2.5" />Suspended
-                            </span>
-                          )}
                         </td>
                         <td className="px-4 py-3">
                           <button onClick={() => router.push(`/admin/storage?studio=${studio.id}`)} title="StuPanel Storage: add paid time and space"
@@ -673,26 +485,21 @@ export default function AdminStudiosPage() {
                         <td className="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">{fmtDate(studio.createdAt)}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1">
-                            {!isOwnStudio && (
-                              <Link href={`/admin/studios/${studio.id}`}
-                                className="h-7 px-2 rounded-md text-indigo-400 hover:bg-indigo-600/20 inline-flex items-center gap-1 text-xs font-medium">
-                                <ExternalLink className="w-3 h-3" />Open
-                              </Link>
-                            )}
-                            {!isOwnStudio && (
+                            <Link href={`/admin/studios/${studio.id}`}
+                              className="h-7 px-2 rounded-md text-indigo-400 hover:bg-indigo-600/20 inline-flex items-center gap-1 text-xs font-medium">
+                              <ExternalLink className="w-3 h-3" />Open
+                            </Link>
+                            {maySuspend && (
                               <Button size="sm" variant="ghost" onClick={() => toggleSuspend(studio)} disabled={actionLoading === studio.id}
                                 className={cn("h-7 px-2 gap-1 text-xs", studio.isActive ? "text-orange-400 hover:bg-orange-900/20" : "text-emerald-400 hover:bg-emerald-900/20")}>
                                 {studio.isActive ? <><Ban className="w-3 h-3" />Suspend</> : <><CheckCircle className="w-3 h-3" />Activate</>}
                               </Button>
                             )}
-                            {!isOwnStudio && (
+                            {mayDelete && (
                               <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(studio)}
                                 className="h-7 px-2 text-red-400 hover:bg-red-900/20 gap-1 text-xs">
                                 <Trash2 className="w-3 h-3" />Delete
                               </Button>
-                            )}
-                            {isOwnStudio && (
-                              <span className="text-xs text-slate-600 italic">Protected</span>
                             )}
                           </div>
                         </td>
@@ -721,7 +528,6 @@ export default function AdminStudiosPage() {
         </>
       )}
 
-      {r2Target && <R2Modal studio={r2Target} onClose={() => setR2Target(null)} onSaved={onR2Saved} />}
       {deleteTarget && (
         <DeleteModal
           studio={deleteTarget}

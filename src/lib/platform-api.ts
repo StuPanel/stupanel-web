@@ -18,6 +18,8 @@ export interface PlatformUser {
   permissions: string[];
   twoFactorOn: boolean; hasPassword: boolean; googleLinked: boolean; backupCodesLeft: number;
   lastLoginAt?: string | null; accessEndsAt?: string | null; createdAt?: string;
+  /** Their own side menu (Settings → Menu); null = StuPanel's */
+  menu?: { groups: { id: string; items: string[] }[]; hidden: string[]; phone: string[] } | null;
 }
 
 const ss = () => (typeof window === "undefined" ? null : window.sessionStorage);
@@ -41,6 +43,24 @@ export function savePlatformSession(accessToken: string, user?: PlatformUser) {
     s.setItem("platform_user", JSON.stringify(user));
     localStorage.setItem("admin_name", user.name);
   }
+}
+
+/** The signed-in person changed something about themselves: keep it and tell the open menu. */
+export const USER_EVENT = "sp:platform-user";
+export function updatePlatformUser(user: PlatformUser) {
+  ss()?.setItem("platform_user", JSON.stringify(user));
+  window.dispatchEvent(new CustomEvent(USER_EVENT));
+}
+
+/**
+ * True when a page must stop loading. 401: the sign-in ended → the sign-in page. 403: signed in, but the role may not
+ * see this → the shell says so (it used to throw the person out to the sign-in page).
+ */
+export const DENIED_EVENT = "sp:admin-denied";
+export function mustStop(res: Response): boolean {
+  if (res.status === 401) { window.location.href = loginPath(); return true; }
+  if (res.status === 403) { window.dispatchEvent(new CustomEvent(DENIED_EVENT)); return true; }
+  return false;
 }
 
 export function clearPlatformSession() {

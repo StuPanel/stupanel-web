@@ -29,7 +29,7 @@ export interface Member {
 export interface ProgramEntry {
   id: string; bookingNumber: string; eventName?: string;
   eventDate?: string; status: string; currency: string;
-  role: string; totalBill: number; paid?: number; due?: number; note: string; clientName: string;
+  role: string; totalBill: number; paid?: number; due?: number; /** Due today / for work still to come. */ now?: number; later?: number; note: string; clientName: string;
 }
 
 export interface UpcomingDay {
@@ -41,6 +41,8 @@ export interface SalarySlip {
   id: string; month: number; year: number;
   baseSalary: string; deductions: string; netSalary: string;
   notes?: string; status: string; paidAt?: string;
+  /** Not paid and its month has come. */
+  due?: boolean;
 }
 
 export interface ProfileData {
@@ -48,7 +50,7 @@ export interface ProfileData {
   /** What the member set for themselves (older API: missing). */
   prefs?: import("@/lib/member-prefs").MemberPrefs;
   upcoming?: UpcomingDay[];
-  stats: { totalPrograms: number; thisMonthPrograms: number; lifetimeEarned: number; totalPaid: number; pendingAmount: number };
+  stats: { totalPrograms: number; thisMonthPrograms: number; lifetimeEarned: number; totalPaid: number; pendingAmount: number; programsOwed?: number; salaryOwed?: number; later?: number; advance?: number; extra?: number };
   programs: ProgramEntry[];
   salarySlips: SalarySlip[];
 }
@@ -65,20 +67,23 @@ export const role = (id: string) => ROLES[id] ?? { label: id.replace(/_/g, " "),
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // ─── Pay a member (split over the programs they are owed for) ───────────────
-type Due = { id: string; bookingNumber: string; eventName: string | null; date: string; bill: number; paid: number; due: number };
+type Due = { id: string; bookingNumber: string; eventName: string | null; date: string; bill: number; paid: number; due: number; now: number; later: number };
 const PAY_METHODS = [{ v: "cash", l: "Cash" }, { v: "mobile_banking", l: "Mobile wallet" }, { v: "bank_transfer", l: "Bank" }, { v: "other", l: "Other" }];
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** Oldest program first; anything over the total goes on the last one (same rule as the API). */
+/** What is due today first (oldest program first), then work still to come; anything over goes on the last one (same rule as the API). */
 function autoSplit(progs: Due[], amount: number): Record<string, number> {
   const out: Record<string, number> = {};
   let left = r2(amount);
-  for (const p of progs) { if (left <= 0) break; const t = r2(Math.min(left, p.due)); if (t > 0) { out[p.id] = t; left = r2(left - t); } }
+  const give = (id: string, most: number) => { const t = r2(Math.min(left, most)); if (t > 0) { out[id] = r2((out[id] ?? 0) + t); left = r2(left - t); } };
+  for (const p of progs) give(p.id, p.now);
+  for (const p of progs) give(p.id, p.later);
   if (left > 0 && progs.length) { const last = progs[progs.length - 1].id; out[last] = r2((out[last] ?? 0) + left); }
   return out;
 }
 
-export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member; onClose: () => void; onSaved: () => void; /** How the member asked to be paid. */ payout?: Payout | null }) {
+export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<Member, "id" | "firstName">; onClose: () => void; onSaved: () => void; /** How the member asked to be paid. */ payout?: Payout | null }) {
   const [dues, setDues] = useState<Due[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [amount, setAmount] = useState("");
   const [split, setSplit] = useState<Record<string, number>>({});
   const [custom, setCustom] = useState(false);
@@ -92,14 +97,18 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
 
   useEffect(() => {
     apiFetch(`${API}/team/${member.id}/dues`).then(r => r.ok ? r.json() : null).then(d => {
-      const list: Due[] = d?.programs ?? [];
+      if (!d) { setFailed(true); return; }
+      const list: Due[] = d.programs ?? [];
       setDues(list);
-      const total = Number(d?.totalDue ?? 0);
-      if (total > 0) { setAmount(String(total)); setSplit(autoSplit(list, total)); }
-    }).catch(() => setDues([]));
+      // Starts on what is due today; work still to come is paid ahead only when the studio asks for it.
+      const now = Number(d.now ?? d.totalDue ?? 0);
+      if (now > 0) { setAmount(String(now)); setSplit(autoSplit(list, now)); }
+    }).catch(() => setFailed(true));
   }, [member.id]);
 
   const total = r2((dues ?? []).reduce((s, p) => s + p.due, 0));
+  const now = r2((dues ?? []).reduce((s, p) => s + p.now, 0)), later = r2(total - now);
+  const nothing = !!dues && !dues.length;
   const amt = parseFloat(amount) || 0;
   const splitSum = r2(Object.values(split).reduce((s, v) => s + (v || 0), 0));
   const setAmountAuto = (v: string) => { setAmount(v); if (!custom && dues) setSplit(autoSplit(dues, parseFloat(v) || 0)); };
@@ -108,12 +117,14 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
     e.preventDefault();
     if (!(amt > 0)) { setError("Write how much you are paying."); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money was paid from."); jumpToField("wallet"); return; }
-    if (!dues?.length) { setError("Nothing is due on any program. Pay from the program instead."); return; }
+    if (!dues?.length) return;
     if (Math.abs(splitSum - amt) > 0.009) { setError(`The programs add up to ${formatCurrency(splitSum)}, not ${formatCurrency(amt)}.`); return; }
     const over = amt > total + 0.009 || (dues ?? []).some(p => (split[p.id] ?? 0) > p.due + 0.009);
     if (over && !(await askConfirm({
       title: "Pay more than is due?",
-      message: `${member.firstName} has ${formatCurrency(total)} due in all. You are paying ${formatCurrency(Math.max(0, amt - total))} extra — it is added to the last program.`,
+      message: amt > total + 0.009
+        ? `${member.firstName} has ${formatCurrency(total)} left to get in all. You are paying ${formatCurrency(amt - total)} extra.`
+        : `One program gets more than its bill (${(dues ?? []).filter(p => (split[p.id] ?? 0) > p.due + 0.009).map(p => p.eventName || p.bookingNumber).join(", ")}).`,
       confirmLabel: "Pay anyway", cancelLabel: "Go back",
     }))) return;
     setSaving(true); setError("");
@@ -128,20 +139,23 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save. Please try again."); return; }
       notify(`Paid ${formatCurrency(amt)} to ${member.firstName}`); onSaved(); onClose();
-    } finally { setSaving(false); }
+    } catch { setError("Couldn't save. Check your internet and try again."); }
+    finally { setSaving(false); }
   }
 
   return (
     <FormDrawer open onTop onClose={onClose} icon={HandCoins} color="green" title={`Pay ${member.firstName}`}
-      sub={dues === null ? "Loading…" : total > 0 ? `Due now: ${formatCurrency(total)}` : "Nothing due right now"}
+      sub={failed ? "Couldn't load what is due" : dues === null ? "Loading…" : now > 0 ? `Due now: ${formatCurrency(now)}${later > 0 ? `, ${formatCurrency(later)} later` : ""}` : later > 0 ? `Nothing due now, ${formatCurrency(later)} for work still to come` : "Nothing due right now"}
       footer={<>
         <button type="button" onClick={onClose} className="flex-1 h-12 rounded-full bg-[#EEEBF4] text-[15px] font-semibold text-[#17151F] hover:bg-[#E4E0EC]">Cancel</button>
-        <button type="submit" form="pay-form" disabled={saving || !dues}
+        <button type="submit" form="pay-form" disabled={saving || !dues?.length}
           className="flex-[1.4] h-12 rounded-full bg-[#1F8A5B] hover:bg-[#19744C] disabled:opacity-60 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Save payment
         </button>
       </>}>
-      <form id="pay-form" onSubmit={submit} noValidate>
+      {failed && !dues && <p role="alert" className="px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">Couldn&apos;t load what is due. Close this and try again.</p>}
+      {nothing && <p className="px-4 py-3 rounded-[14px] bg-[#E7F5EE] text-[#14613F] text-sm">{member.firstName} has nothing left to get for programs. A new bill shows here when they work on a program.</p>}
+      <form id="pay-form" onSubmit={submit} noValidate hidden={!dues?.length}>
         {error && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}
         <FormGroup title="Payment">
           <Field label="Amount" required name="amount">
@@ -153,6 +167,14 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
                     onChange={e => setAmountAuto(e.target.value)} placeholder="0"
                     className={cn(inputCls, "pl-8 h-12 text-lg font-bold tabular-nums", amt > total && total >= 0 && dues && "ring-2 ring-[#F2B04B]")} />
                 </div>
+                {now > 0 && later > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {[{ l: "Due now", v: now }, { l: "All, with work to come", v: total }].map(o => (
+                      <button key={o.l} type="button" aria-pressed={Math.abs(amt - o.v) < 0.009} onClick={() => { setCustom(false); setAmount(String(o.v)); if (dues) setSplit(autoSplit(dues, o.v)); }}
+                        className={cn("min-h-[36px] px-3 rounded-full text-[12.5px] font-semibold tabular-nums", Math.abs(amt - o.v) < 0.009 ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>{o.l} {formatCurrency(o.v)}</button>
+                    ))}
+                  </div>
+                )}
                 {dues && amt > total + 0.009 && (
                   <p role="alert" className="mt-2 text-[12px] font-medium text-[#823072] bg-[#FBF2FA] rounded-xl px-3 py-2">
                     More than due — {formatCurrency(amt - total)} extra. You&apos;ll be asked to confirm.
@@ -172,25 +194,25 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
               )}
             </div>
           )}</Field>
-          <div className="px-4 py-3"><AccountPicker label="Paid from" value={walletId} method={method} payOut={amt} onChange={setWalletId} /></div>
+          <div className="px-4 py-3" data-field="wallet"><AccountPicker label="Paid from" value={walletId} method={method} payOut={amt} onChange={setWalletId} /></div>
           <Field label="Date">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
           <Field label="Note">{id => <input id={id} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. transaction ID" className={inputCls} />}</Field>
         </FormGroup>
 
         {dues && dues.length > 0 && (
-          <FormGroup title="Goes to these programs" note={custom ? "Change how much each program gets." : "Oldest program first."}>
+          <FormGroup title="Goes to these programs" note={custom ? "Change how much each program gets." : "Finished work first, oldest program first."}>
             {dues.map(p => {
               const v = split[p.id] ?? 0;
               return (
                 <div key={p.id} className="px-4 py-2.5 flex items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-[#17151F] truncate">{p.eventName || p.bookingNumber}</p>
-                    <p className="text-xs text-[#6B6680] tabular-nums">{p.bookingNumber} · {fmtDate(p.date)} · owed {formatCurrency(p.due)}</p>
+                    <p className="text-xs text-[#6B6680] tabular-nums">{p.bookingNumber} · {fmtDate(p.date)} · {p.now > 0 ? `owed ${formatCurrency(p.now)}` : `${formatCurrency(p.later)} later`}</p>
                   </div>
                   {custom ? (
                     <input type="number" min="0" aria-label={`Amount for ${p.bookingNumber}`} value={v || ""}
                       onChange={e => setSplit(sp => ({ ...sp, [p.id]: r2(parseFloat(e.target.value) || 0) }))}
-                      className="w-28 h-9 px-2 rounded-lg border border-[#E6E2EE] text-sm text-right tabular-nums" />
+                      className="w-28 h-11 px-2 rounded-[12px] border border-[#E6E2EE] text-[16px] sm:text-sm text-right tabular-nums" />
                   ) : (
                     <span className={cn("text-sm font-bold tabular-nums", v >= p.due && v > 0 ? "text-[#1F8A5B]" : v > 0 ? "text-[#823072]" : "text-[#A29DB3]")}>
                       {v > 0 ? formatCurrency(v) : "—"}
@@ -200,7 +222,7 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Member
               );
             })}
             <div className="px-4 py-2.5 flex items-center justify-between text-xs">
-              <button type="button" onClick={() => { if (custom && dues) setSplit(autoSplit(dues, amt)); setCustom(c => !c); }} className="font-semibold text-[#5B3FD0]">
+              <button type="button" onClick={() => { if (custom && dues) setSplit(autoSplit(dues, amt)); setCustom(c => !c); }} className="min-h-[36px] font-semibold text-[#5B3FD0]">
                 {custom ? "Split by itself again" : "Choose amounts myself"}
               </button>
               <span className={cn("font-semibold tabular-nums", Math.abs(splitSum - amt) > 0.009 ? "text-[#C2304F]" : "text-[#6B6680]")}>Total {formatCurrency(splitSum)}</span>

@@ -15,11 +15,13 @@ const METHOD: Record<string, string> = { cash: "Cash", mobile_banking: "Mobile w
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtMonth = (m: number, y: number) => new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1));
 
-interface Stats { totalEarned: number; totalPaid: number; pendingAmount: number; thisMonthEarned: number; slipsPaid?: number; paidOnPrograms?: number; upcomingAmount?: number; advanceAhead?: number; }
-interface SalarySlip { id: string; month: number; year: number; baseSalary: number; deductions: number; netSalary: number; notes?: string; status: string; paidAt?: string; }
+interface Stats { totalEarned: number; totalPaid: number; pendingAmount: number; thisMonthEarned: number; slipsPaid?: number; paidOnPrograms?: number; salaryOwed?: number; extra?: number; upcomingAmount?: number; advanceAhead?: number; }
+interface SalarySlip { id: string; month: number; year: number; baseSalary: number; deductions: number; netSalary: number; notes?: string; status: string; paidAt?: string; due?: boolean; }
 interface Program {
   id: string; bookingNumber: string; eventName?: string; eventDate?: string; status: string; currency?: string;
   role: string; totalBill: number; clientName: string; paid?: number; due?: number;
+  /** Work done? What is due now and what comes later. */
+  done?: boolean; now?: number; later?: number;
   payments?: { id: string; amount: number; method: string; date: string }[];
 }
 
@@ -49,16 +51,16 @@ export default function EarningsPage() {
   ].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const pendingSlips = slips.filter(s => s.status !== "paid");
 
-  // Last 6 months: work done in each month (shoot day passed, not cancelled) — the same rule as "Total earned".
+  // Last 6 months: work done in each month and that month's salary — the same rule as "Total earned".
   const nowD = new Date();
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(nowD.getFullYear(), nowD.getMonth() - (5 - i), 1);
     const mine = programs.filter(p => {
-      if (!p.eventDate || p.status === "cancelled" || p.status === "refunded") return false;
+      if (!p.eventDate) return false;
       const e = new Date(p.eventDate);
-      return e <= nowD && e.getFullYear() === d.getFullYear() && e.getMonth() === d.getMonth();
+      return (p.done ?? e <= nowD) && p.totalBill > 0 && e.getFullYear() === d.getFullYear() && e.getMonth() === d.getMonth();
     });
-    return { key: `${d.getFullYear()}-${d.getMonth()}`, label: SHORT[d.getMonth()], long: fmtMonth(d.getMonth() + 1, d.getFullYear()), count: mine.length, earned: mine.reduce((s, p) => s + p.totalBill, 0), now: i === 5 };
+    return { key: `${d.getFullYear()}-${d.getMonth()}`, label: SHORT[d.getMonth()], long: fmtMonth(d.getMonth() + 1, d.getFullYear()), count: mine.length, earned: mine.reduce((s, p) => s + p.totalBill, 0) + slips.filter(s => s.month === d.getMonth() + 1 && s.year === d.getFullYear() && (s.status === "paid" || s.due !== false)).reduce((n, s) => n + Number(s.netSalary), 0), now: i === 5 };
   });
   const top = Math.max(...months.map(m => m.earned), 0);
   const half = months.reduce((s, m) => s + m.earned, 0);
@@ -76,7 +78,7 @@ export default function EarningsPage() {
             ? `+ ${formatCurrency(stats.advanceAhead ?? 0)} advance on work coming up`
             : (stats.paidOnPrograms ?? 0) > 0 ? `${formatCurrency(stats.paidOnPrograms ?? 0)} on programs` : undefined} />
         <StatCard icon={Hourglass} color="orchid" label="Still to get" value={formatCurrency(stats.pendingAmount)}
-          sub={stats.upcomingAmount ? `+ ${formatCurrency(stats.upcomingAmount)} for work coming up` : undefined} />
+          sub={[(stats.salaryOwed ?? 0) > 0 ? `${formatCurrency(stats.salaryOwed ?? 0)} of it salary` : "", stats.upcomingAmount ? `+ ${formatCurrency(stats.upcomingAmount)} after work coming up` : ""].filter(Boolean).join(". ") || undefined} />
       </div>
 
       <Group title="Last 6 months" action={<span className="text-[12.5px] text-[#6B6680]">{halfCount} program{halfCount === 1 ? "" : "s"} · {formatCurrency(half)}</span>}>
@@ -120,8 +122,9 @@ export default function EarningsPage() {
                   </span>
                   <span className="text-right flex-shrink-0">
                     <span className="block text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(p.totalBill)}</span>
-                    {(p.due ?? 0) > 0
-                      ? <span className="block text-xs font-semibold text-[#823072]">{formatCurrency(p.due ?? 0)} to get</span>
+                    {(p.now ?? p.due ?? 0) > 0
+                      ? <span className="block text-xs font-semibold text-[#823072]">{formatCurrency(p.now ?? p.due ?? 0)} to get</span>
+                      : (p.later ?? 0) > 0 ? <span className="block text-xs font-semibold text-[#6B6680]">{formatCurrency(p.later ?? 0)} after the work</span>
                       : p.totalBill > 0 && <span className="block text-xs font-semibold text-[#1F8A5B]">Paid</span>}
                   </span>
                   <ChevronDown className={cn("w-4 h-4 text-[#B5B0C4] transition-transform", isOpen && "rotate-180")} />

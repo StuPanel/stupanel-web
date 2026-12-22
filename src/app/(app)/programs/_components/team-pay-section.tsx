@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import { AccountPicker } from "@/components/account-picker";
-import { Check, Loader2, Lock, Trash2, Wallet } from "lucide-react";
+import { Check, ChevronRight, Loader2, Lock, Trash2, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { formatCurrency, currencySymbol, currencyPad, localDateStr } from "@/lib/format";
@@ -15,20 +15,39 @@ import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer, FormGroup, Field, inputCls } from "@/components/ui/form-kit";
 import { fmtDate } from "./constants";
-import { BILL_LOCKED_STATUSES, type Booking, type CostEntry } from "./types";
+import { BILL_LOCKED_STATUSES, type Booking, type CostEntry, type TeamMember } from "./types";
 import { jumpToField } from "@/lib/jump-to-field";
+import { entryDue, entryMoney } from "@/lib/team-money";
+import { editorPayMissing } from "./editor-pay";
+import { needsPrice, onSalary } from "./pricing";
 
 const METHODS = [{ v: "cash", l: "Cash" }, { v: "mobile_banking", l: "Mobile wallet" }, { v: "bank_transfer", l: "Bank" }, { v: "other", l: "Other" }];
 const methodName = (v: string) => METHODS.find(m => m.v === v)?.l ?? v;
 
-export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved: () => void }) {
+export function TeamPaySection({ booking, onSaved, onPay, canPay = true, team = [] }: {
+  booking: Booking; onSaved: () => void;
+  /** Open the place where this person's pay is written. */
+  onPay?: (memberId: string) => void;
+  /** Managers pay only when the owner ticked Team pay for them. */
+  canPay?: boolean;
+  team?: TeamMember[];
+}) {
   const entries = (booking.costEntries ?? []) as CostEntry[];
   const [paying, setPaying] = useState<CostEntry | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  if (!entries.length) return null;
+  // People on the program whose pay is on no bill yet: on a shift without any line, or an editor chosen later.
+  const onShifts = [...new Map((booking.eventDays ?? []).flatMap(d => (d.shifts ?? []).flatMap(s => (s.assignments ?? []).map(a => [a.id, a.name] as const)))).entries()]
+    .filter(([id]) => id && !entries.some(e => e.memberId === id) && !onSalary(team.find(t => t.id === id)))
+    .map(([id, name]) => { const m = team.find(t => t.id === id); return { id, name: (m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : name) || "Team member", what: "On a shift" }; });
+  const cancelled = booking.status === "cancelled" || booking.status === "refunded";
+  const unset = cancelled ? [] : [...onShifts, ...(booking.editorAssignments ?? []).filter(e => editorPayMissing(entries, e.userId, e.role, team) && !entries.some(x => x.memberId === e.userId && (x.lines ?? []).some(needsPrice)) && !onShifts.some(o => o.id === e.userId))
+    .map(e => ({ id: e.userId, name: `${e.user?.firstName ?? ""} ${e.user?.lastName ?? ""}`.trim() || "An editor", what: e.role === "photo_editor" ? "Photo editor" : "Video editor" }))];
+  if (!entries.length && !unset.length) return null;
+  const notBooked = booking.status === "inquiry" || booking.status === "quote_sent";
   const locked = BILL_LOCKED_STATUSES.includes(booking.status);
-  const total = entries.reduce((s, e) => s + Number(e.totalBill || 0), 0);
-  const paid = entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0);
+  const today = localDateStr();
+  const all = entries.map(e => entryDue(booking, e, today));
+  const total = all.reduce((s, m) => s + m.bill, 0), paid = all.reduce((s, m) => s + m.paid, 0), nowAll = all.reduce((s, m) => s + m.now, 0), laterAll = all.reduce((s, m) => s + m.later, 0);
 
   async function undo(e: CostEntry, pid: string) {
     if (!e.memberId) return;
@@ -47,22 +66,28 @@ export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved
       </div>
       <div className={cn("bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden", CARD_SHADOW)}>
         {entries.map(e => {
-          const bill = Number(e.totalBill || 0), p = Number(e.paidAmount || 0), due = Math.max(0, bill - p), extra = Math.max(0, p - bill);
+          const { bill, paid: p, due, now, later, last } = entryDue(booking, e, today), extra = Math.max(0, p - bill);
           return (
             <div key={e.id} className="px-4 py-3">
               <div className="flex items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <p className="text-[15px] font-semibold text-[#17151F] truncate">{e.memberName}</p>
-                  <p className="text-xs text-[#6B6680] truncate">
-                    Bill {formatCurrency(bill, booking.currency)}{p > 0 && <> · paid {formatCurrency(p, booking.currency)}</>}
+                  <p className="text-xs text-[#6B6680]">
+                    {notBooked ? "Planned" : "Bill"} {formatCurrency(notBooked ? Number(e.totalBill || 0) : bill, booking.currency)}{p > 0 && <> · paid {formatCurrency(p, booking.currency)}</>}{later > 0 && last && <> · works {fmtDate(last)}</>}
                   </p>
                 </div>
+                {!cancelled && !locked && onPay && e.memberId && (e.lines ?? []).some(needsPrice) ? (
+                  <button type="button" onClick={() => onPay(e.memberId!)} className="h-10 px-3.5 rounded-full bg-[#FFF1DC] hover:bg-[#FFE8C6] text-[13px] font-bold text-[#8A5200] inline-flex items-center gap-0.5">Set pay<ChevronRight className="w-4 h-4" aria-hidden /></button>
+                ) : null}
                 {due > 0 ? (
                   <>
-                    <span className="text-sm font-bold text-[#C2304F] tabular-nums">{formatCurrency(due, booking.currency)}</span>
-                    {e.memberId && (
+                    <span className="text-right">
+                      {now > 0 && <span className="block text-sm font-bold text-[#C2304F] tabular-nums">{formatCurrency(now, booking.currency)}</span>}
+                      {later > 0 && <span className="block text-[13px] font-semibold text-[#4A4658] tabular-nums">{formatCurrency(later, booking.currency)} later</span>}
+                    </span>
+                    {e.memberId && canPay && (
                       <button type="button" onClick={() => setPaying(e)}
-                        className="h-8 px-3 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white text-xs font-semibold inline-flex items-center gap-1">
+                        className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white text-xs font-semibold inline-flex items-center gap-1">
                         <Wallet className="w-3.5 h-3.5" />Pay
                       </button>
                     )}
@@ -72,9 +97,9 @@ export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved
                     {extra > 0.009
                       ? <span className="text-xs font-semibold text-[#823072] bg-[#FBF2FA] px-2 py-1 rounded-full tabular-nums">Paid {formatCurrency(extra, booking.currency)} extra</span>
                       : <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F8A5B] bg-[#F0FAF4] px-2 py-1 rounded-full"><Check className="w-3 h-3" />Paid</span>}
-                    {e.memberId && (
+                    {e.memberId && canPay && (
                       <button type="button" onClick={() => setPaying(e)} aria-label={`Pay ${e.memberName} more`}
-                        className="h-8 px-3 rounded-full bg-[#F5F3FA] text-[#5B3FD0] text-xs font-semibold inline-flex items-center gap-1">
+                        className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[#5B3FD0] text-xs font-semibold inline-flex items-center gap-1">
                         <Wallet className="w-3.5 h-3.5" />Pay
                       </button>
                     )}
@@ -87,10 +112,10 @@ export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved
                     <div key={x.id} className="flex items-center gap-2 text-xs text-[#6B6680] pl-2 border-l-2 border-[#CDEBDB]">
                       <span className="flex-1 truncate">{fmtDate(x.date)} · {x.walletName ?? methodName(x.method)}{x.note ? ` · ${x.note}` : ""}</span>
                       <span className="font-semibold text-[#1F8A5B] tabular-nums">{formatCurrency(x.amount, booking.currency)}</span>
-                      <button type="button" onClick={() => undo(e, x.id)} disabled={busy === x.id} aria-label="Remove this payment"
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-[#B5B0C4] hover:text-[#C2304F]">
-                        {busy === x.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                      </button>
+                      {canPay && <button type="button" onClick={() => undo(e, x.id)} disabled={busy === x.id} aria-label="Remove this payment"
+                        className="w-9 h-9 -my-1.5 rounded-full flex items-center justify-center text-[#6B6680] hover:text-[#C2304F]">
+                        {busy === x.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                      </button>}
                     </div>
                   ))}
                 </div>
@@ -98,9 +123,19 @@ export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved
             </div>
           );
         })}
-        <div className="flex items-center justify-between px-4 py-2.5 bg-[#FAF9FC] text-xs">
+        {unset.map(u => (
+          <button key={`${u.id}-${u.what}`} type="button" disabled={!onPay} onClick={() => onPay?.(u.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left bg-[#FFF8EC] hover:bg-[#FFF1DC]">
+            <span className="flex-1 min-w-0">
+              <span className="block text-[15px] font-semibold text-[#17151F] truncate">{u.name}</span>
+              <span className="block text-xs text-[#6B4000]">{u.what}. <b>Pay not set</b></span>
+            </span>
+            <span className="text-[13px] font-bold text-[#8A5200] inline-flex items-center gap-0.5">Add pay<ChevronRight className="w-4 h-4" aria-hidden /></span>
+          </button>
+        ))}
+        {notBooked && total === 0 && entries.length > 0 && <p className="px-4 py-2.5 text-[12.5px] text-[#6B6680]">Not confirmed yet, so nothing is owed. The bills count when you confirm the program.</p>}
+        <div className="flex items-center justify-between px-4 py-2.5 bg-[#FAF9FC] text-[13px]">
           <span className="text-[#6B6680]">Total {formatCurrency(total, booking.currency)} · paid {formatCurrency(paid, booking.currency)}</span>
-          <span className={cn("font-bold", total - paid > 0 ? "text-[#C2304F]" : "text-[#1F8A5B]")}>Due {formatCurrency(Math.max(0, total - paid), booking.currency)}</span>
+          <span className={cn("font-bold text-right", nowAll > 0 ? "text-[#C2304F]" : "text-[#1F8A5B]")}>Due {formatCurrency(nowAll, booking.currency)}{laterAll > 0 && <span className="font-semibold text-[#4A4658]">, {formatCurrency(laterAll, booking.currency)} later</span>}</span>
         </div>
       </div>
       <PayMember booking={booking} entry={paying} onClose={() => setPaying(null)} onSaved={onSaved} />
@@ -109,7 +144,7 @@ export function TeamPaySection({ booking, onSaved }: { booking: Booking; onSaved
 }
 
 function PayMember({ booking, entry, onClose, onSaved }: { booking: Booking; entry: CostEntry | null; onClose: () => void; onSaved: () => void }) {
-  const due = entry ? Math.max(0, Number(entry.totalBill || 0) - Number(entry.paidAmount || 0)) : 0;
+  const due = entry ? entryMoney(booking.status, entry).due : 0;
   const [form, setForm] = useState({ amount: "", method: "cash", date: "", note: "", walletId: "" });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");

@@ -49,6 +49,8 @@ export interface TeamMember {
   /** "staff" | "manager" … (managers can be mentioned in private notes). */
   role?: string;
   roleRates?: { roleId: string; rate: number; rateType: string; withSetup?: number; workType?: string; label?: string; note?: string }[];
+  /** "monthly" with a payRate: paid by salary, no pay per program needed. */
+  payRate?: number | string | null; payRateType?: string | null;
   setup?: { id: string; category: string; name: string; rent: number; rentUnit: string; rents?: Record<string, number> }[];
   /** Days the member said they can't work (set in their panel). */
   daysOff?: { id: string; from: string; to: string; note?: string }[];

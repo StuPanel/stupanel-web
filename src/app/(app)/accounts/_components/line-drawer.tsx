@@ -27,8 +27,8 @@ function changedIn(l: Line): { text: string; href?: string; go?: string } | null
   switch (l.sourceType) {
     case "client_payment": return { text: "This is a client's payment. Change or delete it where it was taken, and it changes here too.", href: prog ?? "/payments", go: prog ? "Open the program's money" : "Open Payments" };
     case "refund": return { text: "This was given back to a client. Remove it on the program, and it goes from here too.", href: prog, go: "Open the program's money" };
-    case "team_payment": return { text: "This is a team member's pay. Change it where it was paid, and it changes here too.", href: prog ?? "/team", go: prog ? "Open the program's money" : "Open Team" };
-    case "salary": return { text: "This is a salary. Change it in Team pay, and it changes here too.", href: "/team-pay", go: "Open Team pay" };
+    case "team_payment": return { text: "This is a team member's pay. Change it where it was paid, and it changes here too.", href: prog ? prog.replace("tab=money", "tab=team") : "/team-pay?tab=paid", go: prog ? "Open the program's team" : "Open Team pay" };
+    case "salary": return { text: "This is a salary. Change it in Team pay, and it changes here too.", href: "/team-pay?tab=salary", go: "Open Team pay" };
     case "referral_payment": return { text: "This was paid to a referrer. Change it in Referrals, and it changes here too.", href: "/referrals", go: "Open Referrals" };
     default: return null;
   }

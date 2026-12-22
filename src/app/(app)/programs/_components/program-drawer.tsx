@@ -31,7 +31,7 @@ import { TEAM_ROLES } from "../../team/_components/rate-card";
 import { resendInvite } from "../../team/_components/member-drawer";
 import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
-import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem } from "./pricing";
+import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem, needsPrice } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
 import { shiftSeats } from "./seats";
 import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
@@ -1174,7 +1174,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     if (!isEdit && advance > payable) return stop("Advance can't be more than the total.", "advance");
     // Someone works for ৳0 because no price is set for this kind of work or program type.
     if (!billLocked) {
-      const zero = bill.entries.filter(e => e.memberId && (e.lines ?? []).some(l => l.kind === "work" && !Number(l.amount)));
+      const zero = bill.entries.filter(e => e.memberId && (e.lines ?? []).some(needsPrice));
       if (zero.length) {
         setOpenBill(zero[0].id);
         jumpToField(`pay-${zero[0].id}`);
@@ -1667,7 +1667,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       const m = team.find(t => t.id === e.memberId);
                       const r0 = role((e.role || "").split(", ")[0] || m?.memberRoles[0] || "");
                       const isOpen = openBill === e.id;
-                      const missing = (e.lines ?? []).some(l => l.kind === "work" && !Number(l.amount));
+                      const missing = (e.lines ?? []).some(needsPrice);
                       return (
                         <div key={e.id} data-field={`pay-${e.id}`}>
                           <button type="button" onClick={() => setOpenBill(isOpen ? null : e.id)} aria-expanded={isOpen} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[#F7F5FB]">
@@ -1692,7 +1692,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <span className="text-[13.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(l.amount)}</span>
                                 </div>
                               ) : (
-                                <div key={l.id} data-field={`pay-line-${l.id}`} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", l.kind === "work" && !Number(l.amount) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
+                                <div key={l.id} data-field={`pay-line-${l.id}`} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", needsPrice(l) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
                                   <div className="flex-1 min-w-0">
                                     {l.auto ? <p className="text-[13px] font-semibold text-[#17151F] truncate">{l.label}</p>
                                       : <input value={l.label} onChange={ev => renameLine(e.memberId!, l.id, ev.target.value)} aria-label="Line name" className="w-full bg-transparent text-[13px] font-semibold text-[#17151F] outline-none" />}

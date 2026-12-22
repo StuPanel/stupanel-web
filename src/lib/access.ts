@@ -94,6 +94,8 @@ export function canOpen(user: Who, href: string): boolean {
   // Settings: a manager with at least one settings page ticked.
   if (base === "/settings") return (settingsPanesFor(user)?.size ?? 0) > 0;
   if (need === "owner") return false;
+  // Team pay holds three parts: any one of them opens the page (it shows only the ticked ones).
+  if (base === "/team-pay" || base === "/salary") return ["team-pay", "salary", "expense-claims"].some(k => (user.permissions ?? []).includes(k));
   return (user.permissions ?? []).includes(need);
 }
 

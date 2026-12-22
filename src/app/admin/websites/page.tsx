@@ -167,7 +167,7 @@ export default function AdminWebsitesPage() {
     ["sites", "Websites", Globe],
     ["stats", "Visits & bookings", BarChart3],
     ["names", `Held addresses${names ? ` (${Object.values(names.counts).reduce((a, b) => a + b, 0)})` : ""}`, Lock],
-    ["rules", "Rules", Settings2],
+    ...(!me || can(me, "settings.manage") ? [["rules", "Rules", Settings2] as const] : []),
   ] as const;
 
   return (

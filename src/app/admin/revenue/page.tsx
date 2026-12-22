@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, TrendingUp, DollarSign, Building2, BarChart3 } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
 import { formatCurrency } from "@/lib/format";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
@@ -36,17 +36,16 @@ function MonthLabel(raw: string) {
 }
 
 export default function AdminRevenuePage() {
-  const router = useRouter();
   const [data, setData] = useState<RevenueData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch(`${API}/admin/revenue`, { headers: authH() })
-      .then(r => { if (r.status === 401 || r.status === 403) { router.replace("/admin/login"); return null; } return r.ok ? r.json() : null; })
+      .then(r => { if (mustStop(r)) return null; return r.ok ? r.json() : null; })
       .then(d => { if (d) setData(d); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [router]);
+  }, []);
 
   if (loading) return <div className="flex justify-center py-24"><Loader2 className="w-7 h-7 animate-spin text-indigo-400" /></div>;
   if (!data) return <div className="p-8 text-red-400">Failed to load revenue data</div>;
@@ -58,7 +57,7 @@ export default function AdminRevenuePage() {
   return (
     <div className="p-6 md:p-8 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Revenue Reports</h1>
+        <h1 className="text-2xl font-bold text-white">Revenue</h1>
         <p className="text-sm text-slate-400 mt-0.5">StuPanel income from approved plan payments</p>
       </div>
 

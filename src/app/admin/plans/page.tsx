@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Loader2, Plus, Pencil, Trash2, X, CreditCard, Save, Star,
 } from "lucide-react";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
 import { formatCurrency } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
 
@@ -45,13 +46,18 @@ const emptyForm = {
   name: "", slug: "",
   priceMonthly: "", priceYearly: "", regularPriceMonthly: "", regularPriceYearly: "",
   maxClients: "50", maxTeamMembers: "3",
-  maxBookingsPerMonth: "20", maxEmailsPerMonth: "0", faceCreditsMonthly: "0", maxSitePhotos: "300", trialDays: "14",
+  maxBookingsPerMonth: "20", maxEmailsPerMonth: "0", faceCreditsMonthly: "0", maxSitePhotos: "300", 
   isActive: true, isPopular: false,
   tagline: "", description: "", sortOrder: "0",
 };
 
+/** 9999 and more is how "no limit" is stored for clients, team and programs; the form says 0 for it. */
+const NO_LIMIT = 9999;
+const limitText = (n: number) => (n >= NO_LIMIT ? "0" : String(n));
+const limitNumber = (v: string) => { const n = v.trim() === "" ? NaN : Number(v); return n === 0 ? NO_LIMIT : n; };
+const limitWords = (n: number, what: string) => (n > 0 && n < NO_LIMIT ? `${n.toLocaleString()} ${what}` : `No limit on ${what.replace("/mo", "")}`);
+
 export default function AdminPlansPage() {
-  const router = useRouter();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -63,7 +69,7 @@ export default function AdminPlansPage() {
   async function load() {
     setLoading(true);
     const res = await fetch(`${API}/admin/plans`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(res)) return;
     setPlans(await res.json());
     setLoading(false);
   }
@@ -85,13 +91,12 @@ export default function AdminPlansPage() {
       priceYearly: String(plan.priceYearly),
       regularPriceMonthly: plan.regularPriceMonthly ? String(Number(plan.regularPriceMonthly)) : "",
       regularPriceYearly: plan.regularPriceYearly ? String(Number(plan.regularPriceYearly)) : "",
-      maxClients: String(plan.maxClients),
-      maxTeamMembers: String(plan.maxTeamMembers),
-      maxBookingsPerMonth: String(plan.maxBookingsPerMonth),
+      maxClients: limitText(plan.maxClients),
+      maxTeamMembers: limitText(plan.maxTeamMembers),
+      maxBookingsPerMonth: limitText(plan.maxBookingsPerMonth),
       maxEmailsPerMonth: String(plan.maxEmailsPerMonth ?? 0),
       faceCreditsMonthly: String(plan.faceCreditsMonthly ?? 0),
       maxSitePhotos: String(plan.maxSitePhotos ?? 300),
-      trialDays: String(plan.trialDays),
       isActive: plan.isActive,
       isPopular: plan.isPopular,
       tagline: plan.tagline ?? "",
@@ -111,13 +116,12 @@ export default function AdminPlansPage() {
       // Empty = no struck-through price.
       regularPriceMonthly: form.regularPriceMonthly.trim() ? Math.round(Number(form.regularPriceMonthly)) : null,
       regularPriceYearly: form.regularPriceYearly.trim() ? Math.round(Number(form.regularPriceYearly)) : null,
-      maxClients: parseInt(form.maxClients) || 50,
-      maxTeamMembers: parseInt(form.maxTeamMembers) || 3,
-      maxBookingsPerMonth: parseInt(form.maxBookingsPerMonth) || 20,
+      maxClients: limitNumber(form.maxClients),
+      maxTeamMembers: limitNumber(form.maxTeamMembers),
+      maxBookingsPerMonth: limitNumber(form.maxBookingsPerMonth),
       maxEmailsPerMonth: Math.max(0, parseInt(form.maxEmailsPerMonth) || 0),
       faceCreditsMonthly: Math.max(0, parseInt(form.faceCreditsMonthly) || 0),
       maxSitePhotos: form.maxSitePhotos.trim() === "" ? 300 : Number(form.maxSitePhotos),
-      trialDays: parseInt(form.trialDays) || 14,
       isActive: form.isActive,
       isPopular: form.isPopular,
       tagline: form.tagline.trim(),
@@ -131,6 +135,11 @@ export default function AdminPlansPage() {
         notify(`The regular ${what} price must be higher than the ${what} price (or empty for no discount).`, { error: true });
         return;
       }
+    }
+    if ([body.maxClients, body.maxTeamMembers, body.maxBookingsPerMonth].some(n => !Number.isInteger(n) || n < 1)) {
+      setSaving(false);
+      notify("Clients, team members and programs: a whole number, or 0 for no limit.", { error: true });
+      return;
     }
     if (!Number.isInteger(body.maxSitePhotos) || body.maxSitePhotos < 0 || body.maxSitePhotos > 5000) {
       setSaving(false);
@@ -164,15 +173,13 @@ export default function AdminPlansPage() {
     <div className="p-6 md:p-8 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Subscription Plans</h1>
-          <p className="text-sm text-slate-400 mt-0.5">Manage pricing tiers for all studios</p>
+          <h1 className="text-2xl font-bold text-white">Plans</h1>
+          <p className="text-sm text-slate-400 mt-0.5">Prices, limits and features of each plan. The free trial&apos;s length and limits are in <Link href="/admin/trials?tab=rules" className="text-indigo-300 hover:underline">Trials, Rules</Link>.</p>
         </div>
         <Button onClick={openCreate} size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5">
           <Plus className="w-4 h-4" />New Plan
         </Button>
       </div>
-
-      <TrialLimits />
 
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
@@ -225,13 +232,12 @@ export default function AdminPlansPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
-                <span>👥 {plan.maxTeamMembers} team members</span>
-                <span>🙍 {plan.maxClients} clients</span>
-                <span>📅 {plan.maxBookingsPerMonth} bookings/mo</span>
+                <span>👥 {limitWords(plan.maxTeamMembers, "team members")}</span>
+                <span>🙍 {limitWords(plan.maxClients, "clients")}</span>
+                <span>📅 {limitWords(plan.maxBookingsPerMonth, "programs/mo")}</span>
                 <span>✉️ {plan.maxEmailsPerMonth ? `${plan.maxEmailsPerMonth.toLocaleString()} emails/mo` : "Unlimited emails"}</span>
                 {!!plan.faceCreditsMonthly && <span>🔎 {plan.faceCreditsMonthly.toLocaleString()} Face Search credits/mo</span>}
                 <span>🖼️ {plan.maxSitePhotos === 0 ? "No limit on website photos" : `${(plan.maxSitePhotos ?? 300).toLocaleString()} website photos`}</span>
-                <span>🎁 {plan.trialDays}d trial</span>
               </div>
               <PlanSwitches planId={plan.id} />
             </div>
@@ -298,17 +304,17 @@ export default function AdminPlansPage() {
               </div>
               <p className="col-span-2 -mt-1 text-[11px] text-slate-500">Studios pay the selling price. A regular price shows struck through beside it, with the % off. New prices count for the next payment; plan changes work them out by themselves.</p>
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Max Clients</label>
+                <label className="text-xs text-slate-400">Clients (0 = no limit)</label>
                 <Input type="number" value={form.maxClients} onChange={e => setForm(p => ({ ...p, maxClients: e.target.value }))}
                   className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Max Team Members</label>
+                <label className="text-xs text-slate-400">Team members (0 = no limit)</label>
                 <Input type="number" value={form.maxTeamMembers} onChange={e => setForm(p => ({ ...p, maxTeamMembers: e.target.value }))}
                   className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Max Bookings/Month</label>
+                <label className="text-xs text-slate-400">Programs / Month (0 = no limit)</label>
                 <Input type="number" value={form.maxBookingsPerMonth} onChange={e => setForm(p => ({ ...p, maxBookingsPerMonth: e.target.value }))}
                   className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
@@ -326,11 +332,6 @@ export default function AdminPlansPage() {
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-400">Website photos (0 = no limit)</label>
                 <Input type="number" min={0} max={5000} step={1} value={form.maxSitePhotos} onChange={e => setForm(p => ({ ...p, maxSitePhotos: e.target.value }))}
-                  className="bg-slate-800 border-slate-700 text-white h-9" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs text-slate-400">Trial Days</label>
-                <Input type="number" value={form.trialDays} onChange={e => setForm(p => ({ ...p, trialDays: e.target.value }))}
                   className="bg-slate-800 border-slate-700 text-white h-9" />
               </div>
               <div className="col-span-2 flex gap-4">
@@ -353,60 +354,6 @@ export default function AdminPlansPage() {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-type Trial = { maxTeamMembers: number; maxPrograms: number; maxEmailsPerMonth: number; maxSitePhotos: number; faceCredits: number };
-const TRIAL_FIELDS: { key: keyof Trial; label: string; hint: string }[] = [
-  { key: "maxTeamMembers", label: "Team members", hint: "0 = no limit" },
-  { key: "maxPrograms", label: "Programs in the trial", hint: "In all, not each month. 0 = no limit" },
-  { key: "maxEmailsPerMonth", label: "Emails / Month", hint: "0 = no limit" },
-  { key: "maxSitePhotos", label: "Website photos", hint: "0 = no limit" },
-  { key: "faceCredits", label: "Face Search credits", hint: "Given once. 0 = none" },
-];
-
-/** The free trial's own limits. Every feature is open in a trial; these numbers keep it small. */
-function TrialLimits() {
-  const [form, setForm] = useState<Record<keyof Trial, string> | null>(null);
-  const [saving, setSaving] = useState(false);
-  const fill = (d: Trial) => setForm(Object.fromEntries(TRIAL_FIELDS.map(f => [f.key, String(d[f.key] ?? 0)])) as Record<keyof Trial, string>);
-  useEffect(() => {
-    let on = true;
-    fetch(`${API}/admin/trial-limits`, { headers: authH() }).then(r => (r.ok ? r.json() : null)).then(d => { if (on && d) fill(d); }).catch(() => { /* the card stays hidden */ });
-    return () => { on = false; };
-  }, []);
-  async function save() {
-    if (!form) return;
-    setSaving(true);
-    const body = Object.fromEntries(TRIAL_FIELDS.map(f => [f.key, Math.max(0, parseInt(form[f.key]) || 0)]));
-    const r = await fetch(`${API}/admin/trial-limits`, { method: "PUT", headers: authH(), body: JSON.stringify(body) }).catch(() => null);
-    setSaving(false);
-    if (!r?.ok) return notify("Could not save the trial limits. Try again.", { error: true });
-    fill(await r.json());
-    notify("Free trial limits saved. They apply to every studio on a trial from now.");
-  }
-  if (!form) return null;
-  return (
-    <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-white">Free trial</h2>
-        <p className="text-xs text-slate-400 mt-1">A studio on its free trial can use every feature, within these limits. How long the trial lasts is the Trial Days number on the Professional plan.</p>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {TRIAL_FIELDS.map(f => (
-          <div key={f.key} className="space-y-1.5">
-            <label htmlFor={`trial-${f.key}`} className="text-xs text-slate-400">{f.label}</label>
-            <Input id={`trial-${f.key}`} type="number" min={0} value={form[f.key]} onChange={e => setForm(p => (p ? { ...p, [f.key]: e.target.value } : p))}
-              className="bg-slate-800 border-slate-700 text-white h-9" />
-            <p className="text-[11px] text-slate-500">{f.hint}</p>
-          </div>
-        ))}
-      </div>
-      <Button onClick={save} disabled={saving} className="bg-indigo-600 hover:bg-indigo-500 text-white h-9">
-        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-        <span className="ml-2">Save trial limits</span>
-      </Button>
     </div>
   );
 }

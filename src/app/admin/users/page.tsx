@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { can, getPlatformUser } from "@/lib/platform-api";
+import { askConfirm, notify } from "@/components/feedback";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
 function authH() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
@@ -60,6 +62,7 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const mayEdit = can(getPlatformUser(), "users.edit");
 
   const load = useCallback(async (p = 1, s = "", keepOpen = false) => {
     setLoading(true); setError("");
@@ -80,9 +83,13 @@ export default function AdminUsersPage() {
   useEffect(() => { load(); }, [load]);
 
   async function patch(u: Person, body: Record<string, boolean>) {
+    const who = u.name || u.email || "this person";
+    if (body.isActive === false && !(await askConfirm({ title: `Turn off ${who}'s sign-in?`, message: u.kind === "owner" ? "This is the studio's owner: they can't open their studio until you turn it back on." : "They can't sign in to this studio until you turn it back on.", confirmLabel: "Turn off", danger: true }))) return;
+    if (body.isSuperAdmin === false && !(await askConfirm({ message: `Take the old admin mark off ${who}? Their studio sign-in stays.`, confirmLabel: "Take off" }))) return;
     setBusy(u.id);
-    await fetch(`${API}/admin/users/${u.id}`, { method: "PATCH", headers: authH(), body: JSON.stringify(body) }).catch(() => {});
-    await load(page, asked, true);
+    const r = await fetch(`${API}/admin/users/${u.id}`, { method: "PATCH", headers: authH(), body: JSON.stringify(body) }).catch(() => null);
+    if (r?.ok) { notify("Saved."); await load(page, asked, true); }
+    else notify((await r?.json().catch(() => null))?.message || "Could not change it. Try again.", { error: true });
     setBusy(null);
   }
   const toggle = (id: string) => setOpen(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -170,7 +177,7 @@ export default function AdminUsersPage() {
                               <span className="block text-slate-500">{u.canLogIn ? "Last sign-in" : "Sign-in"}</span>
                               {u.canLogIn ? fmtDate(u.lastLoginAt) : "No login"}
                             </div>
-                            <div className="flex items-center gap-1 ml-auto">
+                            <div className={cn("flex items-center gap-1 ml-auto", !mayEdit && "hidden")}>
                               <Button size="sm" variant="ghost" onClick={() => patch(u, { isActive: !u.isActive })} disabled={busy === u.id}
                                 className={cn("h-8 px-2 gap-1 text-xs", u.isActive ? "text-red-400 hover:bg-red-900/20" : "text-emerald-400 hover:bg-emerald-900/20")}>
                                 {busy === u.id ? <Loader2 className="w-3 h-3 animate-spin" /> : u.isActive ? <UserX className="w-3 h-3" /> : <UserCheck className="w-3 h-3" />}

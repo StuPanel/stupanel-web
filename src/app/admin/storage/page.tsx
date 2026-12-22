@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, HardDrive, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
 import { StoragePlans } from "./storage-plans";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
@@ -20,7 +20,6 @@ function fmtBytes(bytes: number) {
 }
 
 export default function AdminStoragePage() {
-  const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -31,12 +30,12 @@ export default function AdminStoragePage() {
   const load = useCallback(async (p = 1) => {
     setLoading(true);
     const res = await fetch(`${API}/admin/storage?page=${p}&limit=20`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(res)) return;
     const d = await res.json();
     setData(d);
     setPage(p);
     setLoading(false);
-  }, [router]);
+  }, []);
 
   useEffect(() => { load(); }, []);
 
@@ -46,12 +45,12 @@ export default function AdminStoragePage() {
     <div className="p-6 md:p-8 space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-white">Storage</h1>
-        <p className="text-sm text-slate-400 mt-0.5">StuPanel Storage that studios paid for, and file storage across all studios</p>
+        <p className="text-sm text-slate-400 mt-0.5">Delivery space studios buy from StuPanel. Files in a studio&apos;s own Google Drive are not counted here.</p>
       </div>
 
       <StoragePlans openFor={openFor} />
 
-      <h2 className="text-lg font-bold text-white pt-4">All studios — storage used</h2>
+      <h2 className="text-lg font-bold text-white pt-4">StuPanel Storage used by each studio</h2>
 
       {/* Platform total card */}
       {total && (
@@ -61,7 +60,7 @@ export default function AdminStoragePage() {
               <HardDrive className="w-5 h-5 text-indigo-400" />
             </div>
             <div>
-              <p className="font-semibold text-white">Total Platform Storage</p>
+              <p className="font-semibold text-white">Used in total</p>
               <p className="text-xs text-slate-400">Across all {data?.total ?? 0} studios</p>
             </div>
             <div className="ml-auto text-right">

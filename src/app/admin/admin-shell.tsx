@@ -4,76 +4,19 @@ import { AdminBackLayers } from "./_components/back-layers";
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import {
-  LayoutDashboard, Building2, Users, CreditCard, Settings, LogOut, Menu, X, ChevronRight,   ClipboardList, MessageCircle, Megaphone,
-  HardDrive, MailCheck, ShieldAlert, Wallet, UserCog, Loader2, TrendingUp, Server, Music2, ScanFace, Globe, Hourglass, LifeBuoy, PackagePlus, Wand2, Receipt } from "lucide-react";
+import { ChevronRight, Loader2, Lock, LogOut, Menu, Settings, UserCog, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL } from "@/lib/api";
 import { BrandMark } from "@/components/layout/app-sidebar";
 import {
   can, getPlatformUser, installAdminFetchShim, isPlatformMode, loginPath, platformLogout, refreshPlatform,
-  type PlatformUser,
+  DENIED_EVENT, USER_EVENT, type PlatformUser,
 } from "@/lib/platform-api";
+import { adminMenu, adminPhone, isOn, mayOpen, type Waiting } from "@/lib/admin-menu";
 
 function getAdminToken() {
   return typeof window !== "undefined" ? sessionStorage.getItem("admin_token") ?? "" : "";
 }
-
-interface NavItem { label: string; href: string; icon: React.ComponentType<{ className?: string }>; perm?: string; also?: string[]; /** Which "waiting" count shows next to it */ wait?: "payments" | "creditOrders" | "recovery" | "support" }
-type Waiting = { payments: number; creditOrders: number; recovery: number; support: number };
-
-/**
- * The admin menu. Pages that belong together share one item and switch with tabs on the page
- * (see _components/admin-tabs.tsx). Every setting lives in Settings (bottom), not in the menu.
- * A new product gets one item under Products; a new setting gets a part in Settings.
- */
-const navGroups: { label: string; items: NavItem[] }[] = [
-  { label: "", items: [
-    { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, perm: "dashboard.view" },
-    { label: "Support",   href: "/admin/support",   icon: MessageCircle,   perm: "support.view", wait: "support" },
-  ] },
-  { label: "Studios", items: [
-    { label: "Studios",   href: "/admin/studios",   icon: Building2, perm: "studios.view" },
-    { label: "Users",     href: "/admin/users",     icon: Users,     perm: "users.view" },
-    { label: "Account recovery", href: "/admin/recovery", icon: LifeBuoy, perm: "studios.view", wait: "recovery" },
-    { label: "Notices",   href: "/admin/notices",   icon: Megaphone, perm: "content.manage", also: ["/admin/broadcast"] },
-  ] },
-  { label: "Money", items: [
-    { label: "Payments",        href: "/admin/billing", icon: Wallet,     perm: "billing.view", also: ["/admin/revenue"], wait: "payments" },
-    { label: "Plans & coupons", href: "/admin/plans",   icon: CreditCard, perm: "billing.view", also: ["/admin/coupons"] },
-    { label: "Trials",          href: "/admin/trials",  icon: Hourglass,  perm: "studios.view" },
-    { label: "StuPanel costs",  href: "/admin/costs",   icon: Receipt,    perm: "billing.view" },
-    { label: "Growth",          href: "/admin/growth",  icon: TrendingUp, perm: "reports.view" },
-  ] },
-  // Studios' own websites. StuPanel's marketing site (stupanel.com) gets its own "StuPanel.com" group, never mixed with this one.
-  { label: "Studio sites", items: [
-    { label: "All studio sites",    href: "/admin/websites",       icon: Globe,       perm: "studios.view" },
-    { label: "Text templates",      href: "/admin/site-texts",     icon: Wand2,       perm: "content.manage" },
-    { label: "Ready-made packages", href: "/admin/ready-packages", icon: PackagePlus, perm: "content.manage" },
-  ]},
-  { label: "Products", items: [
-    { label: "AI Face Search", href: "/admin/face-search", icon: ScanFace, perm: "settings.manage", wait: "creditOrders" },
-    { label: "Music",          href: "/admin/music",       icon: Music2,   perm: "content.manage" },
-  ] },
-  { label: "System", items: [
-    { label: "Health",  href: "/admin/system",  icon: Server,    perm: "settings.manage" },
-    { label: "Storage", href: "/admin/storage", icon: HardDrive, perm: "reports.view" },
-    { label: "Emails",  href: "/admin/emails",  icon: MailCheck, perm: "reports.view", also: ["/admin/email-logs"] },
-  ] },
-  { label: "Security", items: [
-    { label: "Studio sign-ins", href: "/admin/security",   icon: ShieldAlert,   perm: "security.manage" },
-    { label: "Logs",                href: "/admin/audit-logs", icon: ClipboardList, perm: "audit.view", also: ["/admin/activity"] },
-  ] },
-];
-
-/** The phone's bottom bar: the first four the person may open, then More (the full menu). */
-const PHONE_TABS: NavItem[] = [
-  { label: "Home", href: "/admin/dashboard", icon: LayoutDashboard, perm: "dashboard.view" },
-  { label: "Support", href: "/admin/support", icon: MessageCircle, perm: "support.view", wait: "support" },
-  { label: "Payments", href: "/admin/billing", icon: Wallet, perm: "billing.view", also: ["/admin/revenue"], wait: "payments" },
-  { label: "Costs", href: "/admin/costs", icon: Receipt, perm: "billing.view" },
-  { label: "Studios", href: "/admin/studios", icon: Building2, perm: "studios.view" },
-];
 
 /** Below the groups: Settings for whoever can change any part of it, and your own account. */
 
@@ -86,6 +29,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const [staff, setStaff] = useState<PlatformUser | null>(null);
   /** What waits for the team: counts next to the menu items, checked every minute and on each page change. */
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  /** The address the API refused for this role */
+  const [denied, setDenied] = useState("");
   const isLogin = pathname === "/admin/login";
 
   useEffect(() => {
@@ -114,6 +59,20 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     return () => { alive = false; clearInterval(t); };
   }, [staff, pathname]);
 
+  useEffect(() => {
+    const no = () => setDenied(window.location.pathname);
+    const me = () => setStaff(getPlatformUser());
+    window.addEventListener(DENIED_EVENT, no); window.addEventListener(USER_EVENT, me);
+    return () => { window.removeEventListener(DENIED_EVENT, no); window.removeEventListener(USER_EVENT, me); };
+  }, []);
+
+  // Signing in opens the Dashboard; a role without it starts on its own first page.
+  useEffect(() => {
+    if (!ready || !staff || pathname !== "/admin/dashboard" || can(staff, "dashboard.view")) return;
+    const first = adminMenu(staff).flatMap(g => g.items)[0];
+    router.replace(first?.href ?? "/admin/settings");
+  }, [ready, staff, pathname, router]);
+
   // Keep the 15-minute token fresh while the panel is open
   useEffect(() => {
     if (!staff) return;
@@ -125,9 +84,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     return <div className="h-screen bg-slate-900 flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-500" /></div>;
   }
 
-  const visibleGroups = navGroups
-    .map(g => ({ ...g, items: g.items.filter(i => !i.perm || can(staff, i.perm)) }))
-    .filter(g => g.items.length);
+  const mine = adminMenu(staff);
+  const visibleGroups = mine.map(g => ({ ...g, items: g.items.filter(i => !i.hidden) })).filter(g => g.items.length);
+  // A page the role may not open says so, instead of loading errors or the sign-in page.
+  const blocked = !mayOpen(staff, pathname) || denied === pathname;
+  const phone = adminPhone(staff);
   const roleLabel = staff?.isOwner ? "Owner" : staff?.role?.name ?? "Staff";
 
   function logout() { platformLogout(); }
@@ -145,7 +106,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               <p className="text-xs text-slate-500 mt-0.5">Admin Panel</p>
             </div>
           </div>
-          <button className="lg:hidden p-1 rounded-lg hover:bg-slate-800" onClick={() => setSidebarOpen(false)}>
+          <button className="lg:hidden p-1 rounded-lg hover:bg-slate-800" onClick={() => setSidebarOpen(false)} aria-label="Close the menu">
             <X className="w-4 h-4 text-slate-400" />
           </button>
         </div>
@@ -166,11 +127,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         {/* Nav */}
         <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
           {visibleGroups.map(group => (
-            <div key={group.label || "top"}>
+            <div key={group.id}>
               {group.label && <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider px-3 mb-1">{group.label}</p>}
               <div className="space-y-0.5">
                 {group.items.map(item => {
-                  const active = [item.href, ...(item.also ?? [])].some(h => pathname === h || pathname.startsWith(h + "/"));
+                  const active = isOn(pathname, item);
                   return (
                     <Link key={item.href} href={item.href}
                       onClick={() => setSidebarOpen(false)}
@@ -241,7 +202,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Mobile topbar */}
         <div className="lg:hidden flex items-center justify-between px-4 py-3 bg-slate-950 border-b border-slate-800">
-          <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-lg hover:bg-slate-800">
+          <button onClick={() => setSidebarOpen(true)} aria-label="Open the menu" className="p-2 rounded-lg hover:bg-slate-800">
             <Menu className="w-5 h-5 text-slate-400" />
           </button>
           <span className="font-bold text-white text-sm">Admin Panel</span>
@@ -251,19 +212,19 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </div>
 
         <main className="flex-1 min-w-0 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
-          {children}
+          {blocked ? <NoAccess /> : children}
         </main>
 
         {/* Phones: the main places at the thumb, like an app (Faisal 4-DEC-2026). */}
         <nav aria-label="Main" className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800 pb-[env(safe-area-inset-bottom)]">
-          <div className="grid grid-cols-5 h-16">
-            {PHONE_TABS.filter(t => !t.perm || can(staff, t.perm)).slice(0, 4).map(t => {
-              const on = pathname === t.href || pathname.startsWith(t.href + "/") || (t.also ?? []).some(a => pathname.startsWith(a));
+          <div className="grid h-16" style={{ gridTemplateColumns: `repeat(${phone.length + 1}, minmax(0, 1fr))` }}>
+            {phone.map(t => {
+              const on = isOn(pathname, t);
               const n = t.wait ? waiting?.[t.wait] ?? 0 : 0;
               return (
                 <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined}
                   className={cn("relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium", on ? "text-white" : "text-slate-400")}>
-                  <t.icon className={cn("w-5 h-5", on && "text-emerald-400")} />{t.label}
+                  <t.icon className={cn("w-5 h-5", on && "text-emerald-400")} />{t.phoneName ?? t.label}
                   {n > 0 && <span className="absolute top-2 left-1/2 ml-2 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold flex items-center justify-center tabular-nums">{n}</span>}
                 </Link>
               );
@@ -278,3 +239,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   );
 }
 
+function NoAccess() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center p-6">
+      <div className="max-w-sm text-center">
+        <span className="mx-auto w-12 h-12 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center"><Lock className="w-5 h-5 text-slate-400" /></span>
+        <h1 className="mt-4 text-lg font-bold text-white">Your role cannot open this page</h1>
+        <p className="mt-1 text-sm text-slate-400">Ask an Owner of the StuPanel team to give your role this page in Settings, Team &amp; roles.</p>
+      </div>
+    </div>
+  );
+}

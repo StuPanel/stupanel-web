@@ -2,10 +2,9 @@
 
 import { useBackClose } from "@/lib/back-stack";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, CheckCircle2, Clock, Download, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
-import { can, getPlatformUser } from "@/lib/platform-api";
+import { can, getPlatformUser, mustStop } from "@/lib/platform-api";
 import { API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { askConfirm } from "@/components/feedback";
@@ -43,7 +42,6 @@ export default function AdminBillingPage() {
   const [to, setTo] = useState(bdToday);
   const [sum, setSum] = useState<Summary | null>(null);
   const [exporting, setExporting] = useState(false);
-  const router = useRouter();
   const [tab, setTab] = useState<"pending" | "all">("pending");
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "pending", () => setTab("pending"));
@@ -58,7 +56,7 @@ export default function AdminBillingPage() {
   async function load(which = tab) {
     setLoading(true);
     const res = await fetch(`${API}/admin/billing/requests?status=${which}`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(res)) return;
     setRows(await res.json());
     setLoading(false);
   }
@@ -116,7 +114,7 @@ export default function AdminBillingPage() {
   return (
     <div className="p-6 md:p-8 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Subscription Payments</h1>
+        <h1 className="text-2xl font-bold text-white">Payments</h1>
         <p className="text-sm text-slate-400 mt-1">Check the money in your bKash / Nagad / Rocket app, then confirm. Confirming activates the studio&apos;s plan automatically.</p>
       </div>
 

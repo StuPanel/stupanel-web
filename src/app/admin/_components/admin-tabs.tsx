@@ -2,7 +2,7 @@
 
 /**
  * Tabs that join pages which belong together (Payments + Revenue, Plans + Coupons,
- * Emails + Email log, Admin actions + Team activity). Each tab is its own page and link,
+ * Emails + Email log, the team's log + the studios' log). Each tab is its own page and link,
  * so old links keep working; the menu shows the group once.
  */
 import Link from "next/link";
@@ -26,8 +26,8 @@ export const TAB_SETS: Record<string, AdminTab[]> = {
     { label: "Email log", href: "/admin/email-logs", perm: "reports.view" },
   ],
   logs: [
-    { label: "Admin actions", href: "/admin/audit-logs", perm: "audit.view" },
-    { label: "Team sign-ins & changes", href: "/admin/activity", perm: "audit.view" },
+    { label: "StuPanel team", href: "/admin/activity", perm: "audit.view" },
+    { label: "Studios", href: "/admin/audit-logs", perm: "audit.view" },
   ],
 };
 

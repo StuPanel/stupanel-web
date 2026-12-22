@@ -2,7 +2,6 @@
 
 import { useBackClose } from "@/lib/back-stack";
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import {
   Loader2, ShieldAlert, CheckCircle, XCircle, Search,
   ChevronLeft, ChevronRight, Monitor, Globe, LogOut,
@@ -12,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
+import { askConfirm, notify } from "@/components/feedback";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
 function authH() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
@@ -24,7 +25,6 @@ function fmtDate(d?: string | null) {
 type Tab = "overview" | "logins" | "sessions";
 
 export default function AdminSecurityPage() {
-  const router = useRouter();
   const [tab, setTab] = useState<Tab>("overview");
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "overview", () => setTab("overview"));
@@ -40,7 +40,7 @@ export default function AdminSecurityPage() {
 
   async function loadOverview() {
     const res = await fetch(`${API}/admin/security/overview`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(res)) return;
     setOverview(await res.json());
   }
 
@@ -67,18 +67,19 @@ export default function AdminSecurityPage() {
     })();
   }, []);
 
-  async function revokeSession(id: string) {
+  async function revokeSession(id: string, who: string) {
+    if (!(await askConfirm({ message: `Sign ${who} out of this device? They can sign in again.`, confirmLabel: "Sign out" }))) return;
     setRevokingId(id);
-    await fetch(`${API}/admin/security/sessions/${id}`, { method: "DELETE", headers: authH() });
-    await loadSessions(sessionPage);
-    await loadOverview();
+    const r = await fetch(`${API}/admin/security/sessions/${id}`, { method: "DELETE", headers: authH() }).catch(() => null);
+    if (r?.ok) { notify("Signed out."); await loadSessions(sessionPage); await loadOverview(); }
+    else notify("Could not sign the device out. Try again.", { error: true });
     setRevokingId(null);
   }
 
   const tabs: { id: Tab; label: string; icon: any }[] = [
     { id: "overview", label: "Overview", icon: ShieldCheck },
-    { id: "logins",   label: "Login History", icon: Globe },
-    { id: "sessions", label: "Active Sessions", icon: Monitor },
+    { id: "logins",   label: "Sign-in history", icon: Globe },
+    { id: "sessions", label: "Signed-in devices", icon: Monitor },
   ];
 
   if (loading) return (
@@ -90,8 +91,8 @@ export default function AdminSecurityPage() {
   return (
     <div className="p-6 md:p-8 space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-white">Security Center</h1>
-        <p className="text-sm text-slate-400 mt-0.5">Login activity, active sessions, and suspicious IPs</p>
+        <h1 className="text-2xl font-bold text-white">Studio sign-ins</h1>
+        <p className="text-sm text-slate-400 mt-0.5">Who signs in to the studios, from which device, and failed tries. The admin team&apos;s own sign-ins are in Logs.</p>
       </div>
 
       {/* Tabs */}
@@ -113,10 +114,10 @@ export default function AdminSecurityPage() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { label: "Failed Logins (24h)", value: overview.failedLogins24h, icon: XCircle, color: "bg-red-600", alert: overview.failedLogins24h > 20 },
-              { label: "Success Logins (24h)", value: overview.successLogins24h, icon: CheckCircle, color: "bg-emerald-600", alert: false },
-              { label: "Failed Logins (7d)", value: overview.failedLogins7d, icon: ShieldAlert, color: "bg-orange-600", alert: false },
-              { label: "Active Sessions", value: overview.activeSessions, icon: Monitor, color: "bg-indigo-600", alert: false },
+              { label: "Failed sign-ins (24h)", value: overview.failedLogins24h, icon: XCircle, color: "bg-red-600", alert: overview.failedLogins24h > 20 },
+              { label: "Sign-ins (24h)", value: overview.successLogins24h, icon: CheckCircle, color: "bg-emerald-600", alert: false },
+              { label: "Failed sign-ins (7 days)", value: overview.failedLogins7d, icon: ShieldAlert, color: "bg-orange-600", alert: false },
+              { label: "Signed-in devices", value: overview.activeSessions, icon: Monitor, color: "bg-indigo-600", alert: false },
             ].map(card => (
               <div key={card.label} className={cn(
                 "bg-slate-800 border rounded-xl p-4",
@@ -138,10 +139,10 @@ export default function AdminSecurityPage() {
           <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
             <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-red-400" />
-              Top Failed Login IPs (Last 7 days)
+              Most failed sign-ins by IP address (7 days)
             </h2>
             {overview.topFailedIps?.length === 0 ? (
-              <p className="text-slate-500 text-sm">No failed login attempts</p>
+              <p className="text-slate-500 text-sm">No failed sign-ins</p>
             ) : (
               <div className="space-y-2">
                 {overview.topFailedIps?.map((item: any, i: number) => (
@@ -247,7 +248,7 @@ export default function AdminSecurityPage() {
       {tab === "sessions" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-400">{sessions?.total ?? 0} active sessions</p>
+            <p className="text-sm text-slate-400">{sessions?.total ?? 0} signed-in devices</p>
             <Button onClick={() => loadSessions(1)} size="sm" variant="outline"
               className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1.5">
               <RefreshCw className="w-3.5 h-3.5" />Refresh
@@ -256,7 +257,7 @@ export default function AdminSecurityPage() {
 
           <div className="bg-slate-800 border border-slate-700 rounded-xl divide-y divide-slate-700/50">
             {(sessions?.items ?? []).length === 0 ? (
-              <div className="text-center py-16 text-slate-500">No active sessions</div>
+              <div className="text-center py-16 text-slate-500">Nobody is signed in</div>
             ) : (
               (sessions?.items ?? []).map((s: any) => (
                 <div key={s.id} className="flex items-center gap-4 px-4 py-4">
@@ -278,11 +279,11 @@ export default function AdminSecurityPage() {
                     <p className="text-xs text-slate-500 mt-0.5">Last active: {fmtDate(s.lastUsedAt)} · Expires: {fmtDate(s.expiresAt)}</p>
                   </div>
                   <Button size="sm" variant="ghost"
-                    onClick={() => revokeSession(s.id)}
+                    onClick={() => revokeSession(s.id, s.user?.firstName || "this person")}
                     disabled={revokingId === s.id}
                     className="text-red-400 hover:bg-red-900/20 hover:text-red-300 gap-1.5 h-8 flex-shrink-0">
                     {revokingId === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-                    Revoke
+                    Sign out
                   </Button>
                 </div>
               ))

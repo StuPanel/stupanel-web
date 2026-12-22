@@ -50,7 +50,7 @@ export default function TeamPage() {
   const roleName = (k: string) => roles.find(r => r.key === k)?.name ?? k;
 
   return (
-    <Page title="Team" sub="People who can open StuPanel Admin"
+    <Page title="Team & roles" sub="People who can open StuPanel Admin"
       right={<Btn onClick={() => setShowInvite(v => !v)}><MailPlus className="w-3.5 h-3.5" />Invite</Btn>}>
       {node}
       <Msg {...msg} />

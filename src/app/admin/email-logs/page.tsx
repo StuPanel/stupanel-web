@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import {
   Loader2, Search, ChevronLeft, ChevronRight, Mail,
   CheckCircle, Clock, XCircle, AlertTriangle, RefreshCw,
@@ -10,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { mustStop } from "@/lib/platform-api";
 
 function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
 function authH() { return { Authorization: `Bearer ${getToken()}` }; }
@@ -29,7 +29,6 @@ const statusConfig: Record<string, { icon: any; color: string }> = {
 };
 
 export default function AdminEmailLogsPage() {
-  const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -40,11 +39,11 @@ export default function AdminEmailLogsPage() {
     setLoading(true);
     const q = new URLSearchParams({ page: String(p), ...(s && { search: s }), ...(st && { status: st }) });
     const res = await fetch(`${API}/admin/email-logs?${q}`, { headers: authH() });
-    if (res.status === 401 || res.status === 403) { router.replace("/admin/login"); return; }
+    if (mustStop(res)) return;
     setData(await res.json());
     setPage(p);
     setLoading(false);
-  }, [router, search, status]);
+  }, [search, status]);
 
   useEffect(() => { load(); }, []);
 
@@ -59,7 +58,7 @@ export default function AdminEmailLogsPage() {
   return (
     <div className="p-6 md:p-8 space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-white">Email Logs</h1>
+        <h1 className="text-2xl font-bold text-white">Email log</h1>
         <p className="text-sm text-slate-400 mt-0.5">All transactional emails sent from StuPanel</p>
       </div>
 

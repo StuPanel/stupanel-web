@@ -36,12 +36,20 @@ type GeminiKey = {
   /** Used up for the day without one song: it shares its Google project (and so its limit) with another key */
   sameProject?: boolean;
 };
+/** What a song is like, apart from where it fits: the Music Library filters by these. */
+type Facts = { tempo?: string | null; vocals?: string | null; year?: number | null };
+const TEMPO = [["slow", "Slow"], ["mid", "Medium"], ["fast", "Fast"]] as const;
+const VOICE = [["female", "Female"], ["male", "Male"], ["duet", "Duet"], ["group", "Group"]] as const;
+/** The list's filters, by what the AI heard. `differs`: it heard another language than our pick has. */
+type Filters = { language: string; vocals: string; tempo: string; mood: string; event: string };
+const NO_FILTERS: Filters = { language: "", vocals: "", tempo: "", mood: "", event: "" };
+type Facets = Record<keyof Filters, Record<string, number>>;
 type Suggestion = {
   youtubeId: string; title: string; channel: string | null; url: string; thumb: string; doneAt?: string | null;
   /** Pinned as trending: shown first under New & Trending in every studio */
   trendingAt?: string | null;
-  now: { events: string[]; videos: string[]; moods: string[]; language: string | null };
-  ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null };
+  now: { events: string[]; videos: string[]; moods: string[]; language: string | null } & Facts;
+  ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null } & Facts;
   confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
   note: string | null; error: string | null; status: string; decision: "take" | "merge" | "keep" | null;
 };
@@ -49,7 +57,7 @@ type Lists = { EVENTS: Tag[]; VIDEOS: Tag[]; MOODS: Tag[]; LANGS: Tag[]; /** The
 type Show = "check" | "failed" | "decided";
 type Decision = "take" | "merge" | "keep" | "pick";
 /** The tags the team tapped on (a "pick" decision). */
-type Picked = { events: string[]; videos: string[]; moods: string[]; language: string | null };
+type Picked = { events: string[]; videos: string[]; moods: string[]; language: string | null; tempo?: string | null; vocals?: string | null; year?: number | null };
 const SURE = 80; // the AI's tags at or above this are the ones "Take" and "Add" use (same as the API)
 
 const msg = (d: { message?: string | string[] }, fallback: string) => (Array.isArray(d.message) ? d.message[0] : d.message) || fallback;
@@ -72,6 +80,9 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   const [more, setMore] = useState(false);
   const [total, setTotal] = useState(0);
   const [sureAll, setSureAll] = useState(0);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const filtering = Object.values(filters).some(Boolean);
   const [loadingMore, setLoadingMore] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => { const id = setTimeout(() => setQNow(q.trim()), 350); return () => clearTimeout(id); }, [q]);
@@ -84,7 +95,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   }, [onCount]);
   const loadRows = useCallback(async (s: Show, p = 1) => {
     if (p > 1) setLoadingMore(true);
-    const qs = new URLSearchParams({ show: s, sort, page: String(p), ...(qNow ? { q: qNow } : {}) });
+    const qs = new URLSearchParams({ show: s, sort, page: String(p), ...(qNow ? { q: qNow } : {}), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) });
     const r = await fetch(`${API}/admin/music/ai/suggestions?${qs}`, { headers: authH() }).catch(() => null);
     setLoadingMore(false);
     if (!r?.ok) return;
@@ -93,10 +104,11 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
     const got: Suggestion[] = Array.isArray(d) ? d : d.rows ?? [];
     setRows(l => (p > 1 ? [...(l ?? []), ...got.filter(x => !(l ?? []).some(y => y.youtubeId === x.youtubeId))] : got));
     setPage(p);
+    setFacets(d.facets ?? null);
     setMore(Array.isArray(d) ? false : !!d.more);
     setTotal(Array.isArray(d) ? got.length : d.total ?? got.length);
     setSureAll(Array.isArray(d) ? got.filter(x => (x.confidence ?? 0) >= 80).length : d.sure ?? 0);
-  }, [sort, qNow]);
+  }, [sort, qNow, filters]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadStatus(); }, [loadStatus]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -214,7 +226,8 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
           <div className="flex items-center gap-2 flex-wrap sm:ml-auto w-full sm:w-auto">
             <button type="button" onClick={() => { setPlaying(list[0].youtubeId); }}
               className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center"><Headphones className="w-4 h-4" />Listen one by one</button>
-            {sureCount > 0 && (
+            {/* It takes every sure song, so it is only offered on the whole list */}
+            {sureCount > 0 && !filtering && !qNow && (
               <button type="button" disabled={busy === "bulk"} onClick={async () => {
                 if (!(await askConfirm({ title: `Take AI's tags on ${sureCount} song${sureCount === 1 ? "" : "s"}?`, message: "Only songs the AI is at least 80% sure of. Their tags are replaced by the AI's sure tags. You can still change any pick's tags afterwards.", confirmLabel: "Take AI's tags" }))) return;
                 setBusy("bulk"); const r = await call("take-sure", { min: 80 }); setBusy(null);
@@ -242,14 +255,16 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
             ))}
           </div>
         )}
-        {rows && <span className="text-xs text-slate-500 tabular-nums sm:ml-auto">{qNow ? `${total} found` : `${Math.min(list.length, total)} of ${total}`}</span>}
+        {rows && <span className="text-xs text-slate-500 tabular-nums sm:ml-auto">{qNow || filtering ? `${total} found` : `${Math.min(list.length, total)} of ${total}`}</span>}
       </div>
+
+      {facets && <FilterBar lists={lists} facets={facets} value={filters} onChange={f => { setFilters(f); setPlaying(null); }} />}
 
       {!rows ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
         : list.length === 0 ? (
           <div className="text-center py-14 px-6 bg-slate-800 border border-slate-700 rounded-xl">
             <Bot className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-            <p className="text-slate-300 text-sm font-medium">{qNow ? `No song here matches “${qNow}”` : show === "check" ? "Nothing to check right now" : show === "failed" ? "Every song could be listened to" : "No decisions yet"}</p>
+            <p className="text-slate-300 text-sm font-medium">{filtering ? "No song here fits these filters" : qNow ? `No song here matches “${qNow}”` : show === "check" ? "Nothing to check right now" : show === "failed" ? "Every song could be listened to" : "No decisions yet"}</p>
             <p className="text-slate-500 text-xs mt-1 max-w-md mx-auto">{show === "check" ? (st.waiting ? `${st.waiting} song${st.waiting === 1 ? " is" : "s are"} waiting for the AI. Suggestions show up here as they come.` : !st.key.set ? "Put a Gemini key in above to start." : st.olderPicks ? "Add the older picks to the line above, and new picks go in by themselves." : "New picks go in the line by themselves.") : show === "failed" ? "Private, removed or region-locked videos end up here." : "Songs you take, add or keep move here."}</p>
           </div>
         ) : (
@@ -274,6 +289,40 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
         <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
           keepLabel="Next" onKeep={id => setPlaying(nextAfter(id))} removeLabel="" undo={null} onUndo={() => undefined}
           side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onPin={() => void pin(playingRow)} onRetry={() => void retry(playingRow)} compact />} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Filters for the audit list (Faisal 22-DEC-2026): language, voice, tempo, mood, event and its shots. Each choice shows
+ * how many songs it would leave; an event type holds the songs of all its shots.
+ */
+function FilterBar({ lists, facets, value, onChange }: { lists: Lists; facets: Facets; value: Filters; onChange: (f: Filters) => void }) {
+  const set = (k: keyof Filters, v: string) => onChange({ ...value, [k]: v });
+  const n = (k: keyof Filters, id: string) => facets[k]?.[id] ?? 0;
+  const tags = (k: keyof Filters, l: Tag[]) => l.filter(t => n(k, t.id) > 0 || value[k] === t.id).map(t => [t.id, t.name] as const);
+  const picked = lists.EVENTS.find(t => t.id === value.event);
+  const parent = picked?.parent ?? value.event;
+  const shots = parent ? tags("event", lists.EVENTS.filter(t => t.parent === parent)) : [];
+  const box = (label: string, k: keyof Filters, v: string, opts: (readonly [string, string])[], all: string, back = "") => (
+    <select key={label} value={v} onChange={e => set(k, e.target.value || back)} aria-label={label}
+      className={cn("h-9 min-w-0 w-full sm:w-auto sm:max-w-[13rem] px-2.5 rounded-lg border text-sm outline-none focus:border-indigo-500 truncate", v && v !== back ? "bg-indigo-500/20 border-indigo-400/60 text-white font-semibold" : "bg-slate-800 border-slate-700 text-slate-300")}>
+      <option value="">{all}</option>
+      {opts.map(([id, name]) => <option key={id} value={id} className="bg-slate-800 text-white">{name} ({n(k, id)})</option>)}
+    </select>
+  );
+  const differs = n("language", "differs") > 0 || value.language === "differs";
+  return (
+    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+      {box("Language", "language", value.language, [...tags("language", lists.LANGS), ...(differs ? [["differs", "Not the same as ours"] as const] : [])], "Any language")}
+      {box("Voice", "vocals", value.vocals, VOICE.filter(([id]) => n("vocals", id) > 0 || value.vocals === id), "Any voice")}
+      {box("Tempo", "tempo", value.tempo, TEMPO.filter(([id]) => n("tempo", id) > 0 || value.tempo === id), "Any tempo")}
+      {box("Mood", "mood", value.mood, tags("mood", lists.MOODS), "Any mood")}
+      {box("Event", "event", parent, tags("event", lists.EVENTS.filter(t => !t.parent)), "Any event")}
+      {parent && shots.length > 0 && box("Folder of this event", "event", picked?.parent ? value.event : "", shots, "Any folder of it", parent)}
+      {Object.values(value).some(Boolean) && (
+        <button type="button" onClick={() => onChange(NO_FILTERS)} className="h-9 px-2.5 rounded-lg text-sm font-semibold text-slate-300 hover:text-white hover:bg-slate-700 inline-flex items-center justify-center gap-1.5"><X className="w-3.5 h-3.5" />Clear</button>
       )}
     </div>
   );
@@ -659,6 +708,21 @@ function SureBadge({ c }: { c: number }) {
   return <span className={cn("h-6 px-2 rounded-md text-xs font-semibold inline-flex items-center flex-shrink-0 tabular-nums", cls)} title="How sure the AI is overall">{c}% sure</span>;
 }
 
+/** One fact about the song (tempo, who sings): one choice, tapped again to take it away. */
+function FactChoice({ label, opts, value, off, onPick }: { label: string; opts: readonly (readonly [string, string])[]; value?: string | null; off: boolean; onPick: (v: string | null) => void }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex items-center gap-1.5">
+      <span className="text-xs text-slate-400">{label}</span>
+      <span className="inline-flex p-0.5 rounded-md bg-slate-900 border border-slate-700">
+        {opts.map(([id, name]) => (
+          <button key={id} type="button" disabled={off} aria-pressed={value === id} onClick={() => onPick(value === id ? null : id)}
+            className={cn("h-6 px-2 rounded text-xs font-medium", value === id ? "bg-indigo-500/40 text-white" : "text-slate-400 enabled:hover:text-white")}>{name}</button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 /**
  * Our tags now next to the AI's, kind by kind. Every tag can be tapped on or off (Faisal 6-DEC-2026): it starts with
  * the AI's sure tags on, the way "Take AI's" would save them; once something is changed, the main button saves exactly
@@ -675,7 +739,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
   const [adding, setAdding] = useState<"events" | "videos" | "moods" | null>(null);
 
   const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
-  const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language };
+  const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language, tempo: s.ai.tempo ?? s.now.tempo ?? null, vocals: s.ai.vocals ?? s.now.vocals ?? null, year: s.ai.year ?? s.now.year ?? null };
   const [on, setOn] = useState<Picked>(start);
   const changed = JSON.stringify(on) !== JSON.stringify(start);
   const addTag = (k: "events" | "videos" | "moods", id: string) => {
@@ -738,6 +802,18 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
             )}
           </div>
         ))}
+        {/* What the Music Library filters by, besides mood and language */}
+        <div className={cn("grid sm:grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1 px-3 py-2", compact && "sm:grid-cols-[4.5rem_1fr] px-0 py-1.5")}>
+          <span className="text-[11px] font-semibold text-slate-400 sm:pt-2">Filters</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 items-center">
+            <FactChoice label="Tempo" opts={TEMPO} value={on.tempo} off={!done} onPick={v => setOn(p => ({ ...p, tempo: v }))} />
+            <FactChoice label="Voice" opts={VOICE} value={on.vocals} off={!done} onPick={v => setOn(p => ({ ...p, vocals: v }))} />
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">Year
+              <input type="number" inputMode="numeric" min={1930} max={2100} disabled={!done} value={on.year ?? ""} placeholder="—" onChange={e => setOn(p => ({ ...p, year: e.target.value ? Number(e.target.value) : null }))}
+                className="h-7 w-[4.5rem] px-2 rounded-md bg-slate-900 border border-slate-700 text-xs text-white tabular-nums outline-none focus:border-indigo-500 disabled:opacity-70" />
+            </label>
+          </div>
+        </div>
       </div>
       {done && (
         <div className={cn("space-y-2", compact ? "pt-1" : "px-3 py-2.5 bg-slate-900/40")}>

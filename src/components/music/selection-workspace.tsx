@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Music2, Lock, LockOpen, Minus, Play, Plus, Send, Trash2, TriangleAlert, X,
+  ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Copy, ExternalLink, Eye, EyeOff, ListMusic, Loader2, Music2, Lock, LockOpen, Minus, Play, Plus, Send, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
 import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
-import { PlayerBar, usePlayer } from "@/components/music/song-player";
+import { PlayerBar, copySongLink, usePlayer, type PlayerApi } from "@/components/music/song-player";
 import { limitOf, musicAsText, searchSongs, youtubeIdOf, EMPTY_CATALOG, blockOf, eventHead, shotBlocks, type LibrarySong, type MusicPart, type MusicSelection, type MusicTag, type PartTag, type TagCatalog } from "@/lib/music";
 
 type Source = "mine" | "picks" | "community" | "clients";
@@ -80,6 +80,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const songsCol = useStickyFit<HTMLDivElement>(player.song ? 92 : 0);
   const [byHand, setByHand] = useState(false);
   const [sharing, setSharing] = useState(false);
+  /** The look at the numbers before sending */
+  const [checking, setChecking] = useState(false);
   const [portal, setPortal] = useState(false);
   const [busy, setBusy] = useState("");
   const [shown, setShown] = useState(12);
@@ -247,11 +249,11 @@ export function SelectionWorkspace({ id }: { id: string }) {
     if (now.has(s)) now.delete(s); else now.add(s);
     patch(part.key, { src: SOURCE_ORDER.filter(x => now.has(x)) });
   }
-  async function setNeed(n: number) {
-    if (!part || !sel) return;
-    const have = sel.picks[part.key]?.length ?? 0;
-    if (n > 0 && have > n && !(await askConfirm({ title: `Keep only ${plural(n, "song")}?`, message: `The client already chose ${have} for ${part.label}. Their last ${plural(have - n, "song")} will be taken off.`, confirmLabel: "Yes, keep fewer", danger: true }))) return;
-    patch(part.key, { max: n });
+  async function setNeed(n: number, p: Part | undefined = part) {
+    if (!p || !sel) return;
+    const have = sel.picks[p.key]?.length ?? 0;
+    if (n > 0 && have > n && !(await askConfirm({ title: `Keep only ${plural(n, "song")}?`, message: `The client already chose ${have} for ${p.label}. Their last ${plural(have - n, "song")} will be taken off.`, confirmLabel: "Yes, keep fewer", danger: true }))) return;
+    patch(p.key, { max: n });
   }
   function leaveOut(ytId: string) {
     if (!part) return;
@@ -267,15 +269,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
     edit(list => [...list, { key, label: l, kind: "custom", tags: [], src: firstSrc }]);
     setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
   }
-  /** Send to the client — but say so first when a video has no song for them to choose from. */
-  async function send() {
-    const empty = live.filter(p => totalOf(p) === 0);
-    if (empty.length && sel?.status !== "submitted" && !(await askConfirm({
-      title: empty.length === 1 ? `${empty[0].label} has no songs yet` : `${empty.length} videos have no songs yet`,
-      message: `${empty.length === 1 ? "The client will find no song to choose there" : `${empty.map(p => p.label).slice(0, 4).join(", ")}${empty.length > 4 ? "…" : ""}: the client will find no song to choose there`} — only a box to add their own. Tick song folders for ${empty.length === 1 ? "it" : "them"} first, or send as it is.`,
-      confirmLabel: "Send as it is",
-    }))) { if (empty[0]) { setCur(empty[0].key); setPhoneView("video"); } return; }
-    setSharing(true);
+  /** Send to the client: first a look at how many songs each video asks for. Once the client has sent theirs, there is nothing left to set. */
+  function send() {
+    if (sel?.status === "submitted" || !live.length) setSharing(true); else setChecking(true);
   }
   async function removeVideo() {
     if (!part || !sel) return;
@@ -454,7 +450,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           <li key={p.key} className="flex items-center gap-2.5 text-[13.5px]"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", ok ? "bg-[#9B82F3]" : "bg-[#F0B44C]")} /><span className="flex-1 min-w-0 truncate">{p.label}</span><span className="text-[#C9C3D9] tabular-nums">{n ?? "…"}</span></li>
         ); })}
       </ul>
-      <button type="button" onClick={() => void send()} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+      <button type="button" onClick={send} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
       <div className="flex flex-wrap gap-2">
         {sent
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><LockOpen className="w-3.5 h-3.5" />Open again</button>
@@ -475,14 +471,15 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <button type="button" onClick={() => setPhoneView("list")} aria-label="Back to the videos" className="lg:hidden w-11 h-11 rounded-full bg-[#F5F3FA] text-[#4A4658] flex items-center justify-center flex-shrink-0"><ChevronLeft className="w-5 h-5" /></button>
         <h2 className="text-[19px] sm:text-[20px] leading-tight font-extrabold text-[#17151F] flex-1 basis-[150px] min-w-0 truncate">{part.label}</h2>
         <button type="button" onClick={removeVideo} aria-label={`Take ${part.label} off`} title="Take this video off" className="w-11 h-11 rounded-full text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F] flex items-center justify-center transition-colors"><Trash2 className="w-[18px] h-[18px]" /></button>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <span className="text-[13.5px] font-semibold text-[#6B6680] flex-1 sm:flex-none">Client picks</span>
-          <div className="inline-flex items-center gap-0.5 h-11 px-1 rounded-full border border-[#E6E2EE]">
-            <button type="button" onClick={() => setNeed(Math.max(1, (need || 1) - 1))} disabled={need === 1} aria-label="One song fewer" className="w-9 h-9 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center disabled:opacity-40 active:scale-[.94] transition"><Minus className="w-4 h-4" /></button>
-            <span className="min-w-[68px] text-center text-[14px] font-extrabold tabular-nums text-[#17151F]">{need ? plural(need, "song") : "No limit"}</span>
-            <button type="button" onClick={() => setNeed(Math.min(50, (need || 0) + 1))} disabled={need >= 50} aria-label="One song more" className="w-9 h-9 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center disabled:opacity-40 active:scale-[.94] transition"><Plus className="w-4 h-4" /></button>
-          </div>
+      </div>
+
+      {/* A new studio does not know this number can be changed: it has its own line, in plain words (Faisal 23-DEC-2026). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-[#EEE8FD] px-4 py-3">
+        <div className="flex-1 basis-[220px] min-w-0">
+          <p className="text-[15px] font-extrabold text-[#17151F]">{need ? `The client can choose ${plural(need, "song")} for this video` : "The client can choose as many songs as they like"}</p>
+          <p className="mt-0.5 text-[13px] text-[#4A4658]">{part.max === undefined && !chosen.length ? `Every new video starts with ${perPart || "no limit"}. Change it here if you need more or fewer.` : "Use − and + to change it."}</p>
         </div>
+        <SongStepper value={need} label={part.label} onChange={n => void setNeed(n)} />
       </div>
 
       {chosen.length > 0 && (
@@ -490,23 +487,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
           <p className="text-[13px] font-bold text-[#17603F] inline-flex items-center gap-1.5"><Check className="w-4 h-4" />The client chose {plural(chosen.length, "song")}{sent ? " and sent them" : " so far"}</p>
           <ul className="mt-2 flex flex-col gap-1.5">
             {chosen.map((s, i) => (
-              <li key={s.youtubeId} className="flex items-start gap-2.5 rounded-xl bg-white px-2.5 py-2">
-                <span className="w-6 h-6 rounded-full bg-[#E9F7F0] text-[#17603F] text-[12px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
-                {/* The song's picture, so the studio knows it at a glance (Faisal 9-DEC-2026). */}
-                {s.byName || !s.youtubeId ? (
-                  <span className="w-[72px] h-[42px] rounded-lg bg-[#F1EFF6] text-[#8A8599] flex items-center justify-center flex-shrink-0" aria-hidden><Music2 className="w-4 h-4" /></span>
-                ) : (
-                  <a href={s.url} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden className="relative w-[72px] h-[42px] rounded-lg overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={s.thumb || `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`} alt="" className="w-full h-full object-cover" loading="lazy" />
-                  </a>
-                )}
-                <span className="min-w-0 flex-1">
-                  <a href={s.url} target="_blank" rel="noreferrer" className="text-[14px] font-semibold text-[#17151F] hover:text-[#5B3FD0] break-words">{s.title}</a>
-                  {s.from === "client" && <span className="ml-1.5 align-middle inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">{s.byName ? "Client wrote this name · no link" : "Client\u2019s own song"}</span>}
-                  {s.note && <span className="block text-[13px] text-[#4A4658] mt-0.5">{s.note}</span>}
-                </span>
-              </li>
+              <ChosenSong key={s.youtubeId || i} n={i + 1} s={s} player={player} host={playerHost}
+                onPlay={() => player.play(asSong(s), chosen.filter(x => !x.byName && x.youtubeId).map(asSong), CHOSEN)} />
             ))}
           </ul>
         </div>
@@ -629,7 +611,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
           {pv && (hand.length > 0 || folderSongs.length > 0) && (
             <ul className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-3">
               {cards.map(s => {
-                const out = !s.hand && skip.has(s.youtubeId), on = playing === s.youtubeId;
+                const out = !s.hand && skip.has(s.youtubeId), on = playing === s.youtubeId && player.place !== CHOSEN;
                 return (
                   <li key={s.youtubeId} className={cn("rounded-2xl bg-[#F5F3FA] p-1.5 pb-2 flex flex-col gap-1.5 transition-opacity", out && "opacity-50")}>
                     <div className="relative aspect-video rounded-[11px] overflow-hidden bg-[#E6E2EE]">
@@ -677,7 +659,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <div className="flex items-center gap-2 w-full sm:w-auto">
         <span className="hidden sm:inline text-[13px] font-semibold text-[#6B6680] mr-1">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
         <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
-        <button type="button" onClick={() => void send()} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
+        <button type="button" onClick={send} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
         </div>
       </div>
 
@@ -693,6 +675,30 @@ export function SelectionWorkspace({ id }: { id: string }) {
       <PlayerBar p={player} />
       {player.song && <div className="h-24" aria-hidden />}
       {byHand && part && <AddByHand onClose={() => setByHand(false)} onAdd={addByHand} cat={cat} video={part.label} added={new Set(hand.map(x => x.youtubeId))} />}
+      {checking && (
+        <FormDrawer open onClose={() => setChecking(false)} icon={ListMusic} color="orchid" title="Check before you send" sub="How many songs the client can choose for each video"
+          footer={<>
+            <button type="button" onClick={() => setChecking(false)} className="h-11 px-5 rounded-full bg-white text-[#4A4658] text-sm font-semibold">Not yet</button>
+            <button type="button" onClick={() => { setChecking(false); setSharing(true); }} className="ml-auto h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-bold inline-flex items-center gap-1.5"><Send className="w-4 h-4" />Yes, send</button>
+          </>}>
+          <ul className="flex flex-col gap-2.5">
+            {live.map(p => {
+              const cap = limitOf(p, perPart), n = totalOf(p), few = n !== undefined && n < Math.max(1, cap);
+              return (
+                <li key={p.key} className="rounded-[18px] bg-white border border-[#E6E2EE] p-4 flex flex-wrap items-center gap-x-3 gap-y-3">
+                  <div className="flex-1 basis-[120px] min-w-0">
+                    <p className="text-[15px] font-bold text-[#17151F] break-words">{p.label}</p>
+                    <p className={cn("mt-0.5 text-[13px]", few ? "text-[#8A5A00] font-semibold" : "text-[#6B6680]")}>{n === undefined ? "Counting songs…" : n === 0 ? "No songs to choose from yet" : few ? `Only ${plural(n, "song")} to choose from` : `${plural(n, "song")} to choose from`}</p>
+                    {few && <button type="button" onClick={() => { setChecking(false); setCur(p.key); setPhoneView("video"); }} className="mt-1 h-8 text-[13px] font-bold text-[#5B3FD0]">Add songs</button>}
+                  </div>
+                  <SongStepper value={cap} label={p.label} onChange={v => void setNeed(v, p)} />
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-4 px-1 text-[13px] leading-5 text-[#6B6680]">{live.every(p => limitOf(p, perPart) > 0) && <>In all, the client can choose <b className="text-[#17151F]">{plural(live.reduce((t, p) => t + limitOf(p, perPart), 0), "song")}</b>. </>}You can still change these numbers after sending.</p>
+        </FormDrawer>
+      )}
       {sharing && client && (
         <SelectLinkModal title="Send to client" what={clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}
           message={url => `Hi ${client.firstName}, please choose the songs for ${title || "your videos"} here — no code needed:\n${url}`}
@@ -705,6 +711,69 @@ export function SelectionWorkspace({ id }: { id: string }) {
       )}
       {portal && client && <PortalAccessModal client={client} onClose={() => setPortal(false)} />}
     </div>
+  );
+}
+
+/** The list the player was started from: its video then sits in that row, not in the song cards below. */
+const CHOSEN = "chosen";
+
+/** − 3 songs + */
+function SongStepper({ value, label, onChange }: { value: number; label: string; onChange: (n: number) => void }) {
+  const btn = "w-10 h-10 rounded-full bg-[#F5F3FA] text-[#17151F] flex items-center justify-center disabled:opacity-40 active:scale-[.94] transition";
+  return (
+    <div role="group" aria-label={`Songs the client can choose for ${label}`} className="inline-flex items-center gap-0.5 h-12 px-1 rounded-full bg-white border border-[#E6E2EE] flex-shrink-0">
+      <button type="button" onClick={() => onChange(Math.max(1, (value || 1) - 1))} disabled={value === 1} aria-label="One song fewer" className={btn}><Minus className="w-4 h-4" /></button>
+      <span aria-live="polite" className="min-w-[72px] text-center text-[14.5px] font-extrabold tabular-nums text-[#17151F]">{value ? plural(value, "song") : "No limit"}</span>
+      <button type="button" onClick={() => onChange(Math.min(50, (value || 0) + 1))} disabled={value >= 50} aria-label="One song more" className={btn}><Plus className="w-4 h-4" /></button>
+    </div>
+  );
+}
+
+/** A song the client chose: tap it to hear it here (the bar below has the rest), copy its link, or open it on YouTube. */
+function ChosenSong({ n, s, player, host, onPlay }: { n: number; s: MusicSelection["picks"][string][number]; player: Omit<PlayerApi, "host">; host: PlayerApi["host"]; onPlay: () => void }) {
+  const noLink = s.byName || !s.youtubeId;
+  const on = !noLink && player.place === CHOSEN && player.song?.youtubeId === s.youtubeId;
+  const playing = on && player.state === "playing";
+  const icon = "sp-press w-10 h-10 rounded-full text-[#4A4658] hover:bg-[#F5F3FA] hover:text-[#5B3FD0] flex items-center justify-center flex-shrink-0 transition-colors";
+  const text = (
+    <span className="min-w-0 flex-1">
+      <span className={cn("block text-[14px] font-semibold break-words line-clamp-3 sm:line-clamp-2", on ? "text-[#5B3FD0]" : "text-[#17151F]")}>{s.title}</span>
+      {s.from === "client" && <span className="mt-0.5 inline-flex h-5 px-1.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[11px] font-bold items-center">{s.byName ? "Client wrote this name, no link" : "Client\u2019s own song"}</span>}
+      {s.note && <span className="block text-[13px] text-[#4A4658] mt-0.5 break-words">{s.note}</span>}
+    </span>
+  );
+  return (
+    <li className={cn("flex items-center gap-1 rounded-xl bg-white pl-2.5 pr-1.5 py-1.5 transition-shadow", on && "ring-2 ring-[#7D5CEF]")}>
+      <span className="w-6 h-6 rounded-full bg-[#E9F7F0] text-[#17603F] text-[12px] font-bold flex items-center justify-center flex-shrink-0 mr-1.5">{n}</span>
+      {noLink ? (
+        <span className="flex items-center gap-2.5 flex-1 min-w-0">
+          <span className="w-[72px] h-[42px] rounded-lg bg-[#F1EFF6] text-[#8A8599] flex items-center justify-center flex-shrink-0" aria-hidden><Music2 className="w-4 h-4" /></span>
+          {text}
+        </span>
+      ) : (
+        <button type="button" onClick={onPlay} aria-label={`${playing ? "Pause" : "Play"} ${s.title}`} className="group flex items-center gap-2.5 flex-1 min-w-0 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7D5CEF]">
+          <span className="relative w-[72px] h-[42px] rounded-lg overflow-hidden flex-shrink-0 bg-[#EEEBF4]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={s.thumb || `https://i.ytimg.com/vi/${s.youtubeId}/mqdefault.jpg`} alt="" className="absolute inset-0 w-full h-full object-cover" loading="lazy" />
+            {/* The video plays small in the picture's place, drawn at a normal size and scaled down. */}
+            {on && <span ref={host as React.Ref<HTMLSpanElement>} className="absolute left-0 top-0 w-[288px] h-[168px] origin-top-left scale-[.25] pointer-events-none [&>iframe]:w-full [&>iframe]:h-full" />}
+            {!playing && (
+              <span className="absolute inset-0 flex items-center justify-center">
+                <span className="w-7 h-7 rounded-full bg-white/95 text-[#17151F] flex items-center justify-center shadow group-hover:scale-110 transition-transform">
+                  {on && player.state === "loading" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+                </span>
+              </span>
+            )}
+          </span>
+          {text}
+        </button>
+      )}
+      {/* One above the other on a phone, so the song's name has room. */}
+      <span className="flex flex-col sm:flex-row flex-shrink-0">
+      {!noLink && <button type="button" onClick={() => copySongLink(s.url)} aria-label={`Copy the link of ${s.title}`} title="Copy link" className={icon}><Copy className="w-4 h-4" /></button>}
+      <a href={s.url} target="_blank" rel="noreferrer" aria-label={noLink ? `Look for ${s.title} on YouTube` : `Open ${s.title} on YouTube`} title={noLink ? "Look for it on YouTube" : "Open on YouTube"} className={icon}><ExternalLink className="w-4 h-4" /></a>
+      </span>
+    </li>
   );
 }
 

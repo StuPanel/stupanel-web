@@ -7,8 +7,9 @@
  * when one player starts, every other one on the page pauses.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ExternalLink, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Copy, ExternalLink, Loader2, LocateFixed, Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { notify } from "@/components/feedback";
 import type { MusicSong } from "@/lib/music";
 
 /* Just the parts of the YouTube IFrame API used here. */
@@ -42,6 +43,8 @@ export const clock = (s: number) => {
   const m = Math.floor(s / 60), r = Math.floor(s % 60);
   return `${m}:${r < 10 ? "0" : ""}${r}`;
 };
+
+export const copySongLink = (url: string) => navigator.clipboard.writeText(url).then(() => notify("Link copied"), () => notify("Couldn't copy the link", { error: true }));
 
 export type PlayerApi = ReturnType<typeof usePlayer>;
 const PLAY_EVENT = "sp-song-play";
@@ -464,6 +467,8 @@ export function PlayerBar({ p, onFind }: { p: Omit<PlayerApi, "host">; /** Take 
               <span className="w-9 text-[11.5px] tabular-nums text-[#B9D2CC]">{clock(p.dur)}</span>
             </div>
           );
+  const name = <><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></>;
+  const url = p.song.url;
   return (
     <div role="region" aria-label="Player" className="sp-player-in fixed z-[55] left-1/2 bottom-[calc(env(safe-area-inset-bottom)+92px)] lg:bottom-5 w-[min(94vw,760px)] rounded-[22px] bg-[#0F2E2A] text-white px-3 py-2.5 shadow-[0_22px_50px_-18px_rgba(15,46,42,.7)]">
       <div className="flex items-center gap-1 sm:gap-2">
@@ -472,16 +477,18 @@ export function PlayerBar({ p, onFind }: { p: Omit<PlayerApi, "host">; /** Take 
           {p.state === "loading" ? <Loader2 className="w-5 h-5 animate-spin" /> : p.state === "playing" ? <Pause className="w-5 h-5" fill="currentColor" /> : <Play className="w-5 h-5 ml-0.5" fill="currentColor" />}
         </button>
         <button type="button" aria-label="Next song" disabled={!p.hasNext} onClick={p.next} className={btn}><SkipForward className="w-4 h-4" fill="currentColor" /></button>
+        {/* On a phone the name has its own line under the buttons, so it stays readable. */}
         <div className="flex-1 min-w-0 px-1.5">
-          <p className="text-[13.5px] font-bold truncate flex items-center gap-2"><Bars color="#3CCB9C" still={p.state !== "playing"} /><span className="truncate">{p.song.title}</span></p>
+          <p className="hidden sm:flex text-[13.5px] font-bold truncate items-center gap-2">{name}</p>
           <div className="hidden sm:block">{seek}</div>
         </div>
         {onFind && <button type="button" aria-label="Show this song on the page" title="Show this song on the page" onClick={onFind} className={btn}><LocateFixed className="w-4 h-4" /></button>}
+        <button type="button" aria-label="Copy the song's link" title="Copy link" onClick={() => copySongLink(url)} className={btn}><Copy className="w-4 h-4" /></button>
         <a href={p.song.url} target="_blank" rel="noreferrer" aria-label="Open on YouTube" title="Open on YouTube" className={btn}><ExternalLink className="w-4 h-4" /></a>
         <span className="w-px h-6 bg-white/15 mx-0.5 flex-shrink-0" aria-hidden />
         <button type="button" aria-label="Close the player" onClick={p.stop} className={btn}><X className="w-4 h-4" /></button>
       </div>
-      <div className="sm:hidden px-1 pt-1">{seek}</div>
+      <div className="sm:hidden px-1 pt-1.5"><p className="px-1 text-[13.5px] font-bold flex items-center gap-2 min-w-0">{name}</p>{seek}</div>
     </div>
   );
 }

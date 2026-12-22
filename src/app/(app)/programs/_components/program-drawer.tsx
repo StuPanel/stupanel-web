@@ -1014,6 +1014,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const setShift = (dayId: string, shiftId: string, p: Partial<{ start: string; end: string }>) =>
     setDays(ds => ds.map(d => d.id !== dayId ? d : { ...d, shifts: d.shifts.map(s => s.id === shiftId ? { ...s, ...p } : s) }));
   const [timeOpen, setTimeOpen] = useState<string | null>(null);
+  /** The shift Save stopped at because it has no time: its message shows right under the time boxes. */
+  const [timeMissing, setTimeMissing] = useState<string | null>(null);
   const [vat, setVat] = useState<{ pct: number; label: string } | null>(null);
   const [mapOpen, setMapOpen] = useState<string | null>(null);
   const removeShift = (dayId: string, shiftId: string) => setDays(ds => ds.map(d => d.id === dayId ? { ...d, shifts: d.shifts.filter(s => s.id !== shiftId) } : d));
@@ -1144,6 +1146,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       const usual = studio.shifts.find(x => x.name.trim().toLowerCase() === sh.label.trim().toLowerCase());
       if ((sh.start && sh.end) || (!sh.start && !sh.end && usual?.start && usual?.end)) continue;
       setTimeOpen(sh.id);
+      setTimeMissing(sh.id);
       return stop(`Give the ${sh.label || "shift"} on ${d.date ? fmtDate(d.date) : d.eventType || "this day"} a start and end time.`, `shift-time-${sh.id}`);
     }
     if (!step4) return stop("Write the price.", "total");
@@ -1518,6 +1521,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <span className="text-[#9893A8]">–</span>
                                   <input type="time" value={s.end ?? ""} onChange={e => setShift(d.id, s.id, { end: e.target.value })} aria-label={`${s.label} ends`} className={cn(inputCls, "h-10 w-[128px] text-sm")} />
                                   <button type="button" onClick={() => setTimeOpen(null)} className="h-10 px-3 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#5B3FD0]">Done</button>
+                                  {timeMissing === s.id && !(s.start && s.end) && (
+                                    <span role="alert" className="w-full px-3 py-2 rounded-xl bg-[#FDECEF] text-[12.5px] font-semibold text-[#C2304F]">Write when this shift starts and ends — then save.</span>
+                                  )}
                                   <span className="w-full px-1 text-[11.5px] text-[#6B6680]">Only for this program. The usual time is in Settings → Programs → Shifts.</span>
                                 </div>
                               )}

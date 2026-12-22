@@ -60,7 +60,7 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
   const [exported, setExported] = useState(false);
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
-  /** Website address: held for the usual days (Websites → Rules), or free for anyone at once. */
+  /** Website address: held for the usual days (Settings → Studio websites), or free for anyone at once. */
   const [freeName, setFreeName] = useState(false);
 
   async function exportExcel() {
@@ -162,7 +162,7 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
                 <label className="flex items-start gap-2.5 text-sm text-slate-300 bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2.5 cursor-pointer">
                   <input type="checkbox" checked={freeName} onChange={e => setFreeName(e.target.checked)} className="accent-indigo-500 w-4 h-4 mt-0.5" />
                   <span>Free its website address right away
-                    <span className="block text-xs text-slate-400 mt-0.5">Otherwise nobody can take it for the days set in Websites → Rules, so old links don&apos;t lead to another studio.</span>
+                    <span className="block text-xs text-slate-400 mt-0.5">Otherwise nobody can take it for the days set in Settings → Studio websites, so old links don&apos;t lead to another studio.</span>
                   </span>
                 </label>
               </>

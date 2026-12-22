@@ -1,6 +1,6 @@
 "use client";
 
-/** Trials → Rules: how long the free trial lasts and its own limits (they were on the Plans page before 22-DEC-2026). */
+/** Settings → Free trial: how long the free trial lasts and its own limits (they were on the Plans page before 22-DEC-2026). */
 import { useEffect, useState } from "react";
 import { Loader2, Save } from "lucide-react";
 import { Input } from "@/components/ui/input";

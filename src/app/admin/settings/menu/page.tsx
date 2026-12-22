@@ -59,7 +59,8 @@ export default function AdminMenuPage() {
   return (
     <Page title="Menu" sub="Put your menu in your own order and hide what you don't use. Only you see the change; the rest of the team keeps their own menu."
       right={<Btn variant="ghost" onClick={reset} disabled={!me.menu}><RotateCcw className="w-3.5 h-3.5" />Reset</Btn>}>
-      <div className="max-w-2xl space-y-5">
+      <div className="space-y-5">
+        <div className="gap-5 xl:columns-2 [&>section]:mb-5 [&>section]:break-inside-avoid">
         {groups.map((g, gi) => {
           const name = g.label || "Top of the menu";
           return (
@@ -92,11 +93,12 @@ export default function AdminMenuPage() {
             </section>
           );
         })}
+        </div>
         <p className="text-xs text-slate-400">Settings, My account and Log out always stay under the menu. A hidden page still opens from links and from the Dashboard.</p>
 
         <section>
           <h2 className="text-sm font-semibold text-slate-300 pl-1 mb-2">Phone buttons</h2>
-          <div className="bg-slate-800 border border-slate-700 rounded-xl divide-y divide-slate-700/60">
+          <div className="bg-slate-800 border border-slate-700 rounded-xl grid sm:grid-cols-2">
             {phone.map((id, slot) => (
               <label key={slot} className="flex items-center justify-between gap-3 px-4 min-h-[56px]">
                 <span className="text-sm text-white">Button {slot + 1}</span>

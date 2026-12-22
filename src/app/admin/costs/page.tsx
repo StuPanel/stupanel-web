@@ -11,14 +11,14 @@ import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { CostSheet } from "./cost-sheet";
 import { BillsTab, PayBill } from "./bills";
-import { CategoriesTab } from "./categories";
+import { SettingsLink } from "../_components/settings-link";
 import {
   CatIcon, KIND_WORD, dueWord, PAID_VIA, costApi, dayName, downloadCsv, flatCats, money, monthName, periodQuery, periodWord, shiftMonth, taka, thisMonth,
   type Bill, type Cat, type Entry, type Period, type Summary,
 } from "./kit";
 
-type Tab = "overview" | "costs" | "bills" | "categories";
-const TABS: { id: Tab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "costs", label: "All costs" }, { id: "bills", label: "Bills" }, { id: "categories", label: "Categories" }];
+type Tab = "overview" | "costs" | "bills";
+const TABS: { id: Tab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "costs", label: "All costs" }, { id: "bills", label: "Bills" }];
 
 export default function CostsPage() {
   return <Suspense fallback={null}><Costs /></Suspense>;
@@ -29,6 +29,8 @@ function Costs() {
   const sp = useSearchParams();
   const tab = (TABS.find(t => t.id === sp.get("tab"))?.id ?? "overview") as Tab;
   const period: Period = sp.get("year") ? { kind: "year", year: sp.get("year")! } : { kind: "month", month: /^\d{4}-\d{2}$/.test(sp.get("month") ?? "") ? sp.get("month")! : thisMonth() };
+  // Its settings moved into Settings (23-DEC-2026): old links still work.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "categories") router.replace("/admin/settings/cost-categories"); }, [router]);
   const go = useCallback((patch: Record<string, string | null>) => {
     const q = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(patch)) { if (v === null || v === "") q.delete(k); else q.set(k, v); }
@@ -62,6 +64,7 @@ function Costs() {
           <h1 className="text-2xl font-bold text-white">StuPanel costs</h1>
           <p className="text-sm text-slate-400">Everything StuPanel spends, in taka. Dollar costs keep the rate you paid.</p>
         </div>
+        <SettingsLink href="/admin/settings/cost-categories" />
         <PeriodPicker period={period} years={sum?.years ?? [thisMonth().slice(0, 4)]} onChange={p => go(p.kind === "month" ? { month: p.month, year: null } : { year: p.year, month: null })} />
         <button type="button" onClick={() => setEditing("new")} className="hidden sm:inline-flex h-11 px-5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm items-center gap-1.5"><Plus className="w-4 h-4" />Add cost</button>
       </div>
@@ -81,7 +84,6 @@ function Costs() {
       {sum && tab === "overview" && <Overview s={sum} period={period} onOpen={e => setEditing(e)} onPay={setPaying} onAll={(categoryId) => go({ tab: "costs", cat: categoryId ?? null })} onBills={() => go({ tab: "bills" })} />}
       {sum && tab === "costs" && <CostList period={period} cats={cats} tick={tick} cat={sp.get("cat") ?? ""} onCat={c => go({ cat: c || null })} onOpen={e => setEditing(e)} />}
       {sum && tab === "bills" && <BillsTab cats={cats} tick={tick} usdRate={sum.usdRate} onChanged={reload} onPay={setPaying} />}
-      {sum && tab === "categories" && <CategoriesTab cats={cats} onChanged={c => { setCats(c); reload(); }} />}
 
       {/* Phones: one big + in reach of the thumb. */}
       <button type="button" onClick={() => setEditing("new")} aria-label="Add a cost"

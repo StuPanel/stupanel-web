@@ -5,7 +5,7 @@
  *  - Overview: is the engine set up, how much is used, what it costs at Amazon
  *  - Studios: credits, usage and an on/off switch for each studio; give or take back credits
  *  - Credit history: every change across all studios
- *  - Settings: on/off for everyone, welcome credits for new studios, the sentence studios read while it is off
+ * On/off for everyone, welcome credits and the monthly limit are in Settings → AI Face Search.
  */
 import { useBackClose } from "@/lib/back-stack";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Coins, Download, ExternalLink, Images, Loader2, Minus, Plus, Power, RefreshCw, ScanFace, Search, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { SettingsLink } from "../_components/settings-link";
 import { Btn, Msg, Page, Panel, fmtWhen, inp } from "../_components/staff-kit";
 
 type Settings = { enabled: boolean; welcomeCredits: number; offNotice: string; monthlyCap: number };
@@ -43,7 +44,7 @@ type GalleryView = {
 type Pack = { id: string; name: string; credits: number; priceBdt: number; badge: string | null; isActive: boolean; sortOrder: number; perCredit: number };
 type Order = { id: string; companyId: string; studio: string; pack: string; credits: number; amountBdt: number; method: string; reference: string; senderNumber: string | null; status: "pending" | "paid" | "rejected"; rejectReason: string | null; placedBy: string | null; reviewedBy: string | null; reviewedAt: string | null; createdAt: string };
 type Orders = { orders: Order[]; next: string | null; totals: { pending: number; paidCount: number; paidBdt: number; creditsSold: number } };
-type Tab = "overview" | "orders" | "studios" | "history" | "packs" | "settings";
+type Tab = "overview" | "orders" | "studios" | "history" | "packs";
 const METHOD: Record<string, string> = { bkash: "bKash", nagad: "Nagad", rocket: "Rocket", gateway: "Gateway" };
 /** What one photo costs StuPanel, in taka: Amazon reading + keeping the faces + guests' searches, with a margin for the exchange rate. */
 const COST_PER_CREDIT_BDT = 0.25;
@@ -60,10 +61,12 @@ export default function AdminFaceSearchPage() {
   // A link like /admin/face-search?tab=orders (the new-order email) opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (!t || !["overview", "orders", "studios", "history", "packs", "settings"].includes(t)) return;
+    if (!t || !["overview", "orders", "studios", "history", "packs"].includes(t)) return;
     const id = setTimeout(() => setTab(t as Tab), 0);
     return () => clearTimeout(id);
   }, []);
+  // Its settings moved into Settings (23-DEC-2026): old links still work.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "settings") router.replace("/admin/settings/face-search"); }, [router]);
   const [o, setO] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -87,15 +90,15 @@ export default function AdminFaceSearchPage() {
   const countPending = useCallback(() => call<Orders>("/orders?status=pending").then(d => setPending(d.totals.pending)).catch(() => null), [call]);
   useEffect(() => { void countPending(); const t = setInterval(() => void countPending(), 60000); return () => clearInterval(t); }, [countPending]);
 
-  const tabs: { id: Tab; label: string; count?: number }[] = [{ id: "overview", label: "Overview" }, { id: "orders", label: "Orders", count: pending }, { id: "studios", label: "Studios" }, { id: "history", label: "Credit history" }, { id: "packs", label: "Packs" }, { id: "settings", label: "Settings" }];
+  const tabs: { id: Tab; label: string; count?: number }[] = [{ id: "overview", label: "Overview" }, { id: "orders", label: "Orders", count: pending }, { id: "studios", label: "Studios" }, { id: "history", label: "Credit history" }, { id: "packs", label: "Packs" }];
 
   return (
     <Page title="AI Face Search" sub="Switches, credits and usage for every studio"
-      right={o && (
+      right={<div className="flex items-center gap-2 flex-wrap justify-end">{o && (
         <span className={cn("h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap", o.settings.enabled ? "bg-emerald-950/60 text-emerald-300 border border-emerald-900" : "bg-red-950/60 text-red-300 border border-red-900")}>
           <Power className="w-3.5 h-3.5" />{o.settings.enabled ? "On for studios" : "Off for everyone"}
         </span>
-      )}>
+      )}<SettingsLink href="/admin/settings/face-search" /></div>}>
       <div role="tablist" aria-label="AI Face Search sections" className="flex gap-1 p-1 rounded-xl bg-slate-800 border border-slate-700 w-full sm:w-fit overflow-x-auto">
         {tabs.map(t => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
@@ -110,8 +113,7 @@ export default function AdminFaceSearchPage() {
         : tab === "studios" ? <StudiosTab call={call} open={open} setOpen={setOpen} onChanged={load} />
         : tab === "orders" ? <OrdersTab call={call} onChanged={() => { void load(); void countPending(); }} onStudio={id => { setTab("studios"); setOpen(id); }} />
         : tab === "packs" ? <PacksTab call={call} />
-        : tab === "history" ? <HistoryTab call={call} onStudio={id => { setTab("studios"); setOpen(id); }} />
-        : <SettingsTab o={o} call={call} onSaved={load} />}
+        : <HistoryTab call={call} onStudio={id => { setTab("studios"); setOpen(id); }} />}
     </Page>
   );
 }
@@ -688,75 +690,5 @@ function HistoryTab({ call, onStudio }: { call: Call; onStudio: (id: string) => 
       <Msg error={error} />
       {rows === null ? !error && <div className="py-10 flex justify-center text-slate-500"><Loader2 className="w-5 h-5 animate-spin" /></div> : <EntryList entries={rows} onStudio={onStudio} />}
     </Panel>
-  );
-}
-
-function SettingsTab({ o, call, onSaved }: { o: Overview; call: Call; onSaved: () => void }) {
-  const [s, setS] = useState<Settings>(o.settings);
-  const [welcome, setWelcome] = useState(String(o.settings.welcomeCredits));
-  const [notice, setNotice] = useState(o.settings.offNotice);
-  const [cap, setCap] = useState(String(o.settings.monthlyCap));
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
-
-  async function save(patch: Partial<Settings>, key: string, done: string) {
-    setBusy(key); setMsg({});
-    try { const r = await call<Settings>("/settings", { method: "PUT", json: patch }); setS(r); setWelcome(String(r.welcomeCredits)); setNotice(r.offNotice); setCap(String(r.monthlyCap)); setMsg({ ok: done }); onSaved(); }
-    catch (e) { setMsg({ error: (e as Error).message }); }
-    setBusy("");
-  }
-
-  return (
-    <div className="space-y-5">
-      <Msg error={msg.error} ok={msg.ok} />
-      <Panel title="AI Face Search for all studios">
-        <div className="flex items-center gap-3">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-white">{s.enabled ? "On" : "Off for everyone"}</p>
-            <p className="text-xs text-slate-400 mt-0.5">Off stops new galleries, new photos and guest search in every studio. Galleries, photos and credits stay as they are.</p>
-          </div>
-          <Btn variant={s.enabled ? "danger" : "primary"} loading={busy === "enabled"} onClick={() => save({ enabled: !s.enabled }, "enabled", s.enabled ? "Face Search is off for everyone." : "Face Search is on.")}>{s.enabled ? "Turn off for everyone" : "Turn on"}</Btn>
-        </div>
-        <div className="mt-4 pt-4 border-t border-slate-700/70">
-          <label htmlFor="fa-notice" className="block text-xs font-medium text-slate-300 mb-1">What studios read while it is off</label>
-          <div className="flex gap-2">
-            <input id="fa-notice" className={inp} value={notice} maxLength={300} onChange={e => setNotice(e.target.value)} />
-            <Btn variant="ghost" loading={busy === "notice"} disabled={notice.trim() === s.offNotice} onClick={() => save({ offNotice: notice }, "notice", "Saved.")}>Save</Btn>
-          </div>
-        </div>
-      </Panel>
-
-      <Panel title="Welcome credits" sub="Free credits a studio gets the first time it opens AI Face Search. Studios that opened it before are not changed.">
-        <div className="flex items-end gap-2">
-          <div className="w-40">
-            <label htmlFor="fa-welcome" className="block text-xs font-medium text-slate-300 mb-1">Credits for a new studio</label>
-            <input id="fa-welcome" className={cn(inp, "tabular-nums")} inputMode="numeric" value={welcome} onChange={e => setWelcome(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-          </div>
-          <Btn loading={busy === "welcome"} disabled={Number(welcome || 0) === s.welcomeCredits} onClick={() => save({ welcomeCredits: Number(welcome || 0) }, "welcome", "Saved.")}>Save</Btn>
-        </div>
-        <p className="text-xs text-slate-400 mt-2">0 means a new studio starts with no credits until you give some in Studios.</p>
-      </Panel>
-
-      <Panel title="Monthly limit for all studios" sub="The most photos all studios together may add in one month. When it is reached, adding photos stops until next month and no credits are taken. It keeps the Amazon bill from running away.">
-        <div className="flex items-end gap-2">
-          <div className="w-44">
-            <label htmlFor="fa-cap" className="block text-xs font-medium text-slate-300 mb-1">Photos per month</label>
-            <input id="fa-cap" className={cn(inp, "tabular-nums")} inputMode="numeric" value={cap} onChange={e => setCap(e.target.value.replace(/\D/g, "").slice(0, 9))} />
-          </div>
-          <Btn loading={busy === "cap"} disabled={Number(cap || 0) === s.monthlyCap} onClick={() => save({ monthlyCap: Number(cap || 0) }, "cap", "Saved.")}>Save</Btn>
-        </div>
-        <p className="text-xs text-slate-400 mt-2">{Number(cap || 0) ? `About US$${(Number(cap) * 0.001).toFixed(2)} at Amazon at most. ${num(o.totals.usedThisMonth)} used so far this month.` : "0 means no limit."}</p>
-      </Panel>
-
-      <Panel title="What a credit is">
-        <ul className="text-sm text-slate-300 space-y-1.5">
-          <li>1 credit = 1 photo added to a face gallery (read once by Amazon, about US$0.001).</li>
-          <li>Guest selfie search, viewing and downloads are free for the studio.</li>
-          <li>RAW files, videos and the same photo added twice are not counted.</li>
-          <li>Studios buy credit packs in Credits → Buy credits; you set the packs in Packs and accept payments in Orders.</li>
-          <li>Credits included in plans and an automatic payment gateway are not built yet.</li>
-        </ul>
-      </Panel>
-    </div>
   );
 }

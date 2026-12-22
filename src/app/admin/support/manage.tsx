@@ -153,7 +153,8 @@ function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
 }
 const hour = (h: number) => (h % 24 === 0 ? "12 am" : h === 12 ? "12 pm" : h > 12 ? `${h - 12} pm` : `${h} am`);
 
-export function TeamTab({ manage, onPerson }: { manage: boolean; onPerson: (id: string) => void }) {
+/** Who has how many tickets, and who takes new ones. `settings` (Settings → Support desk) adds the desk's rules beside it. */
+export function TeamTab({ manage, onPerson, settings }: { manage: boolean; onPerson: (id: string) => void; settings?: boolean }) {
   const me = getPlatformUser();
   const { v: team, setV: setTeam, err, load } = useDesk<Member[]>("/team");
   async function flip(p: Member, on: boolean) {
@@ -164,7 +165,7 @@ export function TeamTab({ manage, onPerson }: { manage: boolean; onPerson: (id: 
   if (err) return <Wrong text={err} again={load} />;
   if (!team) return <Spin />;
   return (
-    <div className="grid xl:grid-cols-2 gap-4 items-start">
+    <div className={cn("grid gap-4 items-start", settings && "xl:grid-cols-2")}>
       <section className={cn(card, "overflow-hidden")}>
         <div className="px-5 pt-4 pb-2"><h2 className="text-sm font-semibold text-white">Who takes new tickets</h2><p className="text-[13px] text-slate-400 mt-0.5">Each new ticket goes to the person with the fewest open ones. Switch someone off on a day off; the tickets they have stay theirs.</p></div>
         <ul className="divide-y divide-slate-700/60">{team.map(p => (
@@ -175,7 +176,7 @@ export function TeamTab({ manage, onPerson }: { manage: boolean; onPerson: (id: 
         ))}</ul>
         {!team.some(p => p.takes) && <p className="px-5 pb-4 text-[13px] text-amber-200">Nobody takes new tickets, so they wait in &ldquo;Nobody has it&rdquo;. Add support people in Settings → Team &amp; roles, or switch yourself on.</p>}
       </section>
-      <SettingsCard manage={manage} />
+      {settings && <SettingsCard manage={manage} />}
     </div>
   );
 }

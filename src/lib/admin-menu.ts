@@ -71,11 +71,16 @@ export const isOn = (pathname: string, i: AdminItem) => [i.href, ...(i.also ?? [
 export const itemFor = (pathname: string) => ADMIN_ITEMS.find(i => isOn(pathname, i)) ?? null;
 
 /** Pages of Settings only some roles may open (the rest of Settings is for everyone on the team). */
-const SETTINGS_PERM: Record<string, string> = { "/admin/settings/team": "team.manage", "/admin/settings/payments": "settings.manage" };
+const SETTINGS_PERM: Record<string, string> = {
+  "/admin/settings/team": "team.manage", "/admin/settings/support": "support.manage", "/admin/settings/payments": "settings.manage",
+  /* either one opens it; the page shows the parts each may change */ "/admin/settings/trials": "settings.manage,plans.manage",
+  "/admin/settings/cost-categories": "billing.approve", "/admin/settings/websites": "settings.manage",
+  "/admin/settings/face-search": "settings.manage", "/admin/settings/music": "content.manage", "/admin/settings/logs": "settings.manage",
+};
 /** May this person open this address? Pages not listed are for everyone on the team. */
 export function mayOpen(user: PlatformUser | null, pathname: string) {
   const perm = itemFor(pathname)?.perm ?? SETTINGS_PERM[pathname];
-  return !perm || can(user, perm);
+  return !perm || perm.split(",").some(p => can(user, p));
 }
 
 /** The person's menu: their order, only pages their role opens. Hidden ones are kept with `hidden: true`. */

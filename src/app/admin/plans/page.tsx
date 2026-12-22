@@ -70,7 +70,7 @@ export default function AdminPlansPage() {
     setLoading(true);
     const res = await fetch(`${API}/admin/plans`, { headers: authH() });
     if (mustStop(res)) return;
-    setPlans(await res.json());
+    if (res.ok) setPlans(await res.json()); else notify("The plans did not load. Open this page again.", { error: true });
     setLoading(false);
   }
 
@@ -174,7 +174,7 @@ export default function AdminPlansPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Plans</h1>
-          <p className="text-sm text-slate-400 mt-0.5">Prices, limits and features of each plan. The free trial&apos;s length and limits are in <Link href="/admin/trials?tab=rules" className="text-indigo-300 hover:underline">Trials, Rules</Link>.</p>
+          <p className="text-sm text-slate-400 mt-0.5">Prices, limits and features of each plan. The free trial&apos;s length and limits are in <Link href="/admin/settings/trials" className="text-indigo-300 hover:underline">Settings, Free trial</Link>.</p>
         </div>
         <Button onClick={openCreate} size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5">
           <Plus className="w-4 h-4" />New Plan

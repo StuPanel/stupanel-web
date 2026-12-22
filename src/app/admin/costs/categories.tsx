@@ -51,7 +51,7 @@ export function CategoriesTab({ cats, onChanged }: { cats: Cat[]; onChanged: (c:
   const hidden = cats.filter(c => c.archived).length + cats.reduce((t, c) => t + c.subs.filter(s => s.archived).length, 0);
 
   return (
-    <div className="mt-5 max-w-3xl">
+    <div>
       <p className="text-sm text-slate-400">Each cost goes in a category, and can go in one of its sub-categories. A hidden one leaves the add form; its old costs stay where they are.</p>
       {hidden > 0 && <button type="button" onClick={() => setShowHidden(h => !h)} className="mt-2 text-sm text-emerald-300">{showHidden ? "Hide the hidden ones" : `Show ${hidden} hidden`}</button>}
 

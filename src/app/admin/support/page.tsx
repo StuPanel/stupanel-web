@@ -98,7 +98,7 @@ function Tickets({ view, person, openId, saved, canReply, go }: { view: View; pe
   const VIEWS: [View, string, number | undefined, boolean?][] = [["todo", "To answer", counts?.todo], ["mine", "Mine", counts?.mine], ["none", "Nobody has it", counts?.none], ["late", "Late", counts?.late, true], ["waiting", "Waiting for studio", counts?.waiting], ["done", "Solved", undefined], ["all", "All", undefined]];
   const who = person ? team.find(p => p.id === person)?.name : null;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:h-[calc(100dvh-190px)] lg:min-h-[560px]">
+    <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:h-[calc(100dvh-190px)] lg:min-h-[560px]">
       <section aria-label="Tickets" className={cn("bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden flex flex-col min-h-0", openId && "hidden lg:flex")}>
         <div className="p-3 border-b border-slate-700 space-y-2.5">
           <div role="tablist" aria-label="Which tickets" className="flex flex-wrap gap-1.5">

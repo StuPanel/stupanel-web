@@ -136,8 +136,8 @@ export default function MemberDashboardPage() {
       {earnings && (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-7">
           <StatCard icon={TrendingUp} color="green" label="Earned this month" value={formatCurrency(earnings.thisMonthEarned)} href="/member/earnings" />
-          <StatCard icon={Wallet} color="blue" label="Total earned" value={formatCurrency(earnings.totalEarned)} sub={`Paid ${formatCurrency(earnings.totalPaid)}${earnings.advanceAhead ? ` · ${formatCurrency(earnings.advanceAhead)} advance` : ""}${earnings.upcomingAmount ? ` · ${formatCurrency(earnings.upcomingAmount)} coming` : ""}`} href="/member/earnings" />
-          <div className="col-span-2 lg:col-span-1"><StatCard icon={Hourglass} color="orchid" label="Still to get" value={formatCurrency(earnings.pendingAmount)} href="/member/earnings" /></div>
+          <StatCard icon={Wallet} color="blue" label="Total earned" value={formatCurrency(earnings.totalEarned)} sub={`Paid ${formatCurrency(earnings.totalPaid)}${earnings.advanceAhead ? ` · ${formatCurrency(earnings.advanceAhead)} advance` : ""}`} href="/member/earnings" />
+          <div className="col-span-2 lg:col-span-1"><StatCard icon={Hourglass} color="orchid" label="Still to get" value={formatCurrency(earnings.pendingAmount)} sub={earnings.upcomingAmount ? `+ ${formatCurrency(earnings.upcomingAmount)} after work coming up` : undefined} href="/member/earnings" /></div>
         </div>
       )}
 

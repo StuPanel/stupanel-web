@@ -16,7 +16,7 @@ import { AddWorkDrawer, WorkLinkDrawer } from "./editor-work";
 import { isPhotoKey, keyOf, titleOf, type ProgramVideo } from "@/lib/work-items";
 import { ProgramVideos } from "./program-videos";
 import { VideoNamesCard, hasNames } from "./video-names";
-import { editorPay } from "./editor-pay";
+import { editorPay, editorPayMissing } from "./editor-pay";
 import { formatCurrency } from "@/lib/format";
 import { WatchWork } from "./watch-work";
 import { confirmEditorChanges, editorChanges } from "./editor-confirm";
@@ -432,7 +432,7 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   );
 }
 
-export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean }[]; onSaved: () => void;
+export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean; payRate?: number | string | null; payRateType?: string | null }[]; onSaved: () => void;
   /** A version was approved or sent back (the client's change requests may have closed). */
   onReviewed?: () => void;
   /** Open the place where this person's pay is written. */
@@ -683,7 +683,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
                   <ChevronDown className={`w-5 h-5 text-[#6B6680] flex-shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
                 </button>
                 {/* Editors are often chosen after the program is made: their pay is then on no bill (Faisal 23-DEC-2026). */}
-                {pay === null && onPay && (
+                {onPay && editorPayMissing(booking.costEntries, a.userId, a.role, teamMembers) && (
                   <button type="button" onClick={() => onPay(a.userId)}
                     className="mx-4 mb-3 min-h-[44px] w-[calc(100%-2rem)] rounded-[14px] bg-[#FFF1DC] hover:bg-[#FFE8C6] px-3.5 py-2 flex items-center gap-2.5 text-left transition-colors">
                     <Wallet className="w-4 h-4 text-[#8A5200] flex-shrink-0" aria-hidden />

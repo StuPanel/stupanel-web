@@ -43,6 +43,8 @@ type ProgramHub = {
   currency?: string;
   myPay?: {
     role: string; bill: number; paid: number; due: number; note?: string;
+    /** Of the due: for work done, and for work still to come (their last day on it). */
+    now?: number; later?: number; lastDay?: string | null;
     lines: { label: string; amount: number; kind: string; note?: string }[];
     payments: { id: string; amount: number; method: string; date: string }[];
   } | null;
@@ -129,6 +131,8 @@ export default function ProgramHubPage() {
   const myRoles = [...new Set(days.flatMap(d => (d.shifts ?? []).flatMap(s => s.people.filter(p => p.isMe).map(p => withLevel(roleLabel(p.role), p.level)))))];
   const deliveryLinks = hub.deliveryLinks ?? (hub.deliveryLink ? [{ id: "1", title: "Delivery link", url: hub.deliveryLink }] : []);
   const pay = hub.myPay ?? null;
+  /** Nothing is due yet: the work is still to come. */
+  const payAhead = !!pay && (pay.now ?? pay.due) <= 0 && (pay.later ?? 0) > 0;
   const pct = pay && pay.bill > 0 ? Math.min(100, Math.round((pay.paid / pay.bill) * 100)) : 0;
   const hasEditing = (hub.editorAssignments?.length ?? 0) > 0 || deliveryLinks.length > 0;
 
@@ -178,11 +182,11 @@ export default function ProgramHubPage() {
           {pay && (
             <div className={cn(card, "p-5")}>
               <div className="flex items-baseline justify-between gap-3">
-                <p className={LABEL}>{pay.due > 0 ? "Still to get" : "My pay"}</p>
+                <p className={LABEL}>{pay.due <= 0 ? "My pay" : payAhead ? "After the work" : "Still to get"}</p>
                 <p className="text-[12.5px] text-[#6B6680] truncate">{roleLabel(pay.role)}</p>
               </div>
               <p className={cn("text-[30px] font-extrabold tracking-[-0.02em] tabular-nums leading-tight mt-0.5", pay.due > 0 ? "text-[#17151F]" : "text-[#1F8A5B]")}>
-                {pay.due > 0 ? money(pay.due) : pay.bill > 0 ? "Paid in full" : money(0)}
+                {pay.due > 0 ? money(payAhead ? pay.later ?? 0 : pay.now ?? pay.due) : pay.bill > 0 ? "Paid in full" : money(0)}
               </p>
               <div className="mt-3 h-2 rounded-full bg-[#F1EFF6] overflow-hidden" role="progressbar" aria-label="Paid so far" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
                 <div className="h-full rounded-full bg-[#1F8A5B] transition-[width] duration-500" style={{ width: `${pct}%` }} />
@@ -191,6 +195,11 @@ export default function ProgramHubPage() {
                 <span className="text-[#6B6680]">Got <span className="font-bold text-[#1F8A5B] tabular-nums">{money(pay.paid)}</span></span>
                 <span className="text-[#6B6680]">of <span className="font-bold text-[#17151F] tabular-nums">{money(pay.bill)}</span></span>
               </div>
+              {(pay.later ?? 0) > 0 && (
+                <p className="mt-2 text-[12.5px] text-[#6B6680]">
+                  {payAhead ? `Due after your last day${pay.lastDay ? `, ${fmtDate(pay.lastDay)}` : ""}.` : `${money(pay.later ?? 0)} more after your last day${pay.lastDay ? `, ${fmtDate(pay.lastDay)}` : ""}.`}
+                </p>
+              )}
               <button type="button" onClick={() => go("pay")} className="mt-4 w-full h-11 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-sm font-semibold inline-flex items-center justify-center gap-2">
                 <Wallet className="w-4 h-4" />See the details
               </button>
@@ -330,7 +339,7 @@ export default function ProgramHubPage() {
 
               <Section title="Payments I got" action={<Link href="/member/earnings" className={linkBtn}>All my earnings</Link>}>
                 {pay.payments.length === 0 ? (
-                  <Empty icon={Wallet} title="No payment yet" text={pay.due > 0 ? `Due to you: ${money(pay.due)} for this program.` : "Nothing is due for this program."} />
+                  <Empty icon={Wallet} title="No payment yet" text={payAhead ? `${money(pay.later ?? 0)} comes to you after the work.` : pay.due > 0 ? `Due to you: ${money(pay.now ?? pay.due)} for this program.` : "Nothing is due for this program."} />
                 ) : (
                   <List>
                     {pay.payments.map(p => (

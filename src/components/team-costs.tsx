@@ -59,7 +59,7 @@ export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: 
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(d?.message || "Couldn't save", { error: true }); return; }
       setMode(""); setNote("");
-      notify(path === "approve" ? `Added to ${c.memberName ?? "their"} bill` : path === "reject" ? "Declined — they will see why" : "Taken back off the bill");
+      notify(path === "approve" ? `Added to ${c.memberName ? `${c.memberName}'s` : "their"} bill` : path === "reject" ? "Declined — they will see why" : "Taken back off the bill");
       onDone(d as Claim);
     } catch { notify("Couldn't save — check your internet", { error: true }); }
     finally { setBusy(""); }
@@ -130,7 +130,7 @@ export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: 
               </button>
             </>}
           </div>
-          {mode === "" && <p className="text-[12px] text-[#6B6680]">Approve adds it to {c.memberName?.split(" ")[0] ?? "their"} bill on this program — it becomes due to them, and the program&apos;s profit goes down.</p>}
+          {mode === "" && <p className="text-[12px] text-[#6B6680]">Approve adds it to {c.memberName ? `${c.memberName.split(" ")[0]}'s` : "their"} bill on this program — it becomes due to them, and the program&apos;s profit goes down.</p>}
           {changed && !note.trim() && <p className="text-[12px] text-[#7A4800]">Write why the amount is different — they will see it.</p>}
         </div>
       )}

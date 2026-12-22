@@ -22,6 +22,7 @@ import { Chip, Empty, List, MENU_CLS, MENU_ITEM, ProfileSkeleton, QuickAction, R
 import { inputCls } from "@/components/ui/form-kit";
 import { askConfirm, notify } from "@/components/feedback";
 import { useAuth } from "@/context/auth-context";
+import { mayPay } from "@/lib/team-money";
 import { STATUS_CFG } from "../../programs/_components/constants";
 import { MONTHS, PayDrawer, role, type MemberPayment, type ProfileData } from "../_components/pay-drawer";
 import { DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite } from "../_components/member-drawer";
@@ -38,7 +39,9 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const { id } = use(params);
   const router = useRouter();
   const sp = useSearchParams();
-  const isOwner = useAuth().user?.role === "owner";
+  const { user } = useAuth();
+  const isOwner = user?.role === "owner";
+  const canPay = mayPay(user), canSalary = mayPay(user, "salary");
   const [tab, setTab] = useTab<Tab>(`/team/${id}`, TABS, sp.get("tab"));
 
   const [data, setData] = useState<ProfileData | null>(null);
@@ -113,6 +116,11 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const owed = Math.max(0, st.pendingAmount ?? 0);
   const earned = st.lifetimeEarned ?? 0;
   const paid = st.totalPaid ?? 0;
+  const later = st.later ?? 0, advance = st.advance ?? 0, extra = st.extra ?? 0;
+  // Only salary is owed: the button goes to Salary, the pay form is for programs.
+  const salaryOnly = (st.salaryOwed ?? 0) > 0 && !((st.programsOwed ?? owed) > 0);
+  const showPay = salaryOnly ? canSalary : canPay;
+  const startPay = () => salaryOnly ? router.push("/team-pay?tab=salary") : setPayOpen(true);
   const pct = earned > 0 ? Math.min(100, Math.round((paid / earned) * 100)) : 0;
   const upcoming = data.upcoming ?? [];
   const programs = data.programs ?? [];
@@ -170,8 +178,9 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
         sub={<span className="inline-flex items-center gap-1.5"><span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", cfg?.dot ?? "bg-[#B5B0C4]")} />{[p.role ? roleNames(p.role) : null, p.clientName].filter(Boolean).join(" · ") || p.bookingNumber}</span>}
         right={<>
           <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(p.totalBill, p.currency)}</span>
-          {p.totalBill > 0 && (due > 0
-            ? <span className="text-[12px] font-semibold text-[#C2304F] tabular-nums">{formatCurrency(due, p.currency)} owed</span>
+          {p.totalBill > 0 && ((p.now ?? due) > 0
+            ? <span className="text-[12px] font-semibold text-[#C2304F] tabular-nums">{formatCurrency(p.now ?? due, p.currency)} owed</span>
+            : due > 0 ? <span className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{formatCurrency(due, p.currency)} later</span>
             : <span className="text-[12px] font-semibold text-[#1F8A5B]">Paid</span>)}
         </>} />
     );
@@ -210,7 +219,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={waLink(m.phone)} disabled={!m.phone} />
               <QuickAction icon={Phone} label="Call" tone="bg-[#E8F0FA] text-[#1F5C99]" href={m.phone ? `tel:${m.phone}` : undefined} disabled={!m.phone} />
-              <QuickAction icon={HandCoins} label="Pay" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setPayOpen(true)} />
+              <QuickAction icon={HandCoins} label="Pay" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={startPay} disabled={!showPay} />
               <QuickAction icon={MoreHorizontal} label="Options" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => setMore(v => !v)} />
               {more && (
                 <>
@@ -248,9 +257,12 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
               <span className="text-[#6B6680]">Paid <span className="font-bold text-[#1F8A5B] tabular-nums">{formatCurrency(paid)}</span></span>
               <span className="text-[#6B6680]">of <span className="font-bold text-[#17151F] tabular-nums">{formatCurrency(earned)}</span> earned</span>
             </div>
-            {owed > 0 && (
-              <button type="button" onClick={() => setPayOpen(true)} className="mt-4 w-full h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
-                <HandCoins className="w-4 h-4" />Pay {m.firstName}
+            {(st.salaryOwed ?? 0) > 0 && (st.programsOwed ?? 0) > 0 && <p className="mt-1.5 text-[13px] text-[#6B6680]">Programs {formatCurrency(st.programsOwed ?? 0)}, <Link href="/team-pay?tab=salary" className="font-semibold text-[#5B3FD0]">salary {formatCurrency(st.salaryOwed ?? 0)}</Link></p>}
+            {extra > 0 && <p className="mt-1.5 text-[13px] text-[#823072]">{formatCurrency(extra)} paid extra</p>}
+            {(later > 0 || advance > 0) && <p className="mt-1.5 text-[13px] text-[#6B6680]">Work still to come: {later > 0 ? `${formatCurrency(later)} to pay later` : "paid ahead"}{advance > 0 && later > 0 ? `, ${formatCurrency(advance)} paid ahead` : advance > 0 ? ` (${formatCurrency(advance)})` : ""}</p>}
+            {owed > 0 && showPay && (
+              <button type="button" onClick={startPay} className="mt-4 w-full h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
+                <HandCoins className="w-4 h-4" />{salaryOnly ? "Pay salary" : `Pay ${m.firstName}`}
               </button>
             )}
           </div>}
@@ -334,7 +346,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                   </div>
                 ))}
               </div>
-              <Section title="Payments" action={<button type="button" onClick={() => setPayOpen(true)} className={linkBtn}><HandCoins className="w-3.5 h-3.5" />Pay</button>}>
+              <Section title="Payments for programs" action={canPay ? <button type="button" onClick={() => setPayOpen(true)} className={linkBtn}><HandCoins className="w-3.5 h-3.5" />Pay</button> : undefined}>
                 {pays.length ? (
                   <List>{pays.map(p => { const t = payText(p); return (
                     <div key={p.id} className="flex items-center gap-3 pl-4 pr-2 py-3">
@@ -352,16 +364,16 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                   ); })}</List>
                 ) : (
                   <Empty icon={Wallet} title="No payments yet" text="Money you pay them shows here, newest first.">
-                    {owed > 0 && <button type="button" onClick={() => setPayOpen(true)} className={softBtn}><HandCoins className="w-4 h-4" />Pay {m.firstName}</button>}
+                    {(st.programsOwed ?? 0) > 0 && canPay && <button type="button" onClick={() => setPayOpen(true)} className={softBtn}><HandCoins className="w-4 h-4" />Pay {m.firstName}</button>}
                   </Empty>
                 )}
               </Section>
               {slips.length > 0 && (
-                <Section title="Monthly salary" action={<Link href="/team-pay" className={linkBtn}>Team pay<ChevronRight className="w-3.5 h-3.5" /></Link>}>
+                <Section title="Monthly salary" action={<Link href="/team-pay?tab=salary" className={linkBtn}>Salary<ChevronRight className="w-3.5 h-3.5" /></Link>}>
                   <List>{slips.map(s => (
                     <Row key={s.id} icon={Wallet} color="green" title={`${MONTHS[s.month - 1]} ${s.year}`}
-                      sub={[s.paidAt ? `Paid ${fmtDate(s.paidAt)}` : s.status, s.notes, Number(s.deductions) > 0 ? `−${formatCurrency(Number(s.deductions))} cut` : null].filter(Boolean).join(" · ")}
-                      right={<span className="text-[14.5px] font-bold text-[#1F8A5B] tabular-nums">{formatCurrency(Number(s.netSalary))}</span>} />
+                      sub={[s.paidAt ? `Paid ${fmtDate(s.paidAt)}` : s.due === false ? "For a coming month" : "Not paid yet", s.notes, Number(s.deductions) > 0 ? `−${formatCurrency(Number(s.deductions))} cut` : null].filter(Boolean).join(" · ")}
+                      right={<span className={cn("text-[14.5px] font-bold tabular-nums", s.status === "paid" ? "text-[#1F8A5B]" : s.due === false ? "text-[#4A4658]" : "text-[#C2304F]")}>{formatCurrency(Number(s.netSalary))}</span>} />
                   ))}</List>
                 </Section>
               )}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banknote, Building2, Landmark, Smartphone, Wallet } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, formatCurrency } from "@/lib/format";
 
 export interface AccountOption { id: string; name: string; type: string; accountNumber?: string | null; isDefault: boolean }
 
@@ -100,7 +100,7 @@ export function AccountPicker({ value, onChange, method, label = "Money went int
       )}
       {short && (
         <p role="alert" className="text-[12px] font-medium text-[#823072] bg-[#FBF2FA] rounded-xl px-3 py-2">
-          This account has only {fmtMoney(picked!)}. After this payment it will be {fmtMoney(picked! - payOut!)} (minus).
+          This account has only {fmtMoney(picked!)}. After this payment it will be −{formatCurrency(payOut! - picked!)}.
         </p>
       )}
     </div>

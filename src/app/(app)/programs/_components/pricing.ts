@@ -51,6 +51,11 @@ type Work = { day: EventDay; shiftLabel: string; a: ShiftAssignment };
  * typed over an auto line are kept; paidAmount is kept.
  */
 export const NO_PRICE_NOTE = "No price set — type the amount";
+/** Someone on a monthly salary needs no price per program; one can still be typed. */
+export const MONTHLY_NOTE = "Paid by monthly salary";
+export const onSalary = (m?: { payRate?: number | string | null; payRateType?: string | null } | null) => m?.payRateType === "monthly" && Number(m.payRate) > 0;
+/** A work line nobody wrote a price for (a 0 typed by hand is an answer). */
+export const needsPrice = (l: BillLine) => l.kind === "work" && !Number(l.amount) && !l.edited && l.note !== MONTHLY_NOTE;
 const KEPT_NOTE = "No saved price for this program type — using the amount typed here";
 
 /** The line this bill already had (saved before), when it had an amount. */
@@ -109,7 +114,7 @@ export function buildBill(opts: {
       add(memberId, before ? { ...before, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
         id: lid(), key: `work|${k}`, kind: "work", auto: true, role, setup: setup as BillLine["setup"], label,
         qty: rate ? qty : shifts, unit: rate ? unit : "per_shift", unitPrice: price, amount: Math.round(price * (rate ? qty : shifts)),
-        note: rate ? `${qty} ${qty === 1 ? one : many}` : NO_PRICE_NOTE,
+        note: rate ? `${qty} ${qty === 1 ? one : many}` : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,
       });
 
       // Gear from someone else: rent goes to the owner
@@ -206,7 +211,7 @@ export function buildBill(opts: {
     add(m.id, {
       id: lid(), key: `edit|${e.role}`, kind: "work", auto: true, role: e.role,
       label: roleName(e.role), qty: 1, unit: rate?.rateType ?? "per_program", unitPrice: rate?.rate ?? 0, amount: rate?.rate ?? 0,
-      note: rate ? (rate.rateType === "per_program" ? "whole program" : rate.label || rate.rateType.replace(/^per_/, "per ").replace(/_/g, " ")) : NO_PRICE_NOTE,
+      note: rate ? (rate.rateType === "per_program" ? "whole program" : rate.label || rate.rateType.replace(/^per_/, "per ").replace(/_/g, " ")) : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,
     });
   }
 

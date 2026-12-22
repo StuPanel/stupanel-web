@@ -10,7 +10,7 @@ import { DocSheet } from "@/components/invoice-doc/doc-sheet";
 import { askStatusEmail, emailAsks } from "@/lib/ask-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
-import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -32,7 +32,8 @@ import { PaymentModal } from "../_components/payment-modal";
 import { RefundDrawer } from "../_components/refund-modal";
 import { WhatsAppModal } from "../_components/whatsapp-modal";
 import { TeamPaySection } from "../_components/team-pay-section";
-import { editorPay } from "../_components/editor-pay";
+import { editorPayMissing } from "../_components/editor-pay";
+import { entryMoney, mayPay } from "@/lib/team-money";
 import { InvoiceCard } from "../_components/invoice-card";
 import { ContractCard } from "../_components/contract-card";
 import { RawDriveSection } from "../_components/raw-drive-section";
@@ -79,7 +80,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const [missing, setMissing] = useState(false);
   const [team, setTeam] = useState<TeamMember[]>([]);
   /** Open the form at this person's pay. */
-  const [payFor, setPayFor] = useState<string | null>(null);
+  const [payFor, setPayFor] = useState<string | null>(sp.get("pay"));
   const [packages, setPackages] = useState<Package[]>([]);
   const [typeNames, setTypeNames] = useState<Record<string, string>>({});
   const [musicOn, setMusicOn] = useState(false);
@@ -127,6 +128,17 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     }).catch(() => {});
   }, [load]);
 
+  // "?pay=<member>" (Team pay → Pay not written): the form opens at that person's amount, once.
+  const payLink = useRef(!!payFor);
+  useEffect(() => {
+    if (!payLink.current || !b || !team.length) return;
+    payLink.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEditing(true);
+    const u = new URL(window.location.href); u.searchParams.delete("pay");
+    window.history.replaceState(null, "", u.pathname + u.search);
+  }, [b, team]);
+
   const days = useMemo(() => [...(b?.eventDays ?? [])].sort((x, y) => (x.date || "9999").localeCompare(y.date || "9999")), [b]);
 
   if (missing) return (
@@ -154,15 +166,15 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   // Expenses entered in Accounts for this program (Faisal 22-DEC-2026) stay a cost even when it is cancelled.
   const spent = Number(b.spentCost ?? 0);
   const profit = b.status === "cancelled" || b.status === "refunded"
-    ? paid - entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0) - spent
+    ? paid - entries.reduce((s, e) => s + entryMoney(b.status, e).bill, 0) - spent
     : Number(b.profitAmount);
   const pct = net > 0 ? Math.min(100, Math.round((paid / net) * 100)) : 0;
   const teamCost = entries.reduce((s, e) => s + Number(e.totalBill || 0), 0);
-  const teamOwed = entries.reduce((s, e) => s + Math.max(0, Number(e.totalBill || 0) - Number(e.paidAmount || 0)), 0);
+  const teamOwed = entries.reduce((s, e) => s + entryMoney(b.status, e).due, 0);
   const isCancelled = b.status === "cancelled" || b.status === "refunded";
   // Cancelled: only what the team was really paid is a cost (same rule as Reports).
   const costs = isCancelled
-    ? ([["Team pay (paid)", entries.reduce((s, e) => s + Number(e.paidAmount || 0), 0)], ["Paid from Accounts", spent]] as [string, number][]).filter(([, v]) => v > 0)
+    ? ([["Team pay", entries.reduce((s, e) => s + entryMoney(b.status, e).bill, 0)], ["Paid from Accounts", spent]] as [string, number][]).filter(([, v]) => v > 0)
     : ([["Team pay", teamCost], ["Equipment rent", Number(b.equipCost)], ["Transport", Number(b.transportCost)], ["Album / print", Number(b.albumCost)], ["Other", Number(b.otherCost)], ["Paid from Accounts", spent]] as [string, number][]).filter(([, v]) => v > 0);
   const pays = ((b.payments ?? []) as Pay[]);
 
@@ -276,7 +288,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     if (empty.length > 0 && !done && b.status !== "editing" && b.status !== "ready_for_delivery")
       todos.push({ tone: "amber", icon: Users, title: empty.length === days.length ? "Nobody on the team yet" : `Nobody on ${[...new Set(empty.map(d => d.eventType || "a day"))].join(", ")} yet`, sub: "Put photographers and cinematographers on the shift", run: () => setEditing(true) });
     // Editors chosen after the program was made have no line on the team bill until someone writes it.
-    for (const e of done ? [] : b.editorAssignments ?? []) if (editorPay(b.costEntries, e.userId, e.role) === null)
+    for (const e of done ? [] : b.editorAssignments ?? []) if (team.length && editorPayMissing(b.costEntries, e.userId, e.role, team))
       todos.push({ tone: "amber", icon: Wallet, title: `Pay not set for ${`${e.user?.firstName ?? "an editor"} ${e.user?.lastName ?? ""}`.trim()}`, sub: `${e.role === "photo_editor" ? "Photo" : "Video"} editor, not on this program's team bill yet`, run: () => { setPayFor(e.userId); setEditing(true); } });
     if (early && Number(b.advanceAmount) > 0 && paid + 0.009 < Number(b.advanceAmount))
       todos.push({ tone: "violet", icon: Wallet, title: "Advance not received yet", sub: `${formatCurrency(Number(b.advanceAmount) - paid, b.currency)} of ${formatCurrency(Number(b.advanceAmount), b.currency)} to collect`, run: () => setPaymentOpen(true) });
@@ -615,7 +627,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   </Empty>
                 )}
               </Section>
-              <div className="mb-6"><TeamPaySection booking={b} onSaved={load} /></div>
+              <div className="mb-6"><TeamPaySection booking={b} onSaved={load} canPay={mayPay(user)} team={team} onPay={userId => { setPayFor(userId); setEditing(true); }} /></div>
             </>
           )}
 

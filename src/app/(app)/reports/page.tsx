@@ -55,7 +55,7 @@ interface Summary {
 interface MonthlyData { month: number; programs: number; revenue: number; costs: number; profit: number; realProfit?: number; otherIncome?: number; office?: number; salaries?: number; gear?: number; }
 interface TopClient { client: { id: string; firstName: string; lastName?: string; phone?: string }; revenue: number; programs: number; }
 interface StatusItem { status: string; count: number; revenue: number; }
-interface TeamEarning { memberName: string; totalEarned: number; paid?: number; owed?: number; programs: number; }
+interface TeamEarning { memberName: string; totalEarned: number; paid?: number; owed?: number; later?: number; programs: number; }
 
 
 export default function ReportsPage() {
@@ -373,6 +373,7 @@ export default function ReportsPage() {
                         <span className="text-xs text-[#8A8599]">{te.programs} program{te.programs > 1 ? "s" : ""}</span>
                         <span className="text-xs font-bold text-[#17151F]">{fmtFull(te.totalEarned)}</span>
                         {(te.owed ?? 0) > 0 && <span className="text-xs font-semibold text-[#C2304F]">{fmtFull(te.owed ?? 0)} to pay</span>}
+                        {(te.later ?? 0) > 0 && <span className="text-xs text-[#6B6680]">{fmtFull(te.later ?? 0)} later</span>}
                       </div>
                     </div>
                     <div className="h-1.5 bg-[#F1EFF6] rounded-full overflow-hidden">
@@ -384,9 +385,10 @@ export default function ReportsPage() {
             })}
           </div>
           <div className="mt-4 pt-3 border-t border-[#F1EFF6] grid grid-cols-3 gap-3 text-sm">
-            <div><p className="text-xs text-[#8A8599]">Team earned</p><p className="font-bold text-[#17151F] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + t.totalEarned, 0))}</p></div>
+            <div><p className="text-xs text-[#6B6680]">Team bills</p><p className="font-bold text-[#17151F] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + t.totalEarned, 0))}</p></div>
             <div><p className="text-xs text-[#8A8599]">Paid to them</p><p className="font-bold text-[#1F8A5B] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + (t.paid ?? 0), 0))}</p></div>
-            <div><p className="text-xs text-[#8A8599]">You still owe</p><p className="font-bold text-[#C2304F] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + (t.owed ?? 0), 0))}</p></div>
+            <div><p className="text-xs text-[#8A8599]">You still owe</p><p className="font-bold text-[#C2304F] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + (t.owed ?? 0), 0))}</p>
+              {teamEarnings.some(t => (t.later ?? 0) > 0) && <p className="text-xs text-[#6B6680] tabular-nums">{fmtFull(teamEarnings.reduce((s, t) => s + (t.later ?? 0), 0))} later, for work to come</p>}</div>
           </div>
         </div>
       )}

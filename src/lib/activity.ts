@@ -29,7 +29,7 @@ export function activityHref(i: ActivityItem): string | null {
     case "member": return `/team/${i.entityId}`;
     case "payment": case "refund": return program ? `${program}?tab=money` : "/payments";
     case "entry": case "account": return "/accounts";
-    case "salary": return "/team-pay";
+    case "salary": return "/team-pay?tab=salary";
     case "package": return "/packages";
     case "gear": return "/equipment";
     default: return program;

@@ -184,12 +184,12 @@ function AccountsInner() {
           <button type="button" onClick={() => setDrawer({ kind: "account" })} disabled={!data} className="sp-press h-10 px-3 -mr-1 rounded-full text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 hover:bg-white/70"><Plus className="w-4 h-4" />Add account</button>
         </div>
         <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-3 -mx-3 px-3 pt-1 pb-6 -mb-4 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-1 sm:mb-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:overflow-visible">
-          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[124px] min-w-[224px] sm:min-w-0 rounded-[20px]" />) : (
+          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[108px] sm:h-[98px] min-w-[224px] sm:min-w-0 rounded-[20px]" />) : (
             <>
               <button type="button" aria-pressed={!accountId} onClick={() => setAccountId("")}
-                className={cn("sp-press snap-start min-w-[224px] sm:min-w-0 min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", accountId && "opacity-75 hover:opacity-100")}>
+                className={cn("sp-press snap-start min-w-[224px] sm:min-w-0 min-h-[108px] sm:min-h-[98px] text-left rounded-[20px] px-4 py-3.5 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", accountId && "opacity-75 hover:opacity-100")}>
                 <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-white/85">All accounts{!accountId && <Check className="w-4 h-4" aria-hidden />}</span>
-                <span className="mt-auto text-[26px] font-extrabold tracking-[-0.02em] leading-tight"><Rolling value={data.total} /></span>
+                <span className="mt-auto pt-1 text-[24px] font-extrabold tracking-[-0.02em] leading-tight"><Rolling value={data.total} /></span>
                 <span className="text-xs text-white/80">in {active.length === 1 ? "1 account" : `${active.length} accounts`} now</span>
               </button>
               {data.accounts.map(a => {
@@ -197,7 +197,7 @@ function AccountsInner() {
                 return (
                   <div key={a.id} className={cn("relative snap-start min-w-[224px] sm:min-w-0", !a.isActive && "opacity-60")}>
                     <button type="button" aria-pressed={on} onClick={() => setAccountId(on ? "" : a.id)}
-                      className={cn("sp-press w-full h-full min-h-[124px] text-left rounded-[20px] p-4 flex flex-col bg-white", CARD_SHADOW)}>
+                      className={cn("sp-press w-full h-full min-h-[108px] sm:min-h-[98px] text-left rounded-[20px] px-4 py-3.5 flex flex-col bg-white", CARD_SHADOW)}>
                       {on && <span aria-hidden className="sp-fade-in pointer-events-none absolute inset-0 rounded-[20px] border-2 border-[#126B66]" />}
                       <span className="flex items-center gap-2.5 pr-8 min-w-0 w-full">
                         <Tile icon={t.icon} color={t.tile} size={32} />
@@ -206,7 +206,7 @@ function AccountsInner() {
                           <span className="block text-xs text-[#6B6680] truncate">{!a.isActive ? "Turned off" : a.accountNumber || a.bankName || t.label}</span>
                         </span>
                       </span>
-                      <span className={cn("mt-auto pt-3 text-[20px] font-extrabold tracking-[-0.01em] leading-tight", a.balance < 0 ? "text-[#C2304F]" : "text-[#17151F]")}><Rolling value={a.balance} /></span>
+                      <span className={cn("mt-auto pt-2 text-[20px] font-extrabold tracking-[-0.01em] leading-tight", a.balance < 0 ? "text-[#C2304F]" : "text-[#17151F]")}><Rolling value={a.balance} /></span>
                     </button>
                     <button type="button" onClick={() => setDrawer({ kind: "account", account: a })} aria-label={`Edit ${a.name}`} className="absolute top-2 right-2 w-10 h-10 rounded-full inline-flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><Pencil className="w-4 h-4" /></button>
                   </div>
@@ -292,7 +292,7 @@ function AccountsInner() {
       {drawer?.kind === "account" && <PayAccountForm account={drawer.account as StudioAccount | undefined} onClose={() => setDrawer(null)} onDone={done} />}
       {drawer?.kind === "line" && <LineDrawer line={drawer.line} onClose={() => setDrawer(null)} onDeleted={done} onEdit={() => setDrawer({ kind: "entry", dir: kindOf(drawer.line), line: drawer.line })} />}
       {(drawer?.kind === "entry" || drawer?.kind === "transfer") && <DrawerShell onClose={() => setDrawer(null)}>
-        {drawer.kind === "entry" && <EntryForm dir={drawer.dir} line={drawer.line} accounts={drawer.line ? (data?.accounts ?? []).filter(a => a.isActive || a.id === drawer.line?.account.id) : active} onDone={done} />}
+        {drawer.kind === "entry" && <EntryForm prefer={accountId} dir={drawer.dir} line={drawer.line} accounts={drawer.line ? (data?.accounts ?? []).filter(a => a.isActive || a.id === drawer.line?.account.id) : active} onDone={done} />}
         {drawer.kind === "transfer" && <TransferForm accounts={active} onDone={done} />}
       </DrawerShell>}
     </div>

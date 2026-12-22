@@ -366,7 +366,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     <Row key={p.id} onClick={p.receiptToken ? () => setSheet({ kind: "receipt", token: p.receiptToken! }) : undefined}
       lead={<span className="w-[38px] h-[38px] rounded-full bg-[#E7F5EE] text-[#1F8A5B] flex items-center justify-center flex-shrink-0"><ArrowDownLeft className="w-[18px] h-[18px]" /></span>}
       title={p.paymentDate ? fmtDate(p.paymentDate) : "Payment"}
-      sub={[METHOD[p.paymentMethod ?? ""] ?? p.paymentMethod?.replace(/_/g, " "), p.receiptNumber ? `Receipt ${p.receiptNumber}` : null, p.receiver ? `Received by ${p.receiver.name}` : null, p.notes].filter(Boolean).join(" · ") || "Payment"}
+      sub={[METHOD[p.paymentMethod ?? ""] ?? p.paymentMethod?.replace(/_/g, " "), p.receiver ? `Received by ${p.receiver.name}` : null, p.receiptNumber ? `Receipt ${p.receiptNumber}` : null, p.notes].filter(Boolean).join(" · ") || "Payment"}
       right={<span className="text-[14.5px] font-bold text-[#1F8A5B] tabular-nums">+{formatCurrency(Number(p.amount), b.currency)}</span>} />
   );
   const refunds = (b.refunds ?? []).filter(r => r.id);

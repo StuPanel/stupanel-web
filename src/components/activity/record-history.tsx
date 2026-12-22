@@ -5,6 +5,7 @@
  * owner (and a manager the owner allowed). Quiet: nothing shows until the answer is here, nothing at all if it fails.
  */
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, History } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,7 @@ export function RecordHistory({ type, id, className, version }: { type: Kind; id
   const line = (
     <>
       {d.createdBy ? <WhoFace who={d.createdBy} size={24} /> : <History className="w-4 h-4 flex-shrink-0 text-[#6B6680]" />}
-      <span className="min-w-0 text-left">{made} <span className="text-[#6B6680]">· {fmtDate(d.createdAt)}, {clock(d.createdAt)}</span></span>
+      <span className="min-w-0 text-left">{made} <span className="text-[#6B6680] whitespace-nowrap">· {fmtDate(d.createdAt)}</span></span>
     </>
   );
   return (
@@ -50,7 +51,8 @@ export function RecordHistory({ type, id, className, version }: { type: Kind; id
           {line}<span className="ml-auto flex-shrink-0 inline-flex items-center font-semibold text-[#5B3FD0]">History<ChevronRight className="w-4 h-4" /></span>
         </button>
       ) : <p className="min-h-[32px] flex items-center gap-2 text-[13px] text-[#4A4658]">{line}</p>}
-      {open && (
+      {/* On the page itself: inside a glass card a drawer would open within the card. */}
+      {open && createPortal((
         <DocDrawer onTop onClose={() => setOpen(false)} icon={History} color="ink" title="History" sub="Who did what, newest first">
           <DocCard flush>
             <ul className="divide-y divide-[#EEEBF4]">
@@ -63,7 +65,7 @@ export function RecordHistory({ type, id, className, version }: { type: Kind; id
           </DocCard>
           <p className="px-1 text-[13px] text-[#6B6680] leading-relaxed">{d.more ? "The newest 50 are here. " : ""}Changes are written since 22 Dec 2026 and kept for one year.</p>
         </DocDrawer>
-      )}
+      ), document.body)}
     </div>
   );
 }

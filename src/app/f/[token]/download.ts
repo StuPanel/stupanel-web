@@ -2,8 +2,8 @@ import type { FacePhoto } from "@/lib/face";
 
 /**
  * Saving photos on the guest page: files are read piece by piece, so the page always knows how far it is.
- * An original file comes straight from Google (`direct`, byte for byte the camera's file), so any number of guests can
- * save at the same time without waiting for StuPanel's server. If that fails, StuPanel's own link is the second way.
+ * Without a watermark a file comes straight from Google (`direct`), so any number of guests can save at the same time
+ * without waiting for StuPanel's server. If that fails, StuPanel's own link is the second way.
  */
 
 /** No bytes for this long = this try is stuck; the next one starts. */
@@ -26,11 +26,14 @@ async function online(signal: AbortSignal) {
 }
 
 const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heic" };
-/** The saved file's name and type: the camera's own for an original, a JPG for the smaller and watermarked files. */
-function named(p: FacePhoto, body: Blob[], i: number) {
+/** The saved file's name and type: what the server says it is, else (an original from Google) the camera's own. */
+function named(p: FacePhoto, body: Blob[], sent: string, i: number) {
   const base = (p.fileName || `photo-${i + 1}`).replace(/\.[^.]+$/, "");
-  const ext = (p.direct && /\.(jpe?g|png|webp|heic|heif)$/i.exec(p.fileName || "")?.[1]?.toLowerCase()) || "jpg";
-  return new File(body, (p.direct && ext !== "jpg") || /\.jpe?g$/i.test(p.fileName || "") ? p.fileName! : `${base}.${ext}`, { type: TYPES[ext] });
+  const own = /\.(jpe?g|png|webp|heic|heif)$/i.exec(p.fileName || "")?.[1]?.toLowerCase() ?? "";
+  const said = sent === "image/jpeg" ? "jpg" : sent.startsWith("image/") ? sent.slice(6) : "";
+  const type = TYPES[said] ?? TYPES[own] ?? TYPES.jpg;
+  // The same kind as the camera's file: its name stays as it is.
+  return new File(body, TYPES[own] === type ? p.fileName : `${base}.${said || "jpg"}`, { type });
 }
 
 async function once(url: string, signal: AbortSignal, onBytes: (got: number, of: number) => void) {
@@ -41,8 +44,9 @@ async function once(url: string, signal: AbortSignal, onBytes: (got: number, of:
   try {
     const r = await fetch(url, { signal: ctl.signal, referrerPolicy: "no-referrer" });
     if (!r.ok) throw new Error(String(r.status));
+    const sent = (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const of = Number(r.headers.get("content-length")) || 0;
-    if (!r.body) { const b = await r.blob(); onBytes(b.size, b.size); return [b]; }
+    if (!r.body) { const b = await r.blob(); onBytes(b.size, b.size); return { parts: [b], sent }; }
     const reader = r.body.getReader();
     const parts: Blob[] = [];
     let got = 0;
@@ -58,7 +62,7 @@ async function once(url: string, signal: AbortSignal, onBytes: (got: number, of:
     }
     if (held) parts.push(new Blob(hold));
     if (!got || (of && got < of)) throw new Error("short");
-    return parts;
+    return { parts, sent };
   } finally { clearTimeout(timer); signal.removeEventListener("abort", stop); }
 }
 
@@ -70,7 +74,7 @@ export async function getPhoto(p: FacePhoto, i: number, signal: AbortSignal, onB
     if (n) await pause(600 * n, signal);
     await online(signal);
     if (signal.aborted) throw stopError();
-    try { return named(p, await once(ways[n], signal, onBytes), i); }
+    try { const { parts, sent } = await once(ways[n], signal, onBytes); return named(p, parts, sent, i); }
     catch { if (signal.aborted) throw stopError(); onBytes(0, 0); }
   }
   return null;

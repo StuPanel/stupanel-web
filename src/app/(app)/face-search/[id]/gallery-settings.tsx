@@ -359,8 +359,8 @@ function AccessSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save 
 
 const SIZES: { value: NonNullable<FaceSettings["downloadSize"]>; label: string; text: string }[] = [
   { value: "original", label: "Original", text: "The file exactly as you uploaded it." },
-  { value: "medium", label: "Medium", text: "Same pixels, file about 30–60% smaller. No difference anyone can see." },
-  { value: "small", label: "Small", text: "Same pixels, file about 40–70% smaller. Quickest on mobile data." },
+  { value: "medium", label: "Medium", text: "Up to 3840 px (4K). Quick to save, and sharp enough to print." },
+  { value: "small", label: "Small", text: "Up to 2560 px. Quickest on mobile data, fine for phones and Facebook." },
 ];
 
 function PhotosSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save }) {
@@ -653,6 +653,24 @@ function GrowSec({ g, s, save, onScreen }: { g: FaceDetail; s: FaceSettings; sav
 
 // ─── Watermark ───────────────────────────────────────────────────────────────
 
+/** How many photos already have the watermark. Looks again while some are still being made. */
+function MarkProgress({ g }: { g: FaceDetail }) {
+  const [now, setNow] = useState(g.marked);
+  useEffect(() => {
+    const ask = () => apiFetch(`${API}/face-search/${g.id}`).then(r => (r.ok ? r.json() : null)).then((d: FaceDetail | null) => { if (d) setNow(d.marked); }).catch(() => undefined);
+    const first = setTimeout(ask, 1200), t = setInterval(ask, 10000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [g.id, g.settings]);
+  if (!now?.total) return null;
+  const all = now.made >= now.total;
+  return (
+    <p role="status" className="max-w-[560px] px-1 text-[13px] text-[#4A4658] flex items-start gap-2">
+      {all ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0 text-[#1F8A5B]" aria-hidden /> : <Loader2 className="w-4 h-4 mt-0.5 flex-shrink-0 animate-spin text-[#7D5CEF]" aria-hidden />}
+      {all ? `All ${now.total.toLocaleString("en")} photos have the watermark.` : `Preparing the watermark: ${now.made.toLocaleString("en")} of ${now.total.toLocaleString("en")} photos ready. Guests can already open the gallery.`}
+    </p>
+  );
+}
+
 function MarkSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save }) {
   const { companyName } = useAuth();
   const photo = g.coverImage?.url ?? g.cover?.url ?? (g.cover?.driveFileId ? `https://lh3.googleusercontent.com/d/${g.cover.driveFileId}=w1200` : "");
@@ -660,7 +678,7 @@ function MarkSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save })
     if (!on) return save({ watermark: false });
     const ok = await askConfirm({
       title: "Turn on the watermark?",
-      message: "What changes for guests:\n• Photos open a little slower, because each one passes through StuPanel to get the watermark.\n• They get a copy up to 2560 px wide, not your original file.\n• Your logo or text is put on every photo, where and how big you choose.\n\nOur advice: keep this off and export your photos with your own watermark from Lightroom or Photoshop. Guests then get them fast and in full quality.",
+      message: "What changes for guests:\n• StuPanel puts the watermark on every photo first. A big gallery takes some minutes; you can see how far it is here.\n• They get a copy up to 2560 px wide, not your original file.\n• Your logo or text is put on every photo, where and how big you choose.\n\nOur advice: keep this off and export your photos with your own watermark from Lightroom or Photoshop. Guests then get them fast and in full quality.",
       confirmLabel: "Turn on anyway",
     });
     if (ok) await save({ watermark: true });
@@ -672,6 +690,7 @@ function MarkSec({ g, s, save }: { g: FaceDetail; s: FaceSettings; save: Save })
           <Switch label="Watermark on guest photos" on={!!s.watermark} onChange={turn} />
         </Row>
       </Group>
+      {s.watermark && <MarkProgress g={g} />}
       {s.watermark && <div className="max-w-[560px]"><WatermarkEditor mark={s} studio={companyName} photo={photo} save={p => void save(p as Partial<FaceSettings>)} /></div>}
     </>
   );

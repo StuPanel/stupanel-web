@@ -15,7 +15,7 @@ export type FaceSettings = {
   expiresAt?: string;
   /** Guests may save many photos at once (Download all, Choose); `downloads` is the single photo's Download */
   downloadAll?: boolean;
-  /** The file guests save: as uploaded, or the same pixels saved smaller */
+  /** The file guests save: as uploaded, or up to 3840 px (medium) / 2560 px (small) */
   downloadSize?: "original" | "medium" | "small";
   /** Ask guests for a name and WhatsApp number: off, optional (they can skip), required (before any photo) */
   register?: "off" | "optional" | "required";
@@ -82,7 +82,7 @@ export type FaceGallery = {
   /** A cover uploaded from the studio's computer or phone, and how the cover sits in its frame. */
   coverImage?: { url: string; sm: string; w: number; h: number } | null; coverFocus?: CoverFocus | null;
 };
-export type FaceDetail = FaceGallery & { ready: boolean; /** Set while StuPanel has Face Search switched off (for everyone or this studio): the sentence to show. */ off?: string | null; folders: { name: string; photos: number }[]; creditsUsed: number; credits: Credits };
+export type FaceDetail = FaceGallery & { /** Photos already prepared with the watermark (null = no watermark) */ marked?: { made: number; total: number } | null; ready: boolean; /** Set while StuPanel has Face Search switched off (for everyone or this studio): the sentence to show. */ off?: string | null; folders: { name: string; photos: number }[]; creditsUsed: number; credits: Credits };
 
 export type FacePhoto = {
   id: string; fileName: string; folder: string | null; driveFileId: string; width: number | null; height: number | null;
@@ -91,7 +91,7 @@ export type FacePhoto = {
   wm?: string;
   /** Guest side, when the gallery saves photos smaller (Medium / Small): where the saved file comes from */
   file?: string;
-  /** Guest side: the original file, straight from Google (only for "Original" without a watermark) */
+  /** Guest side: the file to save, straight from Google (galleries without a watermark) */
   direct?: string; /** The original file's size */ bytes?: number;
   status?: "pending" | "processing" | "ready" | "failed"; error?: string | null; faceCount?: number; skippedFaces?: number; hidden?: boolean;
 };
@@ -141,10 +141,12 @@ export function topButtonHref(url: string) {
 export const facePhotoUrl = (p: { driveFileId: string; wm?: string; url?: string; sm?: string }, width = 480) =>
   p.url ? (width <= 900 && p.sm ? p.sm : p.url) : p.wm ? p.wm.replace("{size}", String(width <= 480 ? 480 : width <= 1600 ? 1600 : 2560)) : drivePhoto(p.driveFileId, width);
 /**
- * The original file, byte for byte, from Google's picture server ("=d"). A page may read it (unlike Drive's own download
- * link), and it needs no StuPanel server in between. Checked 23-DEC-2026: same SHA-256 as the file on Drive.
+ * The file a guest saves, from Google's picture server. A page may read it (unlike Drive's own download link), and no
+ * StuPanel server is needed in between. Original ("=d") is the camera's file byte for byte (checked 23-DEC-2026: same
+ * SHA-256 as on Drive). Medium / Small: the longer side at most 3840 / 2560 px (the same words as GOOGLE_SIZE in the API).
  */
-export const faceOriginalUrl = (driveFileId: string) => `https://lh3.googleusercontent.com/d/${driveFileId}=d`;
+export const faceFileFromGoogle = (driveFileId: string, size: "original" | "medium" | "small") =>
+  `https://lh3.googleusercontent.com/d/${driveFileId}=${size === "medium" ? "s3840-l85" : size === "small" ? "s2560-l80" : "d"}`;
 export const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 export const dayTime = (d?: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }) : "");
 export const errText = (d: { message?: string | string[] } | null | undefined, fallback: string) =>

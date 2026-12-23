@@ -13,7 +13,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { aborted, getPhoto, mb, pause } from "./download";
-import { faceOriginalUrl, facePhotoUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
+import { faceFileFromGoogle, facePhotoUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -158,9 +158,10 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
     const tag = (p: FacePhoto) => ({
       ...p,
       ...(o.watermark ? { wm: `${base}/photo/${p.id}/{size}.jpg?v=${o.watermark}` } : {}),
-      // Original: the camera's own file, straight from Google, so any number of guests can save at once.
-      ...(!o.watermark && size.current === "original" && p.driveFileId ? { direct: faceOriginalUrl(p.driveFileId) } : {}),
-      // StuPanel's own link: Medium / Small (the same pixels in a smaller file), watermarked, and the second way for Original.
+      // Straight from Google, so any number of guests can save at once: the camera's own file, or Google's smaller one.
+      ...(!o.watermark && p.driveFileId ? { direct: faceFileFromGoogle(p.driveFileId, size.current) } : {}),
+      bytes: size.current === "original" && !o.watermark ? p.bytes : undefined,
+      // StuPanel's own link: watermarked photos (made once and kept there), and the second way for the others.
       file: `${base}/file/${p.id}.jpg?s=${size.current}${o.watermark ? `&v=${o.watermark}` : ""}`,
     });
     // Photos the guest said "Yes, it's me" to on this phone stay with their own photos.
@@ -1428,7 +1429,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
     if (ctl.current || !total) return; // one download at a time, however often the button is pressed
     const c = new AbortController(); ctl.current = c;
     const sheet = phoneSave(), hand = touch();
-    const got = new Array<number>(total).fill(0), of = list.map(p => (p.direct && p.bytes) || 0);
+    const got = new Array<number>(total).fill(0), of = list.map(p => p.bytes || 0);
     const over = new Array<boolean>(total).fill(false);
     const failed: FacePhoto[] = [];
     let saved = 0, last = 0;

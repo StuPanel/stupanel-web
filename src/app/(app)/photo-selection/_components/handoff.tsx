@@ -123,6 +123,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
           ) : d?.state === "done" ? (
             <>
               <p className="text-[12.5px] text-[#14613F] font-semibold inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{d.copied} copied{d.skipped ? ` · ${d.skipped} already there` : ""}{d.failed ? ` · ${d.failed} failed` : ""}</p>
+              {!!d.failed && d.error && <p className="text-[12.5px] text-[#C2304F] inline-flex items-start gap-1.5"><TriangleAlert className="w-4 h-4 flex-shrink-0" />{d.error}</p>}
               {d.folders.map(f => (
                 <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className={cn(btn, "bg-[#E7F5EE] hover:bg-[#D6EEE2] text-[#14613F] w-full")}>
                   <FolderOpen className="w-4 h-4" /><span className="truncate">Open folder{d.folders.length > 1 ? ` · ${f.email}` : ""}</span><ExternalLink className="w-3.5 h-3.5" />

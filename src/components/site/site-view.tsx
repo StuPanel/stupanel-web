@@ -138,8 +138,9 @@ const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w
 export const money = (n: number, cur: string) => (cur === "BDT" ? `৳ ${n.toLocaleString("en-IN")}` : `${cur} ${n.toLocaleString("en-US")}`);
 /** 017… (Bangladesh) → 88017…; anything else keeps its digits. */
 export const waLink = (v: string) => {
-  const d = v.replace(/\D/g, "");
-  return d ? `https://wa.me/${d.startsWith("0") ? "88" + d : d}` : "";
+  const d = v.replace(/\D/g, "").replace(/^00/, "");
+  // 01712… and 1712… (Bangladesh, written without the country) → 8801712…
+  return d ? `https://wa.me/${d.startsWith("0") ? "88" + d : /^1[3-9]\d{8}$/.test(d) ? "880" + d : d}` : "";
 };
 
 export const ICON = {
@@ -245,6 +246,7 @@ function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: Sit
   }, [count, still]);
   return (
     <section className="mhero" aria-label={`${name}: selected photos`}>
+      {!count && <AutoArt name={name} />}
       {slides.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="100vw" alt="" className={i === n ? "on" : undefined} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : undefined}
@@ -370,6 +372,9 @@ function slideIds({ content: c, photos }: SiteData) {
   return { ids, own: own.length > 0 };
 }
 
+/** Gallery White writes the small line and the headline as one sentence: "The story of" + "Your wedding" → "The story of your wedding". */
+const oneLine = (a: string, b: string) => [a, a && /^(Your|Our|The|A|An|Every|One|Two|Love|Weddings?)\b/.test(b) ? b[0].toLowerCase() + b.slice(1) : b].filter(Boolean).join(" ");
+
 function MonoHome({ data, L, openAlbum, hero }: { /** Another first screen than its own slideshow */ hero?: React.ReactNode; data: SiteData; L: (path: string) => string; openAlbum: (a: SiteAlbum) => void }) {
   const { content: c, photos } = data;
   const { w, t, fit } = useWords();
@@ -380,7 +385,7 @@ function MonoHome({ data, L, openAlbum, hero }: { /** Another first screen than 
     <>
       {hero ?? <><MonoHero still={c.style?.motion === "none"} slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
       <section className="wrap mst">
-        <h1 className="cz" style={fit(`${c.script} ${c.headline}`)}>{t([c.script, c.headline].filter(Boolean).join(" "), "headline")}</h1>
+        <h1 className="cz" style={fit(`${c.script} ${c.headline}`)}>{t(oneLine(c.script, c.headline), "headline")}</h1>
         {c.intro && <p>{t(c.intro, "intro")}</p>}
       </section></>}
       {homeOrderOf(c.homeOrder).map(k => <Fragment key={k}>{k === "albums" ? c.albums.length > 0 && !hide.includes("albums") && (
@@ -526,7 +531,9 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   const [stuck, setStuck] = useState(false);
   useEffect(() => {
     let last = window.scrollY;
-    const on = () => { const y = window.scrollY; setStuck(y > 500 && y < last); last = y; };
+    // Phones: the WhatsApp button waits until the first screen starts to move, so it never lies on "See our work" (site.css .scr).
+    const on = () => { const y = window.scrollY; setStuck(y > 500 && y < last); last = y; root.current?.classList.toggle("scr", y > 60); };
+    on();
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, []);
@@ -655,7 +662,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
           <Rise3D style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
             <div className="ph" style={{ position: "relative", aspectRatio: "4 / 4.6", overflow: "hidden" }}>
-              <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} />
+              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={name} />}
             </div>
           </Rise3D>
         </section>),
@@ -733,11 +740,13 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   /** Photos of the first screen in the other layouts: the same ones, in the same order. */
   const heroIds = mono ? slideIds(data).ids : [c.heroPhotos[0], ...heroMore].filter(id => id && photos[id]);
   const heroCrop = (id: string, i: number) => c.crop?.[`slide:${id}`] ?? (i === 0 ? c.crop?.hero0 : undefined);
+  /** No photo chosen yet: the look's own picture, never an empty box. */
+  const noPhoto = <AutoArt name={name} />;
   const heroSlides = (heroIds.length > 1 || heroPhone.length > 0) && <HeroSlides still={still} slides={heroIds.slice(1).map(id => photos[id])} crops={heroIds.slice(1).map((id, i) => heroCrop(id, i + 1))} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => c.crop?.[`mslide:${id}`])} />;
   const heroOther = lay.hero !== "frame" && lay.hero !== "slides" && (
     <section className={`hx hx-${lay.hero}${isDark(coloursOf(data.theme, c.style).btn) ? " dk" : ""}`}>
       <div className="hxp">
-        <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes={lay.hero === "split" ? "(max-width: 860px) 100vw, 50vw" : "100vw"} />
+        {photos[heroIds[0]] ? <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes={lay.hero === "split" ? "(max-width: 860px) 100vw, 50vw" : "100vw"} /> : noPhoto}
         {heroSlides}
       </div>
       <div className="hxt">{heroWords}</div>
@@ -747,7 +756,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
     <section ref={hero} className="wrap hero" style={{ paddingTop: 30, paddingBottom: 120 }}>
       <div className="hcol" style={{ position: "relative", padding: "0 40px 70px 0" }}>
         <div className="card dev hmain" style={{ aspectRatio: "3 / 2", rotate: "-1.5deg", translate: "calc(var(--mx, 0) * -14px) calc(var(--my, 0) * -10px)", transition: "translate .6s ease-out", ...d(0.35) }}>
-          <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes="(max-width: 860px) 92vw, 1400px" />
+          {photos[heroIds[0]] ? <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes="(max-width: 860px) 92vw, 1400px" /> : noPhoto}
           {heroSlides}
         </div>
         <div className="card dev hsec" style={{ position: "absolute", right: 0, bottom: 0, width: "42%", aspectRatio: "3 / 3.6", rotate: "4deg", translate: "calc(var(--mx, 0) * 26px) calc(var(--my, 0) * 18px)", transition: "translate .6s ease-out", ...d(0.7) }}>

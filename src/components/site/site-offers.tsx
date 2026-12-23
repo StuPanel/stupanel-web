@@ -51,7 +51,7 @@ export function bookChoices(d: SiteData): SitePackage[] {
 /** Whole days left of an offer, counting today (0 = it ended; its last day = 1). */
 function daysLeft(ends: string, now = new Date()): number {
   if (!ends) return 0;
-  const end = new Date(`${ends}T23:59:59`).getTime();
+  const end = new Date(`${ends}T23:59:59+06:00`).getTime();
   return end < now.getTime() ? 0 : Math.ceil((end - now.getTime()) / 86400000);
 }
 /** The label on a card: the studio's own words, else the offer and how long it runs. */
@@ -182,9 +182,9 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   useEffect(() => {
     if (preview) return;
     const w = window as unknown as { fbq?: (...a: unknown[]) => void; gtag?: (...a: unknown[]) => void };
-    w.fbq?.("track", "ViewContent", { content_name: o.name, content_ids: [o.id], content_type: "product", value: o.price ?? undefined, currency: cur });
-    w.gtag?.("event", "view_item", { items: [{ item_id: o.id, item_name: o.name, price: o.price ?? undefined }], currency: cur });
-  }, [o.id, o.name, o.price, cur, preview]);
+    w.fbq?.("track", "ViewContent", { content_name: o.name, content_ids: [o.id], content_type: "product", value: p.price ?? undefined, currency: cur });
+    w.gtag?.("event", "view_item", { items: [{ item_id: o.id, item_name: o.name, price: p.price ?? undefined }], currency: cur });
+  }, [o.id, o.name, p.price, cur, preview]);
   // What the visitor chose goes with them to the booking form.
   useEffect(() => {
     try { sessionStorage.setItem(buildKey(data.slug), JSON.stringify({ pkg: o.name, addons: addonNames, offer: o.id, days: o.days.map(d => d.name), extras: extras.map(e => e.name), extraDays })); } catch { /* private window */ }

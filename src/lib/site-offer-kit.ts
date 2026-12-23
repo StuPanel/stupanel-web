@@ -17,9 +17,12 @@ export type SiteOffer = {
 /** Packages visitors may see (the studio can keep one off the site). */
 export const liveOffers = (d: Pick<SiteData, "content">) => (d.content.offers ?? []).filter(o => !o.hidden && o.name);
 
+/** Today in Bangladesh (+6), the same on the server and in every browser: an offer ends at midnight there. */
+export const siteToday = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+
 /** The price today: after the offer's last day the old price comes back by itself. */
 export function priceNow(o: SiteOffer): { price: number | null; was: number | null; offer: boolean } {
-  const over = !!o.ends && o.ends < new Date().toISOString().slice(0, 10);
+  const over = !!o.ends && o.ends < siteToday();
   if (over && o.was !== null) return { price: o.was, was: null, offer: false };
   return { price: o.price, was: o.was, offer: o.was !== null };
 }

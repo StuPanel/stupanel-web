@@ -333,7 +333,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
                       <span className="block text-[15px] font-semibold text-[#17151F] truncate">{p.name}{p.isActive === false && <span className="ml-2 text-[11px] text-[#6B6680]">(off)</span>}</span>
                       <span className="block text-[13px] text-[#6B6680] truncate">{[p.category, money(num(p.basePrice) || null), teamLine(p)].filter(Boolean).join(" · ")}</span>
                     </span>
-                    {used ? <span className="text-[12px] text-[#1F8A4C] font-semibold inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />On the website</span> : <Plus className="w-4 h-4 text-[#7D5CEF]" />}
+                    {used ? <span className="text-[12px] text-[#187A42] font-semibold inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />On the website</span> : <Plus className="w-4 h-4 text-[#7D5CEF]" />}
                   </button>
                 );
               })}
@@ -562,6 +562,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       </Step>
       <Step n={8} {...fold(8)} title="Film" optional done={!!o.film} help="A YouTube link of a trailer for this package. It plays on the package page (optional).">
       <input aria-label="YouTube link" className={inputCls} inputMode="url" value={o.film ?? ""} maxLength={200} placeholder="https://youtu.be/… (a trailer of this package)" onChange={e => put({ film: e.target.value })} />
+      {!!o.film?.trim() && !/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))[A-Za-z0-9_-]{11}/.test(o.film) && <p className="mt-1.5 text-[13px] text-[#8A5200]">This is not a link of a YouTube film, so it is not on the package yet.</p>}
 
       </Step>
       <Step n={9} {...fold(9)} title="Good to know and questions" optional done={!!o.note || o.faqs.length > 0} help="Advance, travel, what changes are possible. Questions open with a tap on the package page (optional).">

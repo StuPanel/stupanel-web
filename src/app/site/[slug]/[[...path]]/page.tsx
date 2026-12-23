@@ -57,11 +57,14 @@ async function onSubdomain(slug: string) {
   return (await headers()).get("x-site-host") === slug;
 }
 /** A live own domain: visitors on <address>.stupanel.com go there (not on the domain itself, not the preview). */
-async function toOwnDomain(slug: string, domain: string | null | undefined, path?: string[]) {
+type Query = Record<string, string | string[] | undefined>;
+/** What came after the "?" goes along (utm_source of an ad, ?v=1 of an ID card, the package chosen). */
+const ask = (q: Query) => { const s = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []))).toString(); return s ? `?${s}` : ""; };
+async function toOwnDomain(slug: string, domain: string | null | undefined, path: string[] | undefined, q: Query) {
   if (!domain) return;
   const h = await headers();
   if (h.get("x-site-host") !== slug || h.get("x-site-domain") === domain) return;
-  permanentRedirect(`https://${domain}${path?.length ? `/${path.join("/")}` : "/"}`);
+  permanentRedirect(`https://${domain}${path?.length ? `/${path.join("/")}` : "/"}${ask(q)}`);
 }
 /** Where an old address (after a rename) sends visitors. */
 async function movedTo(slug: string, to: string, path?: string[]) {
@@ -123,9 +126,9 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   const d = await loadHere(slug);
   // Here too (not only in the page): search engines get a real 308 for an old address, since metadata is
   // ready before the page streams.
-  if (d && "redirect" in d) permanentRedirect(await movedTo(slug, d.redirect, path));
+  if (d && "redirect" in d) permanentRedirect(`${await movedTo(slug, d.redirect, path)}${ask(q)}`);
   if (d && "offline" in d) return { title: "Website not available", robots: { index: false } };
-  if (isSite(d)) await toOwnDomain(slug, d.domain, path);
+  if (isSite(d)) await toOwnDomain(slug, d.domain, path, q);
   if (!isSite(d)) return { title: "Page not found", robots: { index: false } };
   // The studio's own name and words, never StuPanel's, even on these two.
   const quiet = (t: string) => ({ title: { absolute: `${t} | ${d.studio.name}` }, description: pageSeo(d, "home").description, robots: { index: false } });
@@ -164,7 +167,9 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
     const m = await loadMember(slug, r.memberId);
     if (m && "offline" in m) return <SiteOffline />;
     if (!m) notFound();
-    await toOwnDomain(slug, m.domain, path);
+    // A QR code printed before the website got a new address: on to the new one (with ?v=1, so it still says "verified").
+    if (m.slug !== slug && !(await headers()).get("x-site-domain")) permanentRedirect(`${await movedTo(slug, m.slug, path)}${ask(q)}`);
+    await toOwnDomain(slug, m.domain, path, q);
     const base = (await onSubdomain(slug)) ? "" : undefined;
     const { member, ...site } = m;
     return <>
@@ -173,10 +178,10 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
     </>;
   }
   const data = await loadHere(slug);
-  if (data && "redirect" in data) permanentRedirect(await movedTo(slug, data.redirect, path));
+  if (data && "redirect" in data) permanentRedirect(`${await movedTo(slug, data.redirect, path)}${ask(q)}`);
   if (data && "offline" in data) return <SiteOffline />;
   if (!isSite(data)) notFound();
-  await toOwnDomain(slug, data.domain, path);
+  await toOwnDomain(slug, data.domain, path, q);
   const missing = (r.albumId && !data.content.albums.some(a => a.id === r.albumId)) || (r.storyId && !(data.content.stories ?? []).some(x => x.id === r.storyId))
     || (r.offerId && !liveOffers(data).some(x => x.id === r.offerId));
   const page = missing ? "notfound" : r.page;

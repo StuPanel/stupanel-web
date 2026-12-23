@@ -3,7 +3,7 @@
  * structured data (schema.org) and the sitemap. Plain functions, used by the page, sitemap.xml and the editor.
  */
 import type { SiteData, SitePageName } from "@/components/site/site-view";
-import { priceNow, type SiteOffer } from "@/lib/site-offer-kit";
+import { priceNow, siteToday, type SiteOffer } from "@/lib/site-offer-kit";
 import { SITE_ROOT } from "@/lib/site-url";
 import { wordOf } from "@/lib/site-words";
 
@@ -21,6 +21,9 @@ export const SEO_PAGES: [key: string, name: string][] = [
   ["portfolio", "Portfolio"], ["films", "Films"], ["packages", "Packages"], ["about", "About"],
   ["reviews", "Reviews"], ["faq", "Questions"], ["contact", "Book your date"], ["stories", "Stories"],
 ];
+/** The photo a shared link of Home shows, as an id (also used by the editor's own picture of it). */
+export const shareId = (c: SiteData["content"], has: (id: string) => boolean = () => true) =>
+  [c.seo?.image, c.heroPhotos[0], c.slides?.[0], ...c.albums.map(a => a.cover ?? a.photos[0])].find((id): id is string => !!id && has(id));
 const PAGE_NAME: Record<string, string> = Object.fromEntries([...SEO_PAGES, ["privacy", "Privacy"], ["terms", "Terms"]]);
 
 /** Google shows about 60 characters of a title and 155 of a description. */
@@ -76,11 +79,11 @@ export function pageSeo(d: SiteData, page: string) {
  * picture shows on the very first share.
  */
 export function shareImage(d: SiteData, photoId?: string | null, cropKey?: string, /** A website package: its name, price and offer label are written on the picture */ offer?: { id: string; price: number | null; was: number | null; ends: string; badge: string; name: string }) {
-  const id = photoId ?? d.content.seo?.image ?? d.content.heroPhotos[0] ?? d.content.slides?.[0] ?? d.content.albums[0]?.cover;
+  const id = photoId && d.photos[photoId] ? photoId : shareId(d.content, x => !!d.photos[x]);
   const p = id ? d.photos[id] : undefined;
   if (!p || !id) return undefined;
   // `v` changes with the words on the picture, so Facebook and WhatsApp fetch a new one after a price change.
-  const v = offer ? [offer.name.length, offer.price ?? "", offer.was ?? "", offer.ends, offer.badge.length, new Date().toISOString().slice(0, 10) > (offer.ends || "9999") ? "x" : ""].join("-") : "";
+  const v = offer ? [offer.name.length, offer.price ?? "", offer.was ?? "", offer.ends, offer.badge.length, siteToday() > (offer.ends || "9999") ? "x" : ""].join("-") : "";
   const q = new URLSearchParams({ p: id, ...(cropKey && d.content.crop?.[cropKey] ? { c: cropKey } : {}), ...(offer ? { o: offer.id, v } : {}) });
   return { url: `${API_URL}/public/site/${encodeURIComponent(d.slug)}/share.jpg?${q}`, width: 1200, height: 630, type: "image/jpeg" };
 }

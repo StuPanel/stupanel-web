@@ -68,7 +68,7 @@ export function WordsTab({ content: c, theme, onWords, onText, onLang, focus, on
     return (
       <div key={key} className="px-4 py-3">
         <div className="flex items-center gap-2 min-h-8">
-          <label htmlFor={id} className={cn("text-[13px] font-semibold", off ? "text-[#8A8597] line-through" : "text-[#17151F]")}>{label}</label>
+          <label htmlFor={id} className={cn("text-[13px] font-semibold", off ? "text-[#6B6680] line-through" : "text-[#17151F]")}>{label}</label>
           {v !== undefined && !off && <span className="w-2 h-2 rounded-full bg-[#7D5CEF]" title="Changed" aria-label="Changed" />}
           <span className="ml-auto flex">
             {v !== undefined && !off && <button type="button" onClick={() => put(key, undefined, "off")} className="h-9 w-9 rounded-full hover:bg-[#F1EEF8] text-[#5F5A72] inline-flex items-center justify-center" aria-label={`${label}: back to the usual words`} title="Back to the usual words"><RotateCcw className="w-4 h-4" /></button>}

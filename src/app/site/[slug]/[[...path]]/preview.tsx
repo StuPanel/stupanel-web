@@ -12,14 +12,14 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
   /** The editor changed what opens the website: play it again. */
   const [opened, setOpened] = useState(0);
   /** Contact details the server fills from the studio's settings when the website's own boxes are empty. */
-  const base = useRef<{ phone: string; email: string; address: string } | null>(null);
+  const base = useRef<{ name?: string; phone: string; email: string; address: string } | null>(null);
   useEffect(() => {
     let on = true;
     apiFetch(`${API}/site/preview`).then(async r => {
       if (!on) return;
       if (!r.ok) return setBad(true);
-      const d = (await r.json()) as SiteData;
-      base.current = { phone: d.content.phone, email: d.content.email, address: d.content.address };
+      const d = (await r.json()) as SiteData & { own?: { name: string; phone: string; email: string; address: string } };
+      base.current = d.own ?? { phone: d.content.phone, email: d.content.email, address: d.content.address };
       setData(d);
       // Inside the editor: ask it for the newest draft (changes then come as they are made, without a reload).
       if (window.parent !== window) window.parent.postMessage({ type: "sg-ready" }, window.location.origin);
@@ -83,12 +83,19 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
         const b = base.current;
         const c = m.content;
         return {
-          ...d, brand: m.brand, fonts: m.styleOk ? m.fonts : [], theme: m.theme || d.theme, photos: { ...d.photos, ...m.photos },
+          ...d, brand: m.brand, studio: { ...d.studio, name: m.brand?.name?.text || b?.name || d.studio.name }, fonts: m.styleOk ? m.fonts : [], theme: m.theme || d.theme, photos: { ...d.photos, ...m.photos },
           content: {
             ...c,
             phone: c.phone || b?.phone || "", email: c.email || b?.email || "", address: c.address || b?.address || "",
             filmId: yt(c.filmUrl), style: m.styleOk ? c.style : {}, fonts: m.styleOk ? c.fonts : undefined, tracking: undefined,
-            offers: (c.offers ?? []).map(o => ({ ...o, filmId: yt(o.film) })),
+            // What is only half written is not on the website, so it is not in the preview either (the server does the same).
+            films: (c.films ?? []).map(f => ({ ...f, id: yt(f.url) ?? "" })).filter(f => f.id),
+            reviews: c.reviews.filter(x => x.text.trim()), faqs: (c.faqs ?? []).filter(x => x.q.trim() && x.a.trim()),
+            stories: (c.stories ?? []).filter(x => x.title.trim() && x.text.trim()), albums: c.albums.filter(a => a.title.trim() || a.photos.length),
+            offers: (c.offers ?? []).filter(o => o.name.trim()).map(o => ({
+              ...o, filmId: yt(o.film), days: o.days.filter(x => x.name.trim()), gets: o.gets.filter(x => x.t.trim()), extras: o.extras.filter(x => x.name.trim()),
+              facts: o.facts.filter(x => x.v.trim() || x.l.trim()), faqs: o.faqs.filter(x => x.q.trim() && x.a.trim()),
+            })),
           },
         };
       });

@@ -126,7 +126,7 @@ export function coloursOf(theme: string, s?: SiteStyle): Colours {
   const ink = isHex(s?.ink) ? s.ink : set?.["--ink"] ?? (contrast(look.ink, bg) >= 7 ? look.ink : bestOn(bg));
   // A page of a new colour must not swallow the look's own buttons.
   const btn = isHex(s?.btn) ? s.btn : own ?? (isHex(s?.bg) ? readable(bg, 1.6, look.btn, look.ac, ink) : look.btn), ond = isHex(s?.dark) ? readable(dark, 7, look.ond, bestOn(dark)) : look.ond;
-  const newPage = isHex(s?.bg);
+  const newPage = isHex(s?.bg) || s?.bg === "night";
   return {
     bg, ink, dark, ond, btn, btnt: isHex(s?.btn) || btn !== (own ?? look.btn) ? bestOn(btn) : textOn(btn),
     ac: own ?? (newPage ? readable(bg, 1.6, look.ac, look.sc, ink) : look.ac),
@@ -174,6 +174,8 @@ export function styleOf(s: SiteStyle | undefined, theme: string) {
   if (bg) { Object.assign(vars, bg.vars); cls.push(`st-bg-${bg.id}`); }
   const ac = accentHex(s);
   if (ac) { cls.push("st-ac"); Object.assign(vars, { "--ac": ac, "--btn": ac, "--btnt": textOn(ac), "--badge": ac, "--badget": textOn(ac), "--sc": ac }); }
+  // The ready "Night" page: small titles and lines made for a light page would nearly vanish on it.
+  if (s.bg === "night" && !ac) { const c = coloursOf(theme, s); Object.assign(vars, { "--sc": c.sc, "--ac": c.ac }); }
   const mine = colourVars(theme, s);
   if (Object.keys(mine).length) {
     Object.assign(vars, mine);

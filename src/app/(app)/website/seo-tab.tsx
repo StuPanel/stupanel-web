@@ -9,15 +9,23 @@ import { AutofillPair, AutofillText } from "@/lib/site-autofill";
 import { useState } from "react";
 import { ChevronDown, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
 import { Field, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
-import { notify, copyText } from "@/components/feedback";
+import { copyText } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import type { SiteContent, SiteData } from "@/components/site/site-view";
-import { DESC_FIT, EMPTY_SEO, SEO_PAGES, TITLE_FIT, autoSeo, type SiteSeo } from "@/lib/site-seo";
+import { DESC_FIT, EMPTY_SEO, SEO_PAGES, TITLE_FIT, autoSeo, shareId, type SiteSeo } from "@/lib/site-seo";
 
 type Photo = { id: string; url: string; thumbUrl?: string | null; blur: string };
 
+/** The same reading as the server: a code that can't be read would be left out without a word. */
+const codeHint = (v: string) => {
+  if (!v.trim()) return undefined;
+  const code = (/content\s*=\s*["']([^"']+)["']/i.exec(v)?.[1] ?? v).trim();
+  return /^[A-Za-z0-9_\-=.]{6,100}$/.test(code) ? <span className="text-[#187A42]">Found: <b className="font-mono break-all">{code}</b></span>
+    : <span className="text-[#C2304F]">No code found here. Copy the HTML tag again.</span>;
+};
+
 function Count({ n, fit }: { n: number; fit: number }) {
-  return <span className={cn("tabular-nums", n > fit ? "text-[#B45309]" : "text-[#8A8597]")}>{n}/{fit}{n > fit ? " · Google may cut the end" : ""}</span>;
+  return <span className={cn("tabular-nums", n > fit ? "text-[#B45309]" : "text-[#6B6680]")}>{n}/{fit}{n > fit ? " · Google may cut the end" : ""}</span>;
 }
 
 /** Roughly how a Google result looks: address, blue title, grey text. */
@@ -42,7 +50,7 @@ function GoogleCard({ url, name, title, description }: { url: string; name: stri
 function ShareCard({ photo, url, title, description }: { photo?: Photo; url: string; title: string; description: string }) {
   return (
     <div className="rounded-[14px] border border-[#E6E2EF] bg-[#F7F5FB] overflow-hidden max-w-[420px]">
-      <div className="aspect-[1.91/1] bg-[#ECE9F3] flex items-center justify-center text-[#8A8597]">
+      <div className="aspect-[1.91/1] bg-[#ECE9F3] flex items-center justify-center text-[#6B6680]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {photo ? <img src={photo.thumbUrl || photo.url} alt="" className="w-full h-full object-cover" style={{ backgroundImage: `url(${photo.blur})`, backgroundSize: "cover" }} /> : <span className="text-sm">No picture</span>}
       </div>
@@ -67,10 +75,12 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
 }) {
   const seo: SiteSeo = { ...EMPTY_SEO, ...(content.seo ?? {}) };
   const put = (patch: Partial<SiteSeo>) => onChange({ ...seo, ...patch });
-  const fake = { content, studio, slug: "", photos: {}, packages: [] } as unknown as SiteData;
+  /** Visitors and Google get the name chosen for the website (Design → Logo & name). */
+  const name = content.brand?.name?.text || studio.name;
+  const fake = { content, studio: { ...studio, name }, slug: "", photos: {}, packages: [] } as unknown as SiteData;
   const auto = autoSeo(fake, "home");
   const title = seo.title || auto.title, description = seo.description || auto.description;
-  const pic = photo(seo.image) ?? photo(content.heroPhotos[0]) ?? photo(content.slides?.[0]);
+  const pic = photo(shareId(content, id => !!photo(id)));
   const [open, setOpen] = useState<string | null>(null);
   const sitemap = `${url}/sitemap.xml`;
   const copy = (t: string, what: string) => { void copyText(t, what); };
@@ -84,7 +94,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
       )}
       <fieldset disabled={!allowed} className="contents">
         <FormGroup title="How Google shows your website" note="Empty boxes are filled in for you from your Home page. Changes go live when you publish.">
-          <div className="px-4 py-3.5"><GoogleCard url={url} name={studio.name} title={title} description={description} /></div>
+          <div className="px-4 py-3.5"><GoogleCard url={url} name={name} title={title} description={description} /></div>
           <Field label="Title" hint={<Count n={title.length} fit={TITLE_FIT} />} action={<AutofillText field="seo.title" value={seo.title} onFill={v => put({ title: v })} ctx={{ events: content.events }} />}>
             {id => <input id={id} className={inputCls} value={seo.title} maxLength={70} placeholder={auto.title} onChange={e => put({ title: e.target.value })} />}
           </Field>
@@ -127,8 +137,8 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
                     <span className="block text-[15px] font-medium text-[#17151F]">{name}</span>
                     <span className="block text-[13px] text-[#6B6680] truncate">{own.title || a.title}</span>
                   </span>
-                  <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full", mine ? "bg-[#EAF7EF] text-[#1F8A4C]" : "bg-[#F1EEF8] text-[#6B6680]")}>{mine ? "Your words" : "Automatic"}</span>
-                  <ChevronDown className={cn("w-4 h-4 text-[#8A8597] transition-transform", open === key && "rotate-180")} aria-hidden="true" />
+                  <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full", mine ? "bg-[#EAF7EF] text-[#187A42]" : "bg-[#F1EEF8] text-[#6B6680]")}>{mine ? "Your words" : "Automatic"}</span>
+                  <ChevronDown className={cn("w-4 h-4 text-[#6B6680] transition-transform", open === key && "rotate-180")} aria-hidden="true" />
                 </button>
                 {open === key && (
                   <div className="px-4 pb-4 space-y-3">
@@ -160,10 +170,10 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
             <li className="flex gap-2.5"><span className="w-6 h-6 rounded-full bg-[#F1EEF8] text-[#5B3FD0] text-xs font-bold flex items-center justify-center flex-shrink-0">4</span>
               <span>In <b>Sitemaps</b>, add <b>sitemap.xml</b> and press Submit.</span></li>
           </ol>
-          <Field label="Google code" hint="Paste the whole tag or just the code — both work.">
+          <Field label="Google code" hint={codeHint(seo.google) ?? "Paste the whole tag or just the code — both work."}>
             {id => <input id={id} className={inputCls} value={seo.google} maxLength={400} autoCapitalize="none" spellCheck={false} placeholder='<meta name="google-site-verification" content="…" />' onChange={e => put({ google: e.target.value })} />}
           </Field>
-          <Field label="Bing code (optional)">
+          <Field label="Bing code (optional)" hint={codeHint(seo.bing)}>
             {id => <input id={id} className={inputCls} value={seo.bing} maxLength={400} autoCapitalize="none" spellCheck={false} placeholder='<meta name="msvalidate.01" content="…" />' onChange={e => put({ bing: e.target.value })} />}
           </Field>
           <div className="px-4 py-3.5 flex items-center gap-3">

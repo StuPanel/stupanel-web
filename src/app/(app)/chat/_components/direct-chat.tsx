@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/every-visible";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import {
@@ -43,7 +44,6 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const loadContacts = useCallback(async (q?: string) => {
     const url = kind === "team"
@@ -88,11 +88,10 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
   // Poll the open thread + contact list every few seconds for a "live" feel.
   useEffect(() => {
     if (!selected) return;
-    pollRef.current = setInterval(() => {
+    return everyVisible(() => {
       loadThread(selected);
       loadContacts(kind === "clients" ? search : undefined);
     }, 4000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, kind]);
 

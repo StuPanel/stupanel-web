@@ -1,4 +1,5 @@
 "use client";
+import { everyVisible } from "@/lib/every-visible";
 import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";
 import { pushForget } from "@/lib/push";
 import { PushBoot } from "@/components/push-boot";
@@ -224,8 +225,7 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
       .then(n => setChatUnread(typeof n === "number" ? n : 0))
       .catch(() => {});
     load();
-    const interval = setInterval(load, 15000);
-    return () => clearInterval(interval);
+    return everyVisible(load, 30_000);
   }, []);
 
   useEffect(() => {

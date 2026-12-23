@@ -433,7 +433,6 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   const s = sym(currency);
 
   useEffect(() => {
-    apiFetch(`${API}/bookings?limit=200`).then(r => r.json()).then(d => setBookings(d.data ?? [])).catch(() => {});
     apiFetch(`${API}/companies/me`).then(r => r.json()).then(d => {
       setCompanyData(d);
       if (fromDraft.current) return;
@@ -452,6 +451,16 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
     // The number this invoice will get (nothing is used up until it is saved).
     apiFetch(`${API}/numbering`).then(r => (r.ok ? r.json() : null)).then(n => { if (n?.next?.invoice) setNextNumber(n.next.invoice); }).catch(() => {});
   }, []);
+
+  // The chosen client's own programs, newest first.
+  const clientKey = selectedClient?.id;
+  useEffect(() => {
+    if (!clientKey) return;
+    let live = true;
+    apiFetch(`${API}/bookings?clientId=${clientKey}&limit=100&sort=newest`).then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live && d) setBookings(d.data ?? []); }).catch(() => {});
+    return () => { live = false; };
+  }, [clientKey]);
 
   const clientBookings = bookings.filter(b => selectedClient && b.clientId === selectedClient.id);
 

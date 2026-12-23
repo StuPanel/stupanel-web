@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/every-visible";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { MessageCircle, Send, Loader2, Check, CheckCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,6 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async (withSpinner = false) => {
     if (withSpinner) setLoading(true);
@@ -47,8 +47,7 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
 
   useEffect(() => {
     load(true);
-    pollRef.current = setInterval(() => load(false), 4000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    return everyVisible(() => void load(false), 4000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 

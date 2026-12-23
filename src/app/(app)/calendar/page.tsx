@@ -81,8 +81,17 @@ export default function CalendarPage() {
     // From a month earlier: a program that starts last month can have days in this one.
     const [, end] = monthRange(year, month);
     const from = localDateStr(new Date(year, month - 1, 1));
-    apiFetch(`${API}/bookings?limit=300&startDate=${from}&endDate=${end}`).then(r => (r.ok ? r.json() : null))
-      .then(d => { if (live && d) setBookings(d.data ?? d); }).catch(() => {}).finally(() => { if (live) setLoading(false); });
+    // The server gives 100 at a time: a busy studio has more in two months, so every page is asked for.
+    (async () => {
+      const all: Booking[] = [];
+      for (let page = 1; page <= 20 && live; page++) {
+        const d = await apiFetch(`${API}/bookings?limit=100&page=${page}&startDate=${from}&endDate=${end}`).then(r => (r.ok ? r.json() : null));
+        if (!d) break;
+        all.push(...(d.data ?? []));
+        if (page >= (d.meta?.totalPages ?? 1)) break;
+      }
+      if (live) setBookings(all);
+    })().catch(() => {}).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [year, month]);
 

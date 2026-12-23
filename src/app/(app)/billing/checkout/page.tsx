@@ -76,6 +76,8 @@ function Checkout() {
   const tooMuch = quoteNow?.kind === "upgrade" && quoteNow.credit > 0 && amount <= 0;
   const regular = plan ? regularOf(plan, interval) : null;
   const ready = !!quoteNow && !quoteErrNow && !tooMuch;
+  // A coupon for the whole price: no money to send, so no number or TrxID is asked for.
+  const free = ready && amount === 0;
   const account = accounts.find(a => a.method === method) ?? null;
   const senderOk = /^01\d{9}$/.test(sender.replace(/\D/g, ""));
   const trxOk = /^[A-Z0-9]{8,12}$/.test(trx);
@@ -134,12 +136,12 @@ function Checkout() {
   }, [plan, interval, sent, status]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!plan || !method || !senderOk || !trxOk || !ready) return;
+    if (!plan || !method || !ready || (!free && (!senderOk || !trxOk))) return;
     setBusy(true); setError("");
     try {
       const res = await apiFetch(`${API_URL}/billing/requests`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planId: plan.id, interval, method, senderNumber: sender.replace(/\D/g, ""), trxId: trx, ...(useCoupon ? { couponCode: couponNow!.code } : {}) }),
+        body: JSON.stringify({ planId: plan.id, interval, method, ...(free ? {} : { senderNumber: sender.replace(/\D/g, ""), trxId: trx }), ...(useCoupon ? { couponCode: couponNow!.code } : {}) }),
       });
       const b = await res.json().catch(() => ({}));
       if (!res.ok) setError((Array.isArray(b.message) ? b.message[0] : b.message) || "Could not send. Please try again.");
@@ -169,7 +171,7 @@ function Checkout() {
         {sent ? "Payment sent for checking" : quoteNow?.kind === "upgrade" ? `Upgrade to ${plan.name}` : quoteNow?.kind === "downgrade" ? `Switch to ${plan.name}` : quoteNow?.kind === "renew" ? `Renew ${plan.name}` : `Switch on ${plan.name}`}
       </h1>
       <p className="mt-1 text-[15px] text-[#4A4658]">
-        {sent ? "We check it by hand, usually within a few hours, and email you when your plan is on." : "Send the money, then tell us the transaction ID. Your plan turns on as soon as we check it."}
+        {sent ? "We check it by hand, usually within a few hours, and email you when your plan is on." : free ? "Your coupon covers the price. Your plan turns on as soon as we check it." : "Send the money, then tell us the transaction ID. Your plan turns on as soon as we check it."}
       </p>
 
       {/* Steps */}
@@ -196,13 +198,15 @@ function Checkout() {
           {sent ? (
             <section className="rounded-[24px] bg-white border border-[#E3DFEC] p-6 sm:p-8">
               <div className="w-14 h-14 rounded-2xl bg-[#E6F4EC] text-[#1F8A5B] flex items-center justify-center"><CheckCircle2 className="w-7 h-7" /></div>
-              <p className="mt-4 text-[18px] font-bold text-[#17151F]">{money(sent.amount, sent.currency)} by {METHOD_LABEL[sent.method]}</p>
+              <p className="mt-4 text-[18px] font-bold text-[#17151F]">{sent.amount > 0 ? <>{money(sent.amount, sent.currency)} by {METHOD_LABEL[sent.method]}</> : "Nothing to pay"}</p>
               <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[14px]">
                 <dt className="text-[#6B6680]">Plan</dt><dd className="text-[#17151F] font-medium">{sent.planName} · {sent.interval === "yearly" ? "1 year" : "1 month"}</dd>
-                <dt className="text-[#6B6680]">From</dt><dd className="text-[#17151F] font-medium">{sent.senderNumber}</dd>
-                <dt className="text-[#6B6680]">TrxID</dt><dd className="text-[#17151F] font-mono font-semibold">{sent.trxId}</dd>
+                {sent.amount > 0 && <>
+                  <dt className="text-[#6B6680]">From</dt><dd className="text-[#17151F] font-medium">{sent.senderNumber}</dd>
+                  <dt className="text-[#6B6680]">TrxID</dt><dd className="text-[#17151F] font-mono font-semibold">{sent.trxId}</dd>
+                </>}
               </dl>
-              <p className="mt-5 rounded-2xl bg-[#F7F5FB] px-4 py-3 text-[14px] text-[#4A4658] flex gap-2.5"><Clock className="w-5 h-5 text-[#7D5CEF] flex-shrink-0" />You can keep working. Plan &amp; billing shows &quot;Being checked&quot; until then.</p>
+              <p className="mt-5 rounded-2xl bg-[#F7F5FB] px-4 py-3 text-[14px] text-[#4A4658] flex gap-2.5"><Clock className="w-5 h-5 text-[#7D5CEF] flex-shrink-0" />{status?.access.mode === "read_only" ? "Your studio opens again as soon as we check it. All your work is safe." : "You can keep working."} Plan &amp; billing shows &quot;Being checked&quot; until then.</p>
               <Link href="/billing" className="mt-6 h-12 px-6 rounded-full bg-[#17151F] text-white text-[15px] font-bold inline-flex items-center justify-center">Back to Plan &amp; billing</Link>
             </section>
           ) : waiting ? (
@@ -211,6 +215,15 @@ function Checkout() {
               <p className="mt-1 text-[14px]">{waiting.planName} · {money(waiting.amount, waiting.currency)} · TrxID <span className="font-mono font-semibold">{waiting.trxId}</span>. Wait for it to be checked before sending another one.</p>
               <Link href="/billing" className="mt-4 h-11 px-5 rounded-full bg-[#5B3FD0] text-white text-sm font-bold inline-flex items-center">Back to Plan &amp; billing</Link>
             </section>
+          ) : free ? (
+            <form onSubmit={submit} className="rounded-[24px] bg-white border border-[#E3DFEC] p-5 sm:p-6">
+              <p className="text-[17px] font-bold text-[#17151F]">Nothing to pay</p>
+              <p className="mt-1 text-[14px] text-[#4A4658]">Your coupon covers the whole price. Send it to us and we switch on {plan.name} after a quick check.</p>
+              {error && <p role="alert" className="mt-3 rounded-xl bg-[#FDECEF] px-3.5 py-2.5 text-sm text-[#C2304F]">{error}</p>}
+              <button type="submit" disabled={busy || !method} className="mt-5 h-[52px] w-full rounded-full bg-[#7D5CEF] hover:bg-[#6B4BDD] text-white text-[16px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}Ask for {plan.name}
+              </button>
+            </form>
           ) : accounts.length === 0 ? (
             <p className="rounded-[24px] bg-white border border-[#E3DFEC] p-6 text-[14px] text-[#4A4658]">Payment numbers are not set up yet. Please write to StuPanel from Support to pay.</p>
           ) : (
@@ -351,7 +364,7 @@ function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
   if (!q) return <p className="text-xs text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Working out the price…</p>;
   if (tooMuch) return (
     <div role="alert" className="rounded-xl bg-[#FFF6E5] px-3 py-2.5 text-[13px] text-[#8A5300]">
-      The unused time on your {q.currentPlanName ?? "plan"} is worth more than {plan.name} for a month.
+      The unused time on your {q.currentPlanName ?? "plan"} is worth more than {plan.name} for a {interval === "yearly" ? "year" : "month"}.{interval === "yearly" ? " Wait until it is used up, or write to us from Support." : ""}
       {interval === "monthly" && <button type="button" onClick={onYearly} className="ml-1 font-bold underline">Choose yearly</button>}
     </div>
   );
@@ -367,15 +380,32 @@ function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
         <span>Your {q.currentPlanName ?? "plan"} keeps running until <b className="text-[#17151F]">{fmtDate(q.currentEndsAt)}</b>. {plan.name} starts then, for {span}. Nothing is given back for the time left.</span></p>
       {q.overLimits.length > 0 ? (
         <>
-          <p className="font-semibold text-[#17151F] pt-1">Over the {plan.name} limits now</p>
-          <ul className="space-y-0.5">
-            {q.overLimits.map(o => <li key={o.key} className="flex justify-between gap-3"><span>{o.label}</span><span className="tabular-nums font-semibold text-[#A15C07]">{o.used.toLocaleString("en-US")} / {o.max.toLocaleString("en-US")}</span></li>)}
-          </ul>
+          <OverList q={q} name={plan.name} />
           <p>Nothing is deleted. What is over is kept, hidden, until you move to a bigger plan. Team members over the limit are switched off; you choose who stays on in Team. We remind you 7 days and 1 day before.</p>
         </>
       ) : <p>Everything you have fits {plan.name}.</p>}
     </div>
   );
   if (q.kind === "renew" && q.currentEndsAt) return <p className="text-xs text-[#6B6680]">Added after your paid time, which ends {fmtDate(q.currentEndsAt)}.</p>;
-  return <p className="text-xs text-[#6B6680]">{plan.name} starts as soon as the payment is checked.</p>;
+  return (
+    <div className={cn(q.overLimits.length > 0 && "rounded-xl bg-[#F7F5FB] px-3 py-2.5 text-[13px] text-[#4A4658] space-y-1.5")}>
+      <p className={cn(!q.overLimits.length && "text-xs text-[#6B6680]")}>{plan.name} starts as soon as the payment is checked.</p>
+      {q.overLimits.length > 0 && <>
+        <OverList q={q} name={plan.name} />
+        <p>Nothing is deleted. What is over is kept, hidden, until you move to a bigger plan. Team members over the limit are switched off; you choose who stays on in Team.</p>
+      </>}
+    </div>
+  );
+}
+
+/** What the studio has now that this plan does not allow. */
+function OverList({ q, name }: { q: Quote; name: string }) {
+  return (
+    <>
+      <p className="font-semibold text-[#17151F] pt-1">Over the {name} limits now</p>
+      <ul className="space-y-0.5">
+        {q.overLimits.map(o => <li key={o.key} className="flex justify-between gap-3"><span>{o.label}</span><span className="tabular-nums font-semibold text-[#A15C07]">{o.used.toLocaleString("en-US")} / {o.max.toLocaleString("en-US")}</span></li>)}
+      </ul>
+    </>
+  );
 }

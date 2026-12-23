@@ -86,7 +86,7 @@ export default function BillingPage() {
           <div className="text-sm text-[#5B3FD0]">
             <p className="font-semibold text-base">Payment waiting to be checked</p>
             <p className="mt-1">{pending.planName} · {pending.interval === "yearly" ? "1 year" : "1 month"} · {money(pending.amount, pending.currency)} by {METHOD_LABEL[pending.method]}</p>
-            <p className="mt-0.5">TrxID <span className="font-mono font-semibold">{pending.trxId}</span> from {pending.senderNumber}</p>
+            {pending.amount > 0 && <p className="mt-0.5">TrxID <span className="font-mono font-semibold">{pending.trxId}</span> from {pending.senderNumber}</p>}
             <p className="mt-2 text-[#4A4658]">We usually check it within a few hours and email you when your plan is on. You don&apos;t need to do anything else.</p>
           </div>
         </div>
@@ -207,7 +207,7 @@ function CurrentPlan({ status }: { status: BillingStatus }) {
     : `Ended ${fmtDate(a.periodEndsAt)}. Renew now to keep working — all your work is saved.`;
   const u = status.usage;
   const bars: { label: string; u: Use }[] = u ? [
-    { label: "Clients", u: u.clients }, { label: "Programs this month", u: u.programsThisMonth }, { label: "Team members", u: u.team },
+    { label: "Clients", u: u.clients }, { label: u.trial ? "Programs in the trial" : "Programs this month", u: u.programsThisMonth }, { label: "Team members", u: u.team },
   ] : [];
   const bad = a.mode === "read_only" || a.mode === "grace";
   return (
@@ -249,7 +249,7 @@ function CurrentPlan({ status }: { status: BillingStatus }) {
               </div>
             );
           })}
-          {status.usage?.trial && <p className="sm:col-span-3 text-xs text-[#6B6680]">During the free trial you can use as much as the {status.usage.planName} plan allows.</p>}
+          {status.usage?.trial && <p className="sm:col-span-3 text-xs text-[#6B6680]">These are the free trial's limits. A plan gives you more.</p>}
         </div>
       )}
     </section>

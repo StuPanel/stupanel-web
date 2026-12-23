@@ -25,6 +25,7 @@ const statusConfig: Record<string, { icon: any; color: string }> = {
   pending:   { icon: Clock,       color: "text-amber-400" },
   bounced:   { icon: XCircle,     color: "text-red-400" },
   failed:    { icon: AlertTriangle, color: "text-red-400" },
+  blocked:   { icon: AlertTriangle, color: "text-amber-400" },
   opened:    { icon: Mail,        color: "text-indigo-400" },
 };
 
@@ -50,9 +51,9 @@ export default function AdminEmailLogsPage() {
   const stats = data?.stats ?? {};
   const statItems = [
     { label: "Sent",    key: "sent",    color: "text-emerald-400" },
-    { label: "Pending", key: "pending", color: "text-amber-400" },
-    { label: "Bounced", key: "bounced", color: "text-red-400" },
-    { label: "Opened",  key: "opened",  color: "text-indigo-400" },
+    { label: "Known to have arrived", key: "delivered", color: "text-teal-400" },
+    { label: "Came back", key: "bounced", color: "text-red-400" },
+    { label: "Refused", key: "failed", color: "text-red-400" },
   ];
 
   return (
@@ -86,8 +87,8 @@ export default function AdminEmailLogsPage() {
         <select value={status} onChange={e => { setStatus(e.target.value); load(1, search, e.target.value); }}
           className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg px-3 h-9 outline-none">
           <option value="">All Status</option>
-          {["pending","sent","delivered","opened","bounced","failed"].map(st => (
-            <option key={st} value={st}>{st.charAt(0).toUpperCase() + st.slice(1)}</option>
+          {[["sent","Sent"],["delivered","Arrived"],["problem","Any problem"],["bounced","Came back"],["failed","Refused"],["blocked","Held (limit)"]].map(([st, l]) => (
+            <option key={st} value={st}>{l}</option>
           ))}
         </select>
         <Button onClick={() => load(1, search, status)} size="sm" variant="outline"
@@ -121,7 +122,7 @@ export default function AdminEmailLogsPage() {
                       <td className="px-4 py-3">
                         <div className={cn("flex items-center gap-1.5 text-xs font-medium capitalize", cfg.color)}>
                           <StatusIcon className="w-3.5 h-3.5" />
-                          {log.status}
+                          {log.failReason === "spam" ? "Marked as spam" : log.status === "bounced" ? "Came back" : log.status === "failed" ? "Refused" : log.status === "blocked" ? "Held" : log.deliveredAt ? "Arrived" : log.status}
                         </div>
                       </td>
                       <td className="px-4 py-3">

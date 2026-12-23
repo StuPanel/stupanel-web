@@ -180,7 +180,7 @@ export function Watch() {
               {p.errors.map((e, i) => <Line key={`e${i}`} href={studioHref(e.id)} tone="bad" title={e.name} right={`${e.count}×`}
                 sub={e.last ? `${e.last.method} ${e.last.path} — ${e.last.message ?? "error"} · ${clock(e.last.at)}` : undefined} />)}
               {p.emailsFailed.length > 0 && <Sub><Mail className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Emails that did not arrive</Sub>}
-              {p.emailsFailed.map((e, i) => <Line key={`m${i}`} href={studioHref(e.id)} tone="warn" title={e.name} right={`${e.count} failed`} />)}
+              {p.emailsFailed.map((e, i) => <Line key={`m${i}`} href="/admin/email-failures" tone="warn" title={e.name} right={`${e.count} failed`} />)}
               {p.loginsFailed.length > 0 && <Sub><KeyRound className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Many wrong sign-ins</Sub>}
               {p.loginsFailed.map((e, i) => <Line key={`l${i}`} href={studioHref(e.id)} tone="warn" title={e.name} sub="Someone cannot get in, or someone is trying passwords" right={`${e.count}×`} />)}
               {p.stuck.length > 0 && <Sub><ScanFace className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Face Search photos stuck for 30 minutes or more</Sub>}

@@ -51,7 +51,7 @@ export const ADMIN_MENU: AdminGroup[] = [
   { id: "system", label: "System", items: [
     { id: "health", label: "Health", href: "/admin/system", icon: Server, perm: "settings.manage" },
     { id: "storage", label: "Storage", href: "/admin/storage", icon: HardDrive, perm: "reports.view" },
-    { id: "emails", label: "Emails", href: "/admin/emails", icon: MailCheck, perm: "reports.view", also: ["/admin/email-logs"] },
+    { id: "emails", label: "Emails", href: "/admin/emails", icon: MailCheck, perm: "reports.view", also: ["/admin/email-logs", "/admin/email-failures"] },
   ] },
   { id: "security", label: "Security", items: [
     { id: "sign-ins", label: "Studio sign-ins", href: "/admin/security", icon: ShieldAlert, perm: "security.manage", phoneName: "Sign-ins" },

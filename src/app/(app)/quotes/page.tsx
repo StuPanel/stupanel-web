@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { askEmail } from "@/lib/ask-email";
 import { sideLabel } from "@/lib/coverage-side";
 import { apiFetch } from "@/lib/api";
@@ -179,6 +180,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
       ) : (
         <>
           {/* Money at a glance */}
+          <EmailProblemNote email={q.client.email} />
           <DocCard>
             <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">Quoted total</p>
             <p className="text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight mt-0.5">{money(q.grandTotal)}</p>

@@ -14,6 +14,7 @@ import { Group } from "../_ui";
 
 type Item = {
   id: string; at: string; to: string; name: string | null; who: string; kind: string; subject: string; status: string;
+  /** Known to have arrived */ arrived?: boolean; /** Why it did not */ reason?: string | null; /** Not dealt with yet */ open?: boolean;
   about: { type: string | null; label?: string; path: string | null } | null;
 };
 type Page = { page: number; pages: number; total: number; items: Item[] };
@@ -31,6 +32,7 @@ function when(iso: string) {
   return `${d.getDate()} ${MON[d.getMonth()]}, ${time}`;
 }
 const STATUS: Record<string, { label: string; cls: string }> = {
+  bounced: { label: "Did not arrive", cls: "bg-[#FDECEF] text-[#A3243F]" },
   failed: { label: "Failed", cls: "bg-[#FDECEF] text-[#A3243F]" },
   blocked: { label: "Not sent — monthly limit", cls: "bg-[#FFF4E0] text-[#7A4F00]" },
 };
@@ -76,7 +78,7 @@ export function EmailLogGroup() {
         ) : (
           <ul className="divide-y divide-[#EEEBF4] -my-1">
             {items.map(it => {
-              const w = whoOf(it.who), st = STATUS[it.status];
+              const w = whoOf(it.who), st = STATUS[it.status] ?? (it.reason ? { label: "Marked as spam", cls: "bg-[#FDECEF] text-[#A3243F]" } : undefined);
               return (
                 <li key={it.id} className="py-2.5 flex items-start gap-3">
                   <span className="mt-[7px] w-2 h-2 rounded-full flex-shrink-0" style={{ background: w.color }} aria-hidden="true" />
@@ -88,14 +90,16 @@ export function EmailLogGroup() {
                     <p className="text-[13px] text-[#4A4658] truncate" title={it.to}>
                       {it.name ? <>{it.name} <span className="text-[#6B6680]">· {it.to}</span></> : it.to}
                     </p>
-                    {(it.about?.label || st) && (
+                    {(it.about?.label || st || it.arrived) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {it.about?.label && (it.about.path
                           ? <Link href={it.about.path} className="text-[12.5px] font-semibold text-[#5B3FD0] hover:underline truncate max-w-full">{it.about.label}</Link>
                           : <span className="text-[12.5px] text-[#4A4658] truncate max-w-full">{it.about.label}</span>)}
                         {st && <span className={cn("h-6 px-2 rounded-full text-[11.5px] font-semibold inline-flex items-center", st.cls)}>{st.label}</span>}
+                        {!st && it.arrived && <span className="text-[12px] font-semibold text-[#1F6B47]">Arrived</span>}
                       </div>
                     )}
+                    {it.reason && <p className="mt-1 text-[12.5px] leading-snug text-[#6B6680]">{it.reason}.{it.open && <> <Link href={`/email-problems?open=${it.id}`} className="font-semibold text-[#5B3FD0] hover:underline">What to do</Link></>}</p>}
                   </div>
                 </li>
               );

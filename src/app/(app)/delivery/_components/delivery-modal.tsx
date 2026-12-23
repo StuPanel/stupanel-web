@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { Hint } from "@/components/ui/hint";
 import { askStatusEmail } from "@/lib/ask-email";
 import { useState, useEffect, useRef } from "react";
@@ -554,6 +555,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
           <div className="flex-1 overflow-y-auto">
 
+            {tab === "home" && <EmailProblemNote email={booking.client.email} className="mb-3" />}
             {/* ── HOME: where it stands, what the client gets, how to add more ── */}
             {tab === "home" && (
               <div className="px-5 pb-5 space-y-5">

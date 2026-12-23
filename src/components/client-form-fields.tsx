@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailTypo } from "@/components/email-typo";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Camera, Globe, MessageCircle, Search, Share2, Store, UserPlus, Users } from "lucide-react";
 import { ReferrerPicker, type Referrer } from "@/components/ui/referrer-picker";
@@ -121,8 +122,11 @@ export function ClientFormFields({ value, onChange, autoFocus, excludeId, existi
           )}
         </Field>
         <Field label="Email" name="email" hint="Needed for reminder, invoice and delivery emails.">
-          {id => <input id={id} className={inputCls} type="email" inputMode="email" placeholder="client@email.com"
-            value={value.email} onChange={set("email")} autoComplete="off" />}
+          {id => <>
+            <input id={id} className={inputCls} type="email" inputMode="email" placeholder="client@email.com"
+              value={value.email} onChange={set("email")} autoComplete="off" />
+            <EmailTypo value={value.email} onFix={v => onChange({ email: v })} />
+          </>}
         </Field>
       </FormGroup>
 

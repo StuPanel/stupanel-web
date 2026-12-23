@@ -1,6 +1,7 @@
 "use client";
 
 
+import { EmailTypo } from "@/components/email-typo";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, MoreDetails, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { notify } from "@/components/feedback";
@@ -381,7 +382,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
                 : "Their own StuPanel login — only they can change it."
               : known?.hasAccount ? "Already uses StuPanel — they'll get an invite and keep their own login."
               : isStaff && !isEdit ? "Best way: they get an invite to choose their own password." : "Optional — they get program reminder emails here."}>
-            {id => <input id={id} className={cn(inputCls, emailLocked && "opacity-60", emailFixed && "ring-2 ring-[#7D5CEF]/40")} type="email" inputMode="email" placeholder="name@email.com" value={form.email} onChange={set("email")} disabled={emailLocked} />}
+            {id => <><input id={id} className={cn(inputCls, emailLocked && "opacity-60", emailFixed && "ring-2 ring-[#7D5CEF]/40")} type="email" inputMode="email" placeholder="name@email.com" value={form.email} onChange={set("email")} disabled={emailLocked} />{!emailLocked && <EmailTypo value={form.email} onFix={v => setForm(f => ({ ...f, email: v }))} />}</>}
           </Field>
         </FormGroup>
 

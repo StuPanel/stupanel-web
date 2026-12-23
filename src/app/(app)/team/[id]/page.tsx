@@ -5,6 +5,7 @@
  * Left: who they are + quick actions, and what the studio owes them.
  * Right: tabs — Overview, Programs, Payments, Prices & gear, About.
  */
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { MemberSitePanel } from "@/components/team/member-site-panel";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -423,6 +424,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
             <>
               {prefs && <PayoutView prefs={prefs} />}
               {prefs && <DaysOffList prefs={prefs} />}
+              <EmailProblemNote email={realEmail} />
               <Section title="Contact" action={<button type="button" onClick={() => edit("who")} className={linkBtn}><Edit3 className="w-3.5 h-3.5" />Edit</button>}>
                 <List>
                   {m.phone && <Row href={`tel:${m.phone}`} external icon={Phone} color="blue" title={m.phone} sub="Phone / WhatsApp" />}

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle, Bell, CalendarDays, FileSignature, FileText, Clock, DollarSign, Film, Images, Music2, PhoneCall, Plus, ShieldAlert, Users,
+  AlertTriangle, Bell, CalendarDays, FileSignature, MailX, FileText, Clock, DollarSign, Film, Images, Music2, PhoneCall, Plus, ShieldAlert, Users,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import type { TileColor } from "@/components/ui/apple";
@@ -33,6 +33,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   backup: { icon: ShieldAlert, color: "red", label: "Backup" },
   team: { icon: Users, color: "blue", label: "Team" },
   rates: { icon: DollarSign, color: "green", label: "Rate change" },
+  mail: { icon: MailX, color: "red", label: "Email not delivered" },
   pay_claim: { icon: DollarSign, color: "green", label: "Payment to check" },
 };
 export const metaOf = (type: string) => TYPE_META[type] ?? { icon: Bell, color: "violet" as TileColor, label: "Notice" };
@@ -45,6 +46,7 @@ const PROGRAM_TAB: Record<string, string> = {
 /** Where a notification opens — straight to the thing it is about. */
 export function notifHref(n: Notif) {
   if (n.type === "pay_claim") return `/payments?claim=${n.id.replace(/^pay_claim-/, "")}`;
+  if (n.type === "mail") return `/email-problems?open=${n.id.replace(/^mail-/, "")}`;
   if (n.memberId) return `/team/${n.memberId}?tab=prices`;
   if (n.type === "team") return "/team";
   if (n.contractId) return `/contracts/${n.contractId}`;

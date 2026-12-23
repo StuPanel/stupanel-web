@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { askEmail, confirmClientMail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
@@ -801,6 +802,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         sub={[`${inv.client.firstName} ${inv.client.lastName ?? ""}`.trim(), inv.client.phone].filter(Boolean).join(" · ")}>
 
         {/* Money at a glance */}
+        <EmailProblemNote email={inv.client.email} />
         <DocCard>
           <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">{isQuote ? "Quoted total" : "Total"}</p>
           <p className="text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight mt-0.5">{money(grand)}</p>

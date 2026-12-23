@@ -181,7 +181,7 @@ export default function AdminBillingPage() {
                     {r.duplicateTrx && <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-300 bg-red-950/50 border border-red-900 rounded-full px-2 py-0.5"><AlertTriangle className="w-3 h-3" />TrxID used before</span>}
                   </div>
                   <p className="text-sm text-slate-300 mt-1">
-                    <span className="font-semibold">৳{r.amount.toLocaleString("en-IN")}</span> · {METHOD_LABEL[r.method]} · TrxID <span className="font-mono font-semibold">{r.trxId}</span> · from <span className="font-mono">{r.senderNumber}</span>
+                    <span className="font-semibold">৳{r.amount.toLocaleString("en-IN")}</span> · {METHOD_LABEL[r.method]} · TrxID <span className="font-mono font-semibold">{r.trxId}</span> {r.senderNumber ? <>· from <span className="font-mono">{r.senderNumber}</span></> : r.amount === 0 ? "· nothing to pay, the coupon covers it" : null}
                   </p>
                   <p className="text-xs text-slate-400 mt-0.5">
                     {r.planName} · {r.interval === "yearly" ? "Yearly" : "Monthly"} · submitted {fmt(r.submittedAt)}

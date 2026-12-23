@@ -5,6 +5,7 @@
 import type { SiteData, SitePageName } from "@/components/site/site-view";
 import { priceNow, type SiteOffer } from "@/lib/site-offer-kit";
 import { SITE_ROOT } from "@/lib/site-url";
+import { wordOf } from "@/lib/site-words";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
 
@@ -33,13 +34,20 @@ export function siteHome(d: Pick<SiteData, "slug" | "domain">) {
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
 
+/** The page's name in the studio's own words or Bangla; the usual names stay when neither is set. */
+const NAV: Record<string, string> = { portfolio: "navPortfolio", films: "navFilms", packages: "navPackages", about: "navAbout", reviews: "navReviews", faq: "navFaq", contact: "bookDate", stories: "navStories", privacy: "endPrivacy", terms: "endTerms" };
+const pageName = (c: SiteData["content"], page: string) => (NAV[page] && (c.lang || c.words?.[NAV[page]]) ? wordOf(c, NAV[page]) : "") || PAGE_NAME[page] || "Page";
+
 /** Automatic title and description of a page (what Google gets when the studio leaves the boxes empty). */
 export function autoSeo(d: SiteData, page: string) {
   const c = d.content, name = d.studio.name;
   const desc = c.intro || c.footerLine || `Wedding photography and films by ${name}.`;
   if (page === "home") return { title: `${name} | ${c.kicker || "Wedding photography"}`, description: cut(desc, DESC_FIT) };
   const about = c.aboutText ? cut(c.aboutText.replace(/\s+/g, " "), DESC_FIT) : desc;
-  const per: Record<string, string> = {
+  const per: Record<string, string> = c.lang === "bn" ? {
+    portfolio: `${name}-এর বিয়ের অ্যালবাম: হলুদ, বিয়ে ও রিসেপশন।`, films: `${name}-এর বিয়ের ভিডিও ও ট্রেইলার।`, packages: `${name}-এর ছবি ও ভিডিও প্যাকেজ, দামসহ।`, about,
+    reviews: `${name} সম্পর্কে পরিবারগুলো যা বলেন।`, faq: `বুকিংয়ের আগে সবাই ${name}-কে যা জিজ্ঞেস করেন।`, contact: `আপনার তারিখ জানান, ${name} বুক করুন।`, stories: `${name}-এর তোলা বিয়ের গল্প।`,
+  } : {
     portfolio: `Wedding albums by ${name}: holud, wedding and reception.`,
     films: `Wedding films and trailers by ${name}.`,
     packages: `Photography and film packages of ${name}, with prices.`,
@@ -49,7 +57,7 @@ export function autoSeo(d: SiteData, page: string) {
     contact: `Check your date and book ${name}.`,
     stories: `Wedding stories by ${name}.`,
   };
-  return { title: `${PAGE_NAME[page] ?? "Page"} | ${name}`, description: cut(per[page] ?? desc, DESC_FIT) };
+  return { title: `${pageName(c, page)} | ${name}`, description: cut(per[page] ?? desc, DESC_FIT) };
 }
 
 /** Title and description Google gets for a page: the studio's own words, else automatic. */

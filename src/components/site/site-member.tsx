@@ -8,6 +8,7 @@
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useWords } from "./words";
 import { cropStyle, type SiteData, type SiteMember } from "./site-view";
 
 const initials = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
@@ -22,7 +23,7 @@ function CheckedAt() {
 }
 
 export function MemberPage({ m, data, L, scan }: { m: SiteMember; data: SiteData; L: (path: string) => string; scan: boolean }) {
-  const studio = data.studio.name;
+  const studio = data.studio.name, { w, s, t } = useWords();
   const phone = data.content.phone || data.content.whatsapp;
 
   if (m.left) return (
@@ -42,8 +43,8 @@ export function MemberPage({ m, data, L, scan }: { m: SiteMember; data: SiteData
   );
 
   const facts = [
-    m.years ? ["Experience", m.years] : null,
-    m.weddings ? ["Weddings", m.weddings] : null,
+    m.years ? [s("mYears"), m.years] : null,
+    m.weddings ? [s("mWeddings"), m.weddings] : null,
   ].filter(Boolean) as [string, string][];
   const skills = m.skills ?? [];
   const social = [m.instagram ? ["Instagram", m.instagram] : null, m.facebook ? ["Facebook", m.facebook] : null].filter(Boolean) as [string, string][];
@@ -67,8 +68,8 @@ export function MemberPage({ m, data, L, scan }: { m: SiteMember; data: SiteData
           </div>
         </div>
         <div className="mbwho">
-          <p className="mbmeet sc" aria-hidden="true">meet</p>
-          {m.role && <p className="mbrole cap">{m.role}</p>}
+          <p className="mbmeet sc" aria-hidden="true">{w("mMeet")}</p>
+          {m.role && <p className="mbrole cap">{t(m.role)}</p>}
           <h1 className="mbname pf">{m.name}</h1>
           <div className="mbrule" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 0l6 6-6 6-6-6z" fill="currentColor" /></svg></div>
           <div className="mbseal">
@@ -77,7 +78,7 @@ export function MemberPage({ m, data, L, scan }: { m: SiteMember; data: SiteData
               <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M16 2.5l3.2 2.3 3.9-.3 1.4 3.7 3.5 1.8-.6 3.9 2.1 3.3-2.6 3 .3 3.9-3.8 1.1-1.8 3.5-3.9-.9-3.3 2.1-3-2.6-3.9.4-1.1-3.8-3.5-1.8.9-3.9L2.5 16l2.6-3-.3-3.9 3.8-1.1 1.8-3.5 3.9.9z" /><path d="M11 16.3l3.4 3.4 6.6-7" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
               Verified member of {studio}
             </span>}
-            <span className={scan ? "mbmeta" : "mbmeta solo"}><span>ID {m.memberId}</span>{m.since ? <span>Since {m.since}</span> : null}</span>
+            <span className={scan ? "mbmeta" : "mbmeta solo"}><span>ID {m.memberId}</span>{m.since ? <span>{s("mSince", { n: String(m.since) })}</span> : null}</span>
           </div>
           {m.about && <div className="mbabout">{m.about.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>}
           {facts.length > 0 && (

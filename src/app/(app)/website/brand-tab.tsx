@@ -10,12 +10,13 @@ import { notify } from "@/components/feedback";
 import { Field, inputCls } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
 import { LOOK_COLORS, TURN, lettersIcon, logoFor, nameVars, shownLogo, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
-import { SITE_FONT_LIST, banglaPartner, fontByName, fontsHref, hasBangla, nearWeight, type FontGroup } from "@/lib/site-fonts";
+import { SITE_FONT_LIST, banglaPartner, fontByName, fontsHref, hasBangla, nearWeight, ownFont, type FontGroup, type OwnFont, type SiteFont } from "@/lib/site-fonts";
 import { BACKGROUNDS, accentHex, contrast, textOn, type SiteStyle } from "@/lib/site-style";
 import { Sec, TabIntro } from "./ed-kit";
+import { Cols } from "./split";
 
 type Props = {
-  brand: SiteBrand | undefined; logos: SiteLogo[]; studio: { name: string; logoUrl: string | null }; theme: string; style?: SiteStyle; showLogo?: boolean; styled: boolean;
+  brand: SiteBrand | undefined; logos: SiteLogo[]; studio: { name: string; logoUrl: string | null }; theme: string; style?: SiteStyle; showLogo?: boolean; styled: boolean; /** Uploaded fonts (Design → Fonts) */ fonts?: OwnFont[];
   onChange: (b: SiteBrand | undefined, key: string) => void; onLogos: (l: SiteLogo[]) => void;
 };
 
@@ -38,7 +39,7 @@ const PRESETS_BN: typeof PRESETS = [
 ];
 const NAME_KEYS = ["font", "size", "gap", "caps", "weight", "color"] as const;
 
-function Seg<T extends string>({ value, options, onPick, label }: { value: T; options: [T, string][]; onPick: (v: T) => void; label: string }) {
+export function Seg<T extends string>({ value, options, onPick, label }: { value: T; options: [T, string][]; onPick: (v: T) => void; label: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-[13px] bg-[#F1EEF8] p-1 max-w-full">
       {options.map(([v, n]) => (
@@ -59,7 +60,7 @@ export function Slide({ label, value, min, max, step = 1, unit = "%", onChange, 
   );
 }
 
-export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled, onChange, onLogos }: Props) {
+export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled, fonts: ownFonts, onChange, onLogos }: Props) {
   const b: SiteBrand = brand ?? {};
   const [busy, setBusy] = useState<null | "light" | "dark" | "icon">(null);
   const [fonts, setFonts] = useState(false);
@@ -148,7 +149,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
   const usesBoth = (["header", "bar", "footer"] as const).some(p => at(p) === "both");
 
   const text = b.name?.text || studio.name, bn = hasBangla(text), n = b.name ?? {};
-  const f = fontByName(n.font), presets = bn ? PRESETS_BN : PRESETS;
+  const f = fontByName(n.font, ownFonts), presets = bn ? PRESETS_BN : PRESETS;
   const nameOn = NAME_KEYS.some(k => n[k] !== undefined);
   const lowContrast = n.color && contrast(n.color, page) < 3;
   const weights = f ? f.weights : [300, 400, 500, 600, 700];
@@ -164,6 +165,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={e => { const x = e.target.files?.[0]; if (x) void upload(x, target.current); }} />
       <TabIntro icon={Sparkles} title="Brand" text="Your logo and your name, set once and used on every page." />
 
+      <Cols left={<>
       <Sec icon={ImagePlus} tone="violet" where="Every page" title="Logo" help="One logo is enough: a one-colour logo is turned white by itself on dark places. Upload a second one if yours needs it.">
         <div className="p-4 grid grid-cols-2 gap-3.5">{tile("light")}{tile("dark")}</div>
         {!b.light && !b.dark && studio.logoUrl && (
@@ -209,6 +211,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
         )}
       </Sec>
 
+      </>} right={<>
       <Sec icon={Type} tone="amber" where="Where the name shows" title="Your name" help="Write it the way your visitors know you. Your studio's name in StuPanel stays the same.">
         <Field label="Name on the website">{id => <input id={id} className={inputCls} value={b.name?.text ?? ""} placeholder={studio.name} maxLength={60} onChange={e => setName({ text: e.target.value }, "text")} />}</Field>
         <Field label="Small line under it" hint="Leave empty for none. For example: Wedding photography, Feni">{id => <input id={id} className={inputCls} value={b.name?.line ?? ""} maxLength={60} onChange={e => setName({ line: e.target.value }, "line")} />}</Field>
@@ -222,7 +225,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
         <fieldset disabled={!styled} className={cn("contents", !styled && "[&_button]:opacity-50")}>
           <div className="p-4">
             <p className="text-[14px] font-semibold text-[#17151F]">Designs</p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
+            <div className="mt-2 grid grid-cols-2 @[560px]:grid-cols-3 @[820px]:grid-cols-2 @[1100px]:grid-cols-3 gap-2">
               <button type="button" aria-pressed={!nameOn} onClick={() => setName(Object.fromEntries(NAME_KEYS.map(k => [k, undefined])), "off")} className={cn("rounded-[14px] border-2 p-1.5 text-left", !nameOn ? "border-[#7D5CEF]" : "border-[#ECE9F2] hover:border-[#C9C1DE]")}>
                 <span className="h-[68px] rounded-[10px] flex items-center justify-center text-[14px] font-semibold text-[#5F5A72] bg-[#F5F3FA]">As the look</span>
                 <span className="block px-1 pt-1.5 pb-0.5 text-[13px] font-semibold text-[#17151F]">Usual</span>
@@ -240,10 +243,10 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
           </div>
           <div className="px-4 py-3">
             <button type="button" aria-expanded={fonts} onClick={() => setFonts(v => !v)} className="w-full min-h-[52px] px-3.5 rounded-[14px] border border-[#E1DCEC] bg-white flex items-center gap-3 text-left hover:border-[#C9C1DE]">
-              <span className="flex-1 min-w-0"><span className="block text-[12px] text-[#5F5A72]">Font</span><span className="block text-[17px] leading-tight text-[#17151F] truncate" style={{ fontFamily: f ? `'${f.name}'` : undefined }}>{f?.name ?? "As the look"}</span></span>
+              <span className="flex-1 min-w-0"><span className="block text-[12px] text-[#5F5A72]">Font</span><span className="block text-[17px] leading-tight text-[#17151F] truncate" style={{ fontFamily: f ? `'${f.name}'` : undefined }}>{f?.label ?? "As the look"}</span></span>
               <span className="text-[13px] font-semibold text-[#5B3FD0]">{fonts ? "Close" : "All fonts"}</span>
             </button>
-            {fonts && <FontPicker value={n.font} sample={text} onPick={name => setName({ font: name, weight: name ? nearWeight(fontByName(name), n.weight ?? 400) : n.weight }, "font")} />}
+            {fonts && <FontPicker own={ownFonts} value={n.font} sample={text} onPick={name => setName({ font: name, weight: name ? nearWeight(fontByName(name, ownFonts), n.weight ?? 400) : n.weight }, "font")} />}
           </div>
           <Slide label="Size" value={n.size ?? 100} min={60} max={200} step={5} onChange={v => setName({ size: v === 100 ? undefined : v }, "size")} onReset={n.size ? () => setName({ size: undefined }, "size.off") : undefined} />
           {!bn && <Slide label="Letter gap" value={gapNow} min={-5} max={40} onChange={v => setName({ gap: v }, "gap")} onReset={n.gap !== undefined ? () => setName({ gap: undefined }, "gap.off") : undefined} />}
@@ -288,6 +291,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
           {b.icon && <button type="button" onClick={() => save({ ...b, icon: undefined }, "brand.icon.off")} className="h-10 px-3.5 rounded-full text-[13px] font-semibold text-[#B4294A] hover:bg-[#FBE7EC]">Remove</button>}
         </div>
       </Sec>
+      </>} />
     </div>
   );
 }
@@ -301,27 +305,31 @@ function Sample({ text, s, px }: { text: string; s: NameStyle; px: number }) {
 }
 
 /** The font library: groups, search and the studio's own words as the sample. Fonts load as their group opens. */
-export function FontPicker({ value, sample, onPick }: { value?: string; sample: string; onPick: (name?: string) => void }) {
-  const [group, setGroup] = useState<FontGroup>(fontByName(value)?.group ?? (hasBangla(sample) ? "বাংলা" : "Elegant"));
+export function FontPicker({ value, sample, onPick, own = [], back = "Back to the look's own font", start }: { value?: string; sample: string; onPick: (name?: string) => void; /** Fonts the studio uploaded */ own?: OwnFont[]; back?: string; /** The group that opens first */ start?: FontGroup }) {
+  type G = SiteFont["group"];
+  const mine = own.map(ownFont);
+  const [group, setGroup] = useState<G>(fontByName(value, own)?.group ?? start ?? (hasBangla(sample) ? "বাংলা" : "Elegant"));
   const [q, setQ] = useState("");
-  const list = SITE_FONT_LIST.filter(f => (q.trim() ? f.name.toLowerCase().includes(q.trim().toLowerCase()) : f.group === group));
+  const at: G = group === "My fonts" && !mine.length ? "Elegant" : group;
+  const list = [...mine, ...SITE_FONT_LIST].filter(f => (q.trim() ? f.label.toLowerCase().includes(q.trim().toLowerCase()) : f.group === at));
   const href = fontsHref(list.map(f => ({ name: f.name })));
-  const text = (f: { bn: boolean }) => (f.bn && !hasBangla(sample) ? "বিয়ের গল্প" : !f.bn && hasBangla(sample) ? "Our story" : sample);
+  const latin = (f: SiteFont) => own.find(o => `own-${o.id}` === f.name)?.latin !== false;
+  const text = (f: SiteFont) => (!latin(f) || (f.bn && f.group === "বাংলা" && !hasBangla(sample)) ? "বিয়ের গল্প" : !f.bn && hasBangla(sample) ? "Our story" : sample);
   return (
     <div className="mt-2.5">
       {href && <link rel="stylesheet" href={href} />}
       <label className="relative block"><Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5F5A72]" aria-hidden /><input type="search" aria-label="Search fonts" placeholder="Search fonts" value={q} onChange={e => setQ(e.target.value)} className={cn(inputCls, "pl-10")} /></label>
       {!q.trim() && (
         <div className="flex flex-wrap gap-1.5 mt-2.5" role="radiogroup" aria-label="Kind of font">
-          {(["Elegant", "Modern", "Handwriting", "বাংলা"] as FontGroup[]).map(g => <button key={g} type="button" role="radio" aria-checked={group === g} onClick={() => setGroup(g)} className={cn("h-10 px-3.5 rounded-full text-[13px] font-semibold", group === g ? "bg-[#17151F] text-white" : "bg-[#F1EEF8] text-[#4A4658] hover:bg-[#E7E2F3]")}>{g}</button>)}
+          {([...(mine.length ? ["My fonts"] : []), "Elegant", "Modern", "Handwriting", "বাংলা"] as G[]).map(g => <button key={g} type="button" role="radio" aria-checked={at === g} onClick={() => setGroup(g)} className={cn("h-10 px-3.5 rounded-full text-[13px] font-semibold", at === g ? "bg-[#17151F] text-white" : "bg-[#F1EEF8] text-[#4A4658] hover:bg-[#E7E2F3]")}>{g}</button>)}
         </div>
       )}
       <div className="mt-2.5 max-h-[340px] overflow-y-auto rounded-[14px] border border-[#ECE9F2] divide-y divide-[#F1EEF8]">
-        {value && <button type="button" onClick={() => onPick(undefined)} className="w-full min-h-[48px] px-3.5 text-left text-[14px] font-semibold text-[#5B3FD0] hover:bg-[#F7F5FB]">Back to the look&apos;s own font</button>}
+        {value && <button type="button" onClick={() => onPick(undefined)} className="w-full min-h-[48px] px-3.5 text-left text-[14px] font-semibold text-[#5B3FD0] hover:bg-[#F7F5FB]">{back}</button>}
         {list.map(f => (
           <button key={f.name} type="button" aria-pressed={value === f.name} onClick={() => onPick(f.name)} className={cn("w-full min-h-[56px] px-3.5 py-2 flex items-center gap-3 text-left hover:bg-[#F7F5FB]", value === f.name && "bg-[#F3EEFF]")}>
             <span className="flex-1 min-w-0 truncate text-[21px] leading-[1.45] text-[#17151F]" style={{ fontFamily: `'${f.name}'` }}>{text(f)}</span>
-            <span className="text-[12px] text-[#5F5A72] flex-shrink-0">{f.name}</span>
+            <span className="text-[12px] text-[#5F5A72] flex-shrink-0 max-w-[45%] truncate">{f.label}</span>
             {value === f.name && <Check className="w-4 h-4 text-[#5B3FD0] flex-shrink-0" aria-hidden />}
           </button>
         ))}

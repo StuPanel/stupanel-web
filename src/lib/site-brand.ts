@@ -3,7 +3,7 @@
  * uploaded logos); visitors get the resolved copy from the server (stupanel-api site-brand.ts, same rules).
  */
 import type { CSSProperties } from "react";
-import { banglaPartner, fontByName, fontsHref, hasBangla, nearWeight } from "./site-fonts";
+import { banglaPartner, fontByName, fontsHref, hasBangla, isScript, nearWeight, type OwnFont } from "./site-fonts";
 
 export type Tone = "dark" | "light" | "color";
 /** A logo the studio uploaded. */
@@ -47,15 +47,15 @@ export const TURN: Record<"white" | "black", string> = { white: "brightness(0) i
 export const nameStyled = (n?: SiteBrand["name"]) => !!n && (["font", "size", "gap", "caps", "weight", "color"] as const).some(k => n[k] !== undefined);
 
 /** CSS variables of the studio's own lettering; what is not set keeps the look's (see .sg .nm in site.css). */
-export function nameVars(n: SiteBrand["name"], text: string): CSSProperties {
-  const v: Record<string, string> = {}, f = fontByName(n?.font), bn = hasBangla(text);
+export function nameVars(n: SiteBrand["name"], text: string, own?: OwnFont[], /** The titles' font, which draws the name until it gets its own */ drawn?: { w: [number, number]; caps: boolean; gap: number }): CSSProperties {
+  const v: Record<string, string> = {}, f = fontByName(n?.font, own), bn = hasBangla(text);
   if (f) {
     const base = f.group === "Modern" ? "sans-serif" : f.group === "Handwriting" ? "cursive" : "serif";
     v["--nmf"] = `'${f.name}',${bn && !f.bn ? `'${banglaPartner(f)}',` : ""}${base}`;
     v["--nmw"] = String(nearWeight(f, n?.weight ?? 400));
     // A handwriting font in capitals can't be read.
-    if (n?.caps === undefined && f.group === "Handwriting") v["--nmt"] = "none";
-    if (n?.gap === undefined && f.group === "Handwriting") v["--nmg"] = "0em";
+    if (n?.caps === undefined && isScript(f)) v["--nmt"] = "none";
+    if (n?.gap === undefined && isScript(f)) v["--nmg"] = "0em";
   } else if (n?.weight) v["--nmw"] = String(n.weight);
   if (n?.size) v["--nmz"] = String(n.size / 100);
   if (n?.gap !== undefined) v["--nmg"] = `${n.gap / 100}em`;
@@ -64,8 +64,10 @@ export function nameVars(n: SiteBrand["name"], text: string): CSSProperties {
   // How wide the name is, in letters' heights: on one line, and on two (a long word is never broken). The website
   // makes the letters smaller when the name would not fit its place, so no name or size can spoil the page.
   const words = (n?.text || text).split(/\s+/).filter(Boolean).map(w => [...w].length), all = words.reduce((a, w) => a + w + 1, -1);
-  const script = f?.group === "Handwriting", caps = n?.caps ?? !script;
-  const em = (bn ? 0.62 : script ? 0.48 : caps ? 0.78 : 0.6) + (bn ? 0 : Math.max(0, n?.gap ?? (script ? 0 : 14)) / 100) + ((n?.weight ?? 400) >= 600 ? 0.05 : 0);
+  const script = isScript(f), caps = n?.caps ?? !script;
+  const by = f?.w ?? drawn?.w, up = f || !drawn ? caps : drawn.caps;
+  // A font whose letters were measured is never guessed narrower than it is.
+  const em = (bn ? 0.62 : Math.max(drawn && !f ? 0 : script ? 0.48 : caps ? 0.78 : 0.6, by ? (up ? by[0] : by[1] * 1.08) / 100 : 0)) + (bn ? 0 : Math.max(0, n?.gap ?? (drawn && !f ? drawn.gap : script ? 0 : 14)) / 100) + ((n?.weight ?? 400) >= 600 ? 0.05 : 0);
   v["--n1"] = String(Math.round(Math.max(1, all) * em * 100) / 100);
   v["--n2"] = String(Math.round(Math.max(1, ...words, all * 0.58) * em * 100) / 100);
   return v as CSSProperties;

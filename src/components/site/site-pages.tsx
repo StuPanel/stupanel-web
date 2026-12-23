@@ -13,13 +13,15 @@ import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
 import { AlbumCard, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
 import { MemberPage } from "./site-member";
+import { TITLE, useWords } from "./words";
 
 type Props = { page: SitePageName; data: SiteData; preview?: boolean; L: (path: string) => string; openAlbum: (a: SiteAlbum) => void; wa: string; thanks: () => void; storyId?: string; offerId?: string; member?: SiteMember; scan?: boolean };
 
+/** The keys of each page's small line and title (site-words.ts). */
 const TITLES: Record<Exclude<SitePageName, "home">, [string, string]> = {
-  portfolio: ["our", "Portfolio"], films: ["wedding", "Films"], packages: ["our", "Packages"], about: ["about", "The studio"],
-  reviews: ["kind", "Words"], faq: ["good to", "Know"], contact: ["save", "Your date"], privacy: ["your", "Privacy"], terms: ["the", "Terms"],
-  stories: ["wedding", "Stories"], "thank-you": ["thank", "You"], notfound: ["lost", "Page"], member: ["meet", "The team"],
+  portfolio: ["portfolioLine", "portfolioTitle"], films: ["filmsLine", "filmsTitle"], packages: ["packLine", "packTitle"], about: ["aboutLine", "aboutPage"],
+  reviews: ["revLine", "revTitle"], faq: ["faqLine", "faqTitle"], contact: ["contactLine", "contactTitle"], privacy: ["privacyLine", "privacyTitle"], terms: ["termsLine", "termsTitle"],
+  stories: ["storyLine", "storyTitle"], "thank-you": ["thanksLine", "thanksTitle"], notfound: ["lostLine", "lostTitle"], member: ["teamLine", "teamTitle"],
 };
 
 /** FAQ: one answer open at a time; it slides open and closes again smoothly (height + fade), the + turns into a −. */
@@ -44,14 +46,17 @@ function FaqList({ faqs }: { faqs: { q: string; a: string }[] }) {
   );
 }
 
-function PageHead({ script, title, sub }: { script: string; title: string; sub?: string }) {
+/** `keys` / `subKey` = words of the website; `script` / `title` = the studio's own text (a story). */
+function PageHead({ keys, script: own, title: ownTitle, subKey }: { keys?: [string, string]; script?: string; title?: string; subKey?: string }) {
+  const { w, s, t, fit } = useWords();
+  const script = keys ? s(keys[0]) : own ?? "", title = keys ? s(keys[1]) : ownTitle ?? "", sub = subKey ? w(subKey) : null;
   // A long title (a story's name) is set smaller so it stays two or three lines on a phone.
   const long = title.length > 24;
   return (
     <div className="wrap pgh">
-      <div className="sc" style={{ fontSize: long ? "clamp(30px, 3.4vw, 46px)" : "clamp(44px, 5vw, 70px)", lineHeight: 1 }}><span className="wr" style={{ animationDelay: ".1s" }}>{script}</span></div>
-      <h1 className="cz" style={{ margin: long ? "10px auto 0" : "4px 0 0", maxWidth: long ? 900 : undefined, fontSize: long ? "clamp(24px, 3.6vw, 50px)" : "clamp(36px, 5.4vw, 80px)", lineHeight: long ? 1.2 : 1.06, letterSpacing: long ? ".03em" : ".06em", textWrap: "balance" }}>
-        {title.split(/\s+/).map((w, i) => <span key={i}><span className="wd"><span style={{ animationDelay: `${0.25 + i * 0.12}s` }}>{w}</span></span>{" "}</span>)}
+      {script && <div className="sc" style={{ fontSize: `calc(${long ? "clamp(30px, 3.4vw, 46px)" : "clamp(44px, 5vw, 70px)"}*var(--zs,1))`, lineHeight: 1 }}><span className="wr" style={{ animationDelay: ".1s" }}>{keys ? w(keys[0]) : t(script)}</span></div>}
+      <h1 className="cz" style={{ margin: long ? "10px auto 0" : "4px 0 0", maxWidth: long ? 900 : undefined, fontSize: TITLE(long ? "clamp(24px, 3.6vw, 50px)" : "clamp(36px, 5.4vw, 80px)"), lineHeight: long ? 1.2 : 1.06, letterSpacing: long ? ".03em" : ".06em", textWrap: "balance", ...fit(title) }}>
+        {title.split(/\s+/).map((x, i) => <span key={i}><span className="wd"><span style={{ animationDelay: `${0.25 + i * 0.12}s` }}>{t(x, keys ? `w:${keys[1]}` : undefined)}</span></span>{" "}</span>)}
       </h1>
       <div className="pgl" aria-hidden="true" />
       {sub && <p style={{ margin: "22px auto 0", maxWidth: 520 }}>{sub}</p>}
@@ -72,6 +77,7 @@ const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w
 
 /** About page: the team, round portraits. Every look dresses it its own way in site.css (.tgrid). */
 function Team({ team, photos, crops, mono, link }: { team: SiteTeamMember[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; mono?: boolean; /** "Open a member's page on click" is on */ link?: (memberId: string) => string }) {
+  const { w, t } = useWords();
   if (!team.length) return null;
   const card = (m: SiteTeamMember, copy?: boolean) => {
     const inner = <>
@@ -84,7 +90,7 @@ function Team({ team, photos, crops, mono, link }: { team: SiteTeamMember[]; pho
       </span>
       <span className="tmt">
         <span className="tmname pf">{m.name}</span>
-        {m.role && <span className="tmrole cap">{m.role}</span>}
+        {m.role && <span className="tmrole cap">{t(m.role)}</span>}
       </span>
     </>;
     return (
@@ -98,8 +104,8 @@ function Team({ team, photos, crops, mono, link }: { team: SiteTeamMember[]; pho
   return (
     <section className={`tsec${mono ? " tmono" : ""}`} aria-label="Our team">
       <div className="wrap">
-        {mono ? <div className="mhd"><h2 className="cz" style={{ margin: 0, fontSize: "clamp(28px,3vw,40px)", fontWeight: 600 }}>The team</h2></div>
-          : <div style={{ textAlign: "center" }}><Heading script="meet" title="The team" /></div>}
+        {mono ? <div className="mhd"><h2 className="cz" style={{ margin: 0, fontSize: "clamp(28px,3vw,40px)", fontWeight: 600 }}>{w("teamTitle")}</h2></div>
+          : <div style={{ textAlign: "center" }}><Heading k="team" /></div>}
       </div>
       <TeamRow count={team.length} render={copy => team.map(m => card(m, copy))} />
     </section>
@@ -185,9 +191,10 @@ function TeamRow({ count, render }: { count: number; render: (copy: boolean) => 
   );
 }
 
-const longDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
+const longDate = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
 
 export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, storyId, offerId, member, scan }: Props) {
+  const { w, s, t, k, fit, lang } = useWords();
   // Films page: ten at a time.
   const [filmCount, setFilmCount] = useState(10);
   const { content: c, photos, packages, studio } = data;
@@ -200,13 +207,13 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   const [ask, setAsk] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("package") ?? readBuild(data.slug).pkg));
   if (page === "home") return null;
   if (page === "member") return member ? <MemberPage m={member} data={data} L={L} scan={!!scan} /> : null;
-  const [script, title] = TITLES[page];
+  const keys = TITLES[page];
   /** The gallery look has its own, plainer pages. */
   const mono = data.theme === "mono";
   const askHref = (name: string) => `${L("/contact")}${preview ? "&" : "?"}package=${encodeURIComponent(name)}`;
   const cta = (
     <div className="wrap rv" style={{ textAlign: "center", paddingBottom: "clamp(70px,9vw,130px)" }}>
-      <Link href={L("/contact")} className="cap gold shine btn">Book your date</Link>
+      <Link href={L("/contact")} className="cap gold shine btn">{w("bookDate")}</Link>
     </div>
   );
 
@@ -216,26 +223,26 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
     if (mono) return (
       <section className="wrap" style={{ paddingBottom: "clamp(70px,9vw,130px)" }}>
         <div className="mhd">
-          <h1 className="cz">Work</h1>
-          {tags.length > 1 && <div className="mtabs">{["", ...tags].map(t => <button key={t} type="button" onClick={() => setTag(t)} aria-pressed={t === tag}>{t || "All work"}</button>)}</div>}
+          <h1 className="cz" style={fit(s("mWork"))}>{w("mWork")}</h1>
+          {tags.length > 1 && <div className="mtabs">{["", ...tags].map(x => <button key={x} type="button" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("mAllWork")}</button>)}</div>}
         </div>
         <MonoAlbums key={tag} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} rows />
-        {list.length === 0 && <p>Albums are on their way.</p>}
+        {list.length === 0 && <p>{w("soonAlbums")}</p>}
       </section>
     );
     return (
       <>
-        <PageHead script={script} title={title} sub="Every album is one family's day. Open one to see it in full." />
+        <PageHead keys={keys} subKey="portfolioSub" />
         {tags.length > 1 && (
           <div className="cap wrap" style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", marginTop: 26 }}>
-            {["", ...tags].map(t => <button key={t} type="button" className="tab cap" onClick={() => setTag(t)} aria-pressed={t === tag}>{t || "All"}</button>)}
+            {["", ...tags].map(x => <button key={x} type="button" className="tab cap" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("all")}</button>)}
           </div>
         )}
         <section className="wrap pgrid" style={{ paddingTop: 46, paddingBottom: "clamp(70px,9vw,130px)" }}>
           {list.map((a, i) => (
             <AlbumCard key={`${tag}-${a.id}`} a={a} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={c.crop?.[`album:${a.id}`]} onOpen={() => openAlbum(a)} i={i} eager={i < 4} count />
           ))}
-          {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>Albums are on their way.</p>}
+          {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonAlbums")}</p>}
         </section>
         {cta}
       </>
@@ -249,18 +256,18 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
       ...(c.films ?? []).filter(f => f.id !== c.filmId).map(f => ({ id: f.id, title: f.title, poster: cov(f.cover, false), posterStyle: cropStyle(f.cover ? c.crop?.[`filmc:${f.id}`] : c.crop?.[`filmf:${f.id}`]), frame: f.frame }))];
     return (
       <>
-        <PageHead script={script} title={title} sub="Cut to the sound of the day itself. Press play and turn the volume up." />
+        <PageHead keys={keys} subKey="filmsSub" />
         <section className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
           {films[0] && <div style={{ maxWidth: 1080, margin: "0 auto 60px" }}><Film {...films[0]} /></div>}
           <div className="g2 flg" style={{ gap: 40, alignItems: "start" }}>{films.slice(1, filmCount).map(f => <Film key={f.id} {...f} />)}</div>
           {films.length > filmCount && (
             <div style={{ textAlign: "center", marginTop: 56 }}>
-              <button type="button" className="cap ol" style={{ background: "transparent", color: "var(--ink)", fontFamily: "inherit", cursor: "pointer" }} onClick={() => setFilmCount(n => n + 10)}>
-                Load more films ({films.length - filmCount} more)
+              <button type="button" className="cap ol" style={{ background: "transparent", color: "var(--ink)", fontFamily: "var(--fm,inherit)", cursor: "pointer" }} onClick={() => setFilmCount(n => n + 10)}>
+                {w("filmsLoad", { n: films.length - filmCount })}
               </button>
             </div>
           )}
-          {films.length === 0 && <p style={{ textAlign: "center" }}>Films are on their way.</p>}
+          {films.length === 0 && <p style={{ textAlign: "center" }}>{w("soonFilms")}</p>}
         </section>
         {cta}
       </>
@@ -274,19 +281,19 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "packages" && liveOffers(data).length) {
     return (
       <>
-        <PageHead script={script} title={title} sub="Open a package to see every day, what you get and the price. Add the extras you like and ask for your date." />
+        <PageHead keys={keys} subKey="packSub" />
         <section className="wrap" style={{ paddingTop: 30, paddingBottom: "clamp(60px,8vw,110px)", textAlign: "center" }}>
           <OfferCards data={data} L={L} />
         </section>
         <section className="ofaskw">
           <div className="ofask rv">
             <div>
-              <p className="pf">Something in between?</p>
-              <p>Tell us your days and the people, and we will shape a package for you.</p>
+              <p className="pf">{w("packBetween")}</p>
+              <p>{w("packBetweenSub")}</p>
             </div>
             <div className="ofaskb">
-              <Link href={L("/contact")} className="cap ol">Build my own</Link>
-              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap gold shine btn">Ask on WhatsApp</a>}
+              <Link href={L("/contact")} className="cap ol">{w("packOwn")}</Link>
+              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap gold shine btn">{w("packWa")}</a>}
             </div>
           </div>
         </section>
@@ -296,10 +303,10 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "packages") {
     return (
       <>
-        <PageHead script={script} title={title} sub="Clear prices, no surprises. Tell us your events and we will shape one around your days." />
+        <PageHead keys={keys} subKey="packSub2" />
         <section className="wrap" style={{ paddingTop: 30, paddingBottom: "clamp(70px,9vw,130px)", textAlign: "center" }}>
-          <PackageBrowser packages={packages} ask={p => <Link href={askHref(p.name)} className="cap ul">Ask about this</Link>} />
-          {packages.length === 0 && <p>Ask us for the current packages.</p>}
+          <PackageBrowser packages={packages} ask={p => <Link href={askHref(p.name)} className="cap ul">{w("packageAsk")}</Link>} />
+          {packages.length === 0 && <p>{w("soonPackages")}</p>}
           {packages.length > 0 && addons.length > 0 && (() => {
             const chosen = packages.find(p => p.name === pick);
             const cur = (chosen ?? packages[0]).currency;
@@ -307,35 +314,35 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
             const toggle = (name: string) => { const list = extra.includes(name) ? extra.filter(x => x !== name) : [...extra, name]; setExtra(list); keep(pick, list); };
             return (
               <div id="build" style={{ marginTop: "clamp(70px,9vw,120px)" }}>
-                <div className="sc sch rv">build</div>
-                <h2 className="cz h2 rv">Your own</h2>
+                <div className="sc sch rv">{w("lOwnLine")}</div>
+                <h2 className="cz h2 rv" style={fit(s("lOwn"))}>{w("lOwn")}</h2>
                 <div className="bld">
                   <div>
-                    <div className="cap" style={{ fontSize: 10, color: "var(--mut)", marginBottom: 12 }}>1. Start with a package</div>
+                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)", marginBottom: 12 }}>{w("lStep1")}</div>
                     {packages.map(p => (
                       <label key={p.id} className="opt"><input type="radio" name="sg-pkg" checked={pick === p.name} onChange={() => { setPick(p.name); keep(p.name, extra); }} />
                         <span><span className="pf" style={{ fontSize: 19 }}>{p.name}</span>{p.group && <span style={{ display: "block", fontSize: 12, color: "var(--mut)" }}>{p.group}</span>}</span><span className="pr">{money(p.price, p.currency)}</span></label>
                     ))}
-                    <div className="cap" style={{ fontSize: 10, color: "var(--mut)", margin: "30px 0 12px" }}>2. Add what you need</div>
+                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)", margin: "30px 0 12px" }}>{w("lStep2")}</div>
                     {addons.map(a => (
                       <label key={a.id} className="opt"><input type="checkbox" checked={extra.includes(a.name)} onChange={() => toggle(a.name)} />
                         <span>{a.name}</span><span className="pr">+ {money(a.price, a.currency)}</span></label>
                     ))}
                   </div>
                   <div className="sum" aria-live="polite">
-                    <div className="cap" style={{ fontSize: 10, color: "var(--ond2)", marginBottom: 14 }}>Your package</div>
-                    <div className="row"><span>{chosen?.name ?? "No package yet"}</span><span>{chosen ? money(chosen.price, chosen.currency) : ""}</span></div>
+                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 14 }}>{w("lYours")}</div>
+                    <div className="row"><span>{chosen?.name ?? w("lNone")}</span><span>{chosen ? money(chosen.price, chosen.currency) : ""}</span></div>
                     {addons.filter(a => extra.includes(a.name)).map(a => <div className="row" key={a.id} style={{ opacity: 0.85 }}><span>{a.name}</span><span>{money(a.price, a.currency)}</span></div>)}
-                    <div className="row tot"><span>Total</span><span>{money(total, cur)}</span></div>
-                    <p style={{ margin: "14px 0 22px", fontSize: 13, opacity: 0.75 }}>A guide price for one event. The studio confirms the final quote.</p>
-                    <Link href={L("/contact")} className="cap gold shine btn" style={{ display: "block", textAlign: "center" }} onClick={() => keep(pick, extra)}>Send this to the studio</Link>
+                    <div className="row tot"><span>{w("oTotal")}</span><span>{money(total, cur)}</span></div>
+                    <p style={{ margin: "14px 0 22px", fontSize: 13, opacity: 0.75 }}>{w("lGuide")}</p>
+                    <Link href={L("/contact")} className="cap gold shine btn" style={{ display: "block", textAlign: "center" }} onClick={() => keep(pick, extra)}>{w("lSend")}</Link>
                   </div>
                 </div>
               </div>
             );
           })()}
-          <p className="rv" style={{ margin: "56px auto 26px", maxWidth: 520 }}>Need something between two packages, or more days? We make custom quotes every week.</p>
-          <Link href={L("/contact")} className="cap ol">Ask for a custom quote</Link>
+          <p className="rv" style={{ margin: "56px auto 26px", maxWidth: 520 }}>{w("lCustom")}</p>
+          <Link href={L("/contact")} className="cap ol">{w("lCustomBtn")}</Link>
         </section>
       </>
     );
@@ -347,12 +354,12 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
       <>
         {banner && <div className="mban"><Ph p={banner} alt={`${studio.name} at work`} eager sizes="100vw" crop={c.crop?.about} /></div>}
         <section className="wrap mab">
-          <h1 className="cz">About {studio.name}</h1>
+          <h1 className="cz" style={fit(s("mAbout", { studio: studio.name }))}>{w("mAbout", { studio: studio.name })}</h1>
           <div>
-            {c.aboutTitle && <p className="mlead">{c.aboutTitle}</p>}
-            {c.aboutText.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}
+            {c.aboutTitle && <p className="mlead">{t(c.aboutTitle, "aboutTitle")}</p>}
+            {c.aboutText.split(/\n+/).filter(Boolean).map((x, i) => <p key={i}>{t(x, "aboutText")}</p>)}
             {(c.address || c.hours) && <p style={{ whiteSpace: "pre-line", color: "var(--mut)" }}>{[addressLines(c.address), c.hours].filter(Boolean).join("\n")}</p>}
-            <p style={{ marginTop: 30 }}><Link href={L("/contact")} className="mlk">Book us</Link></p>
+            <p style={{ marginTop: 30 }}><Link href={L("/contact")} className="mlk">{w("book")}</Link></p>
           </div>
         </section>
         <Team team={c.team ?? []} photos={photos} crops={c.crop} mono link={c.teamClick && !preview ? (id => L(`/team/${id}`)) : undefined} />
@@ -363,13 +370,13 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "about") {
     return (
       <>
-        <PageHead script={script} title={title} />
+        <PageHead keys={keys} />
         <section className="wrap g2 sec">
           <div className="rv">
-            <h2 className="cz h2" style={{ marginBottom: 26 }}>{c.aboutTitle}</h2>
-            {c.aboutText.split(/\n+/).filter(Boolean).map((t, i) => <p key={i} style={{ margin: "0 0 18px", maxWidth: 480 }}>{t}</p>)}
+            <h2 className="cz h2" style={{ marginBottom: 26, ...fit(c.aboutTitle) }}>{t(c.aboutTitle, "aboutTitle")}</h2>
+            {c.aboutText.split(/\n+/).filter(Boolean).map((x, i) => <p key={i} style={{ margin: "0 0 18px", maxWidth: 480 }}>{t(x, "aboutText")}</p>)}
             {(c.address || c.hours) && <p style={{ margin: "26px 0 0", whiteSpace: "pre-line", color: "var(--mut)" }}>{[addressLines(c.address), c.hours].filter(Boolean).join("\n")}</p>}
-            <Link href={L("/contact")} className="cap gold shine btn" style={{ marginTop: 30 }}>Talk to the studio</Link>
+            <Link href={L("/contact")} className="cap gold shine btn" style={{ marginTop: 30 }}>{w("talk")}</Link>
           </div>
           <div style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
@@ -380,7 +387,7 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
         </section>
         {c.events.length > 0 && (
           <div aria-hidden="true" style={{ overflow: "hidden", padding: "0 0 60px" }}>
-            <div className="mq cz out">{[...c.events, ...c.events, ...c.events, ...c.events].map((e, i) => <span key={i} className={i % 2 ? "fill" : undefined}>{e}</span>)}</div>
+            <div className="mq cz out">{[...c.events, ...c.events, ...c.events, ...c.events].map((e, i) => <span key={i} className={i % 2 ? "fill" : undefined}>{t(k(e))}</span>)}</div>
           </div>
         )}
         <Team team={c.team ?? []} photos={photos} crops={c.crop} link={c.teamClick && !preview ? (id => L(`/team/${id}`)) : undefined} />
@@ -391,17 +398,17 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "reviews") {
     return (
       <>
-        <PageHead script={script} title={title} sub="What families told us after their albums arrived." />
+        <PageHead keys={keys} subKey="revSub" />
         <section style={{ background: "var(--panel)", marginTop: 56, padding: "clamp(60px,8vw,100px) 0" }}>
           <div className="wrap rvg">
             {c.reviews.map((r, i) => (
               <figure key={i} className="rvw rvc rv" style={{ margin: 0 }}>
                 <span className="sc" aria-hidden="true" style={{ fontSize: 70, lineHeight: 0.6, display: "block", marginBottom: 8 }}>“</span>
                 <blockquote className="pf" style={{ margin: "0 0 18px", fontSize: 19, fontStyle: "italic", lineHeight: 1.6 }}>{r.text}</blockquote>
-                {r.name && <figcaption className="cap" style={{ fontSize: 10 }}>{r.name}</figcaption>}
+                {r.name && <figcaption className="cap" style={{ fontSize: "calc(10px*var(--zm,1))" }}>{t(r.name)}</figcaption>}
               </figure>
             ))}
-            {c.reviews.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>Reviews are on their way.</p>}
+            {c.reviews.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonReviews")}</p>}
           </div>
         </section>
         <div style={{ height: "clamp(60px,8vw,100px)" }} />
@@ -413,10 +420,10 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "faq") {
     return (
       <>
-        <PageHead script={script} title={title} sub="The questions couples ask us most." />
+        <PageHead keys={keys} subKey="faqSub" />
         <section className="wrap" style={{ maxWidth: 860, paddingTop: 50, paddingBottom: "clamp(60px,8vw,100px)" }}>
           <FaqList faqs={c.faqs ?? []} />
-          {(c.faqs ?? []).length === 0 && <p style={{ textAlign: "center" }}>Ask us anything on the Contact page.</p>}
+          {(c.faqs ?? []).length === 0 && <p style={{ textAlign: "center" }}>{w("soonFaq")}</p>}
         </section>
         {cta}
       </>
@@ -427,8 +434,8 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
     return (
       <section className="wrap" style={{ paddingTop: 20, paddingBottom: "clamp(70px,9vw,130px)" }}>
         <div className="mbk" id="book">
-          <h1 className="cz">Make a booking</h1>
-          <p className="mbs">Fill in the form and we will prepare your quotation.</p>
+          <h1 className="cz" style={fit(s("mBooking"))}>{w("mBooking")}</h1>
+          <p className="mbs">{w("mBookingSub")}</p>
           <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} />
         </div>
         <div className="mct">
@@ -445,18 +452,18 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "contact") {
     return (
       <>
-        <PageHead script={script} title={title} sub="Tell us the date and the events. We answer every enquiry ourselves." />
+        <PageHead keys={keys} subKey="contactSub" />
         <section className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
           <div className="ctg">
             <div style={{ background: "var(--card)", boxShadow: "0 30px 70px rgba(var(--sh),.16)", padding: "clamp(30px,5vw,56px) clamp(22px,4vw,56px)", textAlign: "center", borderTop: "4px solid var(--ac)" }} id="book">
               <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} />
             </div>
             <aside>
-              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol" style={{ display: "block", textAlign: "center", marginBottom: 34 }}>Chat on WhatsApp</a>}
-              {c.phone && <><div className="cap" style={{ fontSize: 10, color: "var(--mut)" }}>Phone</div><p style={{ margin: "4px 0 22px" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a></p></>}
-              {c.email && <><div className="cap" style={{ fontSize: 10, color: "var(--mut)" }}>Email</div><p style={{ margin: "4px 0 22px", overflowWrap: "anywhere" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`mailto:${c.email}`}>{c.email}</a></p></>}
-              {c.address && <><div className="cap" style={{ fontSize: 10, color: "var(--mut)" }}>Office</div><p style={{ margin: "4px 0 22px", whiteSpace: "pre-line" }}>{addressLines(c.address)}</p></>}
-              {c.hours && <><div className="cap" style={{ fontSize: 10, color: "var(--mut)" }}>Hours</div><p style={{ margin: "4px 0 0" }}>{c.hours}</p></>}
+              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol" style={{ display: "block", textAlign: "center", marginBottom: 34 }}>{w("waChat")}</a>}
+              {c.phone && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactPhone")}</div><p style={{ margin: "4px 0 22px" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a></p></>}
+              {c.email && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactEmail")}</div><p style={{ margin: "4px 0 22px", overflowWrap: "anywhere" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`mailto:${c.email}`}>{c.email}</a></p></>}
+              {c.address && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactOffice")}</div><p style={{ margin: "4px 0 22px", whiteSpace: "pre-line" }}>{addressLines(c.address)}</p></>}
+              {c.hours && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactHours")}</div><p style={{ margin: "4px 0 0" }}>{c.hours}</p></>}
             </aside>
           </div>
         </section>
@@ -470,11 +477,11 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
     if (story) {
       return (
         <>
-          <PageHead script={longDate(story.date) || "a story"} title={story.title} />
+          <PageHead script={longDate(story.date, lang) || s("storyOne")} title={story.title} />
           <article className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
             {story.cover && photos[story.cover] && <div style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={c.crop?.[`story:${story.id}`]} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
             <div className="art">{story.text.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>
-            <div style={{ textAlign: "center", marginTop: 40 }}><Link href={L("/stories")} className="cap ul">All stories</Link></div>
+            <div style={{ textAlign: "center", marginTop: 40 }}><Link href={L("/stories")} className="cap ul">{w("storiesAll")}</Link></div>
           </article>
           {cta}
         </>
@@ -482,24 +489,24 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
     }
     if (mono) return (
       <section className="wrap" style={{ paddingBottom: "clamp(70px,9vw,130px)" }}>
-        <div className="mhd"><h1 className="cz">Stories</h1></div>
+        <div className="mhd"><h1 className="cz" style={fit(s("storyTitle"))}>{w("storyTitle")}</h1></div>
         <MonoRows stories={list} photos={photos} crops={c.crop} L={L} />
-        {list.length === 0 && <p>Stories are on their way.</p>}
+        {list.length === 0 && <p>{w("soonStories")}</p>}
       </section>
     );
     return (
       <>
-        <PageHead script={script} title={title} sub="Notes from the weddings we photograph." />
+        <PageHead keys={keys} subKey="storySub" />
         <section className="wrap stg" style={{ paddingTop: 56, paddingBottom: "clamp(70px,9vw,130px)" }}>
           {list.map((x, i) => (
             <Link key={x.id} href={L(`/stories/${x.id}`)} className="stc" style={{ ["--i" as string]: Math.min(i, 8) }}>
               <div className="im"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 33vw" crop={c.crop?.[`story:${x.id}`]} /></div>
-              {x.date && <div className="cap" style={{ fontSize: 9, color: "var(--mut)" }}>{longDate(x.date)}</div>}
+              {x.date && <div className="cap" style={{ fontSize: "calc(9px*var(--zm,1))", color: "var(--mut)" }}>{t(longDate(x.date, lang))}</div>}
               <h2 className="pf" style={{ margin: "6px 0 8px", fontSize: 26, fontWeight: 400, lineHeight: 1.25 }}>{x.title}</h2>
               <p style={{ margin: 0 }}>{x.text.replace(/\s+/g, " ").slice(0, 130)}{x.text.length > 130 ? "…" : ""}</p>
             </Link>
           ))}
-          {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>Stories are on their way.</p>}
+          {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonStories")}</p>}
         </section>
       </>
     );
@@ -514,16 +521,16 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
             <circle className="okc" style={{ strokeDasharray: 230, strokeDashoffset: 230 }} cx="37" cy="37" r="36" stroke="var(--ac)" strokeWidth="1" /><path className="okc" d="M22 38l10 10 20-22" stroke="var(--ac)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
-        <div className="sc" style={{ fontSize: "clamp(44px, 5vw, 70px)", lineHeight: 1 }}><span className="wr" style={{ animationDelay: ".1s" }}>{script}</span></div>
-        <h1 className="cz" style={{ margin: "4px 0 22px", fontSize: "clamp(36px, 5.4vw, 80px)", lineHeight: 1.06, letterSpacing: ".06em" }}><span className="wd"><span style={{ animationDelay: ".3s" }}>{title}</span></span></h1>
+        {s(keys[0]) && <div className="sc" style={{ fontSize: "calc(clamp(44px, 5vw, 70px)*var(--zs,1))", lineHeight: 1 }}><span className="wr" style={{ animationDelay: ".1s" }}>{w(keys[0])}</span></div>}
+        <h1 className="cz" style={{ margin: "4px 0 22px", fontSize: TITLE("clamp(36px, 5.4vw, 80px)"), lineHeight: 1.06, letterSpacing: ".06em", ...fit(s(keys[1])) }}><span className="wd"><span style={{ animationDelay: ".3s" }}>{w(keys[1])}</span></span></h1>
         <p style={{ margin: "0 auto 34px", maxWidth: 480 }}>
-          {ok ? (preview ? "This is the preview, so nothing was sent. Visitors see this page after they send the form." : `Your enquiry reached ${studio.name}. We will call or message you soon.`)
-            : "This page is not here any more. The albums and packages are one tap away."}
+          {ok ? (preview ? "This is the preview, so nothing was sent. Visitors see this page after they send the form." : w("thanksText", { studio: studio.name }))
+            : w("lostText")}
         </p>
         <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
-          {ok && wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap gold shine btn">Chat on WhatsApp</a>}
-          <Link href={L("")} className="cap ol">Back to home</Link>
-          {c.albums.length > 0 && <Link href={L("/portfolio")} className="cap ol">See our albums</Link>}
+          {ok && wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap gold shine btn">{w("waChat")}</a>}
+          <Link href={L("")} className="cap ol">{w("backHome")}</Link>
+          {c.albums.length > 0 && <Link href={L("/portfolio")} className="cap ol">{w("seeAlbums")}</Link>}
         </div>
       </section>
     );
@@ -531,10 +538,10 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
 
   // Privacy and Terms: the studio's own words (Website → Terms & privacy), else plain words true for every studio site.
   const own = (page === "privacy" ? c.privacyText : c.termsText)?.trim();
-  const blocks = parseLegal(own || standardLegal(page === "privacy" ? "privacy" : "terms", studio.name));
+  const blocks = parseLegal(own || standardLegal(page === "privacy" ? "privacy" : "terms", studio.name, lang));
   return (
     <>
-      <PageHead script={script} title={title} />
+      <PageHead keys={keys} />
       <section className="wrap lgl" style={{ maxWidth: 760, paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
         {blocks.map((b, i) =>
           b.kind === "h" ? <h2 key={i} className="pf rv">{b.text}</h2>

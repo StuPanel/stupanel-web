@@ -1030,6 +1030,9 @@
 .sg .hx-full .hxp:after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(rgba(0,0,0,.45),transparent 190px),linear-gradient(transparent 30%,rgba(0,0,0,.74))}
 .sg .hx-full .hxt{position:relative;z-index:3;width:100%;max-width:1280px;margin:0 auto;padding:120px 28px clamp(40px,6vw,76px)}
 .sg .hx-full .sc{color:#fff!important}
+/* lines and frames are white there, and a dark button would sink into the dark photo */
+.sg .hx-full .hxt{--ac:#fff}
+.sg .hx-full.dk .btn.gold{background:#fff;color:#141414}
 .sg .hx-full .hintro{max-width:520px!important}
 .sg .hx-full .ol{border-color:currentColor;background:transparent;color:#fff}
 .sg .hx-full .ol:hover{background:#fff;color:#141414!important;border-color:#fff}
@@ -1047,6 +1050,7 @@
 .sg .hx-mid .hbtns{justify-content:center}
 .sg .hx+*{margin-top:clamp(34px,4.5vw,70px)}
 .sg.t-mono .hx+*{margin-top:0}
+.sg.t-mono .hero .hscr{font-size:calc(13px*var(--zs,1))!important}
 .sg .hx .hbtns .hwk{display:none}
 .sg .hx .hh1{font-size:min(calc(clamp(34px,5vw,76px)*var(--zt,1)),calc((var(--cw,100vw - 56px))/var(--lw,.01)))}
 .sg .hx-split .hh1{font-size:min(calc(clamp(32px,13cqw,72px)*var(--zt,1)),calc(100cqw/var(--lw,.01)))}
@@ -1109,6 +1113,8 @@
 .sg .ft-c .sc{font-size:calc(clamp(34px,3.4vw,48px)*var(--zs,1));line-height:1;color:var(--sc2)}
 .sg .ft-c h2{margin:4px 0 28px;font-size:min(calc(clamp(26px,3.2vw,46px)*var(--zt,1)),calc((var(--cw,100vw - 56px))/var(--lw,.01)));letter-spacing:.08em;line-height:1.1}
 .sg .ft-c .fbtn{display:inline-block;padding:18px 38px;border:1px solid var(--ond2);color:var(--ond2)}
+.sg.t-cream .ft .fbtn{border-radius:999px}
+.sg.t-mono .ft-c .sc{color:var(--sc2)!important}
 .sg .ft-n{font-size:24px;letter-spacing:.14em;line-height:1.2}
 .sg .ft-k,.sg .ft-r,.sg .ft-s{display:flex;flex-wrap:wrap;gap:2px 28px}
 .sg .ft-s{gap:12px}
@@ -1141,6 +1147,9 @@
 .sg.st-r-square .hx-mid .hxp{border-radius:0!important}.sg.st-r-soft .hx-mid .hxp{border-radius:6px!important}
 @media (max-width:860px){.sg.st-r-round .hx-mid .hxp{border-radius:0!important}}
 
+/* Gallery White on phones: a very long name wraps before it reaches the menu button */
+@media (max-width:860px){.sg.t-mono .hd .mk-header{max-width:calc(100vw - 116px)}.sg.t-mono .hd .mk-header .nm{min-width:0;max-width:100%}}
+
 /* own colours */
 .sg.st-fb :is(#film,.fth) .gold,.sg.st-fb .film .gold{background:var(--fbt)!important;color:var(--fbtt)!important}
 .sg.st-night{color-scheme:dark}
@@ -1152,6 +1161,10 @@
 .sg.t-mono:is(.st-own,.st-bg-night) :is(input,select,textarea){background:var(--bg);border-color:var(--line)}
 .sg.t-mono:is(.st-own,.st-bg-night) .evr{background:var(--panel);border-color:var(--line)}
 .sg.t-mono:is(.st-own,.st-bg-night) :is(.mft,.mtabs button){color:var(--mut)}
+
+.sg.t-dark:is(.st-day,.st-bg-white,.st-bg-soft,.st-bg-cream),.sg.t-dark:is(.st-day,.st-bg-white,.st-bg-soft,.st-bg-cream) :is(input,select,textarea){color-scheme:light}
+.sg.t-dark:is(.st-own,[class*=st-bg-]) .hst .sc{color:var(--sc2)}
+.sg.t-dark:is(.st-own,[class*=st-bg-]) :is(.th-dark .oftabs button[aria-pressed=false],.mbabout p){color:var(--mut)}
 
 /* movement: soft = things only fade, nothing turns, floats or slides by; none = nothing moves by itself */
 .sg.mo-soft :is(.spin,.bob,.par),.sg.mo-soft .shine:after,.sg.mo-soft .play>.gold:before{animation:none!important}
@@ -1186,6 +1199,8 @@
 .sg.t-heritage footer:before{border-top:1px solid var(--sc2)}
 .sg.t-heritage.ovr .hd{top:14px}
 
+.sg.t-heritage .mbph{border-radius:0;aspect-ratio:4/5;margin:14px;box-shadow:0 0 0 6px var(--bg),0 0 0 7px var(--ac)}.sg.t-heritage .mbname{font-style:normal}
+
 /* theme: holud, "Holud Bright" (23-DEC-2026): marigold yellow, round and playful, with a garland of flowers */
 .sg.t-holud{--bg:#FFFBEF;--ink:#33240A;--dark:#33240A;--ond:#FFF6DC;--ac:#F2A71B;--btn:#33240A;--btnt:#FFFFFF;--sc:#B4560A;--mut:#6E5A33;--ond2:#FFDD85;--sc2:#FFC94D;--panel:#FFF1CC;--card:#FFFFFF;--ph:#F6E6BD;--line:#EFDDAF;--sh:110,76,10;--badge:#F2A71B;--badget:#33240A;--fd:'Outfit',sans-serif;--fs:'Sacramento',cursive;--fp:'Outfit',sans-serif;--fb:'Outfit',sans-serif;--fdw:500;--tt:none;--nmg0:0em}
 .sg.t-holud .cz{letter-spacing:-.015em!important}
@@ -1201,3 +1216,4 @@
 .sg.t-holud .out{-webkit-text-stroke:0;color:var(--sc)}
 .sg.t-holud footer:before{content:"";display:block;height:26px;background:radial-gradient(circle at 50% 50%,var(--sc2) 0 3px,var(--ac) 3.6px 11px,transparent 11.6px) 0 0/48px 26px repeat-x,radial-gradient(circle at 50% 50%,var(--ac) 0 3px,var(--sc2) 3.6px 9px,transparent 9.6px) 24px 0/48px 26px repeat-x;margin-top:12px}
 @media (max-width:860px){.sg.t-holud .hx-split .hxp{border-radius:0 0 44px 44px}}
+.sg.t-holud .mbph{border-radius:26px;aspect-ratio:4/5;margin:14px}.sg.t-holud .mbname{font-style:normal;font-weight:500}

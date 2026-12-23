@@ -33,7 +33,7 @@ const print = (d: Design) => {
   const flat = (o: unknown): unknown => (o && typeof o === "object" ? Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, flat(v)]).filter(([, v]) => !(Array.isArray(v) && !v.length)).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)) : o);
   return JSON.stringify([d.theme, flat(d.style ?? {}), flat(d.fonts ?? {})]);
 };
-const card = (on: boolean) => cn("text-left rounded-[16px] p-2 border-2 transition-colors min-w-0 w-full", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-transparent hover:bg-[#F5F3FA]");
+const card = (on: boolean) => cn("flex flex-col justify-start text-left rounded-[16px] p-2 border-2 transition-colors min-w-0 w-full", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-transparent hover:bg-[#F5F3FA]");
 const GRID = "p-3 grid grid-cols-2 @[640px]:grid-cols-3 @[1000px]:grid-cols-4 gap-2";
 
 export function LookTab({ now, studio, own, styled, designs, onDesign, onDesigns }: {
@@ -116,7 +116,7 @@ export function LookTab({ now, studio, own, styled, designs, onDesign, onDesigns
             <div className="px-4 py-3.5"><button type="button" onClick={() => setName("")} className="h-11 px-4 rounded-[12px] bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13.5px] font-semibold inline-flex items-center gap-2"><BookmarkPlus className="w-4 h-4" aria-hidden />Save this design</button></div>
           ) : (
             <form className="px-4 py-3.5 flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void save(); }}>
-              <input autoFocus value={name} maxLength={40} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Escape") setName(null); }} aria-label="Name of the design" placeholder="Name it, for example Winter 2027" className="h-11 px-3.5 rounded-[12px] border border-[#DAD5E4] bg-white text-[14px] text-[#17151F] flex-1 min-w-[200px]" />
+              <input autoFocus value={name} maxLength={40} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setName(null); } }} aria-label="Name of the design" placeholder="Name it, for example Winter 2027" className="h-11 px-3.5 rounded-[12px] border border-[#DAD5E4] bg-white text-[14px] text-[#17151F] flex-1 min-w-[200px]" />
               <button type="submit" disabled={busy || !name.trim()} className="h-11 px-4 rounded-[12px] bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13.5px] font-semibold inline-flex items-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}Save</button>
               <button type="button" onClick={() => setName(null)} className="h-11 px-3.5 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13.5px] font-semibold text-[#17151F]">Cancel</button>
             </form>

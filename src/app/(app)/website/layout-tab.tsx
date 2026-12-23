@@ -8,9 +8,9 @@ import { Sec, TabIntro } from "./ed-kit";
 import { Cols } from "./split";
 
 type Key = "hero" | "logo" | "albums" | "foot";
-const P = "#C9BEF0", D = "#4A3A8C", L = "#ABA3C2";
-const box = (x: number, y: number, w: number, h: number, fill = P) => <rect key={`${x}.${y}`} x={x} y={y} width={w} height={h} rx="1.5" fill={fill} />;
-/** Small drawings of the layouts, 100 × 60: violet = photo, dark = name or title, grey = text. */
+const P = "photo", D = "var(--tx-17151F, #2B2740)", L = "#A9A6B4";
+const box = (x: number, y: number, w: number, h: number, fill = P) => <rect key={`${x}.${y}`} x={x} y={y} width={w} height={h} rx="1.5" {...(fill === P ? { fill: "var(--tx-5B3FD0, #7D5CEF)", fillOpacity: 0.36 } : { fill })} />;
+/** Small drawings of the layouts, 100 × 60: coloured = photo, dark = name or title, grey = text. */
 const DRAW: Record<string, React.ReactNode> = {
   "hero.frame": [box(6, 11, 52, 38), box(64, 21, 28, 6, D), box(64, 31, 20, 3, L), box(64, 37, 12, 5, D)],
   "hero.full": [box(0, 0, 100, 60), box(8, 36, 44, 7, D), box(8, 47, 26, 3, "#FFFFFF")],
@@ -43,7 +43,7 @@ export function LayoutTab({ theme, style, styled, onChange }: { theme: string; s
       <div className="p-3 grid grid-cols-2 @[560px]:grid-cols-4 @[820px]:grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
         {all.map(([id, n]) => (
           <button key={id} type="button" role="radio" aria-checked={cur === id} onClick={() => { if (cur !== id) put(k, id, own); }}
-            className={cn("rounded-[14px] border-2 p-2 text-left min-w-0 transition-colors", cur === id ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-[#ECE9F2] hover:border-[#C9C1DE]")}>
+            className={cn("rounded-[14px] border-2 p-2 text-left min-w-0 transition-colors flex flex-col justify-start", cur === id ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-[#ECE9F2] hover:border-[#C9C1DE]")}>
             <svg viewBox="0 0 100 60" className="block w-full rounded-[8px] bg-[#F6F4FB] border border-[#ECE9F2]" aria-hidden="true">{DRAW[`${k}.${id}`]}</svg>
             <span className="block text-[13px] font-semibold text-[#17151F] mt-1.5 leading-snug">{n}</span>
             {id === own && <span className="block text-[12px] text-[#5F5A72]">The look&apos;s own</span>}
@@ -66,7 +66,7 @@ export function LayoutTab({ theme, style, styled, onChange }: { theme: string; s
           <Sec icon={Sparkles} tone="amber" where="Every page" title="Movement" help="How much moves by itself. Visitors who switched movement off on their phone or computer always see none.">
             <div className="px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
               <Seg label="Movement" value={s.motion ?? ""} options={MOTIONS.map(([v, n]) => [v as string, n as string])} onPick={v => put("motion", v, "")} />
-              <p className="flex-1 basis-[190px] text-[12.5px] text-[#5F5A72]">{s.motion === "none" ? "Everything stands still. Photos change only when pressed." : s.motion === "soft" ? "Parts fade in calmly. Nothing turns, slides or shines." : "The opening, sliding words and photos, as the look was made."}</p>
+              <p className="flex-1 basis-[190px] text-[12.5px] text-[#5F5A72]">{s.motion === "none" ? "Everything stands still. Photos change only when pressed." : s.motion === "soft" ? "Parts fade in calmly, and words and photos pass by slowly. Nothing turns or shines." : "The opening, sliding words and photos, as the look was made."}</p>
             </div>
           </Sec>
         </>} />

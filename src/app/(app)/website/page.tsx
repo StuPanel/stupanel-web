@@ -672,7 +672,7 @@ export default function WebsitePage() {
             })}
           </div>
           {groupOf(tab).tabs.length > 1 && (
-            <div role="tablist" aria-label={groupOf(tab).name} className="flex gap-1 overflow-x-auto mt-1.5 pt-1.5 border-t border-[#EEEBF4]">
+            <div role="tablist" aria-label={groupOf(tab).name} className={cn("flex gap-1 mt-1.5 pt-1.5 border-t border-[#EEEBF4]", big ? "overflow-x-auto lg:flex-wrap lg:overflow-visible" : "overflow-x-auto")}>
               {TABS.filter(([id]) => groupOf(tab).tabs.includes(id)).map(([id, name, Icon]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}
                   className={cn("h-9 px-3 rounded-[11px] text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 inline-flex items-center gap-1.5",
@@ -1158,7 +1158,7 @@ export default function WebsitePage() {
       </Sec>
       </div>
 
-      <div hidden={tab !== "design"}>
+      <div hidden={tab !== "layout"}>
       <Sec icon={LayoutGrid} tone="violet" where="Home" title="Home page parts" help="The order visitors see on your Home page. Drag a part by its handle or use the arrows to move it. Switch a part off to leave it out of Home; its own page (Portfolio, Films, Packages, Reviews) stays.">
         <HomeParts order={homeOrderOf(c.homeOrder)} hide={c.hide ?? []} onOrder={o => set("homeOrder", o)} onHide={h => set("hide", h)}
           empty={{

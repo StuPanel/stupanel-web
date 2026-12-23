@@ -21,7 +21,7 @@ function HexBox({ value, label, onPick }: { value: string; label: string; onPick
   return (
     <input value={typed ?? value} aria-label={`${label} colour code`} spellCheck={false} maxLength={9} onFocus={e => { setTyped(value); e.target.select(); }}
       onChange={e => { setTyped(e.target.value); const x = read(e.target.value); if (x && e.target.value.replace("#", "").trim().length === 6) onPick(x); }}
-      onBlur={() => { const x = typed && read(typed); if (x && x !== value) onPick(x); setTyped(null); }} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      onBlur={() => { const x = typed && read(typed); if (x && x !== value) onPick(x); setTyped(null); }} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.stopPropagation(); setTyped(null); } }}
       className="w-[92px] h-10 px-2.5 rounded-[10px] border border-[#DAD5E4] bg-white text-[13px] font-semibold text-[#17151F] tabular-nums" />
   );
 }
@@ -91,7 +91,7 @@ export function ColoursTab({ theme, style, styled, onChange }: { theme: string; 
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Corners">
                 {[["", "As the look"] as const, ...CORNERS].map(([id, n]) => (
                   <button key={id} type="button" role="radio" aria-checked={(s.corners ?? "") === id} onClick={() => put({ corners: id || undefined }, `corners.${id}`)} className={cn(chip((s.corners ?? "") === id), "inline-flex items-center gap-2.5")}>
-                    {id && <span className="w-8 h-6 bg-[#C9BEF0]" aria-hidden="true" style={{ borderRadius: { square: 0, soft: 4, round: 10 }[id] }} />}
+                    {id && <span className="w-8 h-6 bg-[#7D5CEF] opacity-40" aria-hidden="true" style={{ borderRadius: { square: 0, soft: 4, round: 10 }[id] }} />}
                     <span className="text-[13px] font-semibold text-[#17151F]">{n}</span>
                   </button>
                 ))}

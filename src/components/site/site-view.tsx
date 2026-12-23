@@ -22,7 +22,7 @@ import { PhotoViewer } from "./site-viewer";
 import { OfferCards, bookChoices } from "./site-offers";
 import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
 import type { SiteSeo } from "@/lib/site-seo";
-import { layoutOf, styleOf, type SiteStyle } from "@/lib/site-style";
+import { coloursOf, isDark, layoutOf, styleOf, type SiteStyle } from "@/lib/site-style";
 import { packageDetail, siteTrack, type SiteTrackingIds } from "./site-tracking";
 import "./site.css";
 
@@ -735,7 +735,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   const heroCrop = (id: string, i: number) => c.crop?.[`slide:${id}`] ?? (i === 0 ? c.crop?.hero0 : undefined);
   const heroSlides = (heroIds.length > 1 || heroPhone.length > 0) && <HeroSlides still={still} slides={heroIds.slice(1).map(id => photos[id])} crops={heroIds.slice(1).map((id, i) => heroCrop(id, i + 1))} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => c.crop?.[`mslide:${id}`])} />;
   const heroOther = lay.hero !== "frame" && lay.hero !== "slides" && (
-    <section className={`hx hx-${lay.hero}`}>
+    <section className={`hx hx-${lay.hero}${isDark(coloursOf(data.theme, c.style).btn) ? " dk" : ""}`}>
       <div className="hxp">
         <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes={lay.hero === "split" ? "(max-width: 860px) 100vw, 50vw" : "100vw"} />
         {heroSlides}

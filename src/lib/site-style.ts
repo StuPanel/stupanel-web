@@ -124,12 +124,13 @@ export function coloursOf(theme: string, s?: SiteStyle): Colours {
   const look = LOOK_COLORS[theme] ?? LOOK_COLORS.gold, set = BACKGROUNDS.find(b => b.id === s?.bg)?.vars;
   const bg = isHex(s?.bg) ? s.bg : set?.["--bg"] ?? look.bg, own = accentHex(s), dark = isHex(s?.dark) ? s.dark : look.dark;
   const ink = isHex(s?.ink) ? s.ink : set?.["--ink"] ?? (contrast(look.ink, bg) >= 7 ? look.ink : bestOn(bg));
-  const btn = isHex(s?.btn) ? s.btn : own ?? look.btn, ond = isHex(s?.dark) ? readable(dark, 7, look.ond, bestOn(dark)) : look.ond;
+  // A page of a new colour must not swallow the look's own buttons.
+  const btn = isHex(s?.btn) ? s.btn : own ?? (isHex(s?.bg) ? readable(bg, 1.6, look.btn, look.ac, ink) : look.btn), ond = isHex(s?.dark) ? readable(dark, 7, look.ond, bestOn(dark)) : look.ond;
   const newPage = isHex(s?.bg);
   return {
-    bg, ink, dark, ond, btn, btnt: isHex(s?.btn) ? bestOn(btn) : textOn(btn),
+    bg, ink, dark, ond, btn, btnt: isHex(s?.btn) || btn !== (own ?? look.btn) ? bestOn(btn) : textOn(btn),
     ac: own ?? (newPage ? readable(bg, 1.6, look.ac, look.sc, ink) : look.ac),
-    sc: own ?? (newPage ? readable(bg, 3, look.sc, look.ac, mix(ink, bg, 0.75)) : look.sc),
+    sc: own ?? (newPage ? readable(bg, 3.6, look.sc, look.ac, mix(ink, bg, 0.75)) : look.sc),
     ond2: isHex(s?.dark) ? readable(dark, 4.5, look.ond2, ond) : look.ond2,
     sc2: isHex(s?.dark) ? readable(dark, 3, look.sc2, ond) : look.sc2,
   };
@@ -145,7 +146,7 @@ function colourVars(theme: string, s: SiteStyle): Record<string, string> {
     });
   } else if (isHex(s.ink)) v["--ink"] = c.ink;
   if (page || isHex(s.ink)) v["--mut"] = readable(c.bg, 4.5, mix(c.ink, c.bg, 0.72), c.ink);
-  if (isHex(s.btn)) Object.assign(v, { "--btn": c.btn, "--btnt": c.btnt });
+  if (isHex(s.btn) || (page && !s.accent && c.btn !== (LOOK_COLORS[theme] ?? LOOK_COLORS.gold).btn)) Object.assign(v, { "--btn": c.btn, "--btnt": c.btnt });
   if (isHex(s.dark)) Object.assign(v, { "--dark": c.dark, "--ond": c.ond, "--ond2": c.ond2, "--sc2": c.sc2 });
   // The play button and the button beside the film stand on the dark part: a button of nearly the same colour would vanish.
   if (isHex(s.btn) || isHex(s.dark)) { const f = readable(c.dark, 1.8, c.btn, c.sc2); Object.assign(v, { "--fbt": f, "--fbtt": bestOn(f) }); }
@@ -177,7 +178,7 @@ export function styleOf(s: SiteStyle | undefined, theme: string) {
   if (Object.keys(mine).length) {
     Object.assign(vars, mine);
     cls.push("st-own");
-    if (isHex(s.bg) && isDark(s.bg)) cls.push("st-night");
+    if (isHex(s.bg)) cls.push(isDark(s.bg) ? "st-night" : "st-day");
     if (mine["--fbt"]) cls.push("st-fb");
   }
   if (s.motion === "soft" || s.motion === "none") cls.push(`mo-${s.motion}`);

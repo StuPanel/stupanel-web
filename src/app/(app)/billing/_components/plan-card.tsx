@@ -83,7 +83,7 @@ export function PlanCard({ plan: p, interval, offer, mine, features, relation }:
 
       {rel === "waiting" ? (
         <p className={cn("h-[52px] rounded-[14px] text-[15px] font-bold inline-flex items-center justify-center text-center px-3", dark ? "bg-white/10 text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>
-          Paid · starts {fmtDate(relation?.startsAt)}
+          {relation?.startsAt ? `Paid · starts ${fmtDate(relation.startsAt)}` : "Paid · starts later"}
         </p>
       ) : (
         <Link href={checkoutHref(p.slug, interval)}

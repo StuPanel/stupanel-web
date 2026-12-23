@@ -8,7 +8,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowDownRight, ArrowUpRight, Check, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Tag } from "lucide-react";
+import { ArrowLeft, ArrowDownRight, CalendarPlus, ArrowUpRight, Check, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Tag } from "lucide-react";
 import { apiFetch, API_URL } from "@/lib/api";
 import { loadBillingStatus } from "@/components/billing/billing-banner";
 import { daysText, forgetCouponCode, savedCouponCode } from "@/lib/coupon-link";
@@ -346,7 +346,7 @@ function Checkout() {
             {useCoupon && couponNow!.bonusDays > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free time on your plan</span><span>+ {daysText(couponNow!.bonusDays)}</span></p>}
             {useCoupon && couponNow!.bonusCredits > 0 && <p className="flex justify-between text-[#1F8A5B]"><span>Free Face Search credits</span><span className="tabular-nums">+ {couponNow!.bonusCredits.toLocaleString("en")}</span></p>}
             <p className="flex justify-between text-[16px] font-extrabold text-[#17151F] pt-1"><span>To pay now</span><span className="tabular-nums">{money(amount, plan.currency)}</span></p>
-            {!sent && <ChangeNote quote={quoteNow} error={quoteErrNow} tooMuch={tooMuch} plan={plan} interval={interval} onYearly={() => setCycle("yearly")} />}
+            {!sent && <ChangeNote quote={quoteNow} error={quoteErrNow} tooMuch={tooMuch} plan={plan} interval={interval} bonusDays={useCoupon ? couponNow!.bonusDays : 0} onYearly={() => setCycle("yearly")} />}
           </div>
           <p className="mt-4 text-[12.5px] text-[#6B6680] flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-[#1F8A5B]" />Checked by StuPanel · your data stays safe</p>
         </aside>
@@ -356,8 +356,8 @@ function Checkout() {
 }
 
 /** Under the total: what happens to the plan now when this payment is checked. */
-function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
-  quote: Quote | null; error: string; tooMuch: boolean; plan: Plan; interval: Interval; onYearly: () => void;
+function ChangeNote({ quote: q, error, tooMuch, plan, interval, bonusDays, onYearly }: {
+  quote: Quote | null; error: string; tooMuch: boolean; plan: Plan; interval: Interval; bonusDays: number; onYearly: () => void;
 }) {
   const span = interval === "yearly" ? "a full year" : "a full month";
   if (error) return <p role="alert" className="rounded-xl bg-[#FDECEF] px-3 py-2.5 text-[13px] text-[#C2304F]">{error}</p>;
@@ -369,15 +369,18 @@ function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
     </div>
   );
   if (q.kind === "upgrade") return (
-    <p className="rounded-xl bg-[#F1FAF5] px-3 py-2.5 text-[13px] text-[#1F6B47] flex gap-2">
-      <ArrowUpRight className="w-4 h-4 flex-shrink-0 mt-0.5" />
-      <span>{plan.name} starts as soon as the payment is checked, for {span}.{q.credit > 0 ? ` What is left of your ${q.currentPlanName ?? "plan"} comes off the price.` : ""}</span>
-    </p>
+    <div className="space-y-2">
+      <p className="rounded-xl bg-[#F1FAF5] px-3 py-2.5 text-[13px] text-[#1F6B47] flex gap-2">
+        <ArrowUpRight className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <span>{plan.name} starts as soon as the payment is checked, for {span}.{q.credit > 0 ? ` What is left of your ${q.currentPlanName ?? "plan"} comes off the price.` : ""}</span>
+      </p>
+      <FreeDays q={q} plan={plan} bonusDays={bonusDays} />
+    </div>
   );
   if (q.kind === "downgrade") return (
     <div className="rounded-xl bg-[#F7F5FB] px-3 py-2.5 text-[13px] text-[#4A4658] space-y-1.5">
       <p className="flex gap-2"><ArrowDownRight className="w-4 h-4 flex-shrink-0 mt-0.5 text-[#7D5CEF]" />
-        <span>Your {q.currentPlanName ?? "plan"} keeps running until <b className="text-[#17151F]">{fmtDate(q.currentEndsAt)}</b>. {plan.name} starts then, for {span}. Nothing is given back for the time left.</span></p>
+        <span>Your {q.currentPlanName ?? "plan"} keeps running {q.afterLaunch ? "for the time you paid for" : <>until <b className="text-[#17151F]">{fmtDate(q.currentEndsAt)}</b></>}. {plan.name} starts then, for {span}. Nothing is given back for the time left.</span></p>
       {q.overLimits.length > 0 ? (
         <>
           <OverList q={q} name={plan.name} />
@@ -386,8 +389,10 @@ function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
       ) : <p>Everything you have fits {plan.name}.</p>}
     </div>
   );
-  if (q.kind === "renew" && q.currentEndsAt) return <p className="text-xs text-[#6B6680]">Added after your paid time, which ends {fmtDate(q.currentEndsAt)}.</p>;
+  if (q.kind === "renew" && q.currentEndsAt) return <p className="text-xs text-[#6B6680]">{q.afterLaunch ? "Added after the time you already paid for." : `Added after your paid time, which ends ${fmtDate(q.currentEndsAt)}.`}</p>;
   return (
+    <div className="space-y-2">
+    <FreeDays q={q} plan={plan} bonusDays={bonusDays} />
     <div className={cn(q.overLimits.length > 0 && "rounded-xl bg-[#F7F5FB] px-3 py-2.5 text-[13px] text-[#4A4658] space-y-1.5")}>
       <p className={cn(!q.overLimits.length && "text-xs text-[#6B6680]")}>{plan.name} starts as soon as the payment is checked.</p>
       {q.overLimits.length > 0 && <>
@@ -395,6 +400,24 @@ function ChangeNote({ quote: q, error, tooMuch, plan, interval, onYearly }: {
         <p>Nothing is deleted. What is over is kept, hidden, until you move to a bigger plan. Team members over the limit are switched off; you choose who stays on in Team.</p>
       </>}
     </div>
+    </div>
+  );
+}
+
+/** Free trial days left are never lost: they come before the paid time (Faisal 23-DEC-2026). */
+function FreeDays({ q, plan, bonusDays }: { q: Quote; plan: Plan; bonusDays: number }) {
+  if (q.afterLaunch) return (
+    <p className="rounded-xl bg-[#F1FAF5] px-3 py-2.5 text-[13px] text-[#1F6B47] flex gap-2">
+      <CalendarPlus className="w-4 h-4 flex-shrink-0 mt-0.5" />
+      <span><b>Your paid time does not start yet.</b> {plan.name} is on as soon as we check the payment. On StuPanel&apos;s launch day you get 30 free days, and your paid time starts after them.</span>
+    </p>
+  );
+  if (!q.freeDays || !q.endsAt) return null;
+  return (
+    <p className="rounded-xl bg-[#F1FAF5] px-3 py-2.5 text-[13px] text-[#1F6B47] flex gap-2">
+      <CalendarPlus className="w-4 h-4 flex-shrink-0 mt-0.5" />
+      <span><b>Your {q.freeDays} free day{q.freeDays === 1 ? "" : "s"} left {q.freeDays === 1 ? "is" : "are"} added.</b> {plan.name} runs until {fmtDate(new Date(new Date(q.endsAt).getTime() + bonusDays * 864e5).toISOString())}.</span>
+    </p>
   );
 }
 

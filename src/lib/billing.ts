@@ -22,6 +22,8 @@ export interface PayRequest {
   id: string; number: string; state: "pending" | "approved" | "rejected"; amount: number; currency: string;
   method: Method; trxId: string; senderNumber: string | null; planName: string | null; interval: Interval | null;
   rejectReason: string | null; submittedAt: string; approvedAt: string | null; periodEnd: string | null;
+  /** Free trial days put before the paid time; before launch there is no date yet. */
+  freeDays?: number | null; afterLaunch?: boolean;
   kind?: ChangeKind | null; credit?: { amount: number; days: number; from: string | null } | null;
 }
 /** What paying for a plan now means (Faisal 19-DEC-2026). */
@@ -32,6 +34,8 @@ export interface Quote {
   /** Unused paid time on the plan now, in taka, taken off a bigger plan. */
   credit: number; creditDays: number;
   startsAt: string;
+  /** Free trial days left (added), where the paid time ends, and: before launch, so no dates yet. */
+  freeDays?: number; endsAt?: string; afterLaunch?: boolean;
   overLimits: { key: string; label: string; used: number; max: number }[];
 }
 export type Use = { used: number; max: number | null };
@@ -39,7 +43,9 @@ export interface BillingStatus {
   status: string; plan: { id: string; name: string; slug?: string } | null; interval: Interval | null;
   access: BillingAccess; pendingRequest: PayRequest | null; history: PayRequest[];
   /** A smaller plan paid for, starting when the plan now ends. */
-  nextPlan?: { id: string; name: string; slug: string; interval: Interval; startsAt: string } | null;
+  nextPlan?: { id: string; name: string; slug: string; interval: Interval; startsAt: string; afterLaunch?: boolean } | null;
+  /** The plan is on and free trial days come before its paid time. */
+  free?: { afterLaunch: boolean; paidFrom: string | null; days: number | null } | null;
   /** Win-back offer: percent off the first monthly payment, until a date. */
   offer?: { percent: number; until: string } | null;
   usage?: { planName: string | null; trial: boolean; clients: Use; programsThisMonth: Use; team: Use };

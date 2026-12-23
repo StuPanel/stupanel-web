@@ -43,7 +43,7 @@ function planInfo(access: BillingAccess | null, planName: string | null, interva
   if (mode === "full") {
     const period = interval === "yearly" ? 365 : interval === "monthly" ? 30 : null;
     return { mode, short: planName ? `${planName} plan` : "Plan active", badge: interval === "yearly" ? "Yearly" : interval === "monthly" ? "Monthly" : "Active",
-      line: days !== null ? `${Math.max(0, days)} day${days === 1 ? "" : "s"} left` : "No end date", tone: "green" as const,
+      line: days !== null ? `${Math.max(0, days)} day${days === 1 ? "" : "s"} left` : access?.afterLaunch ? "Paid time starts after launch" : "No end date", tone: "green" as const,
       pct: days !== null && period ? Math.max(4, Math.min(100, (days / period) * 100)) : null,
       ends: access?.periodEndsAt ? `Renews ${fmtDay(access.periodEndsAt)}` : "", cta: "Manage plan" };
   }

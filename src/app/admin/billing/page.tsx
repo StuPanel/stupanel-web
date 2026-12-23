@@ -23,6 +23,8 @@ interface Req {
   /** new | renew | upgrade | downgrade, and the unused time on the plan before taken off an upgrade. */
   kind?: "new" | "renew" | "upgrade" | "downgrade" | null;
   credit?: { amount: number; days: number; from: string | null } | null;
+  /** Free trial days put before the paid time; before launch there is no date yet. */
+  freeDays?: number | null; afterLaunch?: boolean;
   company: { id: string; name: string; email: string | null; phone: string | null; subscriptionStatus: string; subscriptionEndsAt: string | null; trialEndsAt: string | null };
 }
 
@@ -94,7 +96,7 @@ export default function AdminBillingPage() {
     const res = await fetch(`${API}/admin/billing/requests/${r.id}/approve`, { method: "POST", headers: authH() });
     const b = await res.json().catch(() => ({}));
     setBusy(null);
-    if (res.ok) { flash(`${r.company.name} activated until ${fmt(b.periodEnd)}`); load(); loadSummary(); }
+    if (res.ok) { flash(`${r.company.name} is on${b.afterLaunch ? ". Its paid time starts 30 days after launch day" : `, paid until ${fmt(b.periodEnd)}${b.freeDays ? ` (${b.freeDays} free trial day${b.freeDays === 1 ? "" : "s"} added)` : ""}`}`); load(); loadSummary(); }
     else flash(b.message ?? "Could not approve", false);
   }
 
@@ -199,7 +201,7 @@ export default function AdminBillingPage() {
                   {r.kind === "downgrade" && <p className="text-xs text-violet-300 mt-0.5">Smaller plan · starts when the plan now ends (not at once)</p>}
                   {!r.coupon && r.offerPercent ? <p className="text-xs text-amber-300 mt-0.5">Trial offer · {r.offerPercent}% off the first month{r.fullPrice ? ` (full price ৳${r.fullPrice.toLocaleString("en-IN")})` : ""}</p> : null}
                   {r.state === "rejected" && r.rejectReason && <p className="text-xs text-red-400 mt-0.5">Reason: {r.rejectReason}</p>}
-                  {r.state === "approved" && <p className="text-xs text-emerald-400 mt-0.5">Active until {fmt(r.periodEnd)}</p>}
+                  {r.state === "approved" && <p className="text-xs text-emerald-400 mt-0.5">{r.afterLaunch ? "Paid time starts 30 days after launch day" : <>Active until {fmt(r.periodEnd)}{r.freeDays ? ` · ${r.freeDays} day${r.freeDays === 1 ? "" : "s"} from the free trial added` : ""}</>}</p>}
                   {r.reviewedBy && r.state !== "pending" && <p className="text-[11px] text-slate-500 mt-0.5">Checked by {r.reviewedBy}</p>}
                 </div>
                 {r.state === "pending" && (

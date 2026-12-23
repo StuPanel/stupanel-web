@@ -1086,6 +1086,10 @@
 .sg.st-l-min .stk .snav.r{flex:0 0 auto}
 }
 
+/* a menu taller than the screen can be scrolled (its first lines were cut off); on a low computer screen its lines stand closer */
+.sg .mnu{justify-content:safe center;overflow-y:auto;overscroll-behavior:contain}
+@media (min-width:861px) and (max-height:860px){.sg.st-l-min .mnu{gap:0}.sg.st-l-min .mnu a:not(.mbook){font-size:clamp(18px,3.3vh,28px);padding:.9vh 20px;line-height:1.5}.sg.st-l-min .mnu .mbook{margin-top:12px!important}}
+
 /* albums: two in a row, big and small */
 .sg .ag-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
 .sg .ag-grid .alc{aspect-ratio:3 / 2}

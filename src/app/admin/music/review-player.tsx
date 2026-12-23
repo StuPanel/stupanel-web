@@ -23,14 +23,12 @@ export function saveChecked(s: Set<string>) {
 
 const clock = (n: number) => { const s = Math.max(0, Math.floor(n)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side, note, keepLabel = "Keep" }: {
+export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side, keepLabel = "Keep" }: {
   songs: ReviewSong[]; current: string; onPick: (id: string) => void; onClose: () => void;
   onKeep: (id: string) => void; onRemove?: (id: string) => Promise<void>; removeLabel: string;
   undo: string | null; onUndo: () => void; checked: Set<string>;
   /** Shown beside the controls: the playing song's tags, to change them while listening. */
   side?: React.ReactNode;
-  /** What the AI said about the song (computers: under the buttons) */
-  note?: string | null;
   /** The green button's name ("Keep"; the AI audit uses it to go to the next song). */
   keepLabel?: string;
 }) {
@@ -107,9 +105,8 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
     // Computers: a bar fixed at the bottom of the page, the tags beside the controls.
     <div role="region" aria-label="Song player" className="fixed inset-0 z-[60] bg-slate-950 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-2 lg:pb-3 lg:sticky lg:inset-auto lg:bottom-0 lg:z-30 lg:-mx-8 lg:px-8 lg:bg-transparent lg:bg-gradient-to-t lg:from-slate-950 lg:via-slate-950/95 lg:to-transparent">
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 lg:items-start lg:bg-slate-800 lg:border lg:border-slate-600 lg:rounded-2xl lg:shadow-2xl lg:shadow-black/50 p-3">
-        {/* With tags to check, computers get the video and the buttons in one column and the tags the whole rest of the width. */}
-        <div className={cn("flex flex-col md:flex-row gap-3 md:items-center min-w-0 flex-shrink-0", side ? "lg:flex-col lg:items-stretch lg:w-[300px] 2xl:w-[340px]" : "lg:flex-1")}>
-        <div className={cn("relative rounded-xl overflow-hidden bg-black flex-shrink-0 w-full md:w-[320px] aspect-video", side && "lg:w-full", small && "hidden")}>
+        <div className="flex flex-col md:flex-row gap-3 md:items-center lg:flex-1 min-w-0 flex-shrink-0">
+        <div className={cn("relative rounded-xl overflow-hidden bg-black flex-shrink-0 w-full md:w-[320px] aspect-video", small && "hidden")}>
           <iframe ref={frame} key={song.youtubeId} onLoad={listen}
             src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?autoplay=1&rel=0&enablejsapi=1&playsinline=1`}
             title={song.title} allow="autoplay; encrypted-media" allowFullScreen className="absolute inset-0 w-full h-full border-0" />
@@ -118,7 +115,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-slate-400 tabular-nums">Song {i + 1} of {songs.length}{checked.has(song.youtubeId) && <span className="ml-2 text-emerald-300">· kept before</span>}</p>
-              <p className="text-base lg:text-[15px] font-semibold text-white line-clamp-2" title={song.title}>{song.title}</p>
+              <p className="text-base lg:text-[15px] font-semibold text-white line-clamp-2 lg:truncate">{song.title}</p>
               <p className="text-xs text-slate-400 truncate">{song.channel}</p>
             </div>
             <button type="button" onClick={() => setSmall(v => !v)} aria-label={small ? "Show the video" : "Hide the video"} className="h-10 w-10 lg:h-8 lg:w-8 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 inline-flex items-center justify-center flex-shrink-0">
@@ -146,7 +143,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
           {/* Phones: four big buttons in one row for the thumb. */}
           <div className="grid grid-cols-[56px_1fr_1fr_56px] gap-2 lg:flex lg:items-center lg:flex-wrap">
             <button type="button" onClick={() => prev && onPick(prev)} disabled={!prev} title="Previous (P)" aria-label="Previous song" className={cn(btn, "h-12 lg:h-9 lg:w-9 px-0 bg-slate-700 hover:bg-slate-600 text-slate-200")}><SkipBack className="w-5 h-5 lg:w-4 lg:h-4" /></button>
-            <button type="button" onClick={() => onKeep(song.youtubeId)} title={`${keepLabel} and play the next (K)`} className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-emerald-600 hover:bg-emerald-500 text-white", side && "lg:flex-1")}><Check className="w-5 h-5 lg:w-4 lg:h-4" />{keepLabel}</button>
+            <button type="button" onClick={() => onKeep(song.youtubeId)} title={`${keepLabel} and play the next (K)`} className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-emerald-600 hover:bg-emerald-500 text-white")}><Check className="w-5 h-5 lg:w-4 lg:h-4" />{keepLabel}</button>
             {onRemove ? <button type="button" onClick={() => void remove()} disabled={busy} title={`${removeLabel} and play the next (R)`} className={cn(btn, "h-12 lg:h-9 text-base lg:text-sm bg-rose-600/90 hover:bg-rose-500 text-white")}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Trash2 className="w-5 h-5 lg:w-4 lg:h-4" />}{removeLabel}</button> : <span />}
             <button type="button" onClick={() => next && onPick(next)} disabled={!next} title="Next without deciding (N)" aria-label="Next song" className={cn(btn, "h-12 lg:h-9 lg:w-9 px-0 bg-slate-700 hover:bg-slate-600 text-slate-200")}><SkipForward className="w-5 h-5 lg:w-4 lg:h-4" /></button>
             <div className="col-span-4 flex items-center gap-3 lg:contents">
@@ -163,10 +160,9 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
             </p>
           )}
           <p className="hidden lg:block text-[11px] text-slate-500">Keys: K {keepLabel.toLowerCase()}{onRemove ? ` · R ${removeLabel.toLowerCase()}` : ""} · N next · P previous</p>
-          {note && <p className="hidden lg:block rounded-lg bg-slate-900/50 border border-slate-700/60 p-2.5 text-xs leading-relaxed text-slate-300"><span className="block font-semibold text-slate-400 mb-0.5">What the AI heard</span>{note}</p>}
         </div>
         </div>
-        {side && <div className="flex-1 min-h-0 lg:min-w-0 lg:border-l border-t lg:border-t-0 border-slate-700 pt-3 lg:pt-0 lg:pl-4 overflow-y-auto overscroll-contain lg:min-h-[300px] lg:max-h-[min(68vh,640px)] lg:has-[[data-picker]]:h-[min(68vh,640px)]">{side}</div>}
+        {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[52%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 pt-3 lg:pt-0 lg:pl-4 overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]">{side}</div>}
       </div>
     </div>
   );

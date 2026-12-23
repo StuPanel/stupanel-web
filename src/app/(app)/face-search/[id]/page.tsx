@@ -110,8 +110,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div>
-      <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-5">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+      {/* On a narrow window the buttons go under the name; the name never gets squeezed. */}
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4 mb-5">
+        <div className="flex items-center gap-3 min-w-0 flex-1 lg:basis-[320px]">
           <Link href="/face-search" aria-label="Back to AI Face Search" className={cn("w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0", CARD_SHADOW)}><ArrowLeft className="w-4 h-4" /></Link>
           <button type="button" onClick={() => setChoosingCover(true)} title="Change the cover photo" aria-label="Change the cover photo"
             className="w-12 h-12 rounded-[14px] overflow-hidden bg-[#F1EFF6] flex-shrink-0 flex items-center justify-center text-[#A29DB3] hover:ring-2 hover:ring-[#7D5CEF] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">

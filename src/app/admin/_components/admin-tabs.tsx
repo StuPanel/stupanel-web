@@ -23,6 +23,7 @@ export const TAB_SETS: Record<string, AdminTab[]> = {
   ],
   emails: [
     { label: "Emails sent", href: "/admin/emails", perm: "reports.view" },
+    { label: "Not delivered", href: "/admin/email-failures", perm: "reports.view" },
     { label: "Email log", href: "/admin/email-logs", perm: "reports.view" },
   ],
   logs: [

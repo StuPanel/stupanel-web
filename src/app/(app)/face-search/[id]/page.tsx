@@ -4,7 +4,7 @@
  * One face gallery: its photos (read from the program's Google Drive), the guests who searched,
  * the link / QR to share and the settings.
  */
-import { use, useCallback, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,6 +28,7 @@ import { PhotoViewer } from "@/components/photo-viewer";
 import { ClientPreview } from "@/components/client-preview";
 import { CoverPicker, sendCover, type CoverItem } from "@/components/cover-picker";
 import { applyDuplicateChoice, checkDuplicates, uploadToDrive } from "@/lib/drive-uploader";
+import { checkSamePhotos, type SameCheck } from "@/lib/same-photo";
 import { byFolder, canUpload, isRawName } from "@/lib/photos";
 import {
   FACE_STATUS, FACE_UPLOAD_PATH, day, errText, facePhotoUrl, num,
@@ -535,13 +536,30 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
   const have = credits?.total ?? 0;
   const list = way === "raw" ? raw?.folders ?? null : way === "delivery" ? delivery : [];
   const folders = list ?? [];
-  const good = files.filter(canUpload);
+  const photos = useMemo(() => files.filter(canUpload), [files]);
+  // Photos that are already in this gallery are found by content as soon as they are picked, and left out.
+  const [same, setSame] = useState<{ of: File[]; res: SameCheck | null; failed?: boolean } | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!photos.length) return;
+    let on = true;
+    checkSamePhotos(id, photos, () => !on).then(res => { if (on) setSame({ of: photos, res }); }, () => { if (on) setSame({ of: photos, res: null, failed: true }); });
+    return () => { on = false; };
+  }, [id, photos, again]);
+  const checked = same?.of === photos ? same : null;
+  const checking = photos.length > 0 && !checked;
+  const found = checked?.res ?? null;
+  const good = found ? photos.filter(f => !found.skip.has(f) && !found.back.has(f)) : photos;
+  const back = found?.back.size ?? 0;
+  const twice = found ? found.skip.size - found.here : 0;
   const rawLeft = files.filter(f => isRawName(f.name)).length;
-  const otherLeft = files.length - good.length - rawLeft;
+  const otherLeft = files.length - photos.length - rawLeft;
   const groups = [...byFolder(good).entries()];
   const waiting = (raw?.uploaded ?? []).reduce((n, f) => n + (f.photos - f.added), 0);
-  const toAdd = way === "upload" ? good.length : folders.filter(f => picked.has(f.path)).reduce((n, f) => n + (f.photos - f.added), 0);
-  const short = toAdd > have;
+  const toAdd = way === "upload" ? good.length + back : folders.filter(f => picked.has(f.path)).reduce((n, f) => n + (f.photos - f.added), 0);
+  // Photos that come back from Drive were paid for before.
+  const cost = way === "upload" ? good.length : toAdd;
+  const short = cost > have;
 
   async function addFromDrive() {
     if (!toAdd || saving || way === "upload") return;
@@ -566,8 +584,35 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     // A program's photos go into its raw files; a client-only gallery's into its own folder (id = the gallery)
     const programId = g.program?.id;
     const where = programId ? { kind: "raw" as const, id: programId } : { kind: "selection" as const, id };
-    if (!good.length || saving) return;
+    if (!toAdd || saving || !found) return;
     setSaving(true);
+    let returned = 0;
+    if (back) {
+      const r = await apiFetch(`${API}/face-search/${id}/uploads/restore`, json({ ids: [...found.back.values()] })).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r?.ok) { setSaving(false); return notify(errText(d, "Could not add the photos. Please try again."), { error: true }); }
+      returned = Number(d.added) || 0;
+      if (returned) onRefresh();
+      if (!good.length) {
+        setSaving(false);
+        notify(returned ? `${num(returned)} photo${returned === 1 ? "" : "s"} added back. No credits used.` : "These photos are already in the gallery.");
+        return onAdded();
+      }
+    }
+    // The folder check (same names) for every folder first: nothing is sent when it can't be done.
+    const plans: { path: string; files: File[]; plans?: ReturnType<typeof applyDuplicateChoice>["plans"] }[] = [];
+    try {
+      for (const [name, list] of groups) {
+        const folder = cleanFolder(name || folderName);
+        const path = folder ? `${FACE_UPLOAD_PATH}/${folder}` : FACE_UPLOAD_PATH;
+        // A photo that is already in the Drive folder is not sent again; the catch-up adds it.
+        const plan = applyDuplicateChoice(await checkDuplicates({ files: list, bookingId: where.id, folderFor: () => path, kind: where.kind }), "skip");
+        plans.push({ path, files: plan.files, plans: plan.plans });
+      }
+    } catch {
+      setSaving(false);
+      return notify("Could not check your Google Drive, so nothing was uploaded. Please try again.", { error: true });
+    }
     // Catch up a few seconds after files arrive (and at least every 20 s while they keep coming).
     let timer: ReturnType<typeof setTimeout> | undefined;
     let first = 0;
@@ -578,16 +623,11 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
       timer = setTimeout(() => { timer = undefined; first = 0; void catchUp(true); }, now - first > 20000 ? 0 : 3000);
     };
     let started = 0;
-    for (const [name, list] of groups) {
-      const folder = cleanFolder(name || folderName);
-      const path = folder ? `${FACE_UPLOAD_PATH}/${folder}` : FACE_UPLOAD_PATH;
-      // A photo that is already in the Drive folder is not sent again; the catch-up adds it.
-      const check = await checkDuplicates({ files: list, bookingId: where.id, folderFor: () => path, kind: where.kind }).catch(() => null);
-      const plan = check ? applyDuplicateChoice(check, "skip") : { files: list, plans: undefined };
+    for (const plan of plans) {
       started += plan.files.length;
       uploadToDrive({
         kind: where.kind, files: plan.files, bookingId: where.id, bookingName: g.program?.eventName || g.title,
-        folderFor: () => path, plans: plan.plans, onDone: soon,
+        folderFor: () => plan.path, plans: plan.plans, onDone: soon,
         // Kept with the unfinished list, so an upload continued after a closed tab still lands in this gallery.
         syncPath: `/face-search/${id}/uploads/sync`,
       });
@@ -612,10 +652,10 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     <FormDrawer open onClose={onClose} icon={ImagePlus} color="violet" title="Add photos" sub={g.program ? `Only photos of ${g.program.number}. They stay in your Google Drive.` : `Photos for ${g.client?.name || "this client"}. They are saved on your Google Drive.`}
       footer={<>
         <button type="button" onClick={onClose} className="h-12 px-5 rounded-full bg-[#F5F3FA] text-[15px] font-semibold text-[#17151F]">Cancel</button>
-        <button type="button" onClick={way === "upload" ? upload : addFromDrive} disabled={!toAdd || saving || short}
+        <button type="button" onClick={way === "upload" ? upload : addFromDrive} disabled={!toAdd || saving || short || (way === "upload" && !found)}
           className="flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2">
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          {way === "upload" ? (toAdd ? `Upload ${num(toAdd)} photo${toAdd === 1 ? "" : "s"}` : "Choose photos first") : toAdd ? `Add ${num(toAdd)} photos` : "Choose folders"}
+          {way === "upload" ? (checking ? "Checking photos…" : found && !toAdd ? "No new photos" : toAdd ? `${good.length ? "Upload" : "Add back"} ${num(toAdd)} photo${toAdd === 1 ? "" : "s"}` : "Choose photos first") : toAdd ? `Add ${num(toAdd)} photos` : "Choose folders"}
         </button>
       </>}>
       {g.program && <div role="radiogroup" aria-label="Where are the photos?" className="grid grid-cols-3 gap-2 mb-4">
@@ -666,7 +706,12 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
 
             {files.length > 0 && (
               <div className={cn("bg-white rounded-[20px] p-4 mt-4", CARD_SHADOW)}>
-                <p className="text-[14px] font-bold text-[#17151F] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{num(good.length)} photo{good.length === 1 ? "" : "s"} ready to upload</p>
+                <p className="text-[14px] font-bold text-[#17151F] flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{found && !toAdd ? "Nothing new to upload" : `${num(toAdd)} photo${toAdd === 1 ? "" : "s"} ready to upload`}</p>
+                {checking && <p className="text-[12.5px] text-[#6B6680] mt-1" role="status">Checking for photos you already have…</p>}
+                {checked?.failed && <p className="text-[12.5px] text-[#A82743] mt-1" role="alert">Could not check for photos you already have. <button type="button" onClick={() => { setSame(null); setAgain(n => n + 1); }} className="font-semibold underline">Try again</button></p>}
+                {found && found.here > 0 && <p className="text-[12.5px] text-[#4A4658] mt-1">{num(found.here)} already in this gallery, left out. No credits used.</p>}
+                {twice > 0 && <p className="text-[12.5px] text-[#4A4658] mt-1">{num(twice)} picked twice, left out.</p>}
+                {back > 0 && <p className="text-[12.5px] text-[#4A4658] mt-1">{num(back)} removed from this gallery before: added back free.</p>}
                 {rawLeft > 0 && <p className="text-[12.5px] text-[#8A5200] mt-1">{num(rawLeft)} RAW file{rawLeft === 1 ? "" : "s"} left out. Export JPGs first.</p>}
                 {otherLeft > 0 && <p className="text-[12.5px] text-[#A82743] mt-1">{num(otherLeft)} other file{otherLeft === 1 ? "" : "s"} left out (not a photo).</p>}
                 {groups.some(([name]) => name) ? (
@@ -733,8 +778,8 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
       {driveOk !== false && (
         <div className={cn("bg-white rounded-[20px] px-4 py-3.5 text-[13.5px] space-y-2 mt-4", CARD_SHADOW)}>
           <p className="flex justify-between"><span className="text-[#6B6680]">Photos to add</span><b className="tabular-nums">{num(toAdd)}</b></p>
-          <p className="flex justify-between"><span className="text-[#6B6680]">Credits needed (1 per photo)</span><b className="tabular-nums">{num(toAdd)}</b></p>
-          <p className="flex justify-between pt-2 border-t border-[#EEEBF4]"><span className="text-[#6B6680]">Your credits after this</span><b className={cn("tabular-nums", short && "text-[#A82743]")}>{short ? `${num(toAdd - have)} short` : num(have - toAdd)}</b></p>
+          <p className="flex justify-between"><span className="text-[#6B6680]">Credits needed (1 per photo)</span><b className="tabular-nums">{num(cost)}</b></p>
+          <p className="flex justify-between pt-2 border-t border-[#EEEBF4]"><span className="text-[#6B6680]">Your credits after this</span><b className={cn("tabular-nums", short && "text-[#A82743]")}>{short ? `${num(cost - have)} short` : num(have - cost)}</b></p>
           {short && <p className="text-[#A82743] text-[13px]">Not enough credits. You have {num(have)}. <Link href="/face-search/credits" className="font-semibold underline">See credits</Link></p>}
           <p className="text-xs text-[#6B6680]">{way === "upload" ? "The upload runs in the corner of the screen. You can keep working." : "Reading runs in the background. You can keep working."}</p>
         </div>

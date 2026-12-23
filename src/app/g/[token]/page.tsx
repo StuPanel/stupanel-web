@@ -2,7 +2,7 @@
 
 /**
  * View-only photos for the family (photo selection → Family link).
- * The photos come straight from Google Drive; nothing can be changed here. Shows the couple's
+ * The photos come straight from Google Drive (through StuPanel when the studio protects them); nothing can be changed here. Shows the couple's
  * picks once they have sent them.
  */
 import { use, useEffect, useMemo, useState } from "react";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { CARD_SHADOW, Chips } from "@/components/ui/apple";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { PhotoViewer } from "@/components/photo-viewer";
-import { foldersOf, thumbOf, viewOf, zoomOf, type SharedGallery } from "@/lib/photos";
+import { foldersOf, thumbOf, viewOf, withProtected, zoomOf, type SharedGallery } from "@/lib/photos";
 
 type Filter = "all" | "chosen" | "highlights" | `a:${string}` | `f:${string}`;
 
@@ -26,7 +26,7 @@ export default function FamilyGalleryPage({ params }: { params: Promise<{ token:
   useEffect(() => {
     fetch(`${API}/public/photo-share/${encodeURIComponent(token)}`)
       .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || "x"); return r.json(); })
-      .then(setG)
+      .then((d: SharedGallery) => setG(withProtected(d, API)))
       .catch(() => setErr("This link is not working. Please ask the studio for a new one."));
   }, [token]);
 

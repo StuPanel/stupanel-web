@@ -7,6 +7,7 @@ import { AlertTriangle, Check, MapPin, Phone, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { CARD_SHADOW, DateBox } from "@/components/ui/apple";
+import { LinkFailed } from "@/components/public/link-failed";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
 
 interface Step { key: string; label: string; done: boolean; current: boolean; }
@@ -32,7 +33,7 @@ export default function TrackPage() {
   }, [bookingId]);
 
   if (loading) return <PublicLoading />;
-  if (error || !data) return <PublicMessage icon={XCircle} tone="red" title="Program not found" text="This tracking link isn't working. Please ask the studio for a new one." />;
+  if (error || !data) return <LinkFailed kind="track" token={bookingId}><PublicMessage icon={XCircle} tone="red" title="Program not found" text="This tracking link isn't working. Please ask the studio for a new one." /></LinkFailed>;
 
   const steps = data.steps ?? [];
   const doneCount = steps.filter(s => s.done).length;

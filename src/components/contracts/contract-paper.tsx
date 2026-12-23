@@ -39,7 +39,7 @@ export function ContractPaper({ studio, clientName, title, number, details, sect
   const values = fieldValues(details, studio.name, clientName, madeOn);
   const cur = details.currency || undefined;
   const balance = Math.max(0, details.total - details.advance);
-  const contact = [studio.phone, studio.email].filter(Boolean).join(" · ");
+  const contact = [studio.phone, studio.email].filter(Boolean);
 
   return (
     <article className={cn("sp-paper bg-white text-[#17151F] rounded-[20px] print:rounded-none", className)}>
@@ -47,7 +47,7 @@ export function ContractPaper({ studio, clientName, title, number, details, sect
         <StudioLogo url={studio.logoUrl} name={studio.name} size={48} />
         <div className="min-w-0 flex-1">
           <p className="text-[17px] font-extrabold tracking-[-0.01em] truncate">{studio.name}</p>
-          {(contact || studio.address) && <p className="text-[12.5px] text-[#6B6680] truncate">{contact || studio.address}</p>}
+          {(contact.length > 0 || studio.address) && <p className="text-[12.5px] text-[#6B6680] [overflow-wrap:anywhere]">{contact.length ? contact.map(x => <span key={x} className="inline-block mr-2.5">{x}</span>) : studio.address}</p>}
         </div>
         {number && <p className="text-[11.5px] text-[#9893A8] text-right flex-shrink-0">Agreement<br /><span className="font-semibold text-[#4A4658] tabular-nums">{number}</span></p>}
       </header>
@@ -64,8 +64,8 @@ export function ContractPaper({ studio, clientName, title, number, details, sect
             <div className="rounded-[14px] border border-[#E9E5F1] divide-y divide-[#E9E5F1] overflow-hidden">
               {details.events.map((e, i) => (
                 <div key={i} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-4 py-2.5 text-[14px]">
-                  <span className="font-semibold min-w-[110px]">{e.name || "Event"}</span>
-                  <span className="text-[#4A4658] tabular-nums">{fmtDay(e.date) || <Missing>Date</Missing>}</span>
+                  <span className="font-semibold min-w-[110px] sm:w-[180px]">{e.name || "Event"}</span>
+                  <span className="text-[#4A4658] tabular-nums sm:w-[100px]">{fmtDay(e.date) || <Missing>Date</Missing>}</span>
                   {e.venue && <span className="text-[#6B6680] flex-1 min-w-[140px]">{e.venue}</span>}
                 </div>
               ))}
@@ -104,7 +104,7 @@ export function ContractPaper({ studio, clientName, title, number, details, sect
         <div className="grid sm:grid-cols-2 gap-6">
           <div>
             <div className="h-[72px] flex items-end pb-1 border-b border-[#17151F]">
-              <span className="text-[30px] leading-none text-[#17151F] truncate" style={{ fontFamily: SIGN_FONT }}>{studio.name}</span>
+              <span className="text-[30px] leading-[1.25] text-[#17151F] truncate" style={{ fontFamily: SIGN_FONT }}>{studio.name}</span>
             </div>
             <p className="text-[13.5px] font-semibold mt-2">{studio.name}</p>
             <p className="text-[12px] text-[#6B6680]">Studio · issued this agreement</p>
@@ -116,10 +116,10 @@ export function ContractPaper({ studio, clientName, title, number, details, sect
                   {signature.kind === "drawn" && signature.image
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={signature.image} alt={`Signature of ${signature.name}`} className="max-h-[66px] max-w-full object-contain" />
-                    : <span className="text-[30px] leading-none truncate" style={{ fontFamily: SIGN_FONT }}>{signature.name}</span>}
+                    : <span className="text-[30px] leading-[1.25] truncate" style={{ fontFamily: SIGN_FONT }}>{signature.name}</span>}
                 </div>
                 <p className="text-[13.5px] font-semibold mt-2">{signature.name}</p>
-                <p className="text-[12px] text-[#1F8A5B] font-medium">Signed online · {fmtDayTime(signature.signedAt)}</p>
+                <p className="text-[12px] text-[#17754D] font-medium">Signed online · {fmtDayTime(signature.signedAt)}</p>
                 {signature.device && <p className="text-[11.5px] text-[#9893A8]">{signature.device}</p>}
               </>
             ) : children ?? (

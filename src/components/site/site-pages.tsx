@@ -12,7 +12,7 @@ import { parseLegal, standardLegal } from "./site-legal";
 import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
 import { layoutOf } from "@/lib/site-style";
-import { AlbumGrid, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
+import { AlbumGrid, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
 import { MemberPage } from "./site-member";
 import { TITLE, useWords } from "./words";
 
@@ -194,18 +194,23 @@ function TeamRow({ count, render }: { count: number; render: (copy: boolean) => 
 
 const longDate = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
 
-export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, storyId, offerId, member, scan }: Props) {
+export function InnerPage(p: Props) {
+  const live = useKept(p.data.slug);
+  return <InnerBody key={live ? "kept" : "new"} {...p} live={live} />;
+}
+
+function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyId, offerId, member, scan }: Props & { live: boolean }) {
   const { w, s, t, k, fit, lang } = useWords();
   // Films page: ten at a time.
   const [filmCount, setFilmCount] = useState(10);
   const { content: c, photos, packages, studio } = data;
   const addons = data.addons ?? [];
   // Build your own: one package and any add-ons; the choice travels to the booking form.
-  const [pick, setPick] = useState(() => (typeof window === "undefined" ? "" : readBuild(data.slug).pkg));
-  const [extra, setExtra] = useState<string[]>(() => (typeof window === "undefined" ? [] : readBuild(data.slug).addons));
+  const [pick, setPick] = useState(() => (live ? readBuild(data.slug).pkg : ""));
+  const [extra, setExtra] = useState<string[]>(() => (live ? readBuild(data.slug).addons : []));
   const keep = (pkg: string, list: string[]) => { try { sessionStorage.setItem(buildKey(data.slug), JSON.stringify({ pkg, addons: list })); } catch { /* private window */ } };
   const [tag, setTag] = useState("");
-  const [ask, setAsk] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("package") ?? readBuild(data.slug).pkg));
+  const [ask, setAsk] = useState(() => (live ? new URLSearchParams(window.location.search).get("package") ?? readBuild(data.slug).pkg : ""));
   if (page === "home") return null;
   if (page === "member") return member ? <MemberPage m={member} data={data} L={L} scan={!!scan} /> : null;
   const keys = TITLES[page];
@@ -317,19 +322,19 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
                 <h2 className="cz h2 rv" style={fit(s("lOwn"))}>{w("lOwn")}</h2>
                 <div className="bld">
                   <div>
-                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)", marginBottom: 12 }}>{w("lStep1")}</div>
+                    <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)", marginBottom: 12 }}>{w("lStep1")}</div>
                     {packages.map(p => (
                       <label key={p.id} className="opt"><input type="radio" name="sg-pkg" checked={pick === p.name} onChange={() => { setPick(p.name); keep(p.name, extra); }} />
                         <span><span className="pf" style={{ fontSize: 19 }}>{p.name}</span>{p.group && <span style={{ display: "block", fontSize: 12, color: "var(--mut)" }}>{p.group}</span>}</span><span className="pr">{money(p.price, p.currency)}</span></label>
                     ))}
-                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)", margin: "30px 0 12px" }}>{w("lStep2")}</div>
+                    <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)", margin: "30px 0 12px" }}>{w("lStep2")}</div>
                     {addons.map(a => (
                       <label key={a.id} className="opt"><input type="checkbox" checked={extra.includes(a.name)} onChange={() => toggle(a.name)} />
                         <span>{a.name}</span><span className="pr">+ {money(a.price, a.currency)}</span></label>
                     ))}
                   </div>
                   <div className="sum" aria-live="polite">
-                    <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 14 }}>{w("lYours")}</div>
+                    <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--ond2)", marginBottom: 14 }}>{w("lYours")}</div>
                     <div className="row"><span>{chosen?.name ?? w("lNone")}</span><span>{chosen ? money(chosen.price, chosen.currency) : ""}</span></div>
                     {addons.filter(a => extra.includes(a.name)).map(a => <div className="row" key={a.id} style={{ opacity: 0.85 }}><span>{a.name}</span><span>{money(a.price, a.currency)}</span></div>)}
                     <div className="row tot"><span>{w("oTotal")}</span><span>{money(total, cur)}</span></div>
@@ -404,7 +409,7 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
               <figure key={i} className="rvw rvc rv" style={{ margin: 0 }}>
                 <span className="sc" aria-hidden="true" style={{ fontSize: 70, lineHeight: 0.6, display: "block", marginBottom: 8 }}>“</span>
                 <blockquote className="pf" style={{ margin: "0 0 18px", fontSize: 19, fontStyle: "italic", lineHeight: 1.6 }}>{r.text}</blockquote>
-                {r.name && <figcaption className="cap" style={{ fontSize: "calc(10px*var(--zm,1))" }}>{t(r.name)}</figcaption>}
+                {r.name && <figcaption className="cap" style={{ fontSize: "calc(11px*var(--zm,1))" }}>{t(r.name)}</figcaption>}
               </figure>
             ))}
             {c.reviews.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonReviews")}</p>}
@@ -459,10 +464,10 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
             </div>
             <aside>
               {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol" style={{ display: "block", textAlign: "center", marginBottom: 34 }}>{w("waChat")}</a>}
-              {c.phone && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactPhone")}</div><p style={{ margin: "4px 0 22px" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a></p></>}
-              {c.email && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactEmail")}</div><p style={{ margin: "4px 0 22px", overflowWrap: "anywhere" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`mailto:${c.email}`}>{c.email}</a></p></>}
-              {c.address && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactOffice")}</div><p style={{ margin: "4px 0 22px", whiteSpace: "pre-line" }}>{addressLines(c.address)}</p></>}
-              {c.hours && <><div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--mut)" }}>{w("contactHours")}</div><p style={{ margin: "4px 0 0" }}>{c.hours}</p></>}
+              {c.phone && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactPhone")}</div><p style={{ margin: "4px 0 22px" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a></p></>}
+              {c.email && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactEmail")}</div><p style={{ margin: "4px 0 22px", overflowWrap: "anywhere" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`mailto:${c.email}`}>{c.email}</a></p></>}
+              {c.address && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactOffice")}</div><p style={{ margin: "4px 0 22px", whiteSpace: "pre-line" }}>{addressLines(c.address)}</p></>}
+              {c.hours && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactHours")}</div><p style={{ margin: "4px 0 0" }}>{c.hours}</p></>}
             </aside>
           </div>
         </section>
@@ -500,7 +505,7 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
           {list.map((x, i) => (
             <Link key={x.id} href={L(`/stories/${x.id}`)} className="stc" style={{ ["--i" as string]: Math.min(i, 8) }}>
               <div className="im"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 33vw" crop={c.crop?.[`story:${x.id}`]} /></div>
-              {x.date && <div className="cap" style={{ fontSize: "calc(9px*var(--zm,1))", color: "var(--mut)" }}>{t(longDate(x.date, lang))}</div>}
+              {x.date && <div className="cap" style={{ fontSize: "calc(10.5px*var(--zm,1))", color: "var(--mut)" }}>{t(longDate(x.date, lang))}</div>}
               <h2 className="pf" style={{ margin: "6px 0 8px", fontSize: 26, fontWeight: 400, lineHeight: 1.25 }}>{x.title}</h2>
               <p style={{ margin: 0 }}>{x.text.replace(/\s+/g, " ").slice(0, 130)}{x.text.length > 130 ? "…" : ""}</p>
             </Link>

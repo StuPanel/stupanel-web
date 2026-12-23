@@ -76,7 +76,7 @@ export function IPaid({ accounts, target, className }: { accounts: PayAccount[];
           </div>
         </div>
         <dl className="mt-3.5 rounded-[14px] bg-white border border-[#E3EFEA] px-3.5 py-2.5 grid grid-cols-[72px_minmax(0,1fr)] gap-y-1.5 text-[13.5px]">
-          {rows.map(([k, v]) => (<div key={k} className="contents"><dt className="font-semibold text-[#6B8580]">{k}</dt><dd className="font-semibold text-[#0F2E2A] tabular-nums break-words">{v}</dd></div>))}
+          {rows.map(([k, v]) => (<div key={k} className="contents"><dt className="font-semibold text-[#567069]">{k}</dt><dd className="font-semibold text-[#0F2E2A] tabular-nums break-words">{v}</dd></div>))}
         </dl>
         {wa && (
           <div className="mt-3.5">
@@ -85,7 +85,7 @@ export function IPaid({ accounts, target, className }: { accounts: PayAccount[];
             <a href={wa} target="_blank" rel="noopener noreferrer" className="mt-2.5 h-12 rounded-full bg-[#25D366] hover:bg-[#1FBE5B] text-[#0B2E1C] text-[15px] font-bold flex items-center justify-center gap-2">
               <MessageCircle className="w-4 h-4" />Send on WhatsApp
             </a>
-            <p className="text-[12px] text-[#6B8580] text-center mt-1.5">Opens WhatsApp with this message written. You press Send.</p>
+            <p className="text-[12px] text-[#567069] text-center mt-1.5">Opens WhatsApp with this message written. You press Send.</p>
           </div>
         )}
       </div>
@@ -109,7 +109,7 @@ export function IPaid({ accounts, target, className }: { accounts: PayAccount[];
       <label className="block">
         <span className="block text-[13px] font-semibold text-[#1F3F3A] mb-1">How much did you send?</span>
         <input className={cn(field, "tabular-nums")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} aria-describedby="ipaid-due" />
-        <span id="ipaid-due" className="block text-[12px] text-[#6B8580] mt-1">Due now: {formatCurrency(target.due, target.currency)}</span>
+        <span id="ipaid-due" className="block text-[12px] text-[#567069] mt-1">Due now: {formatCurrency(target.due, target.currency)}</span>
       </label>
       <label className="block">
         <span className="block text-[13px] font-semibold text-[#1F3F3A] mb-1">Sent to</span>

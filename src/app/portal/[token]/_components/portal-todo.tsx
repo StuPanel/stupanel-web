@@ -51,7 +51,7 @@ export function NextStep({ todos, onTodo, showProgram = true }: { todos: Todo[];
 export function AllDone() {
   return (
     <section className={cn(CARD, "px-4 sm:px-5 py-4 flex items-center gap-3")}>
-      <span className="w-10 h-10 rounded-full bg-[#E7F5EE] flex items-center justify-center flex-shrink-0"><CheckCircle2 className="w-5 h-5 text-[#1F8A5B]" /></span>
+      <span className="w-10 h-10 rounded-full bg-[#E7F5EE] flex items-center justify-center flex-shrink-0"><CheckCircle2 className="w-5 h-5 text-[#17754D]" /></span>
       <div>
         <p className="text-[15px] font-bold text-[#17151F]">Nothing to do right now</p>
         <p className="text-[13px] text-[#6B6680]">When the studio needs something from you, it shows here.</p>

@@ -140,7 +140,7 @@ export function PortalLock({ token, kind, meta, onUnlocked }: {
               </button>
 
               <p className="mt-4 text-xs text-[#6B6680] flex items-center justify-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#1F8A5B]" />
+                <ShieldCheck className="w-3.5 h-3.5 text-[#17754D]" />
                 You only need to enter this once on this device.
               </p>
 

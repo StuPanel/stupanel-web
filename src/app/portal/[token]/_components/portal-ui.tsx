@@ -60,10 +60,10 @@ export function PaymentBar({ grandTotal, paidAmount, currency }: { grandTotal: n
       <div className="flex items-center justify-between gap-3 mt-2 text-[13px]">
         <span className="text-[#6B6680]">
           <span className="font-semibold text-[#17151F] tabular-nums">{cs}{num(gt)}</span> total
-          {paid > 0 && <> · <span className="text-[#1F8A5B] font-semibold tabular-nums">{cs}{num(paid)}</span> paid</>}
+          {paid > 0 && <> · <span className="text-[#17754D] font-semibold tabular-nums">{cs}{num(paid)}</span> paid</>}
         </span>
         {fullyPaid
-          ? <span className="inline-flex items-center gap-1 font-bold text-[#1F8A5B]"><CheckCircle className="w-3.5 h-3.5" />Fully paid</span>
+          ? <span className="inline-flex items-center gap-1 font-bold text-[#17754D]"><CheckCircle className="w-3.5 h-3.5" />Fully paid</span>
           : <span className="font-bold text-[#C2304F] tabular-nums">{money(bal, currency)} due</span>}
       </div>
     </div>
@@ -96,7 +96,7 @@ export function DocRow({ href, onClick, icon: Icon, tone, title, sub, amount, am
 }) {
   const inner = (
     <>
-      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", tone === "green" ? "bg-[#E7F5EE] text-[#1F8A5B]" : "bg-[#F3F3F1] text-[#3A3647]")}>
+      <span className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", tone === "green" ? "bg-[#E7F5EE] text-[#17754D]" : "bg-[#F3F3F1] text-[#3A3647]")}>
         <Icon className="w-[18px] h-[18px]" strokeWidth={1.9} aria-hidden="true" />
       </span>
       <span className="flex-1 min-w-0">

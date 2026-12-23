@@ -15,6 +15,8 @@ import { SignaturePad } from "@/components/contracts/signature-pad";
 import { fmtDayTime, type ContractDetails, type ContractSection, type ContractSignature, type ContractStudio } from "@/lib/contracts";
 
 interface PublicContract {
+  /** Changes when the studio changes the text: sent back with the signature. */
+  edition?: string;
   contractNumber: string; title: string; status: string; details: ContractDetails; sections: ContractSection[];
   createdAt: string; sentAt: string | null; studio: ContractStudio; clientName: string; signature: ContractSignature | null;
 }
@@ -29,6 +31,8 @@ export default function ContractSignPage({ params }: { params: Promise<{ token: 
   const [busy, setBusy] = useState(false);
   const [justSigned, setJustSigned] = useState(false);
   const [failed, setFailed] = useState("");
+  /** The studio changed the text while the page was open. */
+  const [changed, setChanged] = useState(false);
 
   useEffect(() => {
     const viewer = new URLSearchParams(window.location.search).get("viewer") === "studio" ? "?viewer=studio" : "";
@@ -46,9 +50,14 @@ export default function ContractSignPage({ params }: { params: Promise<{ token: 
     try {
       const r = await fetch(`${API}/public/contracts/${token}/sign`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), kind: sig.kind, ...(sig.kind === "drawn" ? { signature: sig.image } : {}), agree: true }),
+        body: JSON.stringify({ name: name.trim(), kind: sig.kind, ...(sig.kind === "drawn" ? { signature: sig.image } : {}), agree: true, edition: c.edition }),
       });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 409) {
+        // The studio changed it meanwhile: show the new text; the client reads and ticks again.
+        const fresh = await fetch(`${API}/public/contracts/${token}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+        if (fresh) { setC(fresh); setAgree(false); setChanged(true); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+      }
       if (!r.ok) { setFailed(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't sign. Please try again."); return; }
       setC(d); setJustSigned(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -66,7 +75,7 @@ export default function ContractSignPage({ params }: { params: Promise<{ token: 
       right={
         <>
           <span className={cn("hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-semibold items-center gap-1.5",
-            signed ? "bg-[#E7F5EE] text-[#1F8A5B]" : "bg-[#EEE8FD] text-[#5B3FD0]")}>
+            signed ? "bg-[#E7F5EE] text-[#17754D]" : "bg-[#EEE8FD] text-[#5B3FD0]")}>
             {signed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <span className="w-1.5 h-1.5 rounded-full bg-[#7D5CEF]" />}
             {signed ? "Signed" : "Waiting for your signature"}
           </span>
@@ -78,13 +87,14 @@ export default function ContractSignPage({ params }: { params: Promise<{ token: 
       }>
         {signed && (
           <div className="mb-4 rounded-[18px] bg-[#E7F5EE] px-4 py-3.5 flex items-start gap-3 print:hidden" role="status">
-            <CheckCircle2 className="w-5 h-5 text-[#1F8A5B] flex-shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-5 h-5 text-[#17754D] flex-shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
               <p className="text-[15px] font-bold text-[#14613F]">{justSigned ? "Thank you — the agreement is signed" : "This agreement is signed"}</p>
               <p className="text-[13px] text-[#1F6F4C] mt-0.5">Signed by {c.signature?.name} on {fmtDayTime(c.signature?.signedAt)}. {c.studio.name} has been told. Use Print / PDF to keep your copy.</p>
             </div>
           </div>
         )}
+        {changed && !signed && <p role="alert" className="mb-4 rounded-[14px] bg-[#FFF3E0] px-4 py-3 text-[13.5px] font-semibold text-[#7A4A00] print:hidden">The studio changed this agreement while you had it open. This is the new one: please read it, then sign.</p>}
         {!signed && (
           <p className="mb-4 px-1 text-[13.5px] text-[#6B6680] print:hidden">Please read the agreement, then sign at the bottom. It takes about a minute.</p>
         )}

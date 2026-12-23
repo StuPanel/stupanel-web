@@ -296,7 +296,7 @@
 .sg .th-gold .ofc.has-b{border-color:var(--ac)}
 .sg .th-gold .ofi{width:100%}
 .sg .th-gold .oft{align-items:center;padding:20px 14px 0}
-.sg .th-gold .ofb{left:50%;top:0;transform:translateX(-50%);background:var(--ac);color:#fff;letter-spacing:.1em;text-transform:uppercase;font-size:10.5px}
+.sg .th-gold .ofb{left:50%;top:0;transform:translateX(-50%);background:var(--btn);color:var(--btnt);letter-spacing:.1em;text-transform:uppercase;font-size:10.5px}
 .sg .th-gold .ofn{font-size:30px}
 .sg .th-gold .oftg{color:var(--mut)}
 .sg .th-gold .off{justify-content:center}

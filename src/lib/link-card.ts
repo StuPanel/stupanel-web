@@ -6,14 +6,14 @@ import type { Metadata } from "next";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
 
-export type LinkKind = "quote" | "invoice" | "portal" | "selection" | "family" | "music" | "contract";
+export type LinkKind = "quote" | "invoice" | "receipt" | "track" | "portal" | "selection" | "family" | "music" | "contract";
 
 export async function linkMeta(kind: LinkKind, token: string, what: string, line: string): Promise<Metadata> {
   const card = await fetch(`${API}/public/link-card?kind=${kind}&token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 600 } })
     .then(r => (r.ok ? (r.json() as Promise<{ studio: string; logoUrl: string | null }>) : null))
     .catch(() => null);
   const title = card?.studio ? `${what} — ${card.studio}` : what;
-  const description = card?.studio ? line.replace("{studio}", card.studio) : line.replace(" from {studio}", "").replace("{studio}", "the studio");
+  const description = card?.studio ? line.replace("{studio}", card.studio) : line.replace(" from {studio}", "").replace(" with {studio}", "").replace("{studio}", "the studio");
   const images = card?.logoUrl ? [{ url: card.logoUrl, width: 400, height: 400 }] : undefined;
   return {
     // The studio's own name, without "| StuPanel" after it

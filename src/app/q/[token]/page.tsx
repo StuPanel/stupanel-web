@@ -99,6 +99,11 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     setShowRejectModal(false);
     if (r?.ok) { setDone("rejected"); setQuote(q => q ? { ...q, status: "rejected" } : q); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     const d = r ? await r.json().catch(() => ({})) : {};
+    // Answered on another phone, or changed by the studio meanwhile: show how it is now.
+    if (r && r.status < 500) {
+      const fresh = await fetch(`${API}/public/quotes/${token}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      if (fresh) setQuote(fresh);
+    }
     setFailed((Array.isArray(d.message) ? d.message[0] : d.message) || "It didn't go through. Check your internet and try again.");
   }
 

@@ -21,6 +21,9 @@ export { liveOffers, priceNow, type SiteOffer };
 
 /** Looks whose cards sit two in a row (wide photos / rows); the others sit three in a row. */
 const TWO_UP = new Set(["editorial", "dark"]);
+/** The two newer looks use the package cards of the look nearest to them, in their own colours, fonts and corners. */
+const CARDS_OF: Record<string, string> = { heritage: "gold", holud: "cream" };
+const cardsOf = (theme?: string) => CARDS_OF[theme ?? ""] ?? (theme || "signature");
 /** Small counts get their own arrangement (one wide card, two side by side, two by two). */
 const COUNT: Record<number, string> = { 1: "one", 2: "two", 3: "three", 4: "four" };
 
@@ -130,7 +133,7 @@ export function OfferCards({ data, L, limit }: { data: SiteData; L: (path: strin
   const list = (tab ? all.filter(o => o.group === tab) : all).slice(0, limit ?? 99);
   const cur = data.currency ?? "BDT";
   const crops = data.content.crop ?? {};
-  const theme = data.theme || "signature";
+  const theme = cardsOf(data.theme);
   const n = list.length;
   return (
     <div className={`ofw th-${theme}`}>
@@ -156,7 +159,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   const [pick, setPick] = useState<string[]>([]);
   const [shot, setShot] = useState<number | null>(null);
   const [ask, setAsk] = useState(o.name);
-  const theme = data.theme || "signature";
+  const theme = cardsOf(data.theme);
   const crops = data.content.crop ?? {};
   const ids = [o.cover, ...o.photos].filter((id, k, all): id is string => !!id && !!data.photos[id] && all.indexOf(id) === k);
   const shots = ids.map(id => data.photos[id]);

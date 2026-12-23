@@ -4,8 +4,8 @@
  * Publish / Unpublish / a new address clear it at once (the API calls /api/site-refresh), so changes still show straight away.
  * ?preview=1 shows the studio's own draft instead (needs the studio to be signed in).
  */
-import { LOOK_COLORS, lettersIcon } from "@/lib/site-brand";
-import { accentHex, textOn } from "@/lib/site-style";
+import { lettersIcon } from "@/lib/site-brand";
+import { coloursOf, textOn } from "@/lib/site-style";
 import { siteName } from "@/components/site/site-mark";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -98,7 +98,7 @@ function tabIcons(d: SiteData): Metadata["icons"] {
     return { icon: [{ url: at(64), type: "image/png", sizes: "64x64" }], shortcut: [{ url: at(64), type: "image/png" }], apple: [{ url: at(180), sizes: "180x180" }] };
   }
   if (b?.show?.tab !== "letters") return undefined;
-  const c = LOOK_COLORS[d.theme] ?? LOOK_COLORS.gold, ac = accentHex(d.content.style) ?? c.btn;
+  const { btn: ac } = coloursOf(d.theme, d.content.style);
   return { icon: [{ url: lettersIcon(siteName(d), ac, textOn(ac)), type: "image/svg+xml" }] };
 }
 

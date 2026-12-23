@@ -4,6 +4,7 @@
  */
 import type { CSSProperties } from "react";
 import { banglaPartner, fontByName, fontsHref, hasBangla, isScript, nearWeight, type OwnFont } from "./site-fonts";
+import { isDark, isHex, layoutOf, type SiteStyle } from "./site-style";
 
 export type Tone = "dark" | "light" | "color";
 /** A logo the studio uploaded. */
@@ -32,7 +33,9 @@ export function brandView(b: SiteBrand | undefined, logos: SiteLogo[], styled: b
 }
 
 /** Is the page itself dark (the header and the bar sit on it)? The bottom of the page is always dark, except Gallery White's. */
-export const darkPage = (theme: string, bg?: string) => (bg ? bg === "night" : theme === "dark");
+export const darkPage = (theme: string, bg?: string) => (bg ? (isHex(bg) ? isDark(bg) : bg === "night") : theme === "dark");
+/** Is the bottom of the page (and the opening) dark? Always, unless the studio chose a light colour for it; Gallery White's own small one is part of the page. */
+export const darkFoot = (theme: string, style?: SiteStyle, opening?: boolean) => (!opening && layoutOf(theme, style).foot === "plain" ? darkPage(theme, style?.bg) : isHex(style?.dark) ? isDark(style.dark) : true);
 
 /** The logo for a light or a dark place. With only one uploaded, a one-colour logo is turned white (or black) so it can be read. */
 export function logoFor(b: { light?: ShownLogo; dark?: ShownLogo } | undefined, dark: boolean): { logo: ShownLogo; turn?: "white" | "black" } | null {
@@ -92,12 +95,3 @@ export function lettersIcon(name: string, bg: string, ink: string) {
   const esc = t.replace(/[<>&"']/g, "");
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${bg}"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="Georgia,'Noto Serif Bengali',serif" font-size="${esc.length > 1 ? 30 : 38}" fill="${ink}">${esc}</text></svg>`)}`;
 }
-/** Main colour and page colour of each look (tab icon letters, editor samples). */
-export const LOOK_COLORS: Record<string, { btn: string; bg: string; ink: string; dark: string; ond: string }> = {
-  signature: { btn: "#D4A843", bg: "#FEF1E4", ink: "#2A211B", dark: "#2A211B", ond: "#FEF1E4" },
-  editorial: { btn: "#151515", bg: "#FFFFFF", ink: "#151515", dark: "#151515", ond: "#FFFFFF" },
-  cream: { btn: "#5E6F5A", bg: "#FBF7F1", ink: "#2F2A26", dark: "#3B4A3A", ond: "#FBF7F1" },
-  dark: { btn: "#E6C58F", bg: "#0B1320", ink: "#F2EEE6", dark: "#060B14", ond: "#F2EEE6" },
-  gold: { btn: "#0F3D36", bg: "#FAF6EE", ink: "#2A1F14", dark: "#0F3D36", ond: "#FAF6EE" },
-  mono: { btn: "#1A1A1A", bg: "#FFFFFF", ink: "#1A1A1A", dark: "#0B0B0B", ond: "#FFFFFF" },
-};

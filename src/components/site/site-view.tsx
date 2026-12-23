@@ -22,7 +22,7 @@ import { PhotoViewer } from "./site-viewer";
 import { OfferCards, bookChoices } from "./site-offers";
 import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
 import type { SiteSeo } from "@/lib/site-seo";
-import { styleOf, type SiteStyle } from "@/lib/site-style";
+import { layoutOf, styleOf, type SiteStyle } from "@/lib/site-style";
 import { packageDetail, siteTrack, type SiteTrackingIds } from "./site-tracking";
 import "./site.css";
 
@@ -99,6 +99,8 @@ export const SITE_FONTS: Record<string, string> = {
   cream: "family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;1,9..144,300&family=Pinyon+Script&family=DM+Sans:wght@300;400;500",
   dark: "family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Pinyon+Script&family=Jost:wght@300;400;500",
   gold: "family=Playfair+Display:ital,wght@0,400;0,500;1,400&family=Pinyon+Script&family=Mulish:wght@300;400;600",
+  heritage: "family=Marcellus&family=Great+Vibes&family=Lato:wght@400;700",
+  holud: "family=Outfit:wght@300;400;500;600&family=Sacramento",
   mono: "family=Hanken+Grotesk:wght@300;400;500;600",
 };
 export const fontHref = (theme: string) => `https://fonts.googleapis.com/css2?${SITE_FONTS[theme] ?? SITE_FONTS.signature}&display=swap`;
@@ -194,15 +196,15 @@ export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: stri
 }
 
 /** An album as a clean photo; its name and "View gallery" come in on hover (always shown on touch screens). */
-export function AlbumCard({ a, photo, crop, onOpen, i, eager, count }: { a: SiteAlbum; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
+export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
   const { w, t, s, k } = useWords();
   return (
-    <button type="button" className="alc" style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
+    <button type="button" className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
       // Touch screens have no hover: the card under the finger gets the same look, and keeps it for a moment.
       onTouchStart={e => { document.querySelectorAll(".sg .alc.tch").forEach(x => x.classList.remove("tch")); e.currentTarget.classList.add("tch"); }}
       onTouchEnd={e => { const el = e.currentTarget; setTimeout(() => el.classList.remove("tch"), 1600); }}
       onTouchCancel={e => { const el = e.currentTarget; setTimeout(() => el.classList.remove("tch"), 1600); }}>
-      <Ph p={photo} alt="" eager={eager} sizes="(max-width: 860px) 46vw, 300px" crop={crop} />
+      <Ph p={photo} alt="" eager={eager} sizes={!place ? "(max-width: 860px) 46vw, 300px" : place === "a-s" ? "(max-width: 860px) 46vw, 320px" : place === "a-x" ? "(max-width: 860px) 92vw, 1224px" : "(max-width: 860px) 92vw, 620px"} crop={crop} />
       <span className="alo">
         <span className="alf" aria-hidden="true" />
         <span className="pf alt">{a.title}</span>
@@ -213,15 +215,34 @@ export function AlbumCard({ a, photo, crop, onOpen, i, eager, count }: { a: Site
   );
 }
 
+/** The albums in the layout the studio chose: tall cards (as always), two in a row, or big and small ones in turn. */
+export function AlbumGrid({ kind, albums, photos, crops, onOpen, className, style, eager = 0, count, children }: { kind: string; albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; className: string; style?: React.CSSProperties; /** How many load at once */ eager?: number; count?: boolean; children?: React.ReactNode }) {
+  const n = albums.length;
+  const place = (i: number) => {
+    if (kind === "grid") return n % 2 && i === n - 1 && n > 1 ? "a-x" : "a-w";
+    if (kind !== "mix") return undefined;
+    // Four at a time: a big one, two small ones and a wide one; what is left at the end fills its row.
+    const at = i % 4, left = n - (i - at);
+    if (left >= 4) return ["a-b", "a-s", "a-s", "a-w"][at];
+    return left === 3 ? ["a-b", "a-w a-3", "a-w a-3"][at] : left === 2 ? "a-w a-2" : "a-x";
+  };
+  return (
+    <div className={`${className}${kind === "grid" || kind === "mix" ? ` ag-${kind}` : ""}`} style={style}>
+      {albums.map((a, i) => <AlbumCard key={a.id} a={a} place={place(i)} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={crops?.[`album:${a.id}`]} onOpen={() => onOpen(a)} i={i} eager={i < eager} count={count} />)}
+      {children}
+    </div>
+  );
+}
+
 /** Gallery look: photos fill the first screen and change by themselves; arrows move by hand. */
-function MonoHero({ slides, crops, name }: { slides: SitePhoto[]; /** One per slide, in the same order */ crops?: (SiteCrop | undefined)[]; name: string }) {
+function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: SitePhoto[]; /** One per slide, in the same order */ crops?: (SiteCrop | undefined)[]; name: string }) {
   const [n, setN] = useState(0);
   const count = slides.length;
   useEffect(() => {
-    if (count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (still || count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setInterval(() => setN(v => (v + 1) % count), 5500);
     return () => clearInterval(t);
-  }, [count]);
+  }, [count, still]);
   return (
     <section className="mhero" aria-label={`${name}: selected photos`}>
       {slides.map((p, i) => (
@@ -238,16 +259,16 @@ function MonoHero({ slides, crops, name }: { slides: SitePhoto[]; /** One per sl
 }
 
 /** First five looks, computers only: more photos laid over the main Home photo, changing by themselves with a slow fade. */
-function HeroSlides({ slides, crops, phone, phoneCrops }: { slides: SitePhoto[]; crops?: (SiteCrop | undefined)[]; /** Tall photos for phones; none = phones use the computer ones */ phone: SitePhoto[]; phoneCrops?: (SiteCrop | undefined)[] }) {
+function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boolean; slides: SitePhoto[]; crops?: (SiteCrop | undefined)[]; /** Tall photos for phones; none = phones use the computer ones */ phone: SitePhoto[]; phoneCrops?: (SiteCrop | undefined)[] }) {
   // 0 = the first photo. Computers: the main photo, then `slides`. Phones: `phone` when chosen, else the same as computers.
   const [n, setN] = useState(0);
   const desk = slides.length + 1;
   useEffect(() => {
     const count = phone.length && window.matchMedia("(max-width: 860px)").matches ? phone.length : desk;
-    if (count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (still || count < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setInterval(() => setN(v => (v + 1) % count), 5000);
     return () => clearInterval(t);
-  }, [desk, phone.length]);
+  }, [desk, phone.length, still]);
   return (
     <>
       {slides.map((p, i) => (
@@ -342,23 +363,30 @@ export function homeOrderOf(order?: string[]): string[] {
   return [...own, ...HOME_ORDER.filter(k => !own.includes(k))];
 }
 
-function MonoHome({ data, L, openAlbum }: { data: SiteData; L: (path: string) => string; openAlbum: (a: SiteAlbum) => void }) {
-  const { content: c, photos } = data;
-  const { w, t, fit } = useWords();
+/** Gallery White's first photos: its slideshow, or without one the main photos and the album covers. */
+function slideIds({ content: c, photos }: SiteData) {
   const own = (c.slides ?? []).filter(id => photos[id]);
   const ids = (own.length ? own : [...c.heroPhotos, ...c.albums.map(a => a.cover ?? a.photos[0])]).filter((id, k, all): id is string => !!id && !!photos[id] && all.indexOf(id) === k).slice(0, 8);
+  return { ids, own: own.length > 0 };
+}
+
+function MonoHome({ data, L, openAlbum, hero }: { /** Another first screen than its own slideshow */ hero?: React.ReactNode; data: SiteData; L: (path: string) => string; openAlbum: (a: SiteAlbum) => void }) {
+  const { content: c, photos } = data;
+  const { w, t, fit } = useWords();
+  const { ids, own } = slideIds(data), lay = layoutOf(data.theme, c.style);
   const stories = (c.stories ?? []).slice(0, 6);
   const hide = c.hide ?? [];
   return (
     <>
-      <MonoHero slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own.length && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
+      {hero ?? <><MonoHero still={c.style?.motion === "none"} slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
       <section className="wrap mst">
         <h1 className="cz" style={fit(`${c.script} ${c.headline}`)}>{t([c.script, c.headline].filter(Boolean).join(" "), "headline")}</h1>
         {c.intro && <p>{t(c.intro, "intro")}</p>}
-      </section>
+      </section></>}
       {homeOrderOf(c.homeOrder).map(k => <Fragment key={k}>{k === "albums" ? c.albums.length > 0 && !hide.includes("albums") && (
-        <section id="albums" className="wrap">
-          <MonoAlbums albums={c.albums.slice(0, 10)} photos={photos} crops={c.crop} onOpen={openAlbum} />
+        <section id="albums" className="wrap" style={hero ? { paddingTop: "clamp(40px,6vw,90px)" } : undefined}>
+          {lay.albums === "mosaic" ? <MonoAlbums albums={c.albums.slice(0, 10)} photos={photos} crops={c.crop} onOpen={openAlbum} />
+            : <AlbumGrid kind={lay.albums} className="agrid" style={{ marginBottom: 30 }} albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />}
           {c.albums.length > 5 && <div className="mmore"><Link href={L("/portfolio")} className="mlk">{w("mAllWork")}</Link></div>}
         </section>
       ) : k === "stories" ? stories.length > 0 && !hide.includes("stories") && <section className="wrap" style={{ paddingTop: "clamp(40px,6vw,90px)" }}><MonoRows stories={stories} photos={photos} crops={c.crop} L={L} /></section> : null}</Fragment>)}
@@ -432,6 +460,47 @@ export function addressLines(a: string): string {
   if (cur) lines.push(`${cur},`);
   lines.push(tail.join(", "));
   return lines.join("\n");
+}
+
+/** The bottom of the page in its two other layouts: everything in the middle, or one small strip. */
+function OtherFoot({ kind, data, L, more, wa, cta }: { kind: string; data: SiteData; L: (path: string) => string; more: [string, React.ReactNode][]; wa: string; /** Where its button goes; null = no button (the booking form is on this page) */ cta: string | null }) {
+  const { w, s, t, fit } = useWords();
+  const { content: c, studio } = data;
+  const social = (c.facebook || c.instagram || c.youtube || wa) && (
+    <div className="ft-s">
+      {c.facebook && <a className="fic" href={c.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook"><Ic d={ICON.fb} /></a>}
+      {c.instagram && <a className="fic" href={c.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram"><Ic d={ICON.ig} /></a>}
+      {c.youtube && <a className="fic" href={c.youtube} target="_blank" rel="noopener noreferrer" aria-label="YouTube"><Ic d={ICON.yt} /></a>}
+      {wa && <a className="fic" href={wa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"><Ic d={ICON.wa} /></a>}
+    </div>
+  );
+  const reach = (c.phone || c.email) && <div className="ft-r">
+    {c.phone && <a className="fl" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a>}
+    {c.email && <a className="fl fem" href={`mailto:${c.email}`}>{c.email}</a>}
+  </div>;
+  const place = (c.address || c.hours) && <div className="ft-a">{c.address && <address>{addressLines(c.address).replace(/,?\n/g, ", ")}</address>}{c.hours && <p>{c.hours}</p>}</div>;
+  return (
+    <footer className={`ft ft-${kind}`}>
+      <div className="wrap">
+        {kind === "center" && cta && <div className="ft-c">
+          {s("endLine") && <div className="sc rv">{w("endLine")}</div>}
+          <h2 className="cz rv" style={fit(s("endTitle"))}>{w("endTitle")}</h2>
+          <Link href={cta} className="cap fbtn">{w("bookDate")}</Link>
+        </div>}
+        <div className="ft-m">
+          <div className="cz ft-n"><SiteMark data={data} place="footer" /></div>
+          {kind === "center" && c.footerLine && <p className="ft-l">{t(c.footerLine, "footerLine")}</p>}
+          <nav className="ft-k" aria-label="Bottom of the page">{more.map(([h, x]) => <Link key={h} className="fl" href={h}>{x}</Link>)}</nav>
+          {kind === "center" && place}
+          {kind === "center" ? <>{reach}{social}</> : <div className="ft-e">{reach}{social}</div>}
+        </div>
+        <div className="ft-b">
+          <span>© {new Date().getFullYear()} {studio.name}.{kind === "slim" && c.address ? ` ${addressLines(c.address).replace(/,?\n/g, ", ")}` : ""}{kind === "center" && s("endRights") && <> {w("endRights")}</>}</span>
+          <span><Link className="fl" href={L("/privacy")}>{w("endPrivacy")}</Link><Link className="fl" href={L("/terms")}>{w("endTerms")}</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer" className="fl">Made with StuPanel</a>}</span>
+        </div>
+      </div>
+    </footer>
+  );
 }
 
 export function SiteView(p: SiteViewProps) {
@@ -560,8 +629,10 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   ];
   const nRev = c.reviews.length;
   /** The studio's own fonts, colour, corners, buttons, headings and logo place (Look → Make it yours). */
-  const own = styleOf(c.style);
-  const over = mono && (home || (page === "about" && !!c.aboutPhoto && !!photos[c.aboutPhoto]));
+  const own = styleOf(c.style, data.theme), lay = layoutOf(data.theme, c.style);
+  /** Nothing changes or moves by itself (Design → Movement). */
+  const still = c.style?.motion === "none";
+  const over = (home && (lay.hero === "slides" || lay.hero === "full")) || (mono && ( page === "about" && !!c.aboutPhoto && !!photos[c.aboutPhoto]));
   const name = siteName(data);
   const nameFonts = nameFontsHref(data.brand, name);
   /** The studio chose what opens the website (its logo, its name or nothing); otherwise the look's own letters. */
@@ -591,9 +662,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
     albums: c.albums.length > 0 && !hide.includes("albums") && (
           <section id="albums" style={{ paddingBottom: "clamp(70px,8vw,120px)" }}>
             <div className="wrap rv" style={{ textAlign: "center", marginBottom: 40 }}><Heading k="albums" /></div>
-              <div className="wrap agrid">
-                {c.albums.slice(0, 8).map((a, i) => <AlbumCard key={a.id} a={a} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={c.crop?.[`album:${a.id}`]} onOpen={() => openAlbum(a)} i={i} />)}
-              </div>
+            <AlbumGrid kind={lay.albums} className="wrap agrid" albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />
             <div style={{ textAlign: "center", marginTop: 50 }}><Link href={L("/portfolio")} className="cap ol">{w("albumsAll")}</Link></div>
           </section>
         ),
@@ -644,6 +713,60 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         ),
   };
 
+  const albumsHref = hide.includes("albums") ? L("/portfolio") : "#albums";
+  const heroWords = <>
+    {c.script && <div className="sc hscr" style={{ lineHeight: 1, marginLeft: 6 }}><span className="wr" style={d(0.4)}>{t(c.script, "script")}</span></div>}
+    <h1 className="cz hh1" style={{ margin: "6px 0 0", lineHeight: 1.04, letterSpacing: ".04em", ...fit(c.headline) }}>
+      {words.map((x, i) => (
+        <span key={i}><span className="wd"><span style={d(0.7 + i * 0.15)}>{t(x, "headline")}</span></span>{words.length <= 3 ? <br /> : " "}</span>
+      ))}
+    </h1>
+    {c.kicker && <div style={{ display: "flex", alignItems: "center", gap: 16, margin: "30px 0 26px" }}><span style={{ width: 70, height: 1, background: "var(--ac)", flex: "none" }} /><span className="cap">{t(c.kicker, "kicker")}</span></div>}
+    {c.intro && <p className="hintro" style={{ margin: "0 0 34px", maxWidth: 420 }}>{t(c.intro, "intro")}</p>}
+    <div className="hbtns" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+      <a href={bookHref} className={`cap gold shine btn${c.albums.length > 0 ? " hbk" : ""}`}>{w("bookDate")}</a>
+      {c.albums.length > 0 && <a href={albumsHref} className="cap ol">{w("seeAlbums")}</a>}
+      {/* Phones: Book us is already in the header, so the one button here opens the work. */}
+      {c.albums.length > 0 && <a href={albumsHref} className="cap gold shine btn hwk">{w("seeWork")}</a>}
+    </div>
+  </>;
+  /** Photos of the first screen in the other layouts: the same ones, in the same order. */
+  const heroIds = mono ? slideIds(data).ids : [c.heroPhotos[0], ...heroMore].filter(id => id && photos[id]);
+  const heroCrop = (id: string, i: number) => c.crop?.[`slide:${id}`] ?? (i === 0 ? c.crop?.hero0 : undefined);
+  const heroSlides = (heroIds.length > 1 || heroPhone.length > 0) && <HeroSlides still={still} slides={heroIds.slice(1).map(id => photos[id])} crops={heroIds.slice(1).map((id, i) => heroCrop(id, i + 1))} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => c.crop?.[`mslide:${id}`])} />;
+  const heroOther = lay.hero !== "frame" && lay.hero !== "slides" && (
+    <section className={`hx hx-${lay.hero}`}>
+      <div className="hxp">
+        <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes={lay.hero === "split" ? "(max-width: 860px) 100vw, 50vw" : "100vw"} />
+        {heroSlides}
+      </div>
+      <div className="hxt">{heroWords}</div>
+    </section>
+  );
+  const heroFrame = (
+    <section ref={hero} className="wrap hero" style={{ paddingTop: 30, paddingBottom: 120 }}>
+      <div className="hcol" style={{ position: "relative", padding: "0 40px 70px 0" }}>
+        <div className="card dev hmain" style={{ aspectRatio: "3 / 2", rotate: "-1.5deg", translate: "calc(var(--mx, 0) * -14px) calc(var(--my, 0) * -10px)", transition: "translate .6s ease-out", ...d(0.35) }}>
+          <Ph p={photos[heroIds[0]]} alt={`${studio.name}: wedding photo`} eager crop={heroIds[0] ? heroCrop(heroIds[0], 0) : undefined} sizes="(max-width: 860px) 92vw, 1400px" />
+          {heroSlides}
+        </div>
+        <div className="card dev hsec" style={{ position: "absolute", right: 0, bottom: 0, width: "42%", aspectRatio: "3 / 3.6", rotate: "4deg", translate: "calc(var(--mx, 0) * 26px) calc(var(--my, 0) * 18px)", transition: "translate .6s ease-out", ...d(0.7) }}>
+          <Ph p={photos[c.heroPhotos[1]]} alt={`${studio.name}: portrait`} eager crop={c.crop?.hero1} />
+        </div>
+        <div className="bob badge" aria-hidden="true" style={{ position: "absolute", left: -18, bottom: 18, width: 128, height: 128, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", translate: "calc(var(--mx, 0) * -30px) calc(var(--my, 0) * -22px)" }}>
+          <svg className="spin" viewBox="0 0 128 128" width="128" height="128" style={{ position: "absolute", inset: 0 }}>
+            <defs><path id="sgc" d="M64 64m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
+            <text fill="var(--badget)" style={{ fontFamily: "var(--fb)", fontSize: 10, letterSpacing: hasBangla(s("badge")) ? 0 : "3.4px", fontWeight: 600 }} {...(s("badge") !== usualWord("badge") ? { textLength: 285, lengthAdjust: hasBangla(s("badge")) ? "spacingAndGlyphs" : "spacing" } as const : {})}><textPath href="#sgc">{`${s("badge").toUpperCase()} ✦ ${s("badge").toUpperCase()} ✦ `}</textPath></text>
+          </svg>
+          <span className="sc" style={{ fontSize: 40, color: "var(--badget)", lineHeight: 1 }}>{initials(name).toLowerCase()}</span>
+        </div>
+      </div>
+      <div className="htxt">
+        {heroWords}
+      </div>
+    </section>
+  );
+
   return (
     <div ref={root} id="top" lang={lang} style={data.brand?.size || type ? { ...own.style, ...type?.vars, ...(data.brand?.size ? { ["--blz" as string]: data.brand.size / 100 } : {}) } : own.style} className={`sg${data.theme && data.theme !== "signature" ? ` t-${data.theme}` : ""}${home ? " home" : " noin inner"}${over ? " ovr" : ""}${chosen === "none" ? " noopen" : ""}${own.cls}${type?.cls ?? ""}${edit ? " eds" : ""}`}>
       <link rel="stylesheet" href={fontHref(data.theme)} precedence="default" />
@@ -653,8 +776,8 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
       {nameFonts && <link rel="stylesheet" href={nameFonts} precedence="default" />}
       <div className="prog" aria-hidden="true" />
 
-      {home && ownOpening && <div className="cur own" aria-hidden="true"><SiteMark data={data} place="opening" /></div>}
-      {home && !opening && <div className="cur" aria-hidden="true">
+      {home && !still && ownOpening && <div className="cur own" aria-hidden="true"><SiteMark data={data} place="opening" /></div>}
+      {home && !still && !opening && <div className="cur" aria-hidden="true">
         <svg width="190" height="190" viewBox="0 0 200 200" fill="none">
           <circle cx="100" cy="100" r="92" stroke="var(--ac)" strokeWidth="1" />
           <path d="M100 22l14 14-14 14-14-14z" stroke="var(--ac)" strokeWidth="1" />
@@ -685,41 +808,8 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
       </div>
 
       <main>
-        {!home ? <InnerPage page={page} data={data} preview={preview} L={L} openAlbum={openAlbum} wa={wa} thanks={thanks} storyId={storyId} offerId={offerId} member={member} scan={scan} /> : mono ? <MonoHome data={data} L={L} openAlbum={openAlbum} /> : <>
-        <section ref={hero} className="wrap hero" style={{ paddingTop: 30, paddingBottom: 120 }}>
-          <div className="hcol" style={{ position: "relative", padding: "0 40px 70px 0" }}>
-            <div className="card dev hmain" style={{ aspectRatio: "3 / 2", rotate: "-1.5deg", translate: "calc(var(--mx, 0) * -14px) calc(var(--my, 0) * -10px)", transition: "translate .6s ease-out", ...d(0.35) }}>
-              <Ph p={photos[c.heroPhotos[0]]} alt={`${studio.name}: wedding photo`} eager crop={c.crop?.[`slide:${c.heroPhotos[0]}`] ?? c.crop?.hero0} sizes="(max-width: 860px) 92vw, 1400px" />
-              {(heroMore.length > 0 || heroPhone.length > 0) && <HeroSlides slides={heroMore.map(id => photos[id])} crops={heroMore.map(id => c.crop?.[`slide:${id}`])} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => c.crop?.[`mslide:${id}`])} />}
-            </div>
-            <div className="card dev hsec" style={{ position: "absolute", right: 0, bottom: 0, width: "42%", aspectRatio: "3 / 3.6", rotate: "4deg", translate: "calc(var(--mx, 0) * 26px) calc(var(--my, 0) * 18px)", transition: "translate .6s ease-out", ...d(0.7) }}>
-              <Ph p={photos[c.heroPhotos[1]]} alt={`${studio.name}: portrait`} eager crop={c.crop?.hero1} />
-            </div>
-            <div className="bob badge" aria-hidden="true" style={{ position: "absolute", left: -18, bottom: 18, width: 128, height: 128, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", translate: "calc(var(--mx, 0) * -30px) calc(var(--my, 0) * -22px)" }}>
-              <svg className="spin" viewBox="0 0 128 128" width="128" height="128" style={{ position: "absolute", inset: 0 }}>
-                <defs><path id="sgc" d="M64 64m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
-                <text fill="var(--badget)" style={{ fontFamily: "var(--fb)", fontSize: 10, letterSpacing: hasBangla(s("badge")) ? 0 : "3.4px", fontWeight: 600 }} {...(s("badge") !== usualWord("badge") ? { textLength: 285, lengthAdjust: hasBangla(s("badge")) ? "spacingAndGlyphs" : "spacing" } as const : {})}><textPath href="#sgc">{`${s("badge").toUpperCase()} ✦ ${s("badge").toUpperCase()} ✦ `}</textPath></text>
-              </svg>
-              <span className="sc" style={{ fontSize: 40, color: "var(--badget)", lineHeight: 1 }}>{initials(name).toLowerCase()}</span>
-            </div>
-          </div>
-          <div className="htxt">
-            {c.script && <div className="sc hscr" style={{ lineHeight: 1, marginLeft: 6 }}><span className="wr" style={d(0.4)}>{t(c.script, "script")}</span></div>}
-            <h1 className="cz hh1" style={{ margin: "6px 0 0", lineHeight: 1.04, letterSpacing: ".04em", ...fit(c.headline) }}>
-              {words.map((x, i) => (
-                <span key={i}><span className="wd"><span style={d(0.7 + i * 0.15)}>{t(x, "headline")}</span></span>{words.length <= 3 ? <br /> : " "}</span>
-              ))}
-            </h1>
-            {c.kicker && <div style={{ display: "flex", alignItems: "center", gap: 16, margin: "30px 0 26px" }}><span style={{ width: 70, height: 1, background: "var(--ac)", flex: "none" }} /><span className="cap">{t(c.kicker, "kicker")}</span></div>}
-            {c.intro && <p className="hintro" style={{ margin: "0 0 34px", maxWidth: 420 }}>{t(c.intro, "intro")}</p>}
-            <div className="hbtns" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-              <a href="#book" className={`cap gold shine btn${c.albums.length > 0 ? " hbk" : ""}`}>{w("bookDate")}</a>
-              {c.albums.length > 0 && <a href="#albums" className="cap ol">{w("seeAlbums")}</a>}
-              {/* Phones: Book us is already in the header, so the one button here opens the work. */}
-              {c.albums.length > 0 && <a href="#albums" className="cap gold shine btn hwk">{w("seeWork")}</a>}
-            </div>
-          </div>
-        </section>
+        {!home ? <InnerPage page={page} data={data} preview={preview} L={L} openAlbum={openAlbum} wa={wa} thanks={thanks} storyId={storyId} offerId={offerId} member={member} scan={scan} /> : mono ? <MonoHome data={data} L={L} openAlbum={openAlbum} hero={lay.hero === "slides" ? undefined : heroOther || heroFrame} /> : <>
+        {heroOther || heroFrame}
 
         {homeOrderOf(c.homeOrder).map(k => <Fragment key={k}>{homeParts[k]}</Fragment>)}
 
@@ -731,7 +821,8 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         </>}
       </main>
 
-      {mono ? (
+      {lay.foot === "center" || lay.foot === "slim" ? <OtherFoot kind={lay.foot} data={data} L={L} more={more.map(([h, x]) => [h, nv(h, x)])} wa={wa} cta={page !== "contact" && page !== "thank-you" ? bookHref : null} />
+      : lay.foot === "plain" ? (
         <footer className="wrap mft">
           <div>
             {data.brand?.show?.footer && <SiteMark data={data} place="footer" />}

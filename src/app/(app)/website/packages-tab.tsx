@@ -34,7 +34,7 @@ type Program = {
 type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?: string | null; crew?: { role?: string; level?: string; count?: number }[] }[] };
 
 /** How the cover sits in each look's card (width / height), so "Adjust" shows the same frame. */
-export const OFFER_RATIO: Record<string, number> = { signature: 3 / 4.1, editorial: 4 / 5, cream: 3 / 2, dark: 16 / 9, gold: 3 / 2, mono: 4 / 5 };
+export const OFFER_RATIO: Record<string, number> = { signature: 3 / 4.1, editorial: 4 / 5, cream: 3 / 2, dark: 16 / 9, gold: 3 / 2, mono: 4 / 5, heritage: 3 / 2, holud: 3 / 2 };
 
 const slug = (v: string) => (v || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/g, "");
 const tmpId = () => `new-${Math.random().toString(36).slice(2, 8)}`;

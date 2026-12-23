@@ -91,6 +91,8 @@ export type FacePhoto = {
   wm?: string;
   /** Guest side, when the gallery saves photos smaller (Medium / Small): where the saved file comes from */
   file?: string;
+  /** Guest side: the original file, straight from Google (only for "Original" without a watermark) */
+  direct?: string; /** The original file's size */ bytes?: number;
   status?: "pending" | "processing" | "ready" | "failed"; error?: string | null; faceCount?: number; skippedFaces?: number; hidden?: boolean;
 };
 
@@ -138,15 +140,11 @@ export function topButtonHref(url: string) {
 }
 export const facePhotoUrl = (p: { driveFileId: string; wm?: string; url?: string; sm?: string }, width = 480) =>
   p.url ? (width <= 900 && p.sm ? p.sm : p.url) : p.wm ? p.wm.replace("{size}", String(width <= 480 ? 480 : width <= 1600 ? 1600 : 2560)) : drivePhoto(p.driveFileId, width);
-/** The file a guest saves: the original from Drive, or the watermarked copy when the gallery has a watermark. */
-export const faceSaveUrl = (p: { driveFileId: string; wm?: string; file?: string }) => (p.file ? `${p.file}&dl=1` : p.wm ? `${p.wm.replace("{size}", "2560")}&dl=1` : faceDownloadUrl(p.driveFileId));
 /**
- * The file a phone fetches to hand to its share sheet ("Save image"): the watermarked copy, or the full-size
- * picture from Google (the Drive download link cannot be fetched by a page).
+ * The original file, byte for byte, from Google's picture server ("=d"). A page may read it (unlike Drive's own download
+ * link), and it needs no StuPanel server in between. Checked 23-DEC-2026: same SHA-256 as the file on Drive.
  */
-export const faceFileUrl = (p: { driveFileId: string; wm?: string; file?: string }) => (p.file ? p.file : p.wm ? p.wm.replace("{size}", "2560") : `https://lh3.googleusercontent.com/d/${p.driveFileId}=s0`);
-/** The original file, for saving. */
-export const faceDownloadUrl = (driveFileId: string) => `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveFileId)}`;
+export const faceOriginalUrl = (driveFileId: string) => `https://lh3.googleusercontent.com/d/${driveFileId}=d`;
 export const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 export const dayTime = (d?: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }) : "");
 export const errText = (d: { message?: string | string[] } | null | undefined, fallback: string) =>

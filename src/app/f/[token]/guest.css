@@ -273,3 +273,25 @@
 
 /* The shared welcome screen inside the guest flow: ".gf h1, .gf p { margin: 0 }" above would take its spacing away. */
 .gf .sp-welcome .mt-1\.5{margin-top:6px}.gf .sp-welcome .mt-3{margin-top:12px}.gf .sp-welcome .mt-4{margin-top:16px}.gf .sp-welcome .mt-6{margin-top:24px}
+/* Saving photos: the button of one photo, and the bottom bar while many come (Faisal 23-DEC-2026) */
+.gf-save{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;min-width:186px;padding:0 24px;border:0;border-radius:18px;background:var(--tx-7D5CEF,#7D5CEF);color:#fff;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.gf-save-fill{position:absolute;left:0;bottom:0;height:5px;background:rgba(255,255,255,.85);transition:width .25s linear}
+.gf-spin{flex:none;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:gf-turn .8s linear infinite}
+.gf-spin-v{width:22px;height:22px;border-color:var(--v-soft);border-top-color:var(--v)}
+@keyframes gf-turn{to{transform:rotate(360deg)}}
+.gf-any{width:35%!important;animation:gf-any 1.3s ease-in-out infinite}
+@keyframes gf-any{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+.gf-bar:has(.gf-job){background:rgba(255,255,255,.95)}
+.gf-bar:has(.gf-job) .gf-job-btn:not(.gf-job-go){background:var(--tx-F1EFF6,#F1EFF6)}
+.gf-job{flex:1;min-width:0;padding:2px 4px}
+.gf-job-row{display:flex;align-items:center;gap:10px;min-height:46px}
+.gf-job-t{flex:1;min-width:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em;line-height:1.3;color:var(--tx-17151F,#17151F);font-variant-numeric:tabular-nums}
+.gf-job-btn{flex:none;height:44px;padding:0 16px;border:0;border-radius:15px;background:#fff;color:var(--tx-17151F,#17151F);font-size:14.5px;font-weight:700}
+.gf-job-row>.gf-job-btn:first-child{height:54px;border-radius:18px}
+.gf-job-go{background:var(--v);color:#fff}
+.gf-job-bar{height:8px;margin-top:8px;border-radius:99px;overflow:hidden;background:rgba(40,28,96,.12)}
+.gf-job-bar i{display:block;height:100%;border-radius:99px;background:var(--v);transition:width .25s linear}
+.gf .gf-job-sub{margin-top:8px;font-size:13px;font-weight:600;line-height:1.4;color:var(--tx-4A4658,#4A4658);font-variant-numeric:tabular-nums}
+.gf-job-ok,.gf-job-bad{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:#fff;background:var(--ok)}
+.gf-job-bad{background:#B4632A}
+.gf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

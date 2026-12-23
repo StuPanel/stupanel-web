@@ -12,7 +12,8 @@ import { ClientWelcome } from "@/components/public/client-welcome";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
-import { faceFileUrl, facePhotoUrl, faceSaveUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
+import { aborted, getPhoto, mb, pause } from "./download";
+import { faceOriginalUrl, facePhotoUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -157,8 +158,9 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
     const tag = (p: FacePhoto) => ({
       ...p,
       ...(o.watermark ? { wm: `${base}/photo/${p.id}/{size}.jpg?v=${o.watermark}` } : {}),
-      // The saved file always comes from StuPanel: Original is the camera's own file (Google's picture link is
-      // a re-compressed copy, Faisal 27-NOV); Medium / Small are the same pixels in a smaller file.
+      // Original: the camera's own file, straight from Google, so any number of guests can save at once.
+      ...(!o.watermark && size.current === "original" && p.driveFileId ? { direct: faceOriginalUrl(p.driveFileId) } : {}),
+      // StuPanel's own link: Medium / Small (the same pixels in a smaller file), watermarked, and the second way for Original.
       file: `${base}/file/${p.id}.jpg?s=${size.current}${o.watermark ? `&v=${o.watermark}` : ""}`,
     });
     // Photos the guest said "Yes, it's me" to on this phone stay with their own photos.
@@ -375,8 +377,6 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
     if (bookWaits.current) { bookWaits.current = false; setTimeout(() => setBookAsk(true), 450); }
     bookMoment("afterFollow");
   };
-  /** Does this download have to wait for the card? (for links that must be opened in the same tap) */
-  const gates = () => g?.followWhen === "download" && wantsCard();
   const followed = () => { try { localStorage.setItem(`${store}:followed`, "1"); } catch { /* private window */ } };
   const skipped = () => { try { localStorage.setItem(`${store}:followSkip`, String(Date.now())); } catch { /* private window */ } };
 
@@ -440,16 +440,7 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
                   const left = list.length - 1;
                   if (!left) setView(null); else setView({ list: "maybe", i: Math.min(view.i, left - 1) });
                 }}><Ic size={18} w={2.8} d={<path d="M5 12.5l4.5 4.5L19 7.5" />} />{T("Yes, it's me")}</button>}
-                {res.downloads && touch() && <SaveOne key={p.id} sheet={phoneSave()} photo={p} gate={run => moment("download", run)} onSaved={() => { counted(base, res.key, 1); setTimeout(() => moment("downloaded"), 900); }} />}
-                {res.downloads && !touch() && <a href={faceSaveUrl(p)} target="_blank" rel="noreferrer"
-                  onClick={e => {
-                    // "When Download is pressed": the card first; the photo is saved from its button (same tap, so phones allow it).
-                    if (gates()) { e.preventDefault(); const url = faceSaveUrl(p); moment("download", () => { counted(base, res.key, 1); window.open(url, "_blank", "noopener"); }); return; }
-                    counted(base, res.key, 1); setTimeout(() => moment("downloaded"), 1200);
-                  }}
-                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontWeight: 700, fontSize: 16, textDecoration: "none" }}>
-                  <Ic d={DL} />{T("Download")}
-                </a>}
+                {res.downloads && <SaveOne key={p.id} sheet={phoneSave()} photo={p} gate={run => moment("download", run)} onSaved={() => { counted(base, res.key, 1); setTimeout(() => moment("downloaded"), 900); }} />}
                 {g.shareButton !== false && <ShareButton photo={p} caption={captionFor(g)} />}
               </div>
             ) : undefined} />
@@ -491,14 +482,6 @@ function saveFile(f: File) {
   a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-/** One photo as a file for the share sheet. */
-async function fileOf(p: FacePhoto, i = 0) {
-  const r = await fetch(faceFileUrl(p)).catch(() => null);
-  if (!r?.ok) return null;
-  const b = await r.blob();
-  return new File([b], `${(p.fileName || `photo-${i + 1}`).replace(/\.[^.]+$/, "")}.jpg`, { type: b.type || "image/jpeg" });
-}
-
 function counted(base: string, key: string, n: number) {
   fetch(`${base}/downloaded`, { method: "POST", headers: { "Content-Type": "application/json", "x-guest-key": key }, body: JSON.stringify({ count: n }), keepalive: true }).catch(() => undefined);
 }
@@ -986,36 +969,52 @@ function Follow({ g, count, onFollowed, onSkip, onTapped }: { g: Open; count: nu
 }
 
 /**
- * Download on a phone: the photo is fetched when it opens, so one tap hands it to the share sheet ("Save image").
- * If the phone still asks for a fresh tap, the button turns into "Save photo" (ready) for that tap.
+ * Download one photo. The button answers at once and shows how much has come. On iPhone the photo is fetched when it
+ * opens, so one tap hands it to the share sheet ("Save image"); if the phone still asks for a fresh tap, the button
+ * turns into "Save photo". A photo that does not come says so, and can be tried again.
  */
 function SaveOne({ photo, sheet, gate, onSaved }: { photo: FacePhoto; /** iPhone: through the share sheet; else a file download */ sheet: boolean; gate: (run: () => void) => void; onSaved: () => void }) {
-  const [done, setDone] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [state, setState] = useState<"" | "getting" | "ready">("");
+  const [state, setState] = useState<"" | "getting" | "ready" | "done" | "fail">("");
+  /** How much of the file is here, 0–100 (null = not known yet). */
+  const [pct, setPct] = useState<number | null>(null);
+  const file = useRef<File | null>(null);
+  const job = useRef<AbortController | null>(null);
+  /** Download was pressed (not only fetched ahead). */
   const want = useRef(false);
-  useEffect(() => {
-    // Fetched once the photo has stayed open a moment (not for every photo swiped past).
-    let on = true;
-    const t = setTimeout(() => { void fileOf(photo).then(f => { if (on && f) setFile(f); }); }, 700);
-    return () => { on = false; clearTimeout(t); };
-  }, [photo]);
   const hand = useCallback(async (f: File) => {
-    if (!sheet) { saveFile(f); setState(""); setDone(true); setTimeout(() => setDone(false), 2600); onSaved(); return; }
-    try { await navigator.share({ files: [f] }); setState(""); onSaved(); }
-    catch (e) { setState((e as Error).name === "AbortError" ? "" : "ready"); }
+    want.current = false;
+    if (sheet) {
+      try { await navigator.share({ files: [f] }); }
+      catch (e) { setState(aborted(e) ? "" : "ready"); return; }
+    } else saveFile(f);
+    setState("done"); setTimeout(() => setState(v => (v === "done" ? "" : v)), 2600);
+    onSaved();
   }, [onSaved, sheet]);
-  // Tapped before the photo was here: it is handed over the moment it arrives.
-  useEffect(() => { if (file && want.current) { want.current = false; void hand(file); } }, [file, hand]);
+  const handNow = useRef(hand);
+  useEffect(() => { handNow.current = hand; }, [hand]);
+  const load = useCallback(() => {
+    if (job.current) return;
+    const c = new AbortController(); job.current = c;
+    getPhoto(photo, 0, c.signal, (got, of) => { const all = of || photo.bytes || 0; setPct(got && all ? Math.min(99, Math.floor((got / all) * 100)) : null); })
+      .then(f => { job.current = null; file.current = f; if (!want.current) return; if (f) void handNow.current(f); else { want.current = false; setState("fail"); } },
+        () => { job.current = null; });
+  }, [photo]);
+  useEffect(() => {
+    // iPhone: fetched once the photo has stayed open a moment (not for every photo swiped past).
+    const t = sheet ? setTimeout(load, 700) : undefined;
+    // Swiped on: a photo only fetched ahead is let go; one the guest asked for is still saved.
+    return () => { clearTimeout(t); if (sheet || !want.current) job.current?.abort(); };
+  }, [load, sheet]);
   const go = () => {
-    if (file) return void hand(file);
-    want.current = true; setState("getting");
+    if (file.current) return void hand(file.current);
+    want.current = true; setState("getting"); load();
   };
+  const busy = state === "getting";
   return (
-    <button type="button" className={state === "ready" ? "gf-ready" : undefined} onClick={() => (state === "ready" ? go() : gate(go))} disabled={state === "getting"}
-      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, height: 52, padding: "0 26px", borderRadius: 18, border: 0, background: "var(--tx-7D5CEF, #7D5CEF)", color: "#fff", fontWeight: 700, fontSize: 16 }}>
-      {state === "getting" ? <span className="gf-dots" aria-hidden="true"><i style={{ background: "#fff" }} /><i style={{ background: "#fff" }} /><i style={{ background: "#fff" }} /></span> : <Ic d={DL} />}
-      {state === "getting" ? T("Getting the photo") : state === "ready" ? T("Save photo") : done ? T("Saved") : T("Download")}
+    <button type="button" className={`gf-save${state === "ready" ? " gf-ready" : ""}`} onClick={() => { if (busy) return; if (state === "ready" || state === "fail") go(); else gate(go); }} aria-busy={busy}>
+      {busy ? <span className="gf-spin" aria-hidden="true" /> : <Ic d={state === "done" ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : DL} />}
+      <span aria-live="polite">{busy ? (pct == null ? T("Preparing…") : <>{T("Downloading")} <span aria-hidden="true">{N(pct)}%</span></>) : state === "ready" ? T("Save photo") : state === "done" ? T("Saved") : state === "fail" ? T("Did not come. Try again") : T("Download")}</span>
+      {busy && <i className={`gf-save-fill${pct == null ? " gf-any" : ""}`} style={pct == null ? undefined : { width: `${pct}%` }} aria-hidden="true" />}
     </button>
   );
 }
@@ -1338,11 +1337,51 @@ function CheckNew({ onCheck }: { onCheck: () => Promise<number | null> }) {
   );
 }
 
+type Job = {
+  phase: "get" | "ready" | "done" | "fail"; total: number; /** Saved on the phone or computer */ saved: number; /** Come (or given up) */ here: number;
+  /** Real progress, 0–100; null = nothing has come yet */ pct: number | null; /** Bytes here, of all */ bytes?: [number, number];
+  /** iPhone: photos waiting for a tap */ hold?: number; failed: FacePhoto[]; /** Android: may ask to allow several downloads */ ask: boolean;
+};
+
+/** The bottom bar while photos are being saved: what is happening, how far, and a way out. */
+function JobBar({ job, onCancel, onSave, onRetry, onClose }: { job: Job; onCancel: () => void; onSave: () => void; onRetry: () => void; onClose: () => void }) {
+  const { phase, total, saved, pct } = job;
+  const side = (label: string, run: () => void) => <button type="button" className="gf-job-btn" onClick={run}>{label}</button>;
+  if (phase === "ready") return (
+    <div className="gf-job">
+      {total > (job.hold ?? 0) && <p className="gf-job-sub" style={{ margin: "0 4px 8px" }}>{saved ? T("{a} of {b} saved. The next ones are ready.", { a: N(saved), b: N(total) }) : T("Your photos come in parts. Save these first.")}</p>}
+      <div className="gf-job-row">
+        {side(T("Cancel"), onCancel)}
+        <button type="button" className="gf-cta gf-ready" onClick={onSave} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18 }}><Ic d={DL} w={2.3} />{T("Save {photos}", { photos: P(job.hold ?? 0) })}</button>
+      </div>
+    </div>
+  );
+  const words = phase === "done" ? T("{photos} saved", { photos: P(saved) })
+    : phase === "fail" ? (saved ? T("{a} saved, {b} did not come", { a: N(saved), b: N(job.failed.length) }) : T("The photos did not come"))
+      : pct == null ? T("Preparing {photos}…", { photos: P(total) }) : T("Downloading {a} of {b}", { a: N(Math.min(total, job.here + (job.here < total ? 1 : 0))), b: N(total) });
+  return (
+    <div className="gf-job">
+      <div className="gf-job-row">
+        {phase === "get" ? <span className="gf-spin gf-spin-v" aria-hidden="true" />
+          : phase === "done" ? <span className="gf-job-ok"><Ic size={16} w={3} d={<path d="M5 12.5l4.5 4.5L19 7.5" />} /></span>
+            : <span className="gf-job-bad"><Ic size={16} w={3} d={<path d="M12 6v7M12 17.500v.1" />} /></span>}
+        <b className="gf-job-t">{words}</b>
+        {phase === "get" ? side(T("Cancel"), onCancel) : phase === "fail" ? <>{side(T("Close"), onClose)}<button type="button" className="gf-job-btn gf-job-go" onClick={onRetry}>{T("Try again")}</button></> : side(T("Close"), onClose)}
+      </div>
+      <span role="status" className="gf-sr">{phase === "get" ? T("Downloading {photos}", { photos: P(total) }) : words}</span>
+      {phase === "get" && <>
+        <div className="gf-job-bar" role="progressbar" aria-label={T("Download")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}><i className={pct == null ? "gf-any" : undefined} style={pct == null ? undefined : { width: `${pct}%` }} /></div>
+        {pct != null && <p className="gf-job-sub">{N(pct)}%{job.bytes ? ` · ${T("{a} of {b}", { a: mb(job.bytes[0]), b: mb(job.bytes[1]) })}` : ""}</p>}
+        {job.ask && <p className="gf-job-sub">{T("If your phone asks, tap Allow to save all photos.")}</p>}
+      </>}
+      {phase === "fail" && <p className="gf-job-sub">{T("Please check your internet and try again.")}</p>}
+    </div>
+  );
+}
+
 function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded, fresh = 0, onCheck }: { /** Photos that came in since the page opened (shown as a note) */ fresh?: number; /** Look for new photos without a new selfie; resolves with how many came */ onCheck?: () => Promise<number | null>; g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
   const n = res.photos.length;
-  const [saving, setSaving] = useState(0);
-  const frames = useRef<HTMLDivElement>(null);
   /** The all-photos link, no selfie taken: one list of every photo. */
   const noSelfie = res.selfie === false && n === 0;
   /** What "Download all" saves: the guest's own photos, or (all-photos link, no selfie) every photo when they are not too many. */
@@ -1350,45 +1389,27 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
   const m = mainList.length;
   const moreTitle = useMemo(() => (res.moreKind === "all" ? T("All event photos") : T("Highlights from the event")), [res.moreKind]);
 
-  // Each file is fetched from Google Drive as a download; a short gap keeps phones from blocking them.
-  /** Photos fetched and waiting for one more tap (phones: the share sheet's "Save images" needs a fresh tap). */
-  const [held, setHeld] = useState<File[] | null>(null);
-  const [saveNote, setSaveNote] = useState("");
-  /** Saving file i of the ones fetched (Android, computers). */
-  const [storing, setStoring] = useState(0);
-
-  /** Hand the fetched photos to the phone ("Save images"), or save them one by one. */
-  /** Phones and tablets: the share sheet has "Save images". A computer saves the files straight to Downloads. */
-  const toSheet = (files: File[]) => isApple() && !!navigator.canShare?.({ files });
-
-  async function give(files: File[]) {
-    if (toSheet(files)) {
-      try { await navigator.share({ files }); setHeld(null); setSaveNote(""); onDownloaded?.(); return; }
-      catch (e) { if ((e as Error).name === "AbortError") return; /* closed the sheet: keep them for another try */ }
-    }
-    // One at a time with a pause: Android drops a download that starts before the one before it was taken,
-    // and may ask once to allow several downloads.
-    const gap = touch() ? 1500 : 600;
-    if (files.length > 1 && touch()) setSaveNote(T("If your phone asks, tap Allow to save all photos."));
-    for (let i = 0; i < files.length; i++) {
-      setStoring(i + 1);
-      saveFile(files[i]);
-      if (i < files.length - 1) await new Promise(ok => setTimeout(ok, gap));
-    }
-    setStoring(0);
-    setHeld(null);
-    if (files.length > 1) { setSaveNote(T("{photos} saved to Downloads.", { photos: P(files.length) })); setTimeout(() => setSaveNote(""), 5000); }
-  }
+  /** The download in hand, shown in the bar at the bottom (null = the usual buttons). */
+  const [job, setJob] = useState<Job | null>(null);
+  const ctl = useRef<AbortController | null>(null);
+  /** iPhone: resolves when the guest saved the photos waiting for a tap. */
+  const tapped = useRef<(() => void) | null>(null);
+  useEffect(() => () => ctl.current?.abort(), []);
+  const running = !!job && (job.phase === "get" || job.phase === "ready");
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [running]);
 
   /** Choosing mode: a tap ticks a photo instead of opening it, and only the ticked ones are downloaded. */
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const everyone = useMemo(() => [...res.photos, ...res.more.filter(m => !res.photos.some(p => p.id === m.id))], [res.photos, res.more]);
   const chosen = everyone.filter(p => picked.includes(p.id));
-  const toggle = (id: string) => { setHeld(null); setSaveNote(""); setPicked(l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id])); };
-  const stopPicking = () => { setPicking(false); setPicked([]); setHeld(null); setSaveNote(""); };
-  /** How many photos the download in hand is about (for the button's words). */
-  const [total, setTotal] = useState(0);
+  const toggle = (id: string) => { if (running) return; setPicked(l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id])); };
+  const stopPicking = () => { setPicking(false); setPicked([]); };
 
   /** Inside an app's browser a download usually goes nowhere: offer the phone's browser first (once per visit). */
   const [outAsk, setOutAsk] = useState<(() => void) | null>(null);
@@ -1397,46 +1418,85 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
     if (inAppBrowser() && !told) setOutAsk(() => run); else run();
   };
 
-  /** Download these photos: all of the guest's own, or the ones they ticked. */
+  /**
+   * Download these photos: all of the guest's own, or the ones they ticked. Four come at a time. Android and computers
+   * save each one as it arrives; iPhone gets them in the share sheet ("Save images"), a big lot in parts, so the phone
+   * never holds too much.
+   */
   async function download(list: FacePhoto[]) {
-    const n = list.length;
-    if (held) return give(held);
-    if (saving || storing || !n) return;
-    setSaveNote(""); setTotal(n);
-    counted(base, res.key, n);
-    // Phones: the photos are fetched (several at once) and handed to the share sheet ("Save images").
-    // Computers: watermarked photos are fetched and saved; originals come straight from Google Drive.
-    const phone = touch();
-    if (list[0]?.wm || list[0]?.file || phone) {
-      const files: (File | null)[] = new Array(n).fill(null);
-      let done = 0;
-      for (let i = 0; i < n; i += 4) {
-        await Promise.all(list.slice(i, i + 4).map(async (p, k) => {
-          files[i + k] = phone ? await fileOf(p, i + k) : await fetch(faceSaveUrl(p)).then(async r => (r.ok ? new File([await r.blob()], `${(p.fileName || `photo-${i + k + 1}`).replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" }) : null)).catch(() => null);
-          setSaving(++done);
-        }));
+    const total = list.length;
+    if (ctl.current || !total) return; // one download at a time, however often the button is pressed
+    const c = new AbortController(); ctl.current = c;
+    const sheet = phoneSave(), hand = touch();
+    const got = new Array<number>(total).fill(0), of = list.map(p => (p.direct && p.bytes) || 0);
+    const over = new Array<boolean>(total).fill(false);
+    const failed: FacePhoto[] = [];
+    let saved = 0, last = 0;
+    const show = (now = false) => {
+      if (c.signal.aborted || (!now && Date.now() - last < 120)) return;
+      last = Date.now();
+      // Every size known: counted in bytes. Else each photo is an equal share, by how much of it is here.
+      const known = of.every(Boolean), all = of.reduce((a, b) => a + b, 0), here = got.reduce((a, b, i) => a + (over[i] ? of[i] || b : b), 0);
+      const part = known ? here / all : got.reduce((a, b, i) => a + (over[i] ? 1 : of[i] ? Math.min(1, b / of[i]) : 0), 0) / total;
+      setJob(j => ({ phase: j?.phase === "ready" ? "ready" : "get", total, saved, here: over.filter(Boolean).length, pct: here ? Math.min(100, Math.floor(part * 100)) : null, bytes: known && here ? [Math.min(here, all), all] : undefined, hold: j?.hold, failed: [], ask: !sheet && hand && total > 1 }));
+    };
+    const one = async (i: number) => {
+      const f = await getPhoto(list[i], i, c.signal, (b, a) => { got[i] = b; if (a) of[i] = a; show(); });
+      over[i] = true;
+      if (!f) failed.push(list[i]);
+      show(true);
+      return f;
+    };
+    setJob({ phase: "get", total, saved: 0, here: 0, pct: null, failed: [], ask: false });
+    try {
+      if (sheet) {
+        for (let at = 0; at < total;) {
+          let end = at, size = 0;
+          while (end < total && end - at < 25 && (end === at || size + (of[end] || 0) < 150e6)) size += of[end++] || 0;
+          const files: File[] = [];
+          for (let i = at; i < end; i += 4) files.push(...(await Promise.all(list.slice(i, Math.min(end, i + 4)).map((_, k) => one(i + k)))).filter((f): f is File => !!f));
+          at = end;
+          if (!files.length) continue;
+          // Most phones still allow the share sheet from the first tap; if this one does not, one more tap is asked for.
+          for (let first = true, ok = false; !ok; first = false) {
+            if (!first) {
+              setJob(j => (j ? { ...j, phase: "ready", hold: files.length } : j));
+              await new Promise<void>((go, no) => { tapped.current = go; c.signal.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError")), { once: true }); });
+              tapped.current = null;
+            }
+            try { await navigator.share({ files }); ok = true; } catch { /* closed the sheet, or a fresh tap is needed */ }
+            if (c.signal.aborted) return;
+          }
+          saved += files.length;
+          setJob(j => (j ? { ...j, phase: "get", hold: undefined, saved } : j));
+        }
+      } else {
+        // Saved one by one with a pause: Android drops a download that starts before the one before it was taken.
+        const gap = hand ? 1500 : 600;
+        let line = Promise.resolve(), waiting = 0, next = 0;
+        const worker = async () => {
+          while (next < total) {
+            const i = next++;
+            const f = await one(i);
+            if (!f) continue;
+            waiting++;
+            line = line.then(async () => { if (c.signal.aborted) return; saveFile(f); saved++; waiting--; show(true); if (saved < total) await pause(gap, c.signal).catch(() => undefined); });
+            // Not far ahead of the saving: finished files do not pile up on the phone.
+            if (waiting > 3) await line;
+          }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        await line;
       }
-      setSaving(0);
-      const got = files.filter((f): f is File => !!f);
-      if (!got.length) return setSaveNote(T("The photos could not be downloaded. Please check your internet and try again."));
-      if (got.length < n) setSaveNote(T("{photos} could not be downloaded. Open them and press Download.", { photos: P(n - got.length) }));
-      if (toSheet(got)) {
-        // Most phones still allow the share sheet from the same tap; if this one does not, one more tap is asked for, clearly.
-        try { await navigator.share({ files: got }); onDownloaded?.(); return; }
-        catch (e) { if ((e as Error).name === "AbortError") { setHeld(got); return; } setHeld(got); setSaveNote(T("Your photos are ready. Tap Save to keep them.")); return; }
-      }
-      await give(got); onDownloaded?.(); return;
-    }
-    for (let i = 0; i < n; i++) {
-      setSaving(i + 1);
-      const f = document.createElement("iframe");
-      f.style.display = "none"; f.src = faceSaveUrl(list[i]);
-      frames.current?.appendChild(f);
-      await new Promise(ok => setTimeout(ok, 900));
-    }
-    setSaving(0);
-    onDownloaded?.();
+      if (c.signal.aborted) return;
+      setJob({ phase: failed.length ? "fail" : "done", total, saved, here: total, pct: 100, failed, ask: false });
+      if (!failed.length) setTimeout(() => setJob(j => (j?.phase === "done" ? null : j)), 5000);
+      if (saved) onDownloaded?.();
+    } catch (e) { if (!aborted(e)) setJob({ phase: "fail", total, saved, here: 0, pct: null, failed: list, ask: false }); }
+    finally { if (ctl.current === c) ctl.current = null; if (saved) counted(base, res.key, saved); }
   }
+  /** Cancel: what is on its way stops; photos already saved stay. */
+  const cancel = () => { ctl.current?.abort(); ctl.current = null; tapped.current = null; setJob(null); };
 
   const maybe = res.maybe ?? [];
   /** "These might be you too" opened (closed by default: they are not sure). */
@@ -1480,7 +1540,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
           <span style={{ fontSize: 13, color: "var(--tx-6B6680, #6B6680)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{noSelfie ? `${P(res.more.length)} · ` : ""}{g.title}</span>
         </div>
         {picking
-          ? <button type="button" onClick={() => { setHeld(null); setPicked(picked.length === everyone.length ? [] : everyone.map(p => p.id)); }} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 13, fontWeight: 700, flex: "none" }}>{picked.length === everyone.length ? T("Clear all") : T("Choose all")}</button>
+          ? <button type="button" onClick={() => { setPicked(picked.length === everyone.length ? [] : everyone.map(p => p.id)); }} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 13, fontWeight: 700, flex: "none" }}>{picked.length === everyone.length ? T("Clear all") : T("Choose all")}</button>
           : <button type="button" onClick={onRetake} style={{ height: 44, padding: "0 14px", borderRadius: 14, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 13, fontWeight: 700, flex: "none" }}>{noSelfie ? T("Find my photos") : T("New selfie")}</button>}
       </div>
       {picking && <p role="status" style={{ flex: "none", margin: "0 18px 8px", padding: "9px 14px", borderRadius: 14, background: "color-mix(in srgb, var(--tx-7D5CEF, #7D5CEF) 14%, transparent)", color: "var(--tx-4B32B8, #4B32B8)", fontSize: 14, fontWeight: 700 }}>{picked.length ? T("{n} chosen. Tap more, or press Download.", { n: N(picked.length) }) : T("Tap the photos you want to download.")}</p>}
@@ -1543,19 +1603,17 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {!picking && (n > 0 || res.more.length > 0) && ((g.bookWhen ?? "end") === "end" || g.bookKeepCard !== false) && <BookCard g={g} />}
       </div>
       {(n > 0 || res.more.length > 0) && res.downloads && res.downloadAll !== false && (
-        <div className="gf-bar gf-glass" style={{ flexDirection: "column", gap: saveNote ? 6 : 0 }}>
-          {saveNote && <p role="alert" style={{ fontSize: 13, fontWeight: 600, color: "#A82743", textAlign: "center" }}>{saveNote}</p>}
-          <div style={{ display: "flex", gap: 8, width: "100%" }}>
+        <div className="gf-bar gf-glass">
+          {job ? <JobBar job={job} onCancel={cancel} onSave={() => tapped.current?.()} onRetry={() => { const again = job.failed; setJob(null); void download(again); }} onClose={() => setJob(null)} /> : <>
             {picking
-              ? <button type="button" onClick={stopPicking} disabled={!!saving || !!storing} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Cancel")}</button>
-              : !held && !saving && m > 0 && everyone.length > 1 && <button type="button" onClick={() => { setPicking(true); setSaveNote(""); }} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Choose")}</button>}
-            <button type="button" className={`gf-cta${held ? " gf-ready" : ""}`} onClick={() => (!picking && !m ? setPicking(true) : held ? download([]) : outOr(() => gate(() => void download(picking ? chosen : mainList))))} disabled={!!saving || !!storing || (picking && !chosen.length)} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18, opacity: picking && !chosen.length ? .5 : 1 }}>
-              <Ic d={DL} w={2.3} />{saving ? T("Getting {a} of {b}", { a: N(saving), b: N(total) }) : storing ? T("Saving {a} of {b}", { a: N(storing), b: N(total) }) : held ? T("Save {photos}", { photos: P(held.length) }) : picking ? (chosen.length ? T("Download {n}", { n: N(chosen.length) }) : T("Download")) : m ? T("Download all {n}", { n: N(m) }) : T("Choose photos to download")}
+              ? <button type="button" onClick={stopPicking} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Cancel")}</button>
+              : m > 0 && everyone.length > 1 && <button type="button" onClick={() => setPicking(true)} style={{ height: 54, padding: "0 18px", borderRadius: 18, border: 0, background: "#fff", color: "var(--tx-17151F, #17151F)", fontSize: 15, fontWeight: 700, flex: "none" }}>{T("Choose")}</button>}
+            <button type="button" className="gf-cta" onClick={() => (!picking && !m ? setPicking(true) : outOr(() => gate(() => void download(picking ? chosen : mainList))))} disabled={picking && !chosen.length} style={{ flex: 1, height: 54, fontSize: 16, borderRadius: 18, opacity: picking && !chosen.length ? .5 : 1 }}>
+              <Ic d={DL} w={2.3} />{picking ? (chosen.length ? T("Download {n}", { n: N(chosen.length) }) : T("Download")) : m ? T("Download all {n}", { n: N(m) }) : T("Choose photos to download")}
             </button>
-          </div>
+          </>}
         </div>
       )}
-      <div ref={frames} aria-hidden="true" />
     </div>
   );
 }

@@ -97,9 +97,9 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
       {totalAll > 0 && (
         <section aria-label="Money" className={cn(CARD, "p-5")}>
           <p className="text-[12.5px] font-semibold text-[#6B6680]">{totalDue > 0 ? "Still to pay" : "Money"}</p>
-          <p className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", totalDue > 0 ? "text-[#B42347]" : "text-[#1F8A5B]")}>{totalDue > 0 ? money(totalDue, c) : "All paid"}</p>
+          <p className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", totalDue > 0 ? "text-[#B42347]" : "text-[#17754D]")}>{totalDue > 0 ? money(totalDue, c) : "All paid"}</p>
           <div className="mt-4 h-1.5 rounded-full bg-[#F0EEF3] overflow-hidden"><div className="h-full rounded-full bg-[#1F8A5B]" style={{ width: `${Math.min(100, Math.round((paidAll / totalAll) * 100))}%` }} /></div>
-          <p className="mt-2 flex justify-between text-[13px] text-[#6B6680] tabular-nums"><span>Paid <b className="text-[#1F8A5B]">{money(paidAll, c)}</b></span><span>of <b className="text-[#17151F]">{money(totalAll, c)}</b></span></p>
+          <p className="mt-2 flex justify-between text-[13px] text-[#6B6680] tabular-nums"><span>Paid <b className="text-[#17754D]">{money(paidAll, c)}</b></span><span>of <b className="text-[#17151F]">{money(totalAll, c)}</b></span></p>
           <button type="button" onClick={() => onView("money")} className="mt-4 w-full h-11 rounded-2xl bg-[#F3F3F1] hover:bg-[#ECEAF0] text-[14px] font-bold text-[#17151F]">See payments and invoices</button>
         </section>
       )}
@@ -175,7 +175,7 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
               return (
                 <DocRow key={b.id} onClick={() => onOpen(b.id, "money")} icon={CalendarDays} title={programName(b)}
                   sub={`${b.eventDate ? fmtDate(b.eventDate) : "Date to be set"} · ${money(b.grandTotal, b.currency)} total`}
-                  amountSub={due > 0 ? <span className="text-[#C2304F] font-bold text-[13px]">{money(due, b.currency)} due</span> : <span className="text-[#1F8A5B] font-bold text-[13px] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>} />
+                  amountSub={due > 0 ? <span className="text-[#C2304F] font-bold text-[13px]">{money(due, b.currency)} due</span> : <span className="text-[#17754D] font-bold text-[13px] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>} />
               );
             })}
           </RowList>
@@ -191,7 +191,7 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
               <DocRow key={inv.id} href={`/inv/${inv.publicToken}`} icon={Receipt} title={inv.invoiceNumber}
                 sub={[inv.bookingId ? name.get(inv.bookingId) : null, inv.dueDate && Number(inv.balanceDue) > 0 ? `Pay by ${fmtDate(inv.dueDate)}` : fmtDate(inv.issueDate)].filter(Boolean).join(" · ")}
                 amount={money(inv.grandTotal, inv.currency)}
-                amountSub={Number(inv.balanceDue) > 0 ? <span className="text-[#C2304F] font-semibold">{money(inv.balanceDue, inv.currency)} due</span> : <span className="text-[#1F8A5B] font-semibold">Paid</span>}
+                amountSub={Number(inv.balanceDue) > 0 ? <span className="text-[#C2304F] font-semibold">{money(inv.balanceDue, inv.currency)} due</span> : <span className="text-[#17754D] font-semibold">Paid</span>}
                 chip={INV_STATUS[inv.status]} />
             ))}
           </RowList>

@@ -296,7 +296,7 @@ export function LinkList({ links, main }: { links: { id: string; title: string; 
   if (main) {
     return (
       <section aria-label="Your files" className="bg-white rounded-[22px] p-5 sm:p-7 shadow-[0_1px_2px_rgba(22,18,40,.05),0_10px_28px_-20px_rgba(22,18,40,.28)]">
-        <p className="text-[12.5px] font-semibold text-[#1F8A5B]">Ready</p>
+        <p className="text-[12.5px] font-semibold text-[#17754D]">Ready</p>
         <h2 className="mt-1 text-[22px] sm:text-[26px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">Your files are ready</h2>
         <p className="mt-1.5 text-[14px] text-[#6B6680]">{open.length === 1 ? "Tap the button to open them. Save your favourites to your phone or computer." : "Each button opens one set of files. Save your favourites to your phone or computer."}</p>
         <ul className="mt-5 space-y-2.5">

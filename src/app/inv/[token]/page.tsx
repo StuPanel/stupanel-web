@@ -5,6 +5,7 @@ import { LinkFailed } from "@/components/public/link-failed";
 import { use, useEffect, useState } from "react";
 import { Receipt } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
 import { PublicLoading, PublicMessage } from "@/components/public/public-shell";
 import { withDefaults } from "@/components/invoice-doc/design";
 import { DocViewer } from "@/components/invoice-doc/doc-viewer";
@@ -31,7 +32,7 @@ export default function PublicInvoicePage({ params }: { params: Promise<{ token:
   const design = withDefaults(raw.company?.invoiceDesign);
   const title = data.kind === "quotation" ? "Quotation" : "Invoice";
   const receipts = (raw.payments ?? []).filter((p: any) => p.receiptToken);
-  const share = `${title} ${data.number} from ${data.studio.name}` + (data.kind === "invoice" ? ` — total ${data.total.toLocaleString("en-IN")} ${data.currency}, due ${data.due.toLocaleString("en-IN")}` : "");
+  const share = `${title} ${data.number} from ${data.studio.name}` + (data.kind === "invoice" ? ` — total ${formatCurrency(data.total, data.currency)}, due ${formatCurrency(data.due, data.currency)}` : "");
 
   return (
     <DocViewer data={data} design={design} fileName={`${title}-${data.number}`} shareText={share} noBrand={!!raw.noBrand} backdrop={raw.backdrop}
@@ -46,7 +47,7 @@ export default function PublicInvoicePage({ params }: { params: Promise<{ token:
               <Receipt className="w-4 h-4 text-[#6B6680]" />
               <span className="font-semibold text-sm">{p.receiptNumber}</span>
               <span className="flex-1 text-xs text-[#6B6680]">{docDate(p.paymentDate)}</span>
-              <span className="text-sm font-bold text-[#1F8A5B]">{Number(p.amount).toLocaleString("en-IN")} {data.currency}</span>
+              <span className="text-sm font-bold text-[#17754D]">{formatCurrency(Number(p.amount), data.currency)}</span>
             </a>
           ))}
         </div>

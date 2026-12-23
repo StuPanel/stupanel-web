@@ -24,7 +24,7 @@ function CopyButton({ text, label = "Copy", what }: { text: string; label?: stri
   const [done, setDone] = useState(false);
   return (
     <button type="button" aria-label={`${label} ${what}`} onClick={async () => { if (await copyText(text)) { setDone(true); setTimeout(() => setDone(false), 1600); } }}
-      className={cn("h-9 px-3.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 flex-shrink-0 transition-colors", done ? "bg-[#E6F4EC] text-[#1C7A4A]" : "bg-[#EEF4F2] text-[#0B7F60] hover:bg-[#E3F4EE]")}>
+      className={cn("h-9 px-3.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 flex-shrink-0 transition-colors", done ? "bg-[#E6F4EC] text-[#1C7A4A]" : "bg-[#EEF4F2] text-[#0A7259] hover:bg-[#E3F4EE]")}>
       {done ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{done ? "Copied" : label}
     </button>
   );
@@ -36,7 +36,7 @@ function BankLines({ a }: { a: PayAccount }) {
   const rows: [string, string | null][] = [["Name", a.accountName], ["Account", a.number], ["Bank", a.bankName], ["Branch", a.branch], ["Routing", a.routing]];
   return (
     <dl className="mt-2.5 grid grid-cols-[84px_minmax(0,1fr)] gap-y-1 text-[13px]">
-      {rows.filter(([, v]) => v).map(([k, v]) => (<div key={k} className="contents"><dt className="font-semibold text-[#6B8580]">{k}</dt><dd className="font-semibold text-[#0F2E2A] tabular-nums break-words">{v}</dd></div>))}
+      {rows.filter(([, v]) => v).map(([k, v]) => (<div key={k} className="contents"><dt className="font-semibold text-[#567069]">{k}</dt><dd className="font-semibold text-[#0F2E2A] tabular-nums break-words">{v}</dd></div>))}
     </dl>
   );
 }
@@ -67,7 +67,7 @@ export function HowToPay({ accounts, title = "How to pay", className, paid }: { 
         )}
         {bank ? <BankLines a={main} /> : (
           <div className="flex items-center gap-2.5 mt-3.5 px-3 py-2.5 rounded-[14px] bg-[#F4F7F6]">
-            <div className="flex-1 min-w-0"><p className="text-[12px] font-semibold text-[#6B8580]">{main.kind === "merchant" ? "Merchant number" : main.kind === "agent" ? "Agent number" : "Number"}</p><p className="text-[19px] font-extrabold text-[#0F2E2A] tabular-nums">{showNumber(main.number)}</p></div>
+            <div className="flex-1 min-w-0"><p className="text-[12px] font-semibold text-[#567069]">{main.kind === "merchant" ? "Merchant number" : main.kind === "agent" ? "Agent number" : "Number"}</p><p className="text-[19px] font-extrabold text-[#0F2E2A] tabular-nums">{showNumber(main.number)}</p></div>
             <CopyButton text={main.number} what={`${main.title} number`} />
           </div>
         )}

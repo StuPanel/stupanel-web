@@ -44,13 +44,13 @@ export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; to
   const days = [...new Set(dayNames(b))]; // "Holud, Wedding" — a Holud at two places is one name here
   const money_ = Number(b.grandTotal) > 0 && ds !== "cancelled"
     ? (due > 0 ? <span className="font-bold text-[#B42347] tabular-nums">{money(due, b.currency)} due</span>
-      : <span className="font-bold text-[#1F8A5B] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>)
+      : <span className="font-bold text-[#17754D] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>)
     : null;
   const body = (
     <div className="px-4 py-3.5 flex items-center gap-3">
       <span className="flex-1 min-w-0">
         <span className="block text-[15.5px] font-bold text-[#17151F] truncate">{programName(b)}</span>
-        <span className="block text-[12.5px] text-[#6B6680] truncate tabular-nums">{dateRange(b)}{days.length ? ` · ${days.join(", ")}` : ""}</span>
+        <span className="block text-[12.5px] text-[#6B6680] leading-snug tabular-nums">{dateRange(b)}{days.length ? ` · ${days.join(", ")}` : ""}</span>
       </span>
       <span className="flex flex-col items-end gap-0.5 text-[12.5px] flex-shrink-0">
         {money_}
@@ -203,12 +203,12 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
     ...(hasMoney ? [{
       key: "p", icon: Receipt, name: "Payment", tab: "payment" as const,
       sub: cancelled ? "Cancelled" : due > 0 ? `${money(b.paidAmount, b.currency)} paid · ${money(due, b.currency)} left` : "Fully paid",
-      tone: !cancelled && due > 0 ? "text-[#B42347]" : "text-[#1F8A5B]",
+      tone: !cancelled && due > 0 ? "text-[#B42347]" : "text-[#17754D]",
     }] : []),
     ...contracts.map(c => ({
       key: `c${c.id}`, icon: FileSignature, name: c.title || "Agreement", href: `/c/${c.publicToken}`,
       sub: c.status === "signed" ? `Signed${c.signedAt ? ` ${fmtDate(c.signedAt)}` : ""}` : "Please read and sign",
-      tone: c.status === "signed" ? "text-[#1F8A5B]" : "text-[#9A5B00]",
+      tone: c.status === "signed" ? "text-[#17754D]" : "text-[#9A5B00]",
     })),
   ];
   return (
@@ -262,7 +262,7 @@ function Days({ b }: { b: PortalBooking }) {
           <div key={i} className={cn(CARD, "px-4 py-3")}>
             <p className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{d.date ? fmtDate(d.date) : "Date to be set"}</p>
             <p className="text-[15px] font-bold text-[#17151F] truncate">{d.name || `Day ${i + 1}`}</p>
-            {d.location && <p className="text-[12.5px] text-[#6B6680] truncate">{d.location}</p>}
+            {d.location && <p className="text-[12.5px] text-[#6B6680] leading-snug [overflow-wrap:anywhere]">{d.location}</p>}
             {cleanSide(d.side) && cleanSide(d.side) !== cleanSide(b.coverageSide) && <p className="mt-1"><SideBadge side={d.side} /></p>}
           </div>
         ))}
@@ -331,7 +331,7 @@ function Payment({ b, token, due, cancelled, studio, invoices, payments, refunds
                 amount={money(inv.grandTotal, inv.currency)}
                 amountSub={inv.status === "void" ? <span className="text-[#8A8599] font-semibold">Cancelled</span>
                   : Number(inv.balanceDue) > 0 ? <span className="text-[#B42347] font-semibold">{money(inv.balanceDue, inv.currency)} due</span>
-                  : <span className="text-[#1F8A5B] font-semibold">Paid</span>}
+                  : <span className="text-[#17754D] font-semibold">Paid</span>}
                 chip={INV_STATUS[inv.status]} />
             ))}
             {payments.map(p => (

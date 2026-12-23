@@ -73,7 +73,7 @@ export function PublicLoading() {
 export function PublicMessage({ icon: Icon, tone = "violet", title, text, children }: {
   icon: React.ElementType; tone?: "violet" | "red" | "green"; title: string; text?: React.ReactNode; children?: React.ReactNode;
 }) {
-  const ring = { violet: "bg-[#EEE8FD] text-[#5B3FD0]", red: "bg-[#FDECEF] text-[#C2304F]", green: "bg-[#E7F5EE] text-[#1F8A5B]" }[tone];
+  const ring = { violet: "bg-[#EEE8FD] text-[#5B3FD0]", red: "bg-[#FDECEF] text-[#C2304F]", green: "bg-[#E7F5EE] text-[#17754D]" }[tone];
   return (
     <div className="min-h-dvh sp-shell flex items-center justify-center p-5">
       <div className="sp-scene" aria-hidden="true" />

@@ -8,7 +8,7 @@ import { sideLabel } from "@/lib/coverage-side";
 import { StudioLinks, type StudioLinkFields } from "@/components/public/studio-links";
 import { useState, useEffect, use } from "react";
 import {
-  AlertTriangle, Check, CheckCircle2, ChevronDown, Home as HomeIcon, Loader2, MapPin, MessageCircle,
+  AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Home as HomeIcon, Loader2, MapPin, MessageCircle,
   Package as PackageIcon, Phone, Printer, ShieldCheck, Sparkles, X, XCircle,
 } from "lucide-react";
 import { waLink } from "@/lib/portal-session";
@@ -44,7 +44,7 @@ const STATUS_CFG: Record<string, { label: string; color: string; bg: string; bor
   draft:     { label: "Draft",     color: "text-[#4A4658]", bg: "bg-[#F1EFF6]", border: "border-[#E4E0EC]" },
   sent:      { label: "Awaiting reply",color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
   viewed:    { label: "Awaiting reply",color: "text-[#1F5C99]", bg: "bg-[#E8F0FA]", border: "border-[#C9DCF0]" },
-  accepted:  { label: "Accepted",  color: "text-[#1F8A5B]", bg: "bg-[#E7F5EE]", border: "border-[#CDEBDB]" },
+  accepted:  { label: "Accepted",  color: "text-[#17754D]", bg: "bg-[#E7F5EE]", border: "border-[#CDEBDB]" },
   rejected:  { label: "Declined",  color: "text-[#C2304F]", bg: "bg-[#FDECEF]", border: "border-[#F6CFD8]" },
   expired:   { label: "Expired",   color: "text-[#9A5B00]", bg: "bg-[#FFF3E0]", border: "border-[#F6E3B8]" },
   converted: { label: "Confirmed", color: "text-[#126B66]", bg: "bg-[#E3F2F1]", border: "border-[#BFE0DD]" },
@@ -77,10 +77,15 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     // One tap on a phone is easy to do by mistake: ask once.
     if (!(await askConfirm({ title: "Accept this quotation?", message: `You are saying yes to ${quote?.quoteNumber ?? "this quotation"}. The studio will then confirm your date.`, confirmLabel: "Yes, accept", positive: true }))) return;
     setSubmitting(true); setFailed("");
-    const r = await fetch(`${API}/public/quotes/${token}/accept`, { method: "POST", headers: { "Content-Type": "application/json" } }).catch(() => null);
+    const r = await fetch(`${API}/public/quotes/${token}/accept`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: quote?.version }) }).catch(() => null);
     setSubmitting(false);
     if (r?.ok) { setDone("accepted"); setQuote(q => q ? { ...q, status: "accepted" } : q); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     const d = r ? await r.json().catch(() => ({})) : {};
+    // The studio changed it meanwhile: show the new one, and say so.
+    if (r?.status === 409) {
+      const fresh = await fetch(`${API}/public/quotes/${token}`).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      if (fresh) { setQuote(fresh); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    }
     setFailed((Array.isArray(d.message) ? d.message[0] : d.message) || "It didn't go through. Check your internet and try again.");
   }
 
@@ -122,6 +127,8 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     : quote.status === "accepted" ? { tone: "green", icon: CheckCircle2, title: "You accepted this quote", text: afterAccept }
     : quote.status === "rejected" ? { tone: "ink", icon: XCircle, title: "You declined this quote", text: "Ask the studio if you'd like a new one." }
     : isExpired ? { tone: "amber", icon: AlertTriangle, title: "This quote has expired", text: "Please ask the studio for a fresh quote." }
+    // The studio is changing a quote whose link the client already has (a declined quote goes back to draft when edited).
+    : quote.status === "draft" && !studio ? { tone: "ink", icon: Clock, title: "The studio is still working on this quotation", text: "You can answer it once the studio sends it." }
     : null;
   const toneCls = { green: "bg-[#E7F5EE] text-[#14613F]", ink: "bg-[#F1EFF6] text-[#33303F]", amber: "bg-[#FFF3E0] text-[#7A4A00]" } as const;
 
@@ -324,7 +331,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
                 {quote.items.map(it => (
                   <div key={it.id} className="flex justify-between gap-3 text-[#6B6680]"><span className="min-w-0 truncate">{it.name}</span><b className="font-bold text-[#33303F] tabular-nums">{money(it.total)}</b></div>
                 ))}
-                {Number(quote.discountAmount) > 0 && <div className="flex justify-between gap-3 text-[#1F8A5B]"><span>Discount</span><b className="font-bold tabular-nums">− {money(quote.discountAmount)}</b></div>}
+                {Number(quote.discountAmount) > 0 && <div className="flex justify-between gap-3 text-[#17754D]"><span>Discount</span><b className="font-bold tabular-nums">− {money(quote.discountAmount)}</b></div>}
                 {Number(quote.taxAmount) > 0 && <div className="flex justify-between gap-3 text-[#6B6680]"><span>Tax</span><b className="font-bold text-[#33303F] tabular-nums">+ {money(quote.taxAmount)}</b></div>}
               </div>
               {hasAdvance && (
@@ -353,7 +360,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
                   <p className="text-[12.5px] text-[#6B6680] tabular-nums truncate">{phone}</p>
                 </div>
                 <a href={tel!} aria-label={`Call ${quote.company.name}`} className="w-10 h-10 rounded-[12px] bg-[#F7F6FA] border border-[#E9E5F1] text-[#5B3FD0] flex items-center justify-center"><Phone className="w-[17px] h-[17px]" /></a>
-                {wa && <a href={wa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="w-10 h-10 rounded-[12px] bg-[#E7F5EE] border border-[#CDEBDB] text-[#1F8A5B] flex items-center justify-center"><MessageCircle className="w-[17px] h-[17px]" /></a>}
+                {wa && <a href={wa} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" className="w-10 h-10 rounded-[12px] bg-[#E7F5EE] border border-[#CDEBDB] text-[#17754D] flex items-center justify-center"><MessageCircle className="w-[17px] h-[17px]" /></a>}
               </div>
             )}
           </aside>

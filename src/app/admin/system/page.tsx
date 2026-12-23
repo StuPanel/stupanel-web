@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Database, HardDrive, Mail, RefreshCw, Server, ShieldAlert, XCircle, Inbox } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
-import { Btn, Page, Panel, fmtWhen } from "../_components/staff-kit";
+import { Btn, Msg, Page, Panel, fmtWhen } from "../_components/staff-kit";
 
 interface Health {
   checkedAt: string;
@@ -15,6 +15,7 @@ interface Health {
   email: { last24h: Record<string, number>; lastFailure: { subject: string; status: string; createdAt: string } | null };
   security: { failedStudioLogins24h: number; failedTeamLogins24h: number };
   queues: { pendingPayments: number; openTickets: number; unansweredTickets: number };
+  backup?: { at: string | null; mb: number | null; test: { at: string; ok: boolean; rows: number; tables: number; problem: string | null } | null };
   storageNearFull: { id: string; name: string; pct: number }[];
 }
 
@@ -25,6 +26,40 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return <div className="flex justify-between gap-4 py-1.5 text-sm"><span className="text-slate-400">{k}</span><span className="text-slate-200 text-right">{v}</span></div>;
 }
 const up = (m: number) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} days`;
+
+/** The nightly database copy, and the proof that it comes back (a test every Sunday, or now). */
+function BackupPanel({ b, onDone }: { b: NonNullable<Health["backup"]>; onDone: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
+  async function go(what: "backup-now" | "restore-test") {
+    setBusy(what); setMsg({});
+    try {
+      const r = await fetch(`${API}/admin/system/${what}`, { method: "POST", headers: { Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) setMsg({ error: r.status === 403 ? "Only staff who manage settings can do this." : "It did not work. Try again." });
+      else if (d.busy) setMsg({ ok: "A test is already running." });
+      else if (d.skipped || d.failed || d.ok === false) setMsg({ error: what === "backup-now" ? "The copy could not be made. Earlier copies are still there." : `The copy did not come back as it should${typeof d.failed === "string" ? `: ${d.failed}` : "."}` });
+      else setMsg({ ok: what === "backup-now" ? "Copied. Test it to be sure." : `All ${Number(d.rows).toLocaleString("en-US")} rows came back exactly the same.` });
+      onDone();
+    } catch { setMsg({ error: "No answer from the server. Check your internet and try again." }); }
+    finally { setBusy(""); }
+  }
+  const fresh = !!b.at && Date.now() - +new Date(b.at) < 30 * 3600_000;
+  return (
+    <Panel title="Database copy" sub="Made every night at 04:10 and kept 30 days. Every Sunday it is put back into an empty test database and compared.">
+      <div className="divide-y divide-slate-700/60 -my-1.5">
+        <Row k="Last copy" v={<span className="inline-flex items-center gap-1.5"><Dot ok={fresh} />{b.at ? `${fmtWhen(b.at)}${b.mb ? `, ${b.mb} MB` : ""}` : "None found"}</span>} />
+        <Row k="Last test" v={b.test ? <span className="inline-flex items-center gap-1.5"><Dot ok={b.test.ok} />{b.test.ok ? `Came back complete, ${fmtWhen(b.test.at)}` : `Failed, ${fmtWhen(b.test.at)}`}</span> : "Not tested yet"} />
+      </div>
+      {b.test && !b.test.ok && b.test.problem && <p className="mt-3 text-xs text-red-300 break-words">{b.test.problem}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Btn variant="ghost" loading={busy === "backup-now"} disabled={!!busy} onClick={() => go("backup-now")}>Copy now</Btn>
+        <Btn variant="ghost" loading={busy === "restore-test"} disabled={!!busy} onClick={() => go("restore-test")}>Test the copy</Btn>
+      </div>
+      <div className="mt-3"><Msg error={msg.error} ok={msg.ok} /></div>
+    </Panel>
+  );
+}
 
 export default function SystemPage() {
   const [h, setH] = useState<Health | null>(null);
@@ -75,6 +110,7 @@ export default function SystemPage() {
                 <Row k="Size" v={`${h.database.sizeMb} MB`} />
               </div>
             </Panel>
+            {h.backup && <BackupPanel b={h.backup} onDone={load} />}
             <Panel title="Connected services" sub="Only checks that the settings are filled in — no secrets are shown.">
               <div className="divide-y divide-slate-700/60 -my-1.5">
                 {Object.entries(h.config).map(([k, ok]) => <Row key={k} k={k} v={<span className="inline-flex items-center gap-1.5"><Dot ok={ok} />{ok ? "Set up" : "Missing"}</span>} />)}

@@ -96,7 +96,7 @@ export type ClientGallery = {
 export const protectedPhoto = (api: string, galleryId: string, photoId: string, pk: string, pv?: string) =>
   `${api}/public/selection-photo/${galleryId}/${photoId}/{size}.jpg?k=${encodeURIComponent(pk)}&v=${encodeURIComponent(pv ?? "")}`;
 /** Give every photo its protected link (when the studio protects them). */
-export function withProtected<T extends { id: string; pk?: string; pv?: string; photos: GPhoto[] }>(g: T, api: string): T {
+export function withProtected<T extends { id: string; pk?: string; pv?: string; photos: { id: string; px?: string }[] }>(g: T, api: string): T {
   if (!g.pk) return g;
   return { ...g, photos: g.photos.map(p => ({ ...p, px: protectedPhoto(api, g.id, p.id, g.pk!, g.pv) })) };
 }
@@ -255,7 +255,9 @@ export type SharedGallery = {
   client: string;
   event: { name: string | null; date: string | null };
   albums: { id: string; name: string }[];
-  photos: { id: string; a: string; w: number | null; h: number | null; hl: boolean; f: string | null; d: string | null; c: boolean }[];
+  photos: { id: string; a: string; w: number | null; h: number | null; hl: boolean; f: string | null; d: string | null; c: boolean; px?: string }[];
+  /** Set when the studio protects its photos: every picture comes through StuPanel */
+  pk?: string; pv?: string;
 };
 
 /**

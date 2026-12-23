@@ -404,6 +404,7 @@ async function api<T>(path: string, body: unknown): Promise<T> {
   return d as T;
 }
 
+const DRIVE_FULL = "This Google Drive is full. Free some space in it, or make another account the main one in Settings → Integrations.";
 function putChunk(job: Job, url: string, start: number, end: number, total: number, onProgress: (n: number) => void)
   : Promise<{ status: number; next?: number; fileId?: string }> {
   return new Promise((resolve, reject) => {
@@ -421,6 +422,8 @@ function putChunk(job: Job, url: string, start: number, end: number, total: numb
         const range = xhr.getResponseHeader("Range");
         resolve({ status: 308, next: range ? Number(range.split("-")[1]) + 1 : end });
       } else {
+        // No room left on the studio's Drive: trying again cannot help, so it is said at once.
+        if (xhr.status === 403 && /storageQuota|storage quota/i.test(xhr.responseText)) return reject(new Error(DRIVE_FULL));
         resolve({ status: xhr.status });
       }
     };
@@ -494,6 +497,7 @@ async function runJob(job: Job) {
         if (paused) throw new Error("paused");
         if ((err as Error).message === "cancelled") throw new Error("cancelled");
         if ((err as Error).message.startsWith("Upload session expired")) throw err;
+        if ((err as Error).message === DRIVE_FULL) { discardPending(fp); throw err; }
         failures++;
         update({ status: "waiting" });
         await waitOnline();
@@ -526,6 +530,7 @@ async function runJob(job: Job) {
       update({ cancelled: true, error: "Cancelled", status: "cancelled" });
     }
     else {
+      if (/Drive is full/.test(msg)) job.autoRetries = 3; // room has to be made first; "Try again" is for the user
       failedJobs.set(job.id, job); update({ error: msg || "Upload failed", status: "error", speed: 0 });
       // A phone fails these right as the page wakes up — after "back in view" already fired — so try again shortly.
       setTimeout(autoRetry, 3000);

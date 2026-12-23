@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/every-visible";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { MessageCircle, Send, Loader2, Check, CheckCheck, Shield } from "lucide-react";
@@ -29,7 +30,6 @@ export default function MemberChatPage() {
   const [studio, setStudio] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem("access_token") ?? "";
@@ -54,8 +54,7 @@ export default function MemberChatPage() {
 
   useEffect(() => {
     load(true);
-    pollRef.current = setInterval(() => load(false), 4000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    return everyVisible(() => void load(false), 4000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

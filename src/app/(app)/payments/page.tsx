@@ -177,6 +177,16 @@ function PaymentDrawer({
     }));
   }
 
+  // The program of a payment being changed, or of "Record" on the due list, can be older than the list: it is asked for.
+  const missing = open && form.bookingId && picked?.id !== form.bookingId && !bookings.some(b => b.id === form.bookingId) ? form.bookingId : "";
+  useEffect(() => {
+    if (!missing) return;
+    let live = true;
+    apiFetch(`${API}/bookings?id=${missing}`).then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live && d?.data?.[0]) setPicked(toPickProgram(d.data[0])); }).catch(() => {});
+    return () => { live = false; };
+  }, [missing]);
+
   const selectedBooking = bookings.find(b => b.id === form.bookingId) ?? (picked?.id === form.bookingId ? picked : undefined);
   const remaining = selectedBooking
     ? Math.max(0, selectedBooking.grandTotal - selectedBooking.paidAmount)
@@ -243,7 +253,7 @@ function PaymentDrawer({
 
         <FormGroup>
           <Field label="Program" required name="booking">{id => (
-            <ProgramPicker id={id} programs={bookings} value={form.bookingId} onChange={handleBookingChange} />
+            <ProgramPicker id={id} programs={picked ? [picked, ...bookings] : bookings} value={form.bookingId} onChange={handleBookingChange} />
           )}</Field>
         </FormGroup>
 
@@ -500,7 +510,7 @@ function Payments() {
 
   const fetchBookings = useCallback(async () => {
     try {
-      const res = await apiFetch(`${API}/bookings?limit=200`, { headers: { "Content-Type": "application/json" } });
+      const res = await apiFetch(`${API}/bookings?limit=100&sort=newest`, { headers: { "Content-Type": "application/json" } });
       if (!res.ok) return;
       const data = await res.json();
       setBookings((data.data ?? []).map(toPickProgram));

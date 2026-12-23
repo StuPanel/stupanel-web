@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Check, Copy, ExternalLink, Loader2, Mail, MessageCircle, Send, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { waNumber } from "@/lib/phone";
-import { notify } from "@/components/feedback";
+import { mailJustFailed, notify } from "@/components/feedback";
 import { clientFull, contractLink } from "@/lib/contracts";
 import { confirmClientMail } from "@/lib/ask-email";
 
@@ -34,7 +34,7 @@ export function ShareDialog({ contract, studioName, onClose, signed }: {
       const r = await apiFetch(`${API}/contracts/${contract.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: true }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.emailed) { notify(d.message || "Couldn't send the email", { error: true }); return; }
-      setMailed(true); notify(`Emailed to ${contract.client.email}`);
+      setMailed(!mailJustFailed()); notify(`Emailed to ${contract.client.email}`);
     } finally { setMailing(false); }
   }
 

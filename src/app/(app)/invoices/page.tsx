@@ -26,7 +26,7 @@ import { DesignFonts, ScaledBox } from "@/components/invoice-doc/scaled";
 import { ClientPicker, saveNewClient } from "../programs/_components/program-drawer";
 import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { useBackClose } from "@/lib/back-stack";
-import { askConfirm } from "@/components/feedback";
+import { mailJustFailed, askConfirm } from "@/components/feedback";
 import { loadDraft, useFormDraft } from "@/lib/form-draft";
 import { UnfinishedCard, useUnfinished } from "@/components/ui/unfinished-card";
 import { AccountPicker } from "@/components/account-picker";
@@ -729,7 +729,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
       const r = await apiFetch(`${API}/studio-invoices/${inv.id}/${path}`, { method, headers: { "Content-Type": "application/json" } });
       if (!r.ok) throw new Error();
       if (method === "POST") {
-        setToast({ msg, type: "success" });
+        if (!mailJustFailed()) setToast({ msg, type: "success" });
       } else {
         const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(rr => rr.json());
         setInv(updated);

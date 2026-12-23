@@ -555,7 +555,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
 
           <TabBar tabs={tabs} value={tab} onChange={setTab} label="Program sections" />
 
-          {tab === "overview" && <EmailProblemNote email={b.client.email} />}
+          {tab === "overview" && <EmailProblemNote email={b.client.email} className="mb-4" />}
           {tab === "overview" && (
             <>
               <Section title="Days" action={days.length ? <button type="button" onClick={() => setTab("team")} className={linkBtn}>Team<ChevronRight className="w-3.5 h-3.5" /></button> : undefined}>

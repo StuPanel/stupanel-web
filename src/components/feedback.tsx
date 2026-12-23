@@ -42,8 +42,9 @@ let seq = 0;
 
 /** The email of the change just made did not go: a "Sent to…" from the page is not shown for these seconds. */
 let mailFailedAt = 0;
+export const mailJustFailed = () => Date.now() - mailFailedAt < 4000;
 export function notify(text: string, opts?: { error?: boolean }) {
-  if (!opts?.error && Date.now() - mailFailedAt < 4000 && /e-?mail|sent to|reminder sent|got an/i.test(text)) return;
+  if (!opts?.error && mailJustFailed() && /e-?mail|sent to|reminder sent|got an/i.test(text)) return;
   const t = { id: ++seq, text, error: !!opts?.error };
   if (t.error) jumpToField(undefined, { toMessage: false }); // an empty required field in the open form, if any
   // Something was saved: the open forms have nothing unsaved any more (see sheet-behavior.tsx).

@@ -96,7 +96,7 @@ function Card({ p, first }: { p: EmailProblem; first: boolean }) {
           <div className="flex flex-col sm:flex-row gap-2">
             <input id={`mail-${p.id}`} type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={mail}
               onChange={e => { setMail(e.target.value); setError(""); }} onKeyDown={e => { if (e.key === "Enter") void save(); }}
-              className="flex-1 min-w-0 h-11 px-3.5 rounded-[14px] bg-[#F5F3FA] text-[16px] sm:text-[14px] text-[#17151F] outline-none focus:ring-2 focus:ring-[#7D5CEF]/40" />
+              className="w-full sm:flex-1 min-w-0 h-11 px-3.5 rounded-[14px] bg-[#F5F3FA] text-[16px] sm:text-[14px] text-[#17151F] outline-none focus:ring-2 focus:ring-[#7D5CEF]/40" />
             <button type="button" onClick={save} disabled={!!busy || mail.trim().toLowerCase() === p.address} className={cn(main, "h-11 justify-center")}>
               {busy === "save" && <Loader2 className="w-4 h-4 animate-spin" />}{sendable.length === 1 && p.emails.length === 1 ? "Save and send again" : "Save address"}
             </button>

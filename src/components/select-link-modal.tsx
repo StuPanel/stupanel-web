@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import { Check, Copy, Link2, Loader2, LinkIcon, Mail, MessageCircle, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
-import { askConfirm, notify } from "@/components/feedback";
+import { mailJustFailed, askConfirm, notify } from "@/components/feedback";
 import { waLink } from "@/lib/portal-session";
 
 export function SelectLinkModal({ title, what, client, link, onSet, message, onPortal, onEmail, onClose }: {
@@ -36,7 +36,7 @@ export function SelectLinkModal({ title, what, client, link, onSet, message, onP
     // Nothing goes to a client without a yes first.
     if (!(await askConfirm({ title: "Email the link?", message: `It goes to ${email}.`, confirmLabel: "Send email" }))) return;
     setBusy("mail");
-    try { if (await onEmail()) { setMailed(true); notify(`Emailed to ${email}`); } } finally { setBusy(""); }
+    try { if (await onEmail()) { setMailed(!mailJustFailed()); notify(`Emailed to ${email}`); } } finally { setBusy(""); }
   }
   const [copied, setCopied] = useState(false);
 

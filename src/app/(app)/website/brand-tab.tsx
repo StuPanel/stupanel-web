@@ -161,7 +161,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
     <div>
       {presetHref && <link rel="stylesheet" href={presetHref} />}
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={e => { const x = e.target.files?.[0]; if (x) void upload(x, target.current); }} />
-      <TabIntro icon={Sparkles} title="Brand" text="Your logo and your name, set once and used on every page." />
+      <TabIntro icon={Sparkles} title="Logo & name" text="Your logo and your name, set once and used on every page." />
 
       <Cols left={<>
       <Sec icon={ImagePlus} tone="violet" where="Every page" title="Logo" help="One logo is enough: a one-colour logo is turned white by itself on dark places. Upload a second one if yours needs it.">

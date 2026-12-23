@@ -31,13 +31,13 @@ const plain = (r: Rec, d: string) =>
 function CopyField({ label, value, mono = true, hint }: { label: string; value: string; mono?: boolean; hint?: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8A8499]">{label}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#6B6680]">{label}</div>
       <div className="mt-1 flex items-stretch gap-1.5">
         <div className={cn("flex-1 min-w-0 rounded-[10px] bg-[#F7F5FB] border border-[#EEEBF4] px-3 py-2 text-[14px] text-[#17151F] break-all", mono && "font-mono")}>{value}</div>
         <button type="button" onClick={() => { void copyText(value, label); }} aria-label={`Copy ${label}`}
           className="flex-shrink-0 w-11 rounded-[10px] bg-[#F1EEF8] hover:bg-[#E6E0F6] text-[#5B3FD0] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
       </div>
-      {hint && <p className="text-[11.5px] text-[#8A8499] mt-1 leading-snug">{hint}</p>}
+      {hint && <p className="text-[11.5px] text-[#6B6680] mt-1 leading-snug">{hint}</p>}
     </div>
   );
 }
@@ -149,7 +149,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
                   <span className="text-[13px] font-bold text-[#17151F]">Record {i + 1}</span>
                   <span className="text-[12.5px] text-[#6B6680]">— {plain(r, d)}</span>
                   {ok !== undefined && (ok
-                    ? <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#1F8A4C]"><Check className="w-3.5 h-3.5" />Working</span>
+                    ? <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#187A42]"><Check className="w-3.5 h-3.5" />Working</span>
                     : <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]">Not seen yet</span>)}
                 </div>
                 <div className="mt-2.5 grid gap-2.5 sm:grid-cols-[150px_1fr_2fr]">
@@ -157,7 +157,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
                   <CopyField label={P?.host ?? "Name / Host"} value={r.name} hint={r.name === "@" ? "@ means the domain itself. If the box won't take @, leave it empty." : undefined} />
                   <CopyField label={P?.value ?? "Value"} value={r.value} />
                 </div>
-                <p className="text-[11.5px] text-[#8A8499] mt-2">TTL (if asked): Automatic, or the smallest choice.</p>
+                <p className="text-[11.5px] text-[#6B6680] mt-2">TTL (if asked): Automatic, or the smallest choice.</p>
                 {r.type === "A" && <p className="mt-2 text-[12.5px] text-[#B45309] bg-[#FFF8EC] rounded-[10px] px-3 py-2">Already an <b>A</b> record with name <b>@</b> (often a “parking page”)? Delete it or change it to the value above. Two A records stop the website from opening.</p>}
                 {r.type === "CNAME" && <p className="mt-2 text-[12.5px] text-[#6B6680]">Already a record named <b>{r.name}</b>? Edit it instead of adding a new one.</p>}
               </div>
@@ -191,7 +191,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
             <label htmlFor="dom-note" className="sr-only">A note for StuPanel support (optional)</label>
             <textarea id="dom-note" value={note} onChange={e => setNote(e.target.value.slice(0, 1000))} rows={2} placeholder="Anything we should know? (optional)"
               className="mt-2.5 w-full rounded-[12px] border border-[#E1DCEC] bg-white px-3 py-2 text-[13.5px] outline-none focus:border-[#7D5CEF] resize-y" />
-            <p className="text-[11.5px] text-[#8A8499] mt-1">Never write a password here. If we need to sign in to your domain company, we&apos;ll tell you the safe way.</p>
+            <p className="text-[11.5px] text-[#6B6680] mt-1">Never write a password here. If we need to sign in to your domain company, we&apos;ll tell you the safe way.</p>
             <button type="button" disabled={sending} onClick={askSupport} className="mt-2.5 h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13px] font-semibold inline-flex items-center gap-2">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <LifeBuoy className="w-4 h-4" />}Send to StuPanel support</button>
           </>
         )}

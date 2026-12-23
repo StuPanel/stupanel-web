@@ -5,7 +5,7 @@
  */
 import { createContext, useContext, useMemo } from "react";
 import { hasBangla } from "@/lib/site-fonts";
-import { typeOf, typeOn, type TypeView } from "@/lib/site-type";
+import { lookWide, typeOf, typeOn, type TypeView } from "@/lib/site-type";
 import { KIND_BN, wordOf, type WordVars } from "@/lib/site-words";
 import type { SiteData } from "./site-view";
 
@@ -34,7 +34,7 @@ export const useWords = () => useContext(Ctx);
 export function useWordsOf(data: SiteData, edit?: boolean): Words {
   const { content: c, theme, fonts: own } = data;
   return useMemo(() => {
-    const on = typeOn(c), type = typeOf(theme, c, own);
+    const on = typeOn(c), type = typeOf(theme, c, own), usual = lookWide(theme, c.style);
     const wrap = (text: string, key?: string): React.ReactNode => {
       const bn = on && hasBangla(text);
       if (!text || (!bn && !(edit && key))) return text;
@@ -47,8 +47,9 @@ export function useWordsOf(data: SiteData, edit?: boolean): Words {
       t: (text, field) => wrap(text, field && (field.startsWith("w:") ? field.slice(2) : `c:${field}`)),
       k: text => (c.lang === "bn" && KIND_BN[text]) || text,
       fit: text => {
-        if (!type) return {};
-        const wide = Math.max(1, ...text.split(/\s+/).filter(Boolean).map(type.wide));
+        const wide = Math.max(1, ...text.split(/\s+/).filter(Boolean).map(type?.wide ?? usual));
+        // A look as it came: only a word too long for the narrow place beside the photo ("Photographed") is set smaller.
+        if (!type && wide <= 7) return {};
         return { ["--lw" as string]: String(Math.round(wide * 106) / 100) };
       },
     };

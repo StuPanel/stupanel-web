@@ -26,7 +26,7 @@ export function readIds(t: Tracking) {
 function State({ raw, id }: { raw: string; id: string }) {
   if (!raw.trim()) return null;
   return id
-    ? <span className="text-[#1F8A4C] inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />Found: <b className="font-mono">{id}</b></span>
+    ? <span className="text-[#187A42] inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />Found: <b className="font-mono">{id}</b></span>
     : <span className="text-[#C2304F]">No id found here. Check what you pasted.</span>;
 }
 

@@ -50,8 +50,8 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
   return (
     <div className="rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
       <p className="text-[13px] text-[#6B6680]">{label}</p>
-      <p className={cn("text-[26px] font-bold tabular-nums leading-tight mt-0.5", tone === "good" ? "text-[#1F8A4C]" : "text-[#17151F]")}>{value}</p>
-      {note && <p className="text-[12px] text-[#8A8597] mt-0.5">{note}</p>}
+      <p className={cn("text-[26px] font-bold tabular-nums leading-tight mt-0.5", tone === "good" ? "text-[#187A42]" : "text-[#17151F]")}>{value}</p>
+      {note && <p className="text-[12px] text-[#6B6680] mt-0.5">{note}</p>}
     </div>
   );
 }
@@ -81,8 +81,8 @@ function Bars({ series }: { series: Day[] }) {
           </div>
         ))}
       </div>
-      <div className="flex justify-between text-[11px] text-[#8A8597] mt-1.5"><span>{label(rows[0].day)}</span><span>{label(rows[rows.length - 1].day)}</span></div>
-      <p className="text-[12px] text-[#8A8597] mt-1">Each bar is one {many ? "week" : "day"}. A green dot marks a day with a booking form.</p>
+      <div className="flex justify-between text-[11px] text-[#6B6680] mt-1.5"><span>{label(rows[0].day)}</span><span>{label(rows[rows.length - 1].day)}</span></div>
+      <p className="text-[12px] text-[#6B6680] mt-1">Each bar is one {many ? "week" : "day"}. A green dot marks a day with a booking form.</p>
     </div>
   );
 }
@@ -92,7 +92,7 @@ function List({ title, rows, name, empty }: { title: string; rows: Top[]; name: 
   return (
     <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
       <h3 className="text-[14px] font-bold text-[#17151F] mb-2.5">{title}</h3>
-      {!rows.length ? <p className="text-[13px] text-[#8A8597]">{empty}</p> : (
+      {!rows.length ? <p className="text-[13px] text-[#6B6680]">{empty}</p> : (
         <ul className="space-y-1.5">
           {rows.slice(0, 8).map(r => (
             <li key={r.key} className="relative rounded-[10px] overflow-hidden">
@@ -100,7 +100,7 @@ function List({ title, rows, name, empty }: { title: string; rows: Top[]; name: 
               <span className="relative flex items-center gap-2 px-2.5 py-1.5 text-[13px]">
                 <span className="flex-1 min-w-0 truncate text-[#2D2A38]">{name(r.key)}</span>
                 <span className="tabular-nums font-semibold text-[#17151F]">{fmt(r.count)}</span>
-                <span className="tabular-nums text-[#8A8597] w-10 text-right">{Math.round((r.count / total) * 100)}%</span>
+                <span className="tabular-nums text-[#6B6680] w-10 text-right">{Math.round((r.count / total) * 100)}%</span>
               </span>
             </li>
           ))}
@@ -116,11 +116,11 @@ function Packages({ rows, name }: { rows: { id: string; views: number; leads: nu
   return (
     <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
       <h3 className="text-[14px] font-bold text-[#17151F]">Packages</h3>
-      <p className="text-[12px] text-[#8A8597] mt-0.5 mb-2.5">How often each package&apos;s page was opened, and the booking forms sent from it.</p>
-      {!rows.length ? <p className="text-[13px] text-[#8A8597]">No one has opened a package yet in this time.</p> : (
+      <p className="text-[12px] text-[#6B6680] mt-0.5 mb-2.5">How often each package&apos;s page was opened, and the booking forms sent from it.</p>
+      {!rows.length ? <p className="text-[13px] text-[#6B6680]">No one has opened a package yet in this time.</p> : (
         <table className="w-full text-[13px]">
           <thead>
-            <tr className="text-left text-[12px] text-[#8A8597]">
+            <tr className="text-left text-[12px] text-[#6B6680]">
               <th scope="col" className="font-medium pb-1.5">Package</th>
               <th scope="col" className="font-medium pb-1.5 text-right w-16">Opened</th>
               <th scope="col" className="font-medium pb-1.5 text-right w-20">Bookings</th>
@@ -133,11 +133,11 @@ function Packages({ rows, name }: { rows: { id: string; views: number; leads: nu
               return (
                 <tr key={r.id} className="border-t border-[#F1EEF8]">
                   <td className="py-2 pr-2">
-                    <span className={cn("block truncate max-w-[46vw] md:max-w-none", n ? "text-[#2D2A38]" : "text-[#8A8597]")}>{n ?? `${r.id} (not on the website now)`}</span>
+                    <span className={cn("block truncate max-w-[46vw] md:max-w-none", n ? "text-[#2D2A38]" : "text-[#6B6680]")}>{n ?? `${r.id} (not on the website now)`}</span>
                     <span className="block h-1 mt-1 rounded-full bg-[#F1EEF8] overflow-hidden" aria-hidden="true"><span className="block h-full rounded-full bg-[#7D5CEF]" style={{ width: `${Math.max(3, (r.views / max) * 100)}%` }} /></span>
                   </td>
                   <td className="py-2 text-right tabular-nums font-semibold text-[#17151F] align-top">{fmt(r.views)}</td>
-                  <td className={cn("py-2 text-right tabular-nums font-semibold align-top", r.leads ? "text-[#1F8A4C]" : "text-[#8A8597]")}>{fmt(r.leads)}</td>
+                  <td className={cn("py-2 text-right tabular-nums font-semibold align-top", r.leads ? "text-[#187A42]" : "text-[#6B6680]")}>{fmt(r.leads)}</td>
                   <td className="py-2 text-right tabular-nums text-[#6B6680] align-top">{r.views ? `${Math.min(100, Math.round((r.leads / r.views) * 100))}%` : "—"}</td>
                 </tr>
               );
@@ -179,7 +179,7 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
     return k;
   };
 
-  if (!r) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#8A8597]" /></div>;
+  if (!r) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#6B6680]" /></div>;
   if (!r.allowed) return <div className="rounded-[14px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3 text-[13px] text-[#7A5410]">Website visitors are not part of your plan.</div>;
   const t = r.totals!, b = r.before!, top = r.top ?? {};
   const rate = t.visitors ? Math.round((t.leads / t.visitors) * 1000) / 10 : 0;
@@ -209,7 +209,7 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
 
       <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
         <h3 className="text-[14px] font-bold text-[#17151F] mb-3">Visits</h3>
-        {r.series && r.series.length > 0 && <Bars series={r.series} />}
+        {t.views === 0 ? <p className="text-[13px] text-[#6B6680]">No visits in this time yet.</p> : r.series && r.series.length > 0 && <Bars series={r.series} />}
       </section>
 
       {((offers ?? []).length > 0 || (r.packages ?? []).length > 0) && <Packages rows={r.packages ?? []} name={id => (offers ?? []).find(o => o.id === id)?.name ?? null} />}
@@ -220,7 +220,7 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
         <List title="Phone or computer" rows={top.device ?? []} name={k => DEVICE[k] ?? k} empty="No visitors yet." />
         <List title="Country" rows={top.country ?? []} name={countryName} empty="No visitors yet." />
       </div>
-      <p className="text-[12px] text-[#8A8597] px-1">Counted by StuPanel without cookies; search engine robots are left out. Visitors = different browsers each day. Your own preview here is not counted. New visits show within a minute.</p>
+      <p className="text-[12px] text-[#6B6680] px-1">Counted by StuPanel without cookies; search engine robots are left out. Visitors = different browsers each day. Your own preview here is not counted. New visits show within a minute.</p>
     </div>
   );
 }

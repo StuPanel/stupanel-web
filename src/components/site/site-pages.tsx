@@ -12,7 +12,7 @@ import { parseLegal, standardLegal } from "./site-legal";
 import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
 import { layoutOf } from "@/lib/site-style";
-import { AlbumGrid, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
+import { AlbumGrid, AutoArt, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
 import { MemberPage } from "./site-member";
 import { TITLE, useWords } from "./words";
 
@@ -48,7 +48,7 @@ function FaqList({ faqs }: { faqs: { q: string; a: string }[] }) {
 }
 
 /** `keys` / `subKey` = words of the website; `script` / `title` = the studio's own text (a story). */
-function PageHead({ keys, script: own, title: ownTitle, subKey }: { keys?: [string, string]; script?: string; title?: string; subKey?: string }) {
+function PageHead({ keys, script: own, title: ownTitle, subKey, whole }: { /** Gallery White has no small line: "Know" alone says nothing, so the line goes into the title ("Good to know") */ whole?: boolean; keys?: [string, string]; script?: string; title?: string; subKey?: string }) {
   const { w, s, t, fit } = useWords();
   const script = keys ? s(keys[0]) : own ?? "", title = keys ? s(keys[1]) : ownTitle ?? "", sub = subKey ? w(subKey) : null;
   // A long title (a story's name) is set smaller so it stays two or three lines on a phone.
@@ -57,7 +57,8 @@ function PageHead({ keys, script: own, title: ownTitle, subKey }: { keys?: [stri
     <div className="wrap pgh">
       {script && <div className="sc" style={{ fontSize: `calc(${long ? "clamp(30px, 3.4vw, 46px)" : "clamp(44px, 5vw, 70px)"}*var(--zs,1))`, lineHeight: 1 }}><span className="wr" style={{ animationDelay: ".1s" }}>{keys ? w(keys[0]) : t(script)}</span></div>}
       <h1 className="cz" style={{ margin: long ? "10px auto 0" : "4px 0 0", maxWidth: long ? 900 : undefined, fontSize: TITLE(long ? "clamp(24px, 3.6vw, 50px)" : "clamp(36px, 5.4vw, 80px)"), lineHeight: long ? 1.2 : 1.06, letterSpacing: long ? ".03em" : ".06em", textWrap: "balance", ...fit(title) }}>
-        {title.split(/\s+/).map((x, i) => <span key={i}><span className="wd"><span style={{ animationDelay: `${0.25 + i * 0.12}s` }}>{t(x, keys ? `w:${keys[1]}` : undefined)}</span></span>{" "}</span>)}
+        {whole && script && script.split(/\s+/).map((x, i) => <span key={`s${i}`}><span className="wd"><span style={{ animationDelay: ".2s" }}>{t(i ? x : x[0].toUpperCase() + x.slice(1), `w:${keys?.[0]}`)}</span></span>{" "}</span>)}
+        {(whole && script ? title[0]?.toLowerCase() + title.slice(1) : title).split(/\s+/).map((x, i) => <span key={i}><span className="wd"><span style={{ animationDelay: `${0.25 + i * 0.12}s` }}>{t(x, keys ? `w:${keys[1]}` : undefined)}</span></span>{" "}</span>)}
       </h1>
       <div className="pgl" aria-hidden="true" />
       {sub && <p style={{ margin: "22px auto 0", maxWidth: 520 }}>{sub}</p>}
@@ -263,7 +264,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <PageHead keys={keys} subKey="filmsSub" />
         <section className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
           {films[0] && <div style={{ maxWidth: 1080, margin: "0 auto 60px" }}><Film {...films[0]} /></div>}
-          <div className="g2 flg" style={{ gap: 40, alignItems: "start" }}>{films.slice(1, filmCount).map(f => <Film key={f.id} {...f} />)}</div>
+          <div className="g2 flg" style={{ gap: 40, alignItems: "start" }}>{films.slice(1, filmCount).map((f, i) => <Film key={`${f.id}-${i}`} {...f} />)}</div>
           {films.length > filmCount && (
             <div style={{ textAlign: "center", marginTop: 56 }}>
               <button type="button" className="cap ol" style={{ background: "transparent", color: "var(--ink)", fontFamily: "var(--fm,inherit)", cursor: "pointer" }} onClick={() => setFilmCount(n => n + 10)}>
@@ -385,7 +386,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
           <div style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
             <div className="ph" style={{ position: "relative", aspectRatio: "4 / 4.6", overflow: "hidden" }}>
-              <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} eager style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} />
+              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} eager style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={studio.name} />}
             </div>
           </div>
         </section>
@@ -402,7 +403,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
   if (page === "reviews") {
     return (
       <>
-        <PageHead keys={keys} subKey="revSub" />
+        <PageHead keys={keys} subKey="revSub" whole={mono} />
         <section style={{ background: "var(--panel)", marginTop: 56, padding: "clamp(60px,8vw,100px) 0" }}>
           <div className="wrap rvg">
             {c.reviews.map((r, i) => (
@@ -424,7 +425,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
   if (page === "faq") {
     return (
       <>
-        <PageHead keys={keys} subKey="faqSub" />
+        <PageHead keys={keys} subKey="faqSub" whole={mono} />
         <section className="wrap" style={{ maxWidth: 860, paddingTop: 50, paddingBottom: "clamp(60px,8vw,100px)" }}>
           <FaqList faqs={c.faqs ?? []} />
           {(c.faqs ?? []).length === 0 && <p style={{ textAlign: "center" }}>{w("soonFaq")}</p>}
@@ -483,7 +484,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <>
           <PageHead script={longDate(story.date, lang) || s("storyOne")} title={story.title} />
           <article className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
-            {story.cover && photos[story.cover] && <div style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={c.crop?.[`story:${story.id}`]} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
+            {story.cover && photos[story.cover] && <div className="stcov" style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={c.crop?.[`story:${story.id}`]} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
             <div className="art">{story.text.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>
             <div style={{ textAlign: "center", marginTop: 40 }}><Link href={L("/stories")} className="cap ul">{w("storiesAll")}</Link></div>
           </article>

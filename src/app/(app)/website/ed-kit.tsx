@@ -22,8 +22,8 @@ export function Sec({ icon: I, tone = "violet", title, help, where, right, child
   const [bg, fg] = TONE[tone] ?? TONE.violet;
   return (
     <section className={cn("ed-sec mb-6", className)}>
-      <header className="flex items-start gap-3 px-1 mb-2.5">
-        <span className="w-9 h-9 rounded-[11px] flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: bg, color: fg }}><I className="w-[18px] h-[18px]" aria-hidden /></span>
+      <header className={cn("flex gap-3 px-1 mb-2.5", help ? "items-start" : "items-center")}>
+        <span className="w-9 h-9 rounded-[11px] flex items-center justify-center flex-shrink-0" style={{ background: bg, color: fg }}><I className="w-[18px] h-[18px]" aria-hidden /></span>
         <div className="flex-1 min-w-0">
           <h3 className="text-[15px] font-bold text-[#17151F] leading-tight flex items-center gap-2 flex-wrap">
             {title}

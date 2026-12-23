@@ -22,7 +22,7 @@ const ROW = 56;
 
 function Fixed({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-3 px-4 text-[#8A8597]" style={{ height: ROW }}>
+    <div className="flex items-center gap-3 px-4 text-[#6B6680]" style={{ height: ROW }}>
       <span className="w-9 h-9 flex items-center justify-center flex-shrink-0"><Lock className="w-4 h-4" aria-hidden="true" /></span>
       <p className="flex-1 text-[15px]">{label}</p>
       <span className="text-[12px]">Always here</span>
@@ -87,17 +87,17 @@ export function HomeParts({ order, hide, onOrder, onHide, empty }: {
             <li key={k} className={cn("flex items-center gap-1.5 pl-2 pr-4 bg-white", lifted ? "relative z-10 shadow-[0_10px_30px_rgba(23,21,31,.16)] rounded-[12px]" : "transition-transform duration-150 motion-reduce:transition-none")}
               style={{ height: ROW, transform: lifted ? `translateY(${drag.dy}px) scale(1.01)` : undefined }}>
               <button type="button" aria-label={`Drag ${part.label} to move it`} onPointerDown={e => down(e, i)} onPointerMove={moving} onPointerUp={up} onPointerCancel={up}
-                className="w-11 h-11 flex items-center justify-center rounded-[10px] text-[#8A8597] hover:bg-[#F5F3FA] hover:text-[#4A4658] cursor-grab active:cursor-grabbing touch-none flex-shrink-0">
+                className="w-11 h-11 flex items-center justify-center rounded-[10px] text-[#6B6680] hover:bg-[#F5F3FA] hover:text-[#4A4658] cursor-grab active:cursor-grabbing touch-none flex-shrink-0">
                 <GripVertical className="w-5 h-5" aria-hidden="true" />
               </button>
               <div className="flex-1 min-w-0">
-                <p className={cn("text-[15px] font-medium truncate", on ? "text-[#17151F]" : "text-[#8A8597]")}>{part.label}</p>
-                {empty?.[k] && <p className="text-[12px] text-[#8A8597] truncate">{empty[k]}</p>}
+                <p className={cn("text-[15px] font-medium truncate", on ? "text-[#17151F]" : "text-[#6B6680]")}>{part.label}</p>
+                {empty?.[k] && <p className="text-[12px] text-[#6B6680] truncate">{empty[k]}</p>}
               </div>
               <button type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${part.label} up`} className="w-9 h-9 rounded-full hover:bg-[#F5F3FA] disabled:opacity-30 flex items-center justify-center text-[#4A4658] flex-shrink-0"><ArrowUp className="w-4 h-4" /></button>
               <button type="button" disabled={i === order.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${part.label} down`} className="w-9 h-9 rounded-full hover:bg-[#F5F3FA] disabled:opacity-30 flex items-center justify-center text-[#4A4658] flex-shrink-0"><ArrowDown className="w-4 h-4" /></button>
               {part.always
-                ? <span className="w-[51px] text-center text-[12px] text-[#8A8597] flex-shrink-0 ml-1">Always</span>
+                ? <span className="w-[51px] text-center text-[12px] text-[#6B6680] flex-shrink-0 ml-1">Always</span>
                 : (
                   <button type="button" role="switch" aria-checked={on} aria-label={`Show ${part.label} on Home`} onClick={() => onHide(on ? [...hide, k] : hide.filter(x => x !== k))}
                     className={cn("relative w-[51px] h-[31px] rounded-full transition-colors flex-shrink-0 ml-1", on ? "bg-[#7D5CEF]" : "bg-[#E4E0EC]")}>

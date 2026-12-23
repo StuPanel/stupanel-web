@@ -66,7 +66,12 @@ const groupOf = (t: Tab) => GROUPS.find(g => g.tabs.includes(t)) ?? GROUPS[0];
 /** Shape of each place a photo goes (width / height), so the framing window matches the website. */
 const RATIO = { hero0: 3 / 2, hero1: 3 / 3.6, about: 4 / 4.6, film: 16 / 9, story: 4 / 3, album: 3 / 4 };
 type Mine = {
-  slug: string; theme: string; content: SiteContent; isPublished: boolean; publishedAt: string | null; hasChanges: boolean;
+  slug: string; theme: string; content: SiteContent; isPublished: boolean;
+  /** Which draft this is; sent back with a save, so an older window never writes over a newer draft. */
+  rev?: string;
+  /** The studio's own details, used where a contact box is empty */
+  contact?: { phone: string; email: string; address: string };
+  publishedAt: string | null; hasChanges: boolean;
   /** Logos uploaded for the website (Design → Logo & name) */
   logos?: SiteLogo[];
   /** Font files the studio uploaded, and whether its plan has that (Design → Fonts) */
@@ -123,6 +128,11 @@ function FramePick({ vid, value, onPick, name, onAdjust, crop }: { vid: string; 
 const ytPhoto = (vid: string, n: number): Photo => ({ id: `yt-${vid}-${n}`, url: `https://i.ytimg.com/vi/${vid}/maxres${n || "default"}.jpg`, width: 1280, height: 720, blur: "" });
 
 const ytId = (v: string) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/.exec(v || "")?.[1] ?? null;
+
+/** Phones: the open tab is never half outside its row. */
+const inView = (el: HTMLElement | null) => { const row = el?.parentElement; if (el && row && row.scrollWidth > row.clientWidth) row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2; };
+/** A link that is not a YouTube film is not shown on the website: say so at the box. */
+const badFilm = (v: string) => (v.trim() && !ytId(v) ? <span className="text-[13px] text-[#8A5200]">This is not a link of a YouTube film, so it is not on the website yet.</span> : undefined);
 
 /** Website → Settings → Your own domain. */
 type DomainInfo = {
@@ -189,32 +199,49 @@ export default function WebsitePage() {
   /** The phone preview: gets every change at once (no reload, no wait for the save). */
   const frameRef = useRef<HTMLIFrameElement>(null);
 
+  // The newest site state. Changes made from a picker that stayed open while photos were uploading must
+  // build on this, not on the copy the picker saw when it opened (that copy did not have the new photos).
+  const live = useRef<Mine | null>(null);
+  /** The draft our changes are made on. */
+  const rev = useRef<string | undefined>(undefined);
+  const take = useCallback((d: Mine) => { rev.current = d.rev; live.current = d; setSite(d); }, []);
   const load = useCallback(async () => {
     try {
       const res = await apiFetch(`${API}/site`);
       if (res.status === 403) return setState("denied");
       if (!res.ok) return setState("error");
       const d = (await res.json()) as Mine;
-      setSite(d); setSlug(d.slug); setState("ok");
+      take(d); setSlug(d.slug); setState("ok");
     } catch { setState("error"); }
-  }, []);
+  }, [take]);
   useEffect(() => { load(); }, [load]);
 
   /** The save on its way: saves go one after another, so an older draft never lands after a newer one. */
   const inFlight = useRef<Promise<void> | null>(null);
   const failed = useRef(0);
   const flushRef = useRef<() => Promise<void>>(async () => {});
-  const flush = useCallback(async () => {
+  /** The website was changed in another window (or by someone else) while this one had changes of its own: the person decides. */
+  const [clash, setClash] = useState(false);
+  const clashed = useRef(false);
+  const flush = useCallback(async (mine = false) => {
     while (inFlight.current) await inFlight.current;
+    if (clashed.current && !mine) return;
     const body = pending.current;
     pending.current = {};
     if (!body.theme && !body.content) return;
     setSaving("saving");
     const run = (async () => {
       try {
-        const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, base: mine ? undefined : rev.current }) });
+        if (res.status === 409) {
+          pending.current = { ...body, ...pending.current };
+          clashed.current = true; setClash(true); setSaving("idle");
+          return;
+        }
         if (!res.ok) throw new Error();
         const d = (await res.json()) as Mine;
+        rev.current = d.rev;
+        clashed.current = false; setClash(false);
         // Keep what is on screen (the person may still be typing); take only the server's status.
         setSite(s => (s ? { ...s, hasChanges: d.hasChanges, isPublished: d.isPublished } : d));
         failed.current = 0;
@@ -232,7 +259,13 @@ export default function WebsitePage() {
     inFlight.current = run;
     try { await run; } finally { inFlight.current = null; }
   }, []);
-  useEffect(() => { flushRef.current = flush; }, [flush]);
+  useEffect(() => { flushRef.current = () => flush(); }, [flush]);
+  /** Everything typed is on the server; false = it is not (no internet, or a newer draft), so nothing may be published or replaced now. */
+  const saved = useCallback(async () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    await flush();
+    return !Object.keys(pending.current).length;
+  }, [flush]);
   // Closing the tab with a change not saved yet asks first.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length || inFlight.current) { e.preventDefault(); e.returnValue = ""; } };
@@ -242,9 +275,9 @@ export default function WebsitePage() {
   const queue = (patch: { theme?: string; content?: SiteContent }) => {
     pending.current = { ...pending.current, ...patch };
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 700);
+    timer.current = setTimeout(() => { void flush(); }, 700);
   };
-  useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); flush(); } }, [flush]);
+  useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); void flush(); } }, [flush]);
 
   // Undo: the draft as it was before each change made in this visit (typing in one box counts as one change).
   const past = useRef<{ content: SiteContent; theme: string }[]>([]);
@@ -253,9 +286,6 @@ export default function WebsitePage() {
   /** Nothing left to publish and nothing changed for a few seconds: the bottom bar steps aside (Faisal 4-DEC-2026).
    *  The Undo history stays; the next change brings the bar back with it. */
   const [calm, setCalm] = useState(false);
-  // The newest site state. Changes made from a picker that stayed open while photos were uploading must
-  // build on this, not on the copy the picker saw when it opened (that copy did not have the new photos).
-  const live = useRef<Mine | null>(null);
   useLayoutEffect(() => { live.current = site; });
   const put = (next: Mine) => { live.current = next; setSite(next); };
   /** A member shown or hidden (saved at once on their profile): keep the list and the preview in step. */
@@ -492,11 +522,14 @@ export default function WebsitePage() {
     if (!(await askConfirm({ title: "Go back to the published version?", message: "Every change you made since you last published will be removed. Your uploaded photos stay in All photos.", confirmLabel: "Remove my changes" }))) return;
     setBusy(true);
     try {
+      // What was typed goes anyway: nothing to save first.
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-      await flush();
+      pending.current = {};
+      while (inFlight.current) await inFlight.current;
       const res = await apiFetch(`${API}/site/revert`, { method: "POST" });
       if (!res.ok) throw new Error();
-      setSite((await res.json()) as Mine);
+      pending.current = {}; clashed.current = false; setClash(false);
+      take((await res.json()) as Mine);
       past.current = []; setUndoable(0);
       notify("Back to the published version");
     } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
@@ -506,12 +539,11 @@ export default function WebsitePage() {
     if (!on && !(await askConfirm({ title: "Take the website offline?", message: "Visitors will see \"not found\" until you publish again. Nothing is deleted.", confirmLabel: "Take offline" }))) return;
     setBusy(true);
     try {
-      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-      await flush();
+      if (!(await saved())) return void (clashed.current || notify("Your last changes are not saved yet, so nothing was published. Check your internet and try again.", { error: true }));
       const res = await apiFetch(`${API}/site/${on ? "publish" : "unpublish"}`, { method: "POST" });
       if (!res.ok) throw new Error();
       const d = (await res.json()) as Mine;
-      setSite(d);
+      take(d);
       if (on) { past.current = []; setUndoable(0); }
       notify(on ? "Published. Visitors now see this version." : "The website is offline");
     } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
@@ -522,11 +554,10 @@ export default function WebsitePage() {
     if (!(await askConfirm({ title: `Remove ${count} unused photo${count > 1 ? "s" : ""}?`, message: `They are not used anywhere on your website, neither in your changes nor in the published version. They are deleted for good (${mb}). This cannot be undone.`, confirmLabel: "Remove for good", danger: true }))) return;
     setBusy(true);
     try {
-      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-      await flush();
+      if (!(await saved())) throw new Error();
       const res = await apiFetch(`${API}/site/photos/cleanup`, { method: "POST" });
       if (!res.ok) throw new Error();
-      put((await res.json()) as Mine);
+      take((await res.json()) as Mine);
       past.current = []; setUndoable(0); // the removed photos cannot come back
       notify("Unused photos removed");
     } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
@@ -559,10 +590,9 @@ export default function WebsitePage() {
   };
   const removePhoto = async (p: Photo) => {
     if (!(await askConfirm({ title: "Remove this photo?", message: "It is taken off the website and deleted. This cannot be undone.", confirmLabel: "Remove", danger: true }))) return;
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    await flush();
+    if (!(await saved())) return notify("Your last changes are not saved yet. Try again in a moment.", { error: true });
     const res = await apiFetch(`${API}/site/photos/${p.id}`, { method: "DELETE" });
-    if (res.ok) setSite(await res.json()); else notify("Could not remove the photo", { error: true });
+    if (res.ok) take(await res.json()); else notify("Could not remove the photo", { error: true });
   };
 
   // Nothing waiting to be published: after a few quiet seconds the bar with only "Draft saved." and Undo hides.
@@ -572,6 +602,22 @@ export default function WebsitePage() {
     const t = setTimeout(() => setCalm(true), 5000);
     return () => clearTimeout(t);
   }, [nothingToPublish, undoable, saving]);
+
+  // Back on this window after a while: a draft changed on the phone or by the other owner is read again, so work goes on from the newest.
+  useEffect(() => {
+    let left = 0;
+    const on = async () => {
+      if (document.hidden) { left = Date.now(); return; }
+      if (!left || Date.now() - left < 20_000 || Object.keys(pending.current).length || inFlight.current || clashed.current) return;
+      left = 0;
+      const d = await apiFetch(`${API}/site`).then(r => (r.ok ? (r.json() as Promise<Mine>) : null)).catch(() => null);
+      if (!d || d.rev === rev.current || Object.keys(pending.current).length || inFlight.current) return;
+      take(d); past.current = []; setUndoable(0);
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [take]);
+  const newest = async () => { pending.current = {}; clashed.current = false; setClash(false); past.current = []; setUndoable(0); await load(); notify("This is the newest version"); };
 
   if (state === "load") return <div><PageHeader icon={Globe} color="violet" title="Website" /><RowsSkeleton n={5} /></div>;
   if (state !== "ok" || !site) {
@@ -647,6 +693,15 @@ export default function WebsitePage() {
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{site.isPublished ? (site.hasChanges ? "Publish changes" : "Published") : "Publish"}
         </button>
       </PageHeader>
+      {clash && (
+        <div className="mb-4 rounded-[16px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-3" role="alert">
+          <p className="flex-1 basis-[260px] text-[13px] leading-snug text-[#5A4A22]"><b className="block text-sm">Your website was changed in another window</b>It may be your phone, another tab or another owner. Your last changes here are not saved yet. Which one should stay?</p>
+          <div className="flex gap-2 flex-wrap">
+            <button type="button" onClick={() => void newest()} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Show the newest</button>
+            <button type="button" onClick={() => void flush(true)} className="h-10 px-4 rounded-full bg-white border border-[#E8D7AE] hover:bg-[#FFF1D6] text-[13px] font-semibold text-[#5A4A22]">Keep what is on this screen</button>
+          </div>
+        </div>
+      )}
       {site.offline && (
         <div className="mb-4 rounded-[16px] border border-[#F3C9D2] bg-[#FFF1F4] px-4 py-3.5 flex gap-3" role="alert">
           <AlertTriangle className="w-5 h-5 text-[#C2304F] flex-shrink-0 mt-0.5" aria-hidden="true" />
@@ -677,9 +732,9 @@ export default function WebsitePage() {
             })}
           </div>
           {groupOf(tab).tabs.length > 1 && (
-            <div role="tablist" aria-label={groupOf(tab).name} className={cn("flex gap-1 mt-1.5 pt-1.5 border-t border-[#EEEBF4]", big ? "overflow-x-auto lg:flex-wrap lg:overflow-visible" : "overflow-x-auto")}>
+            <div role="tablist" aria-label={groupOf(tab).name} className={cn("flex gap-1 mt-1.5 pt-1.5 border-t border-[#EEEBF4]", big ? "overflow-x-auto lg:flex-wrap lg:overflow-visible" : "overflow-x-auto sm:flex-wrap sm:overflow-visible")}>
               {TABS.filter(([id]) => groupOf(tab).tabs.includes(id)).map(([id, name, Icon]) => (
-                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}
+                <button key={id} type="button" role="tab" aria-selected={tab === id} ref={tab === id ? inView : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}
                   className={cn("h-9 px-3 rounded-[11px] text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 inline-flex items-center gap-1.5",
                     tab === id ? "bg-[#F1EEF8] text-[#5B3FD0]" : "text-[#6B6680] hover:bg-[#F7F5FB]")}>
                   <Icon className="w-4 h-4" aria-hidden="true" />{name}
@@ -693,8 +748,8 @@ export default function WebsitePage() {
 
       <div hidden={tab !== "address"}>
       <TabIntro icon={Link2} title="Address & domain" text="Your website's link, your own domain and whether it is online." />
-      <Sec icon={Link2} tone="blue" where="Your website link" title="Address" help={site.publishedAt ? "Changing it needs a code from the studio owner's email." : "The link works after you publish."}>
-        <Field label="Your website link" hint={slugNote && slug !== site.slug ? <span className={slugNote.ok ? "text-[#1F8A4C]" : "text-[#C2304F]"}>{slugNote.message}</span> : editSlug ? "Small letters, numbers and dashes." : undefined}>
+      <Sec icon={Link2} tone="blue" title="Address" help={site.publishedAt ? "Changing it needs a code from the studio owner's email." : "The link works after you publish."}>
+        <Field label="Your website link" hint={slugNote && slug !== site.slug ? <span className={slugNote.ok ? "text-[#187A42]" : "text-[#C2304F]"}>{slugNote.message}</span> : editSlug ? "Small letters, numbers and dashes." : undefined}>
           {id => (
             <div className="flex gap-2 items-center flex-wrap">
               <div className="flex items-center flex-1 min-w-[220px]">
@@ -717,7 +772,7 @@ export default function WebsitePage() {
           )}
         </Field>
       </Sec>
-      <Sec icon={Globe} tone="blue" where="Your own domain" title="Your own domain" help={dom?.domain ? undefined : "Have a domain like yourstudio.com? Connect it and your website opens there. Your stupanel.com address keeps working and sends visitors to it."}>
+      <Sec icon={Globe} tone="blue" title="Your own domain" help={dom?.domain ? undefined : "Have a domain like yourstudio.com? Connect it and your website opens there. Your stupanel.com address keeps working and sends visitors to it."}>
         {!dom ? <div className="px-4 py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#9A94AE]" /></div>
           : !dom.allowed ? <p className="px-4 py-3.5 text-[13px] text-[#6B6680]">Your plan doesn&apos;t include your own domain.</p>
           : !dom.domain ? (
@@ -735,7 +790,7 @@ export default function WebsitePage() {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-[15px] text-[#17151F] break-all">{dom.domain}</span>
                 {domWorks
-                  ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#1F8A4C]"><Check className="w-3.5 h-3.5" />Working</span>
+                  ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#187A42]"><Check className="w-3.5 h-3.5" />Working</span>
                   : dom.state === "live" ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FDECEF] text-[#A3243F]">Stopped working</span>
                   : <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]"><Loader2 className="w-3.5 h-3.5" />Waiting for the records</span>}
                 {domWorks && <a href={`https://${dom.domain}`} target="_blank" rel="noopener noreferrer" className="ml-auto h-9 px-3 rounded-[10px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-4 h-4" />Open</a>}
@@ -749,9 +804,9 @@ export default function WebsitePage() {
             </div>
           )}
       </Sec>
-      <Sec icon={Eye} tone="slate" where="Who can see it" title="Status">
+      <Sec icon={Eye} tone="slate" title="Status">
         <div className="px-4 py-3.5 flex flex-wrap items-center gap-3">
-          <span className={cn("inline-flex items-center gap-2 text-sm font-semibold", site.offline ? "text-[#C2304F]" : site.isPublished ? "text-[#1F8A4C]" : "text-[#6B6680]")}>
+          <span className={cn("inline-flex items-center gap-2 text-sm font-semibold", site.offline ? "text-[#C2304F]" : site.isPublished ? "text-[#187A42]" : "text-[#6B6680]")}>
             <span className={cn("w-2.5 h-2.5 rounded-full", site.offline ? "bg-[#C2304F]" : site.isPublished ? "bg-[#1F8A4C]" : "bg-[#C9C3DA]")} aria-hidden="true" />
             {site.offline ? "Offline — visitors can't see it" : site.isPublished ? "Online" : "Not published yet"}
           </span>
@@ -764,16 +819,19 @@ export default function WebsitePage() {
       </div>
 
       <div hidden={tab !== "seo"}>
+        <TabIntro icon={Search} title="Google & sharing" text="How your website looks in Google, and what people see when they get your link on WhatsApp or Facebook." />
         <SeoTab content={c} studio={site.studio} url={url} allowed={site.seoAllowed !== false} photo={ph}
           onChange={seo => set("seo", seo)}
           onChoosePicture={() => choose("Share picture (wide works best)", c.seo?.image ? [c.seo.image] : [], ids => set("seo", { ...(c.seo ?? { title: "", description: "", image: null, pages: {}, google: "", bing: "", hidden: false }), image: ids[0] ?? null }))} />
       </div>
 
       <div hidden={tab !== "visitors"}>
+        <TabIntro icon={TrendingUp} title="Visitors" text="How many people visit your website, where they come from and what they look at." />
         <VisitorsTab active={tab === "visitors"} published={site.isPublished} albums={c.albums} stories={c.stories ?? []} offers={c.offers ?? []} />
       </div>
 
       <div hidden={tab !== "tracking"}>
+        <TabIntro icon={BarChart3} title="Ads & analytics" text="Connect your own Facebook Pixel and Google Analytics to see which ads and pages bring bookings." />
         <TrackingTab content={c} allowed={site.trackingAllowed !== false} onChange={t => set("tracking", t)} slug={site.slug} published={site.isPublished} />
       </div>
 
@@ -882,9 +940,9 @@ export default function WebsitePage() {
             )}
           </div>
         </div>
-        <Field label="Moving words" hint="The events you cover, with a comma between them."
+        <Field label="Moving words" hint="The events you cover, with a comma between them. Visitors also choose from these in the booking form."
           action={<AutofillText field="home.events" value={c.events.join(", ")} onFill={v => set("events", v.split(",").map(s => s.trim()).filter(Boolean).slice(0, 50))} />}>
-          {id => <input id={id} key={c.events.join(",")} className={inputCls} defaultValue={c.events.join(", ")} onBlur={e => set("events", e.target.value.split(",").map(s => s.trim()).filter(Boolean).slice(0, 10))} />}
+          {id => <input id={id} key={c.events.join(",")} className={inputCls} defaultValue={c.events.join(", ")} onBlur={e => { const l = e.target.value.split(",").map(s => s.trim().slice(0, 24)).filter(Boolean).slice(0, 50); if (l.join() !== c.events.join()) set("events", l); }} />}
         </Field>
       </Sec>
       </div>
@@ -1051,7 +1109,7 @@ export default function WebsitePage() {
       <div hidden={tab !== "films"}>
       <TabIntro icon={Clapperboard} title="Films" text="YouTube films. The first one is shown big on Home; all of them are on the Films page." />
       <Sec icon={Clapperboard} tone="blue" where="Home and Films" title="Wedding film" help="Leave the link empty to hide this part.">
-        <Field label="YouTube link">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={c.filmUrl} maxLength={200} onChange={e => set("filmUrl", e.target.value)} />}</Field>
+        <Field label="YouTube link" hint={badFilm(c.filmUrl)}>{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={c.filmUrl} maxLength={200} onChange={e => set("filmUrl", e.target.value)} />}</Field>
         <Field label="Film name" action={<AutofillText field="film.title" value={c.filmTitle} onFill={v => set("filmTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="The couple’s wedding film" value={c.filmTitle} maxLength={80} onChange={e => set("filmTitle", e.target.value)} />}</Field>
         <div className="px-4 py-3.5"><Slot p={ph(c.filmPhoto)} crop={crops.film} onAdjust={() => adjust("film", c.filmPhoto, "Film cover", RATIO.film)} label="Cover photo" onPick={() => choose("Film cover (wide)", c.filmPhoto ? [c.filmPhoto] : [], ids => set("filmPhoto", ids[0] ?? null))} onClear={() => set("filmPhoto", null)} /></div>
         {!c.filmPhoto && ytId(c.filmUrl) && <div className="px-4 pb-3.5"><FramePick vid={ytId(c.filmUrl)!} value={c.filmFrame ?? 0} onPick={n => { set("filmFrame", n); dropCrop("filmf"); }} name={c.filmTitle || "the film"} crop={crops.filmf} onAdjust={() => adjustYt("filmf", ytId(c.filmUrl)!, c.filmFrame ?? 0, `Picture of ${c.filmTitle || "the film"}`)} /></div>}
@@ -1059,42 +1117,31 @@ export default function WebsitePage() {
       </div>
 
       <div hidden={tab !== "films"}>
-      <Sec icon={Clapperboard} tone="blue" where="Films page" title="More films" help="These show on the Films page, under the film above, ten at a time with Load more. Tap the picture to give a film your own cover; without one, pick a picture from the film (its YouTube cover or one of three moments). Up to 60.">
-        {(c.films ?? []).map((f, i) => {
-          const putFilm = (patch: Partial<NonNullable<SiteContent["films"]>[number]>) => set("films", (c.films ?? []).map((x, k) => (k === i ? { ...x, ...patch } : x)));
-          const vid = ytId(f.url);
-          const cover = ph(f.cover);
-          const name = f.title || `film ${i + 1}`;
-          return (
-            <div key={i} className="px-4 py-3.5 flex gap-3 items-start">
-              <div className="w-[112px] flex-shrink-0">
-                <button type="button" onClick={() => choose(`Cover of ${name} (wide)`, f.cover ? [f.cover] : [], ids => putFilm({ cover: ids[0] ?? null }))} aria-label={cover ? `Change the cover of ${name}` : `Choose a cover for ${name}`}
-                  className="relative block w-[112px] h-[63px] rounded-[10px] overflow-hidden bg-[#F5F3FA] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] text-[#6B6680]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(vid ? crops[`filmc:${vid}`] : undefined)} />
-                    // eslint-disable-next-line @next/next/no-img-element
-                    : vid ? <img src={`https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" className="w-full h-full object-cover opacity-70" style={cropStyle(crops[`filmf:${vid}`])} /> : <ImagePlus className="w-5 h-5 mx-auto" />}
-                  {!cover && <span className="absolute inset-x-0 bottom-0 bg-black/55 text-white text-[10px] font-semibold py-0.5 text-center">Add cover</span>}
-                </button>
-                {cover && (
-                  <div className="flex gap-1 mt-1">
-                    {vid && <button type="button" onClick={() => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, RATIO.film)} className="flex-1 h-7 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[11px] font-semibold text-[#4A4658] inline-flex items-center justify-center gap-1"><Crop className="w-3 h-3" />Adjust</button>}
-                    <button type="button" onClick={() => putFilm({ cover: null })} aria-label={`Use YouTube's picture for ${name}`} className="w-7 h-7 rounded-full bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center"><X className="w-3 h-3" /></button>
-                  </div>
-                )}
+      <Sec icon={Clapperboard} tone="blue" where="Films page" title="More films" help="These show on the Films page under the film above, in this order, ten at a time. Without a cover photo of your own, a picture from the film is used.">
+        <FoldList list={c.films ?? []} max={200} noun="film" empty={{ url: "", title: "", id: "" }} set={l => set("films", l)}
+          title={f => f.title.trim() || (ytId(f.url) ? "Film without a name" : "New film")} words={f => f.url.trim()} done={f => !!ytId(f.url)} filled={f => !!(f.url.trim() || f.title.trim() || f.cover)}
+          emptyText="No more films yet. Add the YouTube links of your trailers and films."
+          thumb={f => { const p = ph(f.cover), vid = ytId(f.url); return (
+            <span className="w-16 h-9 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#6B6680]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {p || vid ? <img src={p ? small(p) : `https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`${p ? "filmc" : "filmf"}:${vid}`])} /> : <Clapperboard className="w-4 h-4" />}
+            </span>
+          ); }}
+          edit={(f, put, i) => {
+            const vid = ytId(f.url), name = f.title || `film ${i + 1}`;
+            return (
+              <div className="grid gap-2">
+                <input aria-label="YouTube link" className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={f.url} maxLength={200} onChange={e => put({ url: e.target.value })} />
+                {badFilm(f.url)}
+                <input aria-label="Film name" className={inputCls} placeholder="Film name" value={f.title} maxLength={80} onChange={e => put({ title: e.target.value })} />
+                <div className="mt-1 flex flex-wrap gap-x-5 gap-y-3 items-start">
+                  <Slot p={ph(f.cover)} crop={vid ? crops[`filmc:${vid}`] : undefined} label="Cover photo" onAdjust={vid ? () => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, RATIO.film) : undefined}
+                    onPick={() => choose(`Cover of ${name} (wide)`, f.cover ? [f.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
+                  {!ph(f.cover) && vid && <div className="flex-1 min-w-[230px]"><FramePick vid={vid} value={f.frame ?? 0} onPick={n => { put({ frame: n }); dropCrop(`filmf:${vid}`); }} name={name} crop={crops[`filmf:${vid}`]} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} /></div>}
+                </div>
               </div>
-              <div className="flex-1 grid gap-2 min-w-0">
-                <input aria-label="YouTube link" className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={f.url} maxLength={200} onChange={e => putFilm({ url: e.target.value })} />
-                <input aria-label="Film name" className={inputCls} placeholder="Film name" value={f.title} maxLength={80} onChange={e => putFilm({ title: e.target.value })} />
-                {!cover && vid && <FramePick vid={vid} value={f.frame ?? 0} onPick={n => { putFilm({ frame: n }); dropCrop(`filmf:${vid}`); }} name={name} crop={crops[`filmf:${vid}`]} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} />}
-              </div>
-              <button type="button" aria-label="Remove this film" onClick={() => set("films", (c.films ?? []).filter((_, k) => k !== i))} className="w-11 h-11 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-            </div>
-          );
-        })}
-        {(c.films ?? []).length < 200 && (
-          <button type="button" onClick={() => set("films", [...(c.films ?? []), { url: "", title: "", id: "" }])} className="w-full px-4 py-3.5 text-left text-[15px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2"><Plus className="w-4 h-4" />Add a film</button>
-        )}
+            );
+          }} />
       </Sec>
       </div>
 
@@ -1168,7 +1215,7 @@ export default function WebsitePage() {
       <Sec icon={LayoutGrid} tone="violet" where="Home" title="Home page parts" help="The order visitors see on your Home page. Drag a part by its handle or use the arrows to move it. Switch a part off to leave it out of Home; its own page (Portfolio, Films, Packages, Reviews) stays.">
         <HomeParts order={homeOrderOf(c.homeOrder)} hide={c.hide ?? []} onOrder={o => set("homeOrder", o)} onHide={h => set("hide", h)}
           empty={{
-            ...(c.events.length ? {} : { marquee: "No event words yet" }), ...(c.albums.length ? {} : { albums: "No albums yet" }), ...(c.filmId ? {} : { film: "No film yet" }),
+            ...(c.events.length ? {} : { marquee: "No event words yet" }), ...(c.albums.length ? {} : { albums: "No albums yet" }), ...(ytId(c.filmUrl) ? {} : { film: "No film yet" }),
             ...((c.stories ?? []).length ? {} : { stories: "No stories yet" }), ...(c.reviews.length ? {} : { reviews: "No reviews yet" }),
           }} />
         {site.theme === "mono" && <p className="px-4 py-3 text-[13px] text-[#6B6680]">The Gallery White look shows only Albums and Stories on Home; their order follows this list.</p>}
@@ -1178,10 +1225,10 @@ export default function WebsitePage() {
       <div hidden={tab !== "contact"}>
       <TabIntro icon={Phone} title="Contact" text="How visitors reach you: phone, WhatsApp, email, address and your social pages." />
       <Sec icon={Phone} tone="green" where="Footer, Contact page, WhatsApp button" title="Contact" help="Empty boxes use the phone, email and address from your studio settings.">
-        <Field label="Phone">{id => <input id={id} className={inputCls} inputMode="tel" value={c.phone} maxLength={30} onChange={e => set("phone", e.target.value)} />}</Field>
-        <Field label="WhatsApp number">{id => <input id={id} className={inputCls} inputMode="tel" value={c.whatsapp} maxLength={30} onChange={e => set("whatsapp", e.target.value)} />}</Field>
-        <Field label="Email">{id => <input id={id} className={inputCls} inputMode="email" value={c.email} maxLength={120} onChange={e => set("email", e.target.value)} />}</Field>
-        <Field label="Address">{id => <input id={id} className={inputCls} value={c.address} maxLength={200} onChange={e => set("address", e.target.value)} />}</Field>
+        <Field label="Phone">{id => <input id={id} placeholder={site.contact?.phone || undefined} className={inputCls} inputMode="tel" value={c.phone} maxLength={30} onChange={e => set("phone", e.target.value)} />}</Field>
+        <Field label="WhatsApp number" hint={!c.whatsapp.trim() && (c.phone || site.contact?.phone) ? `Empty: the WhatsApp button opens ${c.phone || site.contact?.phone}.` : undefined}>{id => <input id={id} className={inputCls} inputMode="tel" value={c.whatsapp} maxLength={30} onChange={e => set("whatsapp", e.target.value)} />}</Field>
+        <Field label="Email">{id => <input id={id} placeholder={site.contact?.email || undefined} className={inputCls} inputMode="email" value={c.email} maxLength={120} onChange={e => set("email", e.target.value)} />}</Field>
+        <Field label="Address">{id => <input id={id} placeholder={site.contact?.address || undefined} className={inputCls} value={c.address} maxLength={200} onChange={e => set("address", e.target.value)} />}</Field>
         <Field label="Open hours" action={<AutofillText field="contact.hours" value={c.hours} onFill={v => set("hours", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="Sat to Thu, 10 am to 8 pm" value={c.hours} maxLength={80} onChange={e => set("hours", e.target.value)} />}</Field>
       </Sec>
       </div>
@@ -1214,7 +1261,7 @@ export default function WebsitePage() {
                 {!val.trim() && <button type="button" onClick={() => set(key, standardLegal(kind, site.studio.name))} className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold">Start from the standard words</button>}
                 {!!val.trim() && <button type="button" onClick={() => set(key, "")} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#4A4658] text-[13px] font-semibold">Use the standard words again</button>}
                 <a href={`/site/${site.slug}/${kind}?preview=1`} target="_blank" rel="noopener noreferrer" className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#4A4658] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-3.5 h-3.5" />See the page</a>
-                <span className="ml-auto text-[12px] text-[#8A8599] tabular-nums">{val.length.toLocaleString("en-US")} / {LEGAL_MAX.toLocaleString("en-US")}</span>
+                <span className="ml-auto text-[12px] text-[#6B6680] tabular-nums">{val.length.toLocaleString("en-US")} / {LEGAL_MAX.toLocaleString("en-US")}</span>
               </div>
             </div>
           </Sec>

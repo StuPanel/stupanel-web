@@ -369,8 +369,10 @@
 .sg .mbtn2{background:none;border:0;color:inherit;cursor:pointer;width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin-left:-8px}
 .sg .waf{position:fixed;right:18px;bottom:18px;z-index:44;width:56px;height:56px;border-radius:50%;background:#1FAF57;color:#fff!important;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 26px rgba(0,0,0,.28);transition:transform .35s cubic-bezier(.2,.7,.2,1)}
 .sg .waf:hover{transform:scale(1.08)}
+/* Phones, the first screen of Home: not on top of "See our work"; it comes as soon as the page moves. */
+@media (max-width:860px){.sg.home .waf{transition:transform .35s cubic-bezier(.2,.7,.2,1),opacity .3s}.sg.home:not(.scr) .waf{opacity:0;pointer-events:none;transform:translateY(16px)}}
 .sg.t-cream .opt,.sg.t-cream .sum{border-radius:18px}
-.sg.t-cream .stc .im{border-radius:24px}
+.sg.t-cream .stc .im,.sg.t-cream .ctg>#book,.sg.t-cream .stcov{border-radius:24px}.sg.t-cream .ctg>#book{border-top:0!important}
 @media (max-width:860px){
 .sg .evr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .sg .evr .evo{grid-column:1 / -1}
@@ -494,7 +496,7 @@
 .sg .mhd{display:flex;align-items:baseline;gap:20px 60px;flex-wrap:wrap;padding:clamp(20px,3vw,40px) 0 14px;border-bottom:1px solid var(--line);margin-bottom:clamp(28px,4vw,60px)}
 .sg .mhd h1{margin:0;font-size:min(calc(clamp(34px,3.6vw,46px)*var(--zt,1)),calc((var(--cw,100vw - 56px))/var(--lw,.01)));font-weight:600;line-height:1.1;flex:0 1 31%}
 .sg .mtabs{display:flex;flex-wrap:wrap;gap:6px 30px}
-.sg .mtabs button{border:0;background:none;padding:10px 0;font:inherit;font-size:calc(11.5px*var(--zm,1));font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:#9A9A98;cursor:pointer;transition:color .3s}
+.sg .mtabs button{border:0;background:none;padding:10px 0;font:inherit;font-size:calc(11.5px*var(--zm,1));font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:#6F6F6D;cursor:pointer;transition:color .3s}
 .sg .mtabs button:hover,.sg .mtabs button[aria-pressed=true]{color:var(--ink)}
 .sg.t-mono .pgh{text-align:left;padding-top:clamp(20px,3vw,40px)}
 .sg.t-mono .pgh .pgl,.sg.t-mono .pgh .sc{display:none}
@@ -585,6 +587,7 @@
 @keyframes sgheroT{from{transform:none;opacity:1;filter:blur(0)}to{transform:translateY(-70px);opacity:0;filter:blur(7px)}}
 }}
 
+.sg .hh1+.hbtns{margin-top:30px}
 .sg .hero .hbtns .hwk{display:none}
 @media (max-width:860px){.sg .hero .hbtns .hwk{display:inline-block}}
 /* ── main Home photo on phones (23-NOV): one tall 4:5 photo with no frame, second photo and badge gone, short
@@ -751,7 +754,7 @@
 .sg .trow .tm img{pointer-events:none;-webkit-user-drag:none}
 .sg .tmono .trow{margin-top:0}
 .sg .tmono .trow .tm{width:clamp(150px,13vw,190px);padding:0 14px}
-.sg .tmono .trow:not(.moving) .tgrid{justify-content:flex-start}
+.sg .tmono .trow:not(.moving) .tgrid{justify-content:flex-start;padding-inline:max(14px,calc((100% - 1280px) / 2 + 14px))}
 @media (max-width:860px){
 .sg .trow .tm{width:40vw;padding:0 3vw}
 .sg .tmono .trow .tm{width:36vw}
@@ -820,8 +823,8 @@
 /* ---- The studio's own style (Look → Make it yours; site-style.ts). Only present when chosen. ---- */
 .sg.st-ls .cz{letter-spacing:var(--hls)!important}
 .sg.st-h-caps .cz{letter-spacing:.08em}
-.sg.st-r-square :is(.btn,.ol,.gold,.hbook,input,textarea,select,.al,.alc,.alf,.gal,.card,.pk,.rvw,.rvc,.film,.im,.opt,.sum,.frm,.frm+div,.pkv,.pkl,.pkv button,.pkl button,.chip,#book .rv){border-radius:0!important}
-.sg.st-r-soft :is(.btn,.ol,.gold,.hbook,input,textarea,select,.al,.alc,.alf,.gal,.card,.pk,.rvw,.rvc,.film,.im,.opt,.sum,.frm,.frm+div,.pkv,.pkl,.chip,#book .rv){border-radius:6px!important}
+.sg.st-r-square :is(.btn,.ol,.gold,.hbook,input,textarea,select,.al,.alc,.alf,.gal,.card,.pk,.rvw,.rvc,.film,.im,.opt,.sum,.frm,.frm+div,.pkv,.pkl,.pkv button,.pkl button,.chip,#book .rv,.ctg>#book,.stcov,.ofask){border-radius:0!important}
+.sg.st-r-soft :is(.btn,.ol,.gold,.hbook,input,textarea,select,.al,.alc,.alf,.gal,.card,.pk,.rvw,.rvc,.film,.im,.opt,.sum,.frm,.frm+div,.pkv,.pkl,.chip,#book .rv,.ctg>#book,.stcov,.ofask){border-radius:6px!important}
 .sg.st-r-soft :is(.pkv button,.pkl button){border-radius:4px!important}
 .sg:is(.st-r-square,.st-r-soft) .play>.gold{border-radius:50%!important}
 .sg.st-b-solid .ol{background:var(--btn);color:var(--btnt);border-color:var(--btn)}
@@ -988,10 +991,10 @@
 .sg.fx-lg .sc{letter-spacing:var(--lgap)!important}
 .sg.fx-lc .sc{text-transform:var(--lt)!important}
 /* Titles know how wide their place is, so the longest word always fits (--lw, see fit() in words.tsx). */
-@media (min-width:861px){.sg.fx .htxt{--cw:100cqw}.sg.fx .g2{--cw:min(50vw - 64px,560px)}.sg.fx .mhd{--cw:31vw}.sg.fx .ofside{--cw:36vw}.sg.fx .hbook{white-space:nowrap}}
-.sg.fx .mst{--cw:min(100vw - 56px,820px)}
-@media (max-width:860px){.sg.fx .ofside{--cw:100vw - 40px}.sg.fx .mk-header:not(.side){--nw:33vw}.sg.fx .hbook{font-size:calc(10px*min(var(--zm,1),1.1))!important;letter-spacing:.08em!important;padding:12px 14px!important;white-space:nowrap}}
-.sg.fx :is(#book,.ctg){--cw:min(100vw - 100px,900px)}
+@media (min-width:861px){.sg .htxt{--cw:100cqw}.sg .g2{--cw:min(50vw - 64px,560px)}.sg .mhd{--cw:31vw}.sg .ofside{--cw:36vw}.sg.fx .hbook{white-space:nowrap}}
+.sg .mst{--cw:min(100vw - 56px,820px)}
+@media (max-width:860px){.sg .ofside{--cw:100vw - 40px}.sg.fx .mk-header:not(.side){--nw:33vw}.sg.fx .hbook{font-size:calc(10px*min(var(--zm,1),1.1))!important;letter-spacing:.08em!important;padding:12px 14px!important;white-space:nowrap}}
+.sg :is(#book,.ctg){--cw:min(100vw - 100px,900px)}
 /* Bangla: letters are joined by the line on top, so they are never spread apart; they need more room above and below. */
 .sg .bnw{letter-spacing:0!important;text-transform:none;font-style:normal;line-height:1.4}
 .sg .cap .bnw{font-size:max(1.25em,13.5px);font-weight:500}
@@ -1144,7 +1147,7 @@
 /* very round corners */
 .sg.st-r-round :is(.btn,.ol,.gold,.hbook,.fbtn,.mbook){border-radius:999px!important}
 .sg.st-r-round :is(input,textarea,select,.opt,.chip){border-radius:14px!important}
-.sg.st-r-round :is(.al,.alc,.gal,.card,.pk,.rvw,.rvc,.film,.im,.sum,.frm,.frm+div,.ofc,.hsti,.fth-card,#book .rv,.hx-mid .hxp){border-radius:26px!important}
+.sg.st-r-round :is(.al,.alc,.gal,.card,.pk,.rvw,.rvc,.film,.im,.sum,.frm,.frm+div,.ofc,.hsti,.fth-card,#book .rv,.ctg>#book,.stcov,.ofask,.hx-mid .hxp){border-radius:26px!important}
 .sg.st-r-round .hero .hmain{border-radius:26px!important}
 .sg.st-r-round .alf{border-radius:16px!important}
 .sg.st-r-round :is(.pkv,.pkl){border-radius:18px!important}.sg.st-r-round :is(.pkv button,.pkl button){border-radius:13px!important}
@@ -1223,10 +1226,11 @@
 .sg.t-holud :is(.pk,.rvw,.sum,.opt,.film,.hsti,.hstti){border-radius:22px}.sg.t-holud .pk{border-top:0}
 .sg.t-holud :is(.gold,.ol,.btn,.fbtn){border-radius:999px}
 .sg.t-holud :is(input,select,textarea){border-radius:14px}
-.sg.t-holud #book .rv{border-radius:30px;border-top:0!important}
+.sg.t-holud #book .rv,.sg.t-holud .ctg>#book{border-radius:30px;border-top:0!important}.sg.t-holud :is(.stcov,.ofask,.stc .im){border-radius:26px}
 .sg.t-holud :is(.frm,.frm+div,.hx-mid .hxp){border-radius:26px}
 .sg.t-holud .hx-split .hxp{border-radius:0 0 0 72px}
 .sg.t-holud .out{-webkit-text-stroke:0;color:var(--sc)}
 .sg.t-holud footer:before{content:"";display:block;height:26px;background:radial-gradient(circle at 50% 50%,var(--sc2) 0 3px,var(--ac) 3.6px 11px,transparent 11.6px) 0 0/48px 26px repeat-x,radial-gradient(circle at 50% 50%,var(--ac) 0 3px,var(--sc2) 3.6px 9px,transparent 9.6px) 24px 0/48px 26px repeat-x;margin-top:12px}
 @media (max-width:860px){.sg.t-holud .hx-split .hxp{border-radius:0 0 44px 44px}}
 .sg.t-holud .mbph{border-radius:26px;aspect-ratio:4/5;margin:14px}.sg.t-holud .mbname{font-style:normal;font-weight:500}
+.sg.st-bg-night .hstd{color:var(--mut)}

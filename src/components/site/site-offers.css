@@ -6,7 +6,7 @@
 .sg .oftabs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:4px 0 36px}
 .sg .oftabs button{font:inherit;font-size:calc(13px*var(--zm,1));min-height:42px;padding:8px 18px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;cursor:pointer;transition:background .25s,color .25s,border-color .25s}
 .sg .oftabs button[aria-pressed=true]{background:var(--btn);color:var(--btnt);border-color:var(--btn)}
-.sg .oftabs button span{opacity:.6;margin-left:3px}
+.sg .oftabs button span{opacity:.8;margin-left:3px}
 
 /* ── The grid: arranges itself for any number of packages ──
    Three in a row on six tracks (each card takes two), so a lone last card or a last pair is centred.
@@ -25,7 +25,10 @@
 .sg .ofg.g2>.ofc:first-child{grid-column:1/-1}
 .sg .ofg.g2.even>.ofc:last-child:not(:first-child){grid-column:1/-1;justify-self:center;width:calc(50% - 15px)}
 .sg .ofg.g2.two>.ofc:first-child{grid-column:auto}
-.sg .ofg.g2.two>.ofc:last-child{grid-column:auto;width:auto}
+/* Two packages (Home always shows two): side by side. As strong as the rule for a lone last card above, or that one wins. */
+.sg .ofg.g2.two.even>.ofc:last-child:not(:first-child){grid-column:auto;width:auto;justify-self:stretch}
+/* Home: air between the title and the cards. */
+.sg #packages>.ofw{margin-top:clamp(30px,3.6vw,48px)}
 
 /* ── A card ── */
 .sg .ofc{display:flex;flex-direction:column;position:relative;overflow:hidden;color:var(--ink);background:var(--card);text-align:left;min-width:0;
@@ -44,7 +47,7 @@
 .sg .ofrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:12px}
 .sg .ofpr{font-family:var(--fp);font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
 .sg .ofpr.ask{font-size:17px}
-.sg .ofwas{font-family:var(--fb);font-size:13px;opacity:.6;margin-left:8px}
+.sg .ofwas{font-family:var(--fb);font-size:13px;opacity:.82;margin-left:8px}
 .sg .offrom{font-size:.6em;opacity:.75}
 .sg .ofv{font-size:calc(12px*var(--zm,1));font-weight:600;letter-spacing:.08em;padding:11px 16px;background:var(--btn);color:var(--btnt);white-space:nowrap;transition:filter .25s}
 .sg .ofc:hover .ofv{filter:brightness(1.08)}
@@ -112,7 +115,7 @@
 .sg .ofts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sg .ofts div{background:var(--panel);padding:12px;display:flex;flex-direction:column;min-width:0}
 .sg .ofts b{font-family:var(--fp);font-size:22px;font-weight:400;line-height:1.2}
-.sg .ofts span{font-size:12px;opacity:.78;line-height:1.35}
+.sg .ofts span{overflow-wrap:anywhere;hyphens:auto;font-size:12px;opacity:.78;line-height:1.35}
 .sg .ofx{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;min-width:0}
 .sg .ofx legend{font-weight:600;font-size:13px;margin-bottom:8px;padding:0}
 .sg .ofx label{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);cursor:pointer;min-height:46px;font-size:14px;transition:border-color .2s,background .2s}
@@ -135,7 +138,7 @@
 .sg .ofdays{list-style:none;margin:0;padding:0}
 .sg .ofdays li{display:grid;grid-template-columns:90px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
 .sg .ofdays li:last-child{border-bottom:1px solid var(--line)}
-.sg .ofdn{font-family:var(--fp);font-size:20px;color:var(--sc)}
+.sg .ofdn{font-family:var(--fp);font-size:20px;color:color-mix(in srgb,var(--sc) 80%,var(--ink))}
 .sg .ofdt{display:flex;flex-direction:column;min-width:0}
 .sg .ofdt span{font-size:14px;opacity:.78}
 .sg .ofdt .ofside{display:block;margin-top:4px}
@@ -216,7 +219,7 @@
 
 /* ════ Editorial White: rows, thin lines, big serif ════ */
 .sg .th-editorial .ofc{display:grid;grid-template-columns:200px minmax(0,1fr);gap:26px;background:transparent;border-top:1px solid var(--line);padding:26px 0;animation-name:ofed;animation-duration:1s}
-.sg .th-editorial .ofi{aspect-ratio:4/5}
+.sg .th-editorial .ofi{aspect-ratio:4/5;align-self:start}
 .sg .th-editorial .oft{padding:0;gap:10px}
 .sg .th-editorial .ofgr{display:block}
 .sg .th-editorial .ofn{font-size:36px;font-weight:300}
@@ -227,6 +230,10 @@
 .sg .th-editorial .ofg>.ofc:first-child .ofi{aspect-ratio:4/3}
 .sg .th-editorial .ofg>.ofc:first-child .ofn{font-size:clamp(44px,5vw,76px);line-height:1}
 .sg .th-editorial .ofg.g2{column-gap:64px;row-gap:0}
+/* Two: both the same size, picture beside the words */
+.sg .th-editorial .ofg.g2.two>.ofc:first-child{grid-template-columns:200px minmax(0,1fr);gap:26px;align-items:stretch;border-top:1px solid var(--line);padding-top:26px}
+.sg .th-editorial .ofg.g2.two>.ofc:first-child .ofi{aspect-ratio:4/5}
+.sg .th-editorial .ofg.g2.two>.ofc:first-child .ofn{font-size:36px;line-height:1.15}
 .sg .ofpage.th-editorial .oftop{text-align:center}
 .sg .ofpage.th-editorial .ofh1{font-size:min(calc(clamp(52px,10vw,150px)*var(--zt,1)),calc((var(--cw,100vw - 56px))/var(--lw,.01)));line-height:.92;font-weight:300}
 .sg .ofpage.th-editorial .ofh2{margin:0 auto}
@@ -237,6 +244,7 @@
 .sg .ofpage.th-editorial .ofform{border-top:1px solid var(--ink);padding:36px 0 0;background:none}
 @keyframes ofed{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
 @media (max-width:860px){.sg .th-editorial .ofc,.sg .th-editorial .ofg>.ofc:first-child{grid-template-columns:120px minmax(0,1fr);gap:18px}.sg .th-editorial .ofn{font-size:28px}.sg .th-editorial .ofg>.ofc:first-child .ofn{font-size:34px}}
+@media (max-width:860px){.sg .th-editorial .ofg.g2.two>.ofc:first-child{grid-template-columns:120px minmax(0,1fr);gap:18px}.sg .th-editorial .ofg.g2.two>.ofc:first-child .ofn{font-size:28px}}
 @media (max-width:640px){.sg .th-editorial .ofg>.ofc:first-child{grid-template-columns:minmax(0,1fr)}}
 
 /* ════ Soft Cream: round cards, soft chips ════ */
@@ -276,6 +284,7 @@
 .sg .th-dark .ofg>.ofc:first-child .ofplay{width:64px;height:64px}
 .sg .th-dark .ofg.two>.ofc:first-child .ofi{aspect-ratio:16/9}
 .sg .th-dark .ofg.two>.ofc:first-child .ofn{font-size:30px}
+.sg .th-dark .ofg.two>.ofc:first-child .ofplay{width:46px;height:46px}.sg .th-dark .ofg.two>.ofc .oftg{display:block}
 .sg .th-dark .oftabs button{border-color:var(--line);color:#C9C3B8}
 .sg .th-dark .oftabs button[aria-pressed=true]{background:transparent;border-color:var(--ac);color:var(--ac)}
 .sg .ofpage.th-dark .ofbox{background:var(--panel);border:0;border-top:2px solid var(--ac);box-shadow:none}
@@ -298,12 +307,12 @@
 .sg .th-gold .oft{align-items:center;padding:20px 14px 0}
 .sg .th-gold .ofb{left:50%;top:0;transform:translateX(-50%);background:var(--btn);color:var(--btnt);letter-spacing:.1em;text-transform:uppercase;font-size:10.5px}
 .sg .th-gold .ofn{font-size:30px}
-.sg .th-gold .oftg{color:var(--mut)}
+.sg .th-gold .oftg{color:var(--mut);opacity:1}.sg .ofpage:is(.th-gold,.th-mono) .ofh2{opacity:1}
 .sg .th-gold .off{justify-content:center}
 .sg .th-gold .off span{border:0;padding:0 6px;color:var(--mut)}
 .sg .th-gold .ofrow{flex-direction:column;gap:14px;position:relative;padding-top:24px}
 .sg .th-gold .ofrow::before{content:"";position:absolute;top:8px;left:50%;width:46px;height:1px;margin-left:-23px;background:var(--ac)}
-.sg .th-gold .ofpr{color:var(--sc)}
+.sg .th-gold .ofpr{color:var(--sc)}.sg .ofpr .ofwas{color:color-mix(in srgb,currentColor 55%,var(--ink))}.sg :is(.th-signature,.th-dark) .ofc .ofpr .ofwas{color:#fff}
 .sg .th-gold .ofg.three>.ofc:nth-child(2){scale:1.04;z-index:1;border-color:var(--ac)}
 .sg .th-gold .ofg.one .ofc{text-align:left;align-items:stretch}
 .sg .th-gold .ofg.one .oft{align-items:flex-start;text-align:left;justify-content:center}
@@ -311,6 +320,8 @@
 .sg .th-gold .ofg.one .ofrow{align-items:flex-start;margin-top:18px}
 .sg .th-gold .ofg.one .ofrow::before{left:0;margin-left:0}
 .sg .ofpage.th-gold .oftop,.sg .ofpage.th-gold .ofh{text-align:center}
+/* The label stands above the name here, not over a photo: no shift to the left */
+.sg .ofpage.th-gold .ofh .ofb{transform:none}
 .sg .ofpage.th-gold .ofh2{margin:0 auto;color:var(--mut)}
 .sg .ofpage.th-gold .ofh::after{content:"";display:block;width:120px;height:1px;margin:22px auto 0;background:linear-gradient(90deg,transparent,var(--ac),transparent)}
 .sg .ofpage.th-gold .ofh1{color:var(--dark)}
@@ -339,7 +350,7 @@
 .sg .th-mono .ofg{gap:40px 16px}
 .sg .th-mono .ofg.one .ofc{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:40px;align-items:end}
 .sg .th-mono .ofg.one .ofn{font-size:28px}
-.sg .th-mono .oftabs button{border:0;padding:8px 6px;border-radius:0;color:var(--mut)}
+.sg .th-mono .oftabs button span{opacity:1}.sg .th-mono .oftabs button{border:0;padding:8px 6px;border-radius:0;color:var(--mut)}
 .sg .th-mono .oftabs button[aria-pressed=true]{background:none;color:var(--ink);font-weight:600}
 @keyframes ofmo{from{opacity:0}to{opacity:1}}
 /* Phones: two in a row; a lone last one takes the whole row */

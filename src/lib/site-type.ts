@@ -37,6 +37,15 @@ export const typeOn = (c: Has) => !!(c.lang || (c.fonts && Object.keys(c.fonts).
 
 export type TypeView = { cls: string; vars: Record<string, string>; hrefs: string[]; /** How wide a word is in a title, in letters' heights */ wide: (word: string) => number; /** What draws the titles */ drawn: { w: [number, number]; caps: boolean; gap: number } };
 
+const wideOf = (word: string, f: SiteFont, caps: boolean, more: number) => hasBangla(word)
+  ? [...word].filter(ch => !/[\u0981\u09BC\u09C1-\u09C4\u09CD]/.test(ch)).length * 0.62
+  : [...word].reduce((n, ch) => n + (caps || /[A-Z0-9]/.test(ch) ? f.w[0] : f.w[1]) / 100 + more, 0);
+/** The same for a website whose fonts were not changed: the look's own title font. */
+export function lookWide(theme: string, style?: SiteStyle) {
+  const kit = kitOf(theme, style), f = fontByName(kit.title);
+  return (word: string) => (f ? wideOf(word, f, kit.caps, Math.max(0, kit.gap) / 100 + (kit.weight >= 600 ? 0.05 : 0)) : 0);
+}
+
 /** Classes, CSS variables and font files of the studio's own fonts. null = nothing changed. */
 export function typeOf(theme: string, c: Has, own?: OwnFont[]): TypeView | null {
   if (!typeOn(c)) return null;
@@ -94,10 +103,7 @@ export function typeOf(theme: string, c: Has, own?: OwnFont[]): TypeView | null 
   if (c.lang === "bn") cls.push("l-bn");
 
   const drawn = title ?? fontByName(kit.title)!, spread = Math.max(0, gap ?? kit.gap) / 100, bold = (wT ?? kit.weight) >= 600 ? 0.05 : 0;
-  const wide = (word: string) => {
-    if (hasBangla(word)) return [...word].filter(ch => !/[\u0981\u09BC\u09C1-\u09C4\u09CD]/.test(ch)).length * 0.62;
-    return [...word].reduce((n, ch) => n + (caps || /[A-Z0-9]/.test(ch) ? drawn.w[0] : drawn.w[1]) / 100 + spread + bold, 0);
-  };
+  const wide = (word: string) => wideOf(word, drawn, caps, spread + bold);
   const href = fontsHref(want);
   return { cls: ` ${cls.join(" ")}`, vars, hrefs: href ? [href] : [], wide, drawn: { w: drawn.w, caps, gap: Math.max(14, spread * 100) } };
 }

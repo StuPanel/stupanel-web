@@ -14,6 +14,11 @@ export const READ_ONLY_EVENT = "stupanel:read-only";
 export const LOCKED_EVENT = "stupanel:locked";
 /** Fired when the API refuses to add something because the plan's limit is reached (detail = the API's sentence). */
 export const PLAN_LIMIT_EVENT = "stupanel:plan-limit";
+/** Fired when the change was made but its email could not be sent (detail = { to, reason }). */
+export const EMAIL_PROBLEM_EVENT = "stupanel:email-problem";
+function tellEmailProblem(v: string) {
+  try { window.dispatchEvent(new CustomEvent(EMAIL_PROBLEM_EVENT, { detail: JSON.parse(decodeURIComponent(v)) })); } catch { /* not ours */ }
+}
 let locked = false;
 export const studioLocked = () => locked;
 
@@ -60,6 +65,7 @@ async function apiFetchOnce(input: string, init?: RequestInit): Promise<Response
     headers: { Authorization: `Bearer ${token}`, ...init?.headers },
   });
 
+  if (res.headers.has("X-Email-Problem")) tellEmailProblem(res.headers.get("X-Email-Problem")!);
   if (res.status === 403) notifyIfReadOnly(res);
   if (res.status !== 401) return res;
 

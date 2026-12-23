@@ -80,7 +80,7 @@ const ROUTE_AREA: Record<string, AreaKey | "any" | "owner"> = {
   "/packages": "packages", "/equipment": "equipment", "/activity": "activity",
   "/chat": "chat", "/whatsapp": "whatsapp",
   "/website": "website",
-  "/notifications": "any", "/support": "any", "/account": "any",
+  "/notifications": "any", "/email-problems": "any", "/support": "any", "/account": "any",
   "/settings": "owner", "/billing": "owner",
 };
 

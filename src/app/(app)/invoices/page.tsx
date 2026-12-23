@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { askEmail, confirmClientMail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
@@ -25,7 +26,7 @@ import { DesignFonts, ScaledBox } from "@/components/invoice-doc/scaled";
 import { ClientPicker, saveNewClient } from "../programs/_components/program-drawer";
 import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { useBackClose } from "@/lib/back-stack";
-import { askConfirm } from "@/components/feedback";
+import { mailJustFailed, askConfirm } from "@/components/feedback";
 import { loadDraft, useFormDraft } from "@/lib/form-draft";
 import { UnfinishedCard, useUnfinished } from "@/components/ui/unfinished-card";
 import { AccountPicker } from "@/components/account-picker";
@@ -728,7 +729,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
       const r = await apiFetch(`${API}/studio-invoices/${inv.id}/${path}`, { method, headers: { "Content-Type": "application/json" } });
       if (!r.ok) throw new Error();
       if (method === "POST") {
-        setToast({ msg, type: "success" });
+        if (!mailJustFailed()) setToast({ msg, type: "success" });
       } else {
         const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(rr => rr.json());
         setInv(updated);
@@ -801,6 +802,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         sub={[`${inv.client.firstName} ${inv.client.lastName ?? ""}`.trim(), inv.client.phone].filter(Boolean).join(" · ")}>
 
         {/* Money at a glance */}
+        <EmailProblemNote email={inv.client.email} />
         <DocCard>
           <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">{isQuote ? "Quoted total" : "Total"}</p>
           <p className="text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight mt-0.5">{money(grand)}</p>

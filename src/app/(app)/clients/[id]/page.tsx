@@ -6,6 +6,7 @@
  * Below: tabs — Overview, Programs, Money (invoices and payments in one list), Documents, About.
  * Desktop: identity and money stay in a left column; phone: one column with tabs that stick.
  */
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -189,6 +190,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
             <CameThrough referrer={ref} legacyName={c.referredByClientName || c.referredByName} source={c.source}
               className="mt-3 pt-3 border-t border-[#EEEBF4]" />
             <RecordHistory type="client" id={c.id} version={[name, c.phone, c.email, c.vipStatus, c.source].join("|")} className="mt-3 pt-2 border-t border-[#EEEBF4]" />
+            <EmailProblemNote email={c.email} className="mt-3" />
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={waLink(c.phone)} disabled={!c.phone} />
               <QuickAction icon={Phone} label="Call" tone="bg-[#E8F0FA] text-[#1F5C99]" href={c.phone ? `tel:${c.phone}` : undefined} disabled={!c.phone} />

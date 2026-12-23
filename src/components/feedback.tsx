@@ -14,6 +14,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Mail, X } from "lucide-react";
 import { jumpToField } from "@/lib/jump-to-field";
+import { EMAIL_PROBLEM_EVENT } from "@/lib/api";
 
 type Toast = { id: number; text: string; error: boolean };
 type Ask = {
@@ -39,7 +40,11 @@ type Mail = { title: string; message: string; both: string; only: string; resolv
 let pushMail: ((m: Mail) => void) | null = null;
 let seq = 0;
 
+/** The email of the change just made did not go: a "Sent to…" from the page is not shown for these seconds. */
+let mailFailedAt = 0;
+export const mailJustFailed = () => Date.now() - mailFailedAt < 4000;
 export function notify(text: string, opts?: { error?: boolean }) {
+  if (!opts?.error && mailJustFailed() && /e-?mail|sent to|reminder sent|got an/i.test(text)) return;
   const t = { id: ++seq, text, error: !!opts?.error };
   if (t.error) jumpToField(undefined, { toMessage: false }); // an empty required field in the open form, if any
   // Something was saved: the open forms have nothing unsaved any more (see sheet-behavior.tsx).
@@ -142,7 +147,15 @@ export function FeedbackHost() {
     pushAsk = (a) => setAsk(a);
     pushPrompt = (p) => { setText(p.value); setPrompt(p); };
     pushMail = (m) => setMail(m);
-    return () => { pushToast = null; pushAsk = null; pushPrompt = null; pushMail = null; };
+    // Said at once, whatever page the button was on (lib/api.ts).
+    const onMail = (e: Event) => {
+      const d = (e as CustomEvent<{ to?: string; reason?: string }>).detail;
+      mailFailedAt = Date.now();
+      setToast(null);
+      setAsk({ title: "The email was not sent", message: `${d?.to ? `To ${d.to}. ` : ""}${d?.reason ?? "The email could not be sent"}. Everything else is saved.`, confirmLabel: "See what to do", cancelLabel: "Close", resolve: (v) => { if (v === true) window.location.assign("/email-problems"); } });
+    };
+    window.addEventListener(EMAIL_PROBLEM_EVENT, onMail);
+    return () => { window.removeEventListener(EMAIL_PROBLEM_EVENT, onMail); pushToast = null; pushAsk = null; pushPrompt = null; pushMail = null; };
   }, []);
 
   useEffect(() => {

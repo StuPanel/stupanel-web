@@ -33,6 +33,7 @@ const PROTECTED_PREFIXES = [
   "/settings",
   "/account",
   "/notifications",
+  "/email-problems",
   "/whatsapp",
   "/support",
   "/member",

@@ -5,6 +5,7 @@
  * Steps on top (add photos → albums → photos ready → send), then the albums (with their folders) and every photo
  * with the client's marks. Filters, a viewer, and ways to take the choice out (file names, CSV).
  */
+import { EmailProblemNote } from "@/components/email-problem-note";
 import { askClientMail, clientMailAsks } from "@/lib/ask-email";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -394,6 +395,7 @@ export default function GalleryPage() {
       )}
 
       {/* Client messages */}
+      <EmailProblemNote email={g.client.email} className="mb-4" />
       {g.reopenRequestedAt && (
         <div className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 flex items-center gap-3 sp-fade-in">
           <Sparkles className="w-5 h-5 text-[#C2304F] flex-shrink-0" />

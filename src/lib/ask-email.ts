@@ -11,6 +11,7 @@
  */
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { askConfirm, askMail } from "@/components/feedback";
+import { loadEmailProblems, problemOf } from "@/lib/email-problems";
 
 export type ClientEmail = "sendBookingConfirmation" | "sendQuoteEmail" | "sendInvoiceEmail" | "sendPaymentReceipt" | "sendDeliveryReady";
 
@@ -66,6 +67,12 @@ export async function confirmTeamMail(o: { name: string; mail: string; confirmLa
   return askConfirm({ title: "Email this team member?", message: `${o.name} will get ${o.mail}.`, confirmLabel: o.confirmLabel ?? "Send email" });
 }
 
+/** " The last email to this address did not arrive…" before the studio sends one more there. */
+async function warn(to?: string | null) {
+  const p = to ? problemOf(await loadEmailProblems(), to) : null;
+  return p ? ` The last email to this address did not arrive: ${p.reasonText.charAt(0).toLowerCase()}${p.reasonText.slice(1)}.` : "";
+}
+
 const on = (p: Record<string, unknown>, k: ClientEmail | "askFirst") => (typeof p[k] === "boolean" ? (p[k] as boolean) : DEFAULTS[k]);
 
 /**
@@ -81,7 +88,7 @@ export async function askEmail(key: ClientEmail | ClientEmail[], o: { to?: strin
   const names = keys.map((k) => EMAIL_NAME[k]);
   const pick = await askMail({
     title: "Email the client too?",
-    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get the ${names.join(" and the ")} email${names.length > 1 ? "s" : ""}.`,
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get the ${names.join(" and the ")} email${names.length > 1 ? "s" : ""}.${await warn(o.to)}`,
     both: o.both ?? (o.what ? `${o.what} and email` : "Change and email"),
     only: o.only ?? (o.what ? `${o.what} only` : "Change only"),
   });
@@ -98,7 +105,7 @@ export async function askClientMail(mail: string, o: { to?: string | null; name?
   if (!on(await prefs(), "askFirst")) return "";
   const pick = await askMail({
     title: "Email the client too?",
-    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${mail}.`,
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${mail}.${await warn(o.to)}`,
     both: o.both, only: o.only,
   });
   return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
@@ -141,7 +148,7 @@ export async function confirmClientMail(o: { to?: string | null; name?: string |
   if (!(await clientMailAsks(o.to))) return true;
   return askConfirm({
     title: "Email the client now?",
-    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${o.mail}.`,
+    message: `${o.name ? `${o.name}${o.to ? ` (${o.to})` : ""}` : o.to || "The client"} will get ${o.mail}.${await warn(o.to)}`,
     confirmLabel: o.confirmLabel ?? "Send email",
   });
 }

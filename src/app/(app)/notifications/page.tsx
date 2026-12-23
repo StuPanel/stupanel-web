@@ -14,7 +14,7 @@ import { WhatsAppModal } from "../programs/_components/whatsapp-modal";
 import { NoticesPane } from "./notices-pane";
 import { useNotices } from "@/lib/notices";
 
-const KIND_ORDER = ["review", "contract", "photos", "music", "lead", "backup", "upcoming", "overdue", "payment", "stuck", "new"];
+const KIND_ORDER = ["mail", "review", "contract", "photos", "music", "lead", "backup", "upcoming", "overdue", "payment", "stuck", "new"];
 
 export default function NotificationsPage() {
   const router = useRouter();

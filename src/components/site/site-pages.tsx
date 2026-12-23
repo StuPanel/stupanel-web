@@ -11,7 +11,8 @@ import { FilmTheater } from "./site-film";
 import { parseLegal, standardLegal } from "./site-legal";
 import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
-import { AlbumCard, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
+import { layoutOf } from "@/lib/site-style";
+import { AlbumGrid, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
 import { MemberPage } from "./site-member";
 import { TITLE, useWords } from "./words";
 
@@ -209,7 +210,7 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
   if (page === "member") return member ? <MemberPage m={member} data={data} L={L} scan={!!scan} /> : null;
   const keys = TITLES[page];
   /** The gallery look has its own, plainer pages. */
-  const mono = data.theme === "mono";
+  const mono = data.theme === "mono", grid = layoutOf(data.theme, c.style).albums;
   const askHref = (name: string) => `${L("/contact")}${preview ? "&" : "?"}package=${encodeURIComponent(name)}`;
   const cta = (
     <div className="wrap rv" style={{ textAlign: "center", paddingBottom: "clamp(70px,9vw,130px)" }}>
@@ -226,7 +227,8 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
           <h1 className="cz" style={fit(s("mWork"))}>{w("mWork")}</h1>
           {tags.length > 1 && <div className="mtabs">{["", ...tags].map(x => <button key={x} type="button" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("mAllWork")}</button>)}</div>}
         </div>
-        <MonoAlbums key={tag} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} rows />
+        {grid === "mosaic" ? <MonoAlbums key={tag} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} rows />
+          : <AlbumGrid key={tag} kind={grid} className="pgrid" albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count />}
         {list.length === 0 && <p>{w("soonAlbums")}</p>}
       </section>
     );
@@ -238,12 +240,9 @@ export function InnerPage({ page, data, preview, L, openAlbum, wa, thanks, story
             {["", ...tags].map(x => <button key={x} type="button" className="tab cap" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("all")}</button>)}
           </div>
         )}
-        <section className="wrap pgrid" style={{ paddingTop: 46, paddingBottom: "clamp(70px,9vw,130px)" }}>
-          {list.map((a, i) => (
-            <AlbumCard key={`${tag}-${a.id}`} a={a} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={c.crop?.[`album:${a.id}`]} onOpen={() => openAlbum(a)} i={i} eager={i < 4} count />
-          ))}
+        <AlbumGrid key={tag} kind={grid} className="wrap pgrid" style={{ paddingTop: 46, paddingBottom: "clamp(70px,9vw,130px)" }} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count>
           {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonAlbums")}</p>}
-        </section>
+        </AlbumGrid>
         {cta}
       </>
     );

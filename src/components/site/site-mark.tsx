@@ -2,7 +2,7 @@
  * The studio's logo and name in one place of the website (top, scroll bar, bottom of the page, opening). Without
  * anything set in Design → Brand it draws exactly what the website had before.
  */
-import { darkPage, logoFor, longName, nameStyled, nameVars, TURN, type BrandPlace, type Shows } from "@/lib/site-brand";
+import { darkFoot, darkPage, logoFor, longName, nameStyled, nameVars, TURN, type BrandPlace, type Shows } from "@/lib/site-brand";
 import { hasBangla } from "@/lib/site-fonts";
 import type { SiteData } from "./site-view";
 import { useWords } from "./words";
@@ -13,8 +13,7 @@ export function SiteMark({ data, place, over }: { data: SiteData; place: BrandPl
   const { type } = useWords();
   const { brand: b, studio, content: c, theme } = data;
   const name = siteName(data), line = place === "bar" ? "" : b?.name?.line ?? "";
-  const mono = theme === "mono";
-  const dark = over || place === "opening" || (place === "footer" ? !mono : darkPage(theme, c.style?.bg));
+  const dark = over || (place === "opening" || place === "footer" ? darkFoot(theme, c.style, place === "opening") : darkPage(theme, c.style?.bg));
   const what: Shows = place === "opening"
     ? (b?.show?.opening === "name" ? "name" : "logo")
     : b?.show?.[place] ?? (place === "header" && c.showLogo ? "logo" : "name");

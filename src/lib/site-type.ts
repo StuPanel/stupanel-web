@@ -19,6 +19,8 @@ export const LOOK_FONTS: Record<string, Kit> = {
   dark: { title: "Bodoni Moda", line: "Pinyon Script", names: "Bodoni Moda", text: "Jost", weight: 400, caps: true, gap: 12 },
   gold: { title: "Playfair Display", line: "Pinyon Script", names: "Playfair Display", text: "Mulish", weight: 400, caps: true, gap: 10 },
   mono: { title: "Hanken Grotesk", line: "Hanken Grotesk", names: "Hanken Grotesk", text: "Hanken Grotesk", weight: 600, caps: false, gap: -2 },
+  heritage: { title: "Marcellus", line: "Great Vibes", names: "Marcellus", text: "Lato", weight: 400, caps: false, gap: 1 },
+  holud: { title: "Outfit", line: "Sacramento", names: "Outfit", text: "Outfit", weight: 500, caps: false, gap: -1 },
 };
 const familyIn = (stack: string) => /'([^']+)'/.exec(stack)?.[1] ?? "";
 /** What the look, with the studio's font pair and heading choice, uses now. */

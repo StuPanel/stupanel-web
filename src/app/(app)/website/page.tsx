@@ -8,7 +8,7 @@ import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, PenLine, Type, Download, EyeOff } from "lucide-react";
+import { Droplet, LayoutTemplate, Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, PenLine, Type, Download, EyeOff } from "lucide-react";
 import "./website.css";
 import { SITE_SUBDOMAINS, siteUrl } from "@/lib/site-url";
 import { DomainGuide } from "./domain-guide";
@@ -16,12 +16,15 @@ import { SeoTab } from "./seo-tab";
 import { TrackingTab } from "./tracking-tab";
 import { VisitorsTab } from "./visitors-tab";
 import { HomeParts } from "./home-parts";
-import { StylePanel } from "./style-panel";
+import { ColoursTab } from "./colours-tab";
+import { LayoutTab } from "./layout-tab";
+import { LookTab, type Design, type SavedDesign } from "./look-tab";
+import { HERO_RATIO, layoutOf } from "@/lib/site-style";
 import { BrandTab } from "./brand-tab";
 import { FontsTab } from "./fonts-tab";
 import { PAGE_OF, WordsTab } from "./words-tab";
 import { SitePreviewPane, type Device } from "./site-preview";
-import { Cols, SplitHandle, useSplit } from "./split";
+import { SplitHandle, useSplit } from "./split";
 import { brandView, type SiteLogo } from "@/lib/site-brand";
 import type { OwnFont } from "@/lib/site-fonts";
 import { PackagesTab } from "./packages-tab";
@@ -49,13 +52,13 @@ const small = (p: Photo) => p.thumbUrl || p.url;
 const TABS = [
   ["home", "Home page", Home], ["about", "About", Users], ["albums", "Albums", Images], ["films", "Films", Clapperboard],
   ["stories", "Stories", BookOpen], ["packages", "Packages", Package], ["more", "Reviews & FAQ", MessageSquareQuote], ["contact", "Contact", Phone], ["legal", "Terms & privacy", Scale],
-  ["design", "Look", Palette], ["brand", "Logo & name", Sparkles], ["fonts", "Fonts", Type], ["words", "Words", PenLine], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
+  ["design", "Look", Palette], ["layout", "Layout", LayoutTemplate], ["colours", "Colours", Droplet], ["brand", "Logo & name", Sparkles], ["fonts", "Fonts", Type], ["words", "Words", PenLine], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
   ["address", "Address & domain", Link2], ["seo", "Google & sharing", Search], ["tracking", "Ads & analytics", BarChart3],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const GROUPS: { id: string; name: string; icon: typeof Home; tabs: Tab[] }[] = [
   { id: "pages", name: "Pages", icon: LayoutGrid, tabs: ["home", "about", "albums", "films", "stories", "packages", "more", "contact", "legal"] },
-  { id: "look", name: "Design", icon: Palette, tabs: ["design", "brand", "fonts", "words", "photos"] },
+  { id: "look", name: "Design", icon: Palette, tabs: ["design", "layout", "colours", "fonts", "brand", "words", "photos"] },
   { id: "visitors", name: "Visitors", icon: TrendingUp, tabs: ["visitors"] },
   { id: "settings", name: "Settings", icon: Settings2, tabs: ["address", "seo", "tracking"] },
 ];
@@ -68,6 +71,8 @@ type Mine = {
   logos?: SiteLogo[];
   /** Font files the studio uploaded, and whether its plan has that (Design → Fonts) */
   fonts?: OwnFont[]; fontsAllowed?: boolean;
+  /** Designs the studio kept (Design → Look) */
+  designs?: SavedDesign[];
   photos: Photo[]; photoLimit: number; /** Unused photos are removed for good after this many days */ unusedDays?: number; studio: { name: string; logoUrl: string | null };
   /** Visitors can't see the website now: StuPanel took it offline, the studio is closed, or the plan is unpaid. */
   offline?: "admin" | "closed" | "unpaid" | "plan" | null; offlineNote?: string | null;
@@ -85,15 +90,6 @@ type Mine = {
   people?: { id: string; memberId: string | null; name: string; title: string; photo: string | null; crop?: SiteCrop | null; show: boolean }[];
 };
 
-const THEMES: { id: string; name: string; note: string; colors: [string, string, string] }[] = [
-  /** New websites start with this one (Faisal 23-NOV-2026). */
-  { id: "gold", name: "Classic Gold", note: "Emerald and gold · the default", colors: ["#FAF6EE", "#B8964A", "#0F3D36"] },
-  { id: "signature", name: "Signature", note: "Peach and gold, decorative", colors: ["#FEF1E4", "#D4A843", "#2A211B"] },
-  { id: "editorial", name: "Editorial White", note: "Clean black and white", colors: ["#FFFFFF", "#151515", "#F4F2EE"] },
-  { id: "cream", name: "Soft Cream", note: "Sage green, round arches", colors: ["#FBF7F1", "#5E6F5A", "#F4E7DF"] },
-  { id: "dark", name: "Cinematic Dark", note: "Navy and champagne", colors: ["#0B1320", "#E6C58F", "#111C2E"] },
-  { id: "mono", name: "Gallery White", note: "Full-screen photo, plain type", colors: ["#FFFFFF", "#1A1A1A", "#ECECEA"] },
-];
 const areaCls = inputCls.replace("h-11", "min-h-[96px] py-2.5 leading-relaxed");
 const newId = () => Math.random().toString(36).slice(2, 10);
 /** "Meherab Hosen Munna" → MM (first and last word, as the Team page shows). */
@@ -344,6 +340,16 @@ export default function WebsitePage() {
     put({ ...site, content, hasChanges: true });
     queue({ content });
   };
+  /** A whole design at once: the look, its colours, shapes and layouts, and its fonts. */
+  const setLook = (d: Design, key: string) => {
+    if (!live.current) return;
+    remember(key);
+    const site = live.current;
+    const content = { ...site.content, style: d.style ?? {}, fonts: d.fonts && Object.keys(d.fonts).length ? d.fonts : undefined };
+    if (!content.fonts) delete content.fonts;
+    put({ ...site, theme: d.theme, content, hasChanges: true });
+    queue({ theme: d.theme, content });
+  };
   /** Several fields in one save (two set() calls in a row would lose the first). */
   const setMany = (patch: Partial<SiteContent>) => {
     if (!live.current) return;
@@ -403,7 +409,6 @@ export default function WebsitePage() {
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [draftMsg, tellPreview]);
-  const setTheme = (theme: string) => { if (!live.current) return; remember("theme:" + theme); put({ ...live.current, theme, hasChanges: true }); queue({ theme }); };
 
   // Address: checked while typing, saved when it is free.
   useEffect(() => {
@@ -612,6 +617,9 @@ export default function WebsitePage() {
   /** Tall photos for the main photo on phones (first five looks). */
   /** Computer photos of the first screen: the main photo, then the others (Gallery White: its slideshow). */
   const deskIds = (mono ? slides : [c.heroPhotos[0], ...slides]).filter((id, k, all): id is string => !!id && byId.has(id) && all.indexOf(id) === k);
+  const firstPhoto = byId.get(deskIds[0] ?? c.heroPhotos[0] ?? c.albums.map(a => a.cover ?? a.photos[0]).find(Boolean) ?? "") ?? site.photos[0];
+  /** The first screen's layout: Gallery White's own slideshow needs no phone photos; each layout has its own frame. */
+  const heroKind = layoutOf(site.theme, site.styleAllowed === false ? undefined : c.style).hero, slideshow = heroKind === "slides", heroRatio = HERO_RATIO[heroKind] ?? RATIO.hero0;
   const phoneSlides = (c.mobileSlides ?? []).filter(id => byId.has(id));
   /** Open the framing window for the photo in one place (hero0, about, album:<id>…). */
   const adjust = (key: string, id: string | null | undefined, title: string, ratio: number, round?: boolean) => { const photo = ph(id); if (photo) setFrame({ key, photo, title, ratio, round }); };
@@ -619,7 +627,7 @@ export default function WebsitePage() {
   const adjustYt = (key: string, vid: string, n: number, title: string) => setFrame({ key, photo: ytPhoto(vid, n), title, ratio: RATIO.film });
   const dropCrop = (key: string) => { if (!crops[key]) return; const next = { ...crops }; delete next[key]; set("crop", next); };
   /** Design: a large preview beside the settings. */
-  const big = tab === "design" || tab === "brand" || tab === "fonts" || tab === "words";
+  const big = tab === "design" || tab === "layout" || tab === "colours" || tab === "brand" || tab === "fonts" || tab === "words";
   const shownPhotos = allPhotos ? site.photos : site.photos.slice(0, 11);
 
   return (
@@ -664,7 +672,7 @@ export default function WebsitePage() {
             })}
           </div>
           {groupOf(tab).tabs.length > 1 && (
-            <div role="tablist" aria-label={groupOf(tab).name} className="flex gap-1 overflow-x-auto mt-1.5 pt-1.5 border-t border-[#EEEBF4]">
+            <div role="tablist" aria-label={groupOf(tab).name} className={cn("flex gap-1 mt-1.5 pt-1.5 border-t border-[#EEEBF4]", big ? "overflow-x-auto lg:flex-wrap lg:overflow-visible" : "overflow-x-auto")}>
               {TABS.filter(([id]) => groupOf(tab).tabs.includes(id)).map(([id, name, Icon]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}
                   className={cn("h-9 px-3 rounded-[11px] text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 inline-flex items-center gap-1.5",
@@ -763,26 +771,13 @@ export default function WebsitePage() {
         <TrackingTab content={c} allowed={site.trackingAllowed !== false} onChange={t => set("tracking", t)} slug={site.slug} published={site.isPublished} />
       </div>
 
-      <div hidden={tab !== "design"}>
-      <TabIntro icon={Palette} title="Look" text="Choose one of the six looks, then make it yours with colours and shapes." />
-      <Cols left={<Sec icon={Palette} tone="violet" where="Every page" title="Look" help="All six have the same sections. You can change the look any time; your text and photos stay.">
-        <div className="p-3 grid grid-cols-2 @[430px]:grid-cols-3 @[820px]:grid-cols-2 @[1100px]:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Website look">
-          {THEMES.map(t => {
-            const on = site.theme === t.id;
-            return (
-              <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
-                className={cn("text-left rounded-[14px] p-2.5 border-2 transition-colors flex flex-col justify-start", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-transparent hover:bg-[#F5F3FA]")}>
-                <span className="flex h-14 @[560px]:h-20 rounded-[10px] overflow-hidden border border-[#E4E0EC]" aria-hidden="true">
-                  <span className="flex-[3]" style={{ background: t.colors[0] }} /><span className="flex-1" style={{ background: t.colors[1] }} /><span className="flex-1" style={{ background: t.colors[2] }} />
-                </span>
-                <span className="block text-[13px] font-bold text-[#17151F] mt-2">{t.name}</span>
-                <span className="block text-[11px] text-[#6B6680] leading-snug">{t.note}</span>
-              </button>
-            );
-          })}
-        </div>
-      </Sec>} right={<StylePanel value={c.style} allowed={site.styleAllowed !== false} onChange={v => set("style", v)} />} />
-      </div>
+      {tab === "design" && (
+        <LookTab now={{ theme: site.theme, style: c.style, fonts: c.fonts }} own={site.fonts ?? []} styled={site.styleAllowed !== false} designs={site.designs ?? []}
+          studio={{ name: c.brand?.name?.text || site.studio.name, script: c.script, headline: c.headline, photo: firstPhoto && small(firstPhoto) }}
+          onDesign={setLook} onDesigns={designs => { if (live.current) put({ ...live.current, designs }); }} />
+      )}
+      {tab === "layout" && <LayoutTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />}
+      {tab === "colours" && <ColoursTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />}
 
       {tab === "brand" && (
         <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false} fonts={site.fontsAllowed ? site.fonts : undefined}
@@ -854,14 +849,14 @@ export default function WebsitePage() {
         </button>
         <div className="px-4 py-3.5">
           <div className="text-sm font-semibold text-[#1F1B2E]">First screen photos</div>
-          <p className="text-[13px] text-[#6B6680] mt-0.5">{mono ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos, because one frame is wide and the other is tall. With more than one photo they change by themselves, one after another."}</p>
-          <div className={cn("grid gap-3 mt-3", !mono && "lg:grid-cols-2")}>
-            <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={mono ? "Home screen photos" : "Computer"} shape={mono ? "Wide photos, across the whole screen" : "Wide photos, 3:2 frame"} ratio={mono ? 16 / 9 : RATIO.hero0}
+          <p className="text-[13px] text-[#6B6680] mt-0.5">{slideshow ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos, because one frame is wide and the other is tall. With more than one photo they change by themselves, one after another."}</p>
+          <div className={cn("grid gap-3 mt-3", !slideshow && "lg:grid-cols-2")}>
+            <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={slideshow ? "Home screen photos" : "Computer"} shape={slideshow || heroKind === "full" ? "Wide photos, across the whole screen" : heroKind === "split" ? "Photos for half the screen, about square" : heroKind === "mid" ? "Very wide photos, 2:1 frame" : "Wide photos, 3:2 frame"} ratio={heroRatio}
               photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => crops[`slide:${id}`] ?? (!mono && i === 0 ? crops.hero0 : undefined)} first={!mono}
               empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
-              onChoose={() => choose(mono ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
+              onChoose={() => choose(slideshow ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
               onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
-              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${mono ? "Home screen" : "Computer"} photo ${i + 1}`, mono ? 16 / 9 : RATIO.hero0)}
+              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow ? "Home screen" : "Computer"} photo ${i + 1}`, heroRatio)}
               onOrder={ids => {
                 if (mono) return set("slides", ids);
                 // The old main photo's position was kept under "hero0": give it to that photo before it moves.
@@ -870,7 +865,7 @@ export default function WebsitePage() {
                 delete next.hero0;
                 setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1), crop: next });
               }} />
-            {!mono && (
+            {!slideshow && (
               <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape="Tall photos, 4:5 frame" ratio={4 / 5}
                 photos={phoneSlides.map(id => byId.get(id)!)} crop={id => crops[`mslide:${id}`]} first
                 empty="Nothing chosen yet, so phones show the computer photos cut to the tall frame."
@@ -1163,7 +1158,7 @@ export default function WebsitePage() {
       </Sec>
       </div>
 
-      <div hidden={tab !== "design"}>
+      <div hidden={tab !== "layout"}>
       <Sec icon={LayoutGrid} tone="violet" where="Home" title="Home page parts" help="The order visitors see on your Home page. Drag a part by its handle or use the arrows to move it. Switch a part off to leave it out of Home; its own page (Portfolio, Films, Packages, Reviews) stays.">
         <HomeParts order={homeOrderOf(c.homeOrder)} hide={c.hide ?? []} onOrder={o => set("homeOrder", o)} onHide={h => set("hide", h)}
           empty={{

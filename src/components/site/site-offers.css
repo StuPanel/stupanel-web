@@ -281,9 +281,9 @@
 .sg .ofpage.th-dark .ofbox{background:var(--panel);border:0;border-top:2px solid var(--ac);box-shadow:none}
 .sg .ofpage.th-dark .ofpr{color:var(--ac)}
 .sg .ofpage.th-dark .ofh3{border-left:2px solid var(--ac);padding-left:16px}
-.sg .ofpage.th-dark .ofts div,.sg .ofpage.th-dark .ofgets li,.sg .ofpage.th-dark .ofform{background:#0B1320}
+.sg .ofpage.th-dark .ofts div,.sg .ofpage.th-dark .ofgets li,.sg .ofpage.th-dark .ofform{background:var(--bg)}
 .sg .ofpage.th-dark .ofwa{color:var(--ac)}
-.sg .ofpage.th-dark .ofbar{background:#060B14;border-color:var(--line);color:#F2EEE6}
+.sg .ofpage.th-dark .ofbar{background:var(--dark);border-color:var(--line);color:var(--ond)}
 .sg .ofpage.th-dark .ofhi .ofph img{animation-name:ofdkh;animation-duration:2.2s}
 @keyframes ofdk{from{opacity:0}to{opacity:1}}
 @keyframes ofdki{from{filter:brightness(.2) saturate(.5);transform:scale(1.04)}to{filter:none;transform:none}}

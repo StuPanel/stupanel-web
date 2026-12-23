@@ -1,6 +1,6 @@
 "use client";
 /**
- * Look → Home page parts (Faisal 26-NOV-2026): the parts of the Home page in the order visitors see them.
+ * Layout → Home page parts (Faisal 26-NOV-2026): the parts of the Home page in the order visitors see them.
  * Drag a part by its handle (mouse or finger) or use the arrows to move it; the switch leaves it out of Home.
  * The top photo is always first and the booking form always last, so they are shown as fixed rows.
  */

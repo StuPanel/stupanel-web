@@ -9,9 +9,9 @@ import { API_URL as API, apiFetch } from "@/lib/api";
 import { notify } from "@/components/feedback";
 import { Field, inputCls } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
-import { LOOK_COLORS, TURN, lettersIcon, logoFor, nameVars, shownLogo, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
+import { TURN, lettersIcon, logoFor, nameVars, shownLogo, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
 import { SITE_FONT_LIST, banglaPartner, fontByName, fontsHref, hasBangla, nearWeight, ownFont, type FontGroup, type OwnFont, type SiteFont } from "@/lib/site-fonts";
-import { BACKGROUNDS, accentHex, contrast, textOn, type SiteStyle } from "@/lib/site-style";
+import { coloursOf, contrast, textOn, type SiteStyle } from "@/lib/site-style";
 import { Sec, TabIntro } from "./ed-kit";
 import { Cols } from "./split";
 
@@ -66,10 +66,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
   const [fonts, setFonts] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const target = useRef<"light" | "dark" | "icon">("light");
-  const look = LOOK_COLORS[theme] ?? LOOK_COLORS.gold;
-  const page = BACKGROUNDS.find(x => x.id === style?.bg)?.vars["--bg"] ?? look.bg;
-  const ink = BACKGROUNDS.find(x => x.id === style?.bg)?.vars["--ink"] ?? look.ink;
-  const btn = accentHex(style) ?? look.btn;
+  const look = coloursOf(theme, style), { bg: page, ink, btn } = look;
 
   /** Empty parts are left out, so "nothing set" stays the website as it was. */
   const save = (next: SiteBrand, key: string) => {

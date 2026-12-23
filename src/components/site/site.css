@@ -1154,6 +1154,15 @@
 /* Gallery White on phones: a very long name wraps before it reaches the menu button */
 @media (max-width:860px){.sg.t-mono .hd .mk-header{max-width:calc(100vw - 116px)}.sg.t-mono .hd .mk-header .nm{min-width:0;max-width:100%}}
 
+/* phones, a name with a long word ("Photography"): it keeps clear of the menu and the button */
+@media (max-width:400px){
+.sg:not(.t-mono) .hd.lng{padding-left:16px;padding-right:16px;gap:8px}
+.sg:not(.t-mono) .hd.lng .hbook{padding:12px 11px!important;letter-spacing:.08em}
+.sg:not(.t-mono) .hd.lng .cz{font-size:17px!important;letter-spacing:.07em!important}
+}
+@media (max-width:345px){.sg:not(.t-mono) .hd.lng .cz{font-size:15px!important;letter-spacing:.05em!important}}
+@media (max-width:860px){.sg.t-mono .hd.lng>a:not(.hbook){max-width:calc(100vw - 112px)}}
+
 /* own colours */
 .sg.st-fb :is(#film,.fth) .gold,.sg.st-fb .film .gold{background:var(--fbt)!important;color:var(--fbtt)!important}
 .sg.st-night{color-scheme:dark}

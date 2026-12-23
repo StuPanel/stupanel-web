@@ -173,7 +173,7 @@ export function styleOf(s: SiteStyle | undefined, theme: string) {
   const bg = BACKGROUNDS.find(b => b.id === s.bg);
   if (bg) { Object.assign(vars, bg.vars); cls.push(`st-bg-${bg.id}`); }
   const ac = accentHex(s);
-  if (ac) Object.assign(vars, { "--ac": ac, "--btn": ac, "--btnt": textOn(ac), "--badge": ac, "--badget": textOn(ac), "--sc": ac });
+  if (ac) { cls.push("st-ac"); Object.assign(vars, { "--ac": ac, "--btn": ac, "--btnt": textOn(ac), "--badge": ac, "--badget": textOn(ac), "--sc": ac }); }
   const mine = colourVars(theme, s);
   if (Object.keys(mine).length) {
     Object.assign(vars, mine);

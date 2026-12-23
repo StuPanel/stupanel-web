@@ -13,6 +13,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import type { TileColor } from "@/components/ui/apple";
 
 export interface Notif {
+  /** Where a problem is put right */ path?: string;
   id: string; type: string; priority: "high" | "medium" | "low";
   title: string; body: string; bookingId?: string; bookingNumber?: string; leadId?: string; galleryId?: string; contractId?: string; quoteId?: string; /** a team member (rate change asked) */ memberId?: string; createdAt: string;
   client?: { firstName: string; lastName?: string | null; phone?: string | null };
@@ -34,6 +35,7 @@ export const TYPE_META: Record<string, { icon: typeof Bell; color: TileColor; la
   team: { icon: Users, color: "blue", label: "Team" },
   rates: { icon: DollarSign, color: "green", label: "Rate change" },
   mail: { icon: MailX, color: "red", label: "Email not delivered" },
+  problem: { icon: AlertTriangle, color: "red", label: "Did not go through" },
   pay_claim: { icon: DollarSign, color: "green", label: "Payment to check" },
 };
 export const metaOf = (type: string) => TYPE_META[type] ?? { icon: Bell, color: "violet" as TileColor, label: "Notice" };
@@ -47,6 +49,7 @@ const PROGRAM_TAB: Record<string, string> = {
 export function notifHref(n: Notif) {
   if (n.type === "pay_claim") return `/payments?claim=${n.id.replace(/^pay_claim-/, "")}`;
   if (n.type === "mail") return `/email-problems?open=${n.id.replace(/^mail-/, "")}`;
+  if (n.type === "problem") return n.path && /^\/[a-z]/.test(n.path) ? n.path : "/email-problems";
   if (n.memberId) return `/team/${n.memberId}?tab=prices`;
   if (n.type === "team") return "/team";
   if (n.contractId) return `/contracts/${n.contractId}`;

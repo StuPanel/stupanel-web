@@ -12,7 +12,7 @@ export type EmailProblem = {
   person: { type: "client" | "member" | "studio"; id: string; name: string; email: string | null; phone: string | null } | null;
   emails: { id: string; kind: string; what: string; subject: string; at: string; canSend: boolean }[]; more: number;
 };
-const CHANGED = "stupanel:email-problems";
+export const EMAIL_PROBLEMS_CHANGED = "stupanel:email-problems";
 let cache: { at: number; key: string; list: Promise<EmailProblem[] | null> } | null = null;
 
 export function loadEmailProblems(fresh = false): Promise<EmailProblem[] | null> {
@@ -27,7 +27,7 @@ export function loadEmailProblems(fresh = false): Promise<EmailProblem[] | null>
   return list;
 }
 /** Something changed (sent again, done): every mark looks again. */
-export function emailProblemsChanged() { cache = null; window.dispatchEvent(new Event(CHANGED)); }
+export function emailProblemsChanged() { cache = null; window.dispatchEvent(new Event(EMAIL_PROBLEMS_CHANGED)); }
 
 export function useEmailProblems() {
   const [list, setList] = useState<EmailProblem[] | null | undefined>(undefined);
@@ -35,8 +35,8 @@ export function useEmailProblems() {
     let on = true;
     const load = () => { void loadEmailProblems().then(l => { if (on) setList(l); }); };
     load();
-    window.addEventListener(CHANGED, load);
-    return () => { on = false; window.removeEventListener(CHANGED, load); };
+    window.addEventListener(EMAIL_PROBLEMS_CHANGED, load);
+    return () => { on = false; window.removeEventListener(EMAIL_PROBLEMS_CHANGED, load); };
   }, []);
   return list;
 }

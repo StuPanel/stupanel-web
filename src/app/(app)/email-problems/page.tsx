@@ -1,17 +1,20 @@
 "use client";
 
 /**
- * Emails that did not arrive (Faisal 23-DEC-2026): who, which email, why, and what to do: correct the address and
+ * What didn't go through (Faisal 23-DEC-2026). First the other failures nobody is told about (Drive, copies, photos,
+ * address, invites, missing emails), each with a button to where it is put right; then the emails that did not arrive (Faisal 23-DEC-2026): who, which email, why, and what to do: correct the address and
  * send again, ask on WhatsApp, or mark it done. Opened from the bell and from the red line beside an address.
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Loader2, MailCheck, MailX, MessageCircle, RotateCw, UserRound } from "lucide-react";
+import { AlertTriangle, AtSign, Check, ChevronRight, Copy, Globe2, HardDrive, ImageOff, Loader2, MailCheck, MailX, MessageCircle, RotateCw, UserRound, UserX } from "lucide-react";
+import { PushSwitch } from "@/components/push-switch";
+import { pushState } from "@/lib/push";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { waLink } from "@/lib/portal-session";
-import { emailProblemsChanged, useEmailProblems, type EmailProblem } from "@/lib/email-problems";
-import { CARD_SHADOW, EmptyState, PageHeader, RowsSkeleton } from "@/components/ui/apple";
+import { EMAIL_PROBLEMS_CHANGED, emailProblemsChanged, useEmailProblems, type EmailProblem } from "@/lib/email-problems";
+import { CARD_SHADOW, EmptyState, PageHeader, RowsSkeleton, Tile } from "@/components/ui/apple";
 import { EmailTypo } from "@/components/email-typo";
 import { notify } from "@/components/feedback";
 
@@ -24,15 +27,84 @@ export default function EmailProblemsPage() {
   const list = useEmailProblems();
   const [open, setOpen] = useState("");
   useEffect(() => { const id = requestAnimationFrame(() => setOpen(new URLSearchParams(window.location.search).get("open") ?? "")); return () => cancelAnimationFrame(id); }, []);
+  const others = useOthers();
+  // Offered only here and only when it is off: without it a problem is seen first when StuPanel is opened.
+  const [push, setPush] = useState(false);
+  useEffect(() => { void pushState().then(x => setPush(x === "off" || x === "ios-install")).catch(() => {}); }, []);
+  const loading = list === undefined || others === undefined;
+  const failed = list === null || others === null;
+  const none = !list?.length && !others?.length;
+  const retry = <button type="button" className={soft} onClick={emailProblemsChanged}><RotateCw className="w-4 h-4" />Try again</button>;
   return (
     <div className="max-w-3xl mx-auto">
-      <PageHeader icon={MailX} color="red" title="Emails that did not arrive"
-        sub="From the last 90 days. Correct the address and send again, or reach them another way." />
-      {list === undefined ? <RowsSkeleton n={3} />
-        : list === null ? <EmptyState icon={MailX} title="Couldn't load the list" text="Check your internet and try again." action={<button type="button" className={soft} onClick={emailProblemsChanged}><RotateCw className="w-4 h-4" />Try again</button>} />
-        : !list.length ? <EmptyState icon={MailCheck} title="Every email arrived" text="When one doesn't reach a client or team member, it shows here and in your notifications." />
-        : <ul className="space-y-4">{list.map(p => <Card key={p.address} p={p} first={p.id === open || p.emails.some(e => e.id === open)} />)}</ul>}
+      <PageHeader icon={AlertTriangle} color="red" title="What didn't go through"
+        sub="Emails, files, photos and invites that need you. Each one leaves the list once it is put right." />
+      {loading ? <RowsSkeleton n={3} />
+        : failed && none ? <EmptyState icon={AlertTriangle} title="Couldn't load the list" text="Check your internet and try again." action={retry} />
+        : none ? <EmptyState icon={MailCheck} title="Everything went through" text="When an email, a file or an invite fails, it shows here and in your notifications." />
+        : <div className="space-y-8">
+            {failed && <div className="flex flex-wrap items-center gap-3 rounded-[16px] bg-[#FFF3E0] px-4 py-3 text-[13.5px] text-[#6B4100]"><span className="flex-1 min-w-[180px]">Part of the list couldn&apos;t load.</span>{retry}</div>}
+            {!!others?.length && <ul className="space-y-3">{others.map(o => <Other key={o.key} o={o} />)}</ul>}
+            {!!list?.length && (
+              <section aria-labelledby="mails">
+                <h2 id="mails" className="mb-3 px-1 text-[17px] font-bold text-[#17151F]">Emails that did not arrive</h2>
+                <ul className="space-y-4">{list.map(p => <Card key={p.address} p={p} first={p.id === open || p.emails.some(e => e.id === open)} />)}</ul>
+              </section>
+            )}
+          </div>}
+      {!loading && push && <div className="mt-8"><PushSwitch what="new enquiries, messages, payments and anything that didn't go through" /></div>}
     </div>
+  );
+}
+
+type OtherItem = { key: string; type: string; title: string; body: string; path: string; button: string; at: string; people?: { id: string; name: string; phone: string | null; path: string; note: string }[] };
+function useOthers() {
+  const [v, setV] = useState<OtherItem[] | null | undefined>(undefined);
+  useEffect(() => {
+    let on = true;
+    const load = () => { void apiFetch(`${API}/studio-problems`).then(r => (r.ok ? r.json() : null)).then(d => (Array.isArray(d?.items) ? d.items as OtherItem[] : null)).catch(() => null).then(x => { if (on) setV(x); }); };
+    load();
+    window.addEventListener(EMAIL_PROBLEMS_CHANGED, load);
+    return () => { on = false; window.removeEventListener(EMAIL_PROBLEMS_CHANGED, load); };
+  }, []);
+  return v;
+}
+
+const LOOK: Record<string, { icon: React.ElementType; color: string }> = {
+  drive: { icon: HardDrive, color: "red" }, drive_full: { icon: HardDrive, color: "orchid" }, copy: { icon: Copy, color: "red" }, photos: { icon: ImageOff, color: "red" }, faces: { icon: ImageOff, color: "red" },
+  domain: { icon: Globe2, color: "red" }, invite: { icon: UserX, color: "blue" }, no_email: { icon: AtSign, color: "deep" }, team_no_email: { icon: AtSign, color: "deep" },
+};
+
+function Other({ o }: { o: OtherItem }) {
+  const look = LOOK[o.type] ?? { icon: AlertTriangle, color: "red" };
+  return (
+    <li className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)}>
+      <div className="flex items-start gap-3">
+        <Tile icon={look.icon} color={look.color} size={40} />
+        <div className="flex-1 min-w-0">
+          <h2 className="text-[15.5px] font-bold text-[#17151F] break-words">{o.title}</h2>
+          <p className="mt-0.5 text-[13.5px] leading-snug text-[#4A4658] break-words">{o.body}</p>
+          {!o.people && <Link href={o.path} className={cn(soft, "mt-3")}>{o.button}<ChevronRight className="w-4 h-4" /></Link>}
+        </div>
+      </div>
+      {o.people && (
+        <ul className="mt-3 divide-y divide-[#EEEBF4]">
+          {o.people.map(p => {
+            const wa = p.phone ? waLink(p.phone, `Hi ${p.name.split(" ")[0]}, can you send me your email address? I need it for your program reminders.`) : null;
+            return (
+              <li key={p.id} className="py-2.5 flex flex-wrap items-center gap-2">
+                <div className="flex-1 min-w-[140px]">
+                  <p className="text-[14px] font-semibold text-[#17151F] break-words">{p.name}</p>
+                  <p className="text-[12.5px] text-[#6B6680] break-words">{p.note}</p>
+                </div>
+                {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className={cn(soft, "bg-[#E7F5EE] hover:bg-[#D9EFE4] text-[#1F6B47]")}><MessageCircle className="w-4 h-4" />Ask</a>}
+                <Link href={p.path} className={soft}>Add email</Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
   );
 }
 
@@ -80,7 +152,7 @@ function Card({ p, first }: { p: EmailProblem; first: boolean }) {
     <li ref={ref} className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW, first && "ring-2 ring-[#7D5CEF]/50")}>
       <div className="flex items-start gap-3">
         <div className="flex-1 min-w-0">
-          <h2 className="text-[16px] font-bold text-[#17151F] break-words">{name}</h2>
+          <h3 className="text-[16px] font-bold text-[#17151F] break-words">{name}</h3>
           {name !== p.address && <p className="text-[13.5px] text-[#6B6680] break-all">{p.address}</p>}
         </div>
         {p.person && p.person.type !== "studio" && (

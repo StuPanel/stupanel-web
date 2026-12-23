@@ -154,7 +154,10 @@ export default function WebsitePage() {
   // A link from another page can open a tab directly: /website?tab=packages (&add=1 opens "Make from my package").
   /** The album whose category box is being typed in (its "Already used" chips show). */
   const [tagAt, setTagAt] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "packages" ? "packages" : "home"));
+  const [tab, setTab] = useState<Tab>(() => {
+    const want = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return TABS.find(t => t[0] === want)?.[0] ?? "home";
+  });
   const [addPackage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("add") === "1");
   const [openPackage] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null));
   /** Phone preview on the right (computers); the choice is remembered on this browser. */
@@ -435,6 +438,8 @@ export default function WebsitePage() {
   };
   // ── Own domain ──
   const [dom, setDom] = useState<DomainInfo | null>(null);
+  // Live, and its records still point here (looked at once a day). A look that could not be done says nothing.
+  const domWorks = dom?.state === "live" && (!dom.error || /^Could not check/.test(dom.error));
   const [domInput, setDomInput] = useState("");
   const [domBusy, setDomBusy] = useState<"" | "connect" | "check" | "code" | "remove">("");
   const [domStep, setDomStep] = useState<null | "warn" | "code">(null);
@@ -729,12 +734,13 @@ export default function WebsitePage() {
             <div className="px-4 py-3.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-[15px] text-[#17151F] break-all">{dom.domain}</span>
-                {dom.state === "live"
+                {domWorks
                   ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#1F8A4C]"><Check className="w-3.5 h-3.5" />Working</span>
+                  : dom.state === "live" ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FDECEF] text-[#A3243F]">Stopped working</span>
                   : <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]"><Loader2 className="w-3.5 h-3.5" />Waiting for the records</span>}
-                {dom.state === "live" && <a href={`https://${dom.domain}`} target="_blank" rel="noopener noreferrer" className="ml-auto h-9 px-3 rounded-[10px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-4 h-4" />Open</a>}
+                {domWorks && <a href={`https://${dom.domain}`} target="_blank" rel="noopener noreferrer" className="ml-auto h-9 px-3 rounded-[10px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-4 h-4" />Open</a>}
               </div>
-              {dom.state === "live"
+              {domWorks
                 ? <p className="text-[13px] text-[#4A4658] mt-1.5">Your website opens at <b>{dom.domain}</b>{dom.twin ? <> (and <b>{dom.twin}</b>)</> : null}. {site.slug}.stupanel.com sends visitors there. Keep the records at your domain company as they are.</p>
                 : <DomainGuide dom={{ ...dom, domain: dom.domain }} studioName={site.studio.name} address={url.replace(/^https?:\/\//, "")} busy={domBusy === "check"} onCheck={checkDomain} />}
               <div className="mt-3 flex gap-2 flex-wrap">

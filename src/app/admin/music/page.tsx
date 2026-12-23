@@ -572,15 +572,38 @@ function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS
     }, 500);
     return () => { gone = true; clearTimeout(id); };
   }, [url, isNew]);
+  const heading = merging ? "Same song as…" : start.title ? "StuPanel pick" : "Add a pick";
+  async function submit() {
+    setBusy(true);
+    try {
+      await onSave(merging ? { url, mergeInto, isPick: false }
+        : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, tempo: tempo || null, vocals: vocals || null, year: year ? Number(year) : null, countries: countries.split(",").map(c => c.trim()).filter(Boolean),
+          ...(trending !== !!start.trendingAt ? { trending } : {}) });
+    } finally { setBusy(false); }
+  }
   const label = "block text-xs font-semibold text-slate-400 mb-1.5";
   const input = "w-full h-10 px-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white placeholder:text-slate-500 outline-none focus:border-indigo-500";
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center p-4 overflow-y-auto" onClick={onClose}>
-      <div className="w-full max-w-xl bg-slate-800 border border-slate-700 rounded-2xl p-5 my-8 space-y-4" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-white">{merging ? "Same song as…" : start.title ? "StuPanel pick" : "Add a pick"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 rounded-lg hover:bg-slate-700 text-slate-400 inline-flex items-center justify-center"><X className="w-4 h-4" /></button>
+    // The buttons stay at the top while the tags scroll under them (Faisal 23-DEC-2026: on a phone Save was at the very end).
+    <div className="fixed inset-0 z-50 bg-slate-800 sm:bg-black/60 flex justify-center sm:items-center sm:p-6" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={heading} className="w-full sm:max-w-xl h-full sm:h-auto sm:max-h-full bg-slate-800 sm:border border-slate-700 sm:rounded-2xl flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="flex-shrink-0 border-b border-slate-700 px-4 sm:px-5 pb-3 sm:py-4 pt-[calc(0.75rem+env(safe-area-inset-top))] flex flex-wrap items-center gap-x-3 gap-y-2.5">
+          <h2 className="text-lg font-bold text-white basis-full sm:basis-0 sm:flex-1 min-w-0 truncate">{heading}</h2>
+          <div className={cn("grid gap-2 w-full sm:w-auto sm:flex", merging ? "grid-cols-[auto_1fr]" : "grid-cols-[auto_auto_1fr]")}>
+            <button type="button" onClick={onClose} className="h-11 sm:h-9 px-4 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold">Cancel</button>
+            {!merging && (
+              <button type="button" onClick={() => setTrending(v => !v)} aria-pressed={trending} title="Shows this song first under New & Trending in every studio"
+                className={cn("h-11 sm:h-9 px-3 rounded-lg border text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors", trending ? "border-pink-400/60 bg-pink-500/20 text-pink-100" : "border-slate-600 text-slate-200 hover:bg-slate-700")}>
+                {trending ? <Check className="w-4 h-4" /> : <Flame className="w-4 h-4" />}{trending ? "Trending" : "Pin as trending"}
+              </button>
+            )}
+            <button type="button" disabled={busy || !url.trim() || (merging && !mergeInto.trim())} onClick={() => void submit()}
+              className="h-11 sm:h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{merging ? "Same song" : "Save"}
+            </button>
+          </div>
         </div>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         {start.title && <p className="text-sm text-slate-300">{start.title}</p>}
         {!start.title && (
           <div>
@@ -634,33 +657,8 @@ function PickForm({ tags, start, onClose, onSave, onOpenPick }: { tags: { EVENTS
               <div><label className={label}>Countries (empty = every country)</label><input value={countries} onChange={e => setCountries(e.target.value)} placeholder="BD, IN or Bangladesh, India" className={input} /></div>
               <div><label className={label}>Other names (for search)</label><input value={altNames} onChange={e => setAltNames(e.target.value)} placeholder="another spelling, local name" className={input} /></div>
             </div>
-            <button type="button" onClick={() => setTrending(v => !v)} aria-pressed={trending}
-              className={cn("w-full flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors", trending ? "border-pink-500/40 bg-pink-500/10" : "border-slate-700 bg-slate-900/40 hover:border-slate-600")}>
-              <span className={cn("w-8 h-8 rounded-lg inline-flex items-center justify-center flex-shrink-0", trending ? "bg-pink-500/25 text-pink-200" : "bg-slate-800 text-slate-400")}><Flame className="w-4 h-4" /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-white">Pin as trending</span>
-                <span className="block text-xs text-slate-400">Shows this song first under New &amp; Trending in every studio</span>
-              </span>
-              <span className={cn("w-9 h-5 rounded-full relative flex-shrink-0 transition-colors", trending ? "bg-pink-500" : "bg-slate-600")}>
-                <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all", trending ? "left-[18px]" : "left-0.5")} />
-              </span>
-            </button>
           </>
         )}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="h-9 px-4 rounded-lg bg-slate-700 text-slate-200 text-sm font-semibold">Cancel</button>
-          <button type="button" disabled={busy || !url.trim() || (merging && !mergeInto.trim())}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await onSave(merging ? { url, mergeInto, isPick: false }
-                  : { url, isNew: !start.url && !start.youtubeId, isPick: true, blocked: false, mergeInto: null, events, videos, moods, language: language[0] ?? null, altNames, tempo: tempo || null, vocals: vocals || null, year: year ? Number(year) : null, countries: countries.split(",").map(c => c.trim()).filter(Boolean),
-                    ...(trending !== !!start.trendingAt ? { trending } : {}) });
-              } finally { setBusy(false); }
-            }}
-            className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{merging ? "Count as the same song" : "Save pick"}
-          </button>
         </div>
       </div>
     </div>

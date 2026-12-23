@@ -6,8 +6,11 @@
  * own preview of the draft.
  */
 import { nameFontsHref, type BrandView, type SiteBrand } from "@/lib/site-brand";
-import { hasBangla } from "@/lib/site-fonts";
+import { hasBangla, ownFontCss, type OwnFont } from "@/lib/site-fonts";
 import { SiteMark, siteName } from "./site-mark";
+import { TITLE, WordsProvider, useWords, useWordsOf } from "./words";
+import { usualWord, type SiteWordsOwn } from "@/lib/site-words";
+import type { SiteFonts } from "@/lib/site-type";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -70,6 +73,8 @@ export type SiteContent = {
   style?: SiteStyle;
   /** Logos and name (the editor's copy; visitors get SiteData.brand) */
   brand?: SiteBrand;
+  /** Own fonts, own wording, and the usual words in Bangla (Design → Fonts, Words) */
+  fonts?: SiteFonts; words?: SiteWordsOwn; lang?: "bn";
   /** Website packages, each with its own page (empty = the studio's price list) */
   offers?: SiteOffer[];
 };
@@ -83,6 +88,8 @@ export type SiteData = {
   slug: string; theme: string; studio: { name: string; logoUrl: string | null }; /** The studio's money */ currency?: string;
   /** Logos, tab icon and lettering of the name (Design → Brand). */
   brand?: BrandView;
+  /** Uploaded fonts this website uses. */
+  fonts?: OwnFont[];
   content: SiteContent; photos: Record<string, SitePhoto>; packages: SitePackage[]; addons?: SiteAddon[];
 };
 
@@ -107,6 +114,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
  * with its price, so a long list reads at a glance. One group (or none): a plain list.
  */
 function PackageOptions({ packages }: { packages: SitePackage[] }) {
+  const { s } = useWords();
   const label = (p: SitePackage) => (p.price > 0 ? `${p.name} · ${money(p.price, p.currency)}` : p.name);
   const groups: [string, SitePackage[]][] = [];
   for (const p of packages) {
@@ -116,7 +124,7 @@ function PackageOptions({ packages }: { packages: SitePackage[] }) {
   }
   if (groups.length < 2) return <>{packages.map(p => <option key={p.id} value={p.name}>{label(p)}</option>)}</>;
   return <>{groups.map(([g, list]) => (
-    <optgroup key={g || "other"} label={g || "Other packages"}>
+    <optgroup key={g || "other"} label={g || s("fGroupOther")}>
       {list.map(p => <option key={p.id} value={p.name}>{label(p)}</option>)}
     </optgroup>
   ))}</>;
@@ -187,6 +195,7 @@ export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: stri
 
 /** An album as a clean photo; its name and "View gallery" come in on hover (always shown on touch screens). */
 export function AlbumCard({ a, photo, crop, onOpen, i, eager, count }: { a: SiteAlbum; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
+  const { w, t, s, k } = useWords();
   return (
     <button type="button" className="alc" style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
       // Touch screens have no hover: the card under the finger gets the same look, and keeps it for a moment.
@@ -197,8 +206,8 @@ export function AlbumCard({ a, photo, crop, onOpen, i, eager, count }: { a: Site
       <span className="alo">
         <span className="alf" aria-hidden="true" />
         <span className="pf alt">{a.title}</span>
-        {a.tag && <span className="cap altag">{count ? `${a.tag}  ·  ${a.photos.length} photos` : a.tag}</span>}
-        <span className="cap gold alb">View gallery</span>
+        {a.tag && <span className="cap altag">{t(count ? `${k(a.tag)}  ·  ${s("photosN", { n: a.photos.length })}` : k(a.tag))}</span>}
+        <span className="cap gold alb">{w("viewGallery")}</span>
       </span>
     </button>
   );
@@ -267,9 +276,10 @@ export function MonoAlbums({ albums, photos, crops, onOpen, rows }: { albums: Si
   return <>{groups.map((g, k) => <div key={k} className={`mgrid${k % 2 ? " flip" : ""}`}>{g.map((a, i) => card(a, i === 0))}</div>)}</>;
 }
 
-const shortDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" }) : "");
+const shortDate = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-US", { day: "numeric", month: "short", year: "numeric" }) : "");
 /** Gallery look: stories as plain rows, photo on the left, title and date beside it, a hairline between. */
 export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; L: (path: string) => string }) {
+  const { s, lang } = useWords();
   return (
     <div className="mrows">
       {stories.map(x => (
@@ -277,7 +287,7 @@ export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; 
           <span className="mri"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 480px" crop={crops?.[`story:${x.id}`]} /></span>
           <span className="mrt">
             <span className="mrh">{x.title}</span>
-            <span className="mrd">{[shortDate(x.date), "View"].filter(Boolean).join("  ·  ")}</span>
+            <span className="mrd">{[shortDate(x.date, lang), s("mView")].filter(Boolean).join("  ·  ")}</span>
           </span>
         </Link>
       ))}
@@ -288,19 +298,20 @@ export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; 
 /** First five looks, Home: one story told big (photo, date, title, a few lines) and the next three as a short list beside it. */
 function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; L: (path: string) => string }) {
   const [f, ...rest] = stories;
+  const { w, t, lang } = useWords();
   const excerpt = (t: string) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > 180 ? `${x.slice(0, 180).replace(/\s+\S*$/, "")}…` : x; };
   return (
     <section id="stories" className="hst">
       <div className="wrap sec">
-        <div style={{ textAlign: "center" }}><Heading script="from our" title="Stories" /></div>
+        <div style={{ textAlign: "center" }}><Heading k="stories" /></div>
         <div className={`hstg${rest.length ? "" : " one"}`}>
           <Link href={L(`/stories/${f.id}`)} className="hstf rv">
             <span className="hstp"><span className="hsti"><StoryPic p={photos[f.cover ?? ""]} title={f.title} sizes="(max-width: 860px) 92vw, 720px" crop={crops?.[`story:${f.id}`]} /></span></span>
             <span className="hstx">
-              {f.date && <span className="cap hstd">{shortDate(f.date)}</span>}
+              {f.date && <span className="cap hstd">{t(shortDate(f.date, lang))}</span>}
               <span className="hstt pf">{f.title}</span>
               {f.text && <span className="hste">{excerpt(f.text)}</span>}
-              <span className="cap ul hstr">Read the story</span>
+              <span className="cap ul hstr">{w("storyRead")}</span>
             </span>
           </Link>
           {rest.length > 0 && (
@@ -309,12 +320,12 @@ function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; phot
                 <Link key={x.id} href={L(`/stories/${x.id}`)} className="hstrw rv">
                   <span className="hstti"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="160px" crop={crops?.[`story:${x.id}`]} /></span>
                   <span className="hstrx">
-                    {x.date && <span className="cap hstd">{shortDate(x.date)}</span>}
+                    {x.date && <span className="cap hstd">{t(shortDate(x.date, lang))}</span>}
                     <span className="hstrt pf">{x.title}</span>
                   </span>
                 </Link>
               ))}
-              <Link href={L("/stories")} className="cap ol hsta">All stories</Link>
+              <Link href={L("/stories")} className="cap ol hsta">{w("storiesAll")}</Link>
             </div>
           )}
         </div>
@@ -332,7 +343,8 @@ export function homeOrderOf(order?: string[]): string[] {
 }
 
 function MonoHome({ data, L, openAlbum }: { data: SiteData; L: (path: string) => string; openAlbum: (a: SiteAlbum) => void }) {
-  const { content: c, photos, studio } = data;
+  const { content: c, photos } = data;
+  const { w, t, fit } = useWords();
   const own = (c.slides ?? []).filter(id => photos[id]);
   const ids = (own.length ? own : [...c.heroPhotos, ...c.albums.map(a => a.cover ?? a.photos[0])]).filter((id, k, all): id is string => !!id && !!photos[id] && all.indexOf(id) === k).slice(0, 8);
   const stories = (c.stories ?? []).slice(0, 6);
@@ -341,13 +353,13 @@ function MonoHome({ data, L, openAlbum }: { data: SiteData; L: (path: string) =>
     <>
       <MonoHero slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own.length && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
       <section className="wrap mst">
-        <h1 className="cz">{[c.script, c.headline].filter(Boolean).join(" ")}</h1>
-        {c.intro && <p>{c.intro}</p>}
+        <h1 className="cz" style={fit(`${c.script} ${c.headline}`)}>{t([c.script, c.headline].filter(Boolean).join(" "), "headline")}</h1>
+        {c.intro && <p>{t(c.intro, "intro")}</p>}
       </section>
       {homeOrderOf(c.homeOrder).map(k => <Fragment key={k}>{k === "albums" ? c.albums.length > 0 && !hide.includes("albums") && (
         <section id="albums" className="wrap">
           <MonoAlbums albums={c.albums.slice(0, 10)} photos={photos} crops={c.crop} onOpen={openAlbum} />
-          {c.albums.length > 5 && <div className="mmore"><Link href={L("/portfolio")} className="mlk">All work</Link></div>}
+          {c.albums.length > 5 && <div className="mmore"><Link href={L("/portfolio")} className="mlk">{w("mAllWork")}</Link></div>}
         </section>
       ) : k === "stories" ? stories.length > 0 && !hide.includes("stories") && <section className="wrap" style={{ paddingTop: "clamp(40px,6vw,90px)" }}><MonoRows stories={stories} photos={photos} crops={c.crop} L={L} /></section> : null}</Fragment>)}
       <div style={{ height: "clamp(60px,8vw,110px)" }} />
@@ -371,14 +383,19 @@ function Rise3D({ children, style }: { children: React.ReactNode; style?: React.
   return <div ref={ref} className="ab3d" style={style}>{children}</div>;
 }
 
-export function Heading({ script, title, light }: { script: string; title: string; light?: boolean }) {
+/** A part's small line and title, by the start of their keys in site-words.ts ("albums" = albumsLine, albumsTitle). */
+export function Heading({ k, light }: { k: string; light?: boolean }) {
+  const { w, s, fit } = useWords();
+  const line = w(`${k}Line`);
   return (
     <>
-      <div className="sc sch" style={light ? { color: "var(--sc2)" } : undefined}>{script}</div>
-      <h2 className="cz h2">{title}</h2>
+      {line && <div className="sc sch" style={light ? { color: "var(--sc2)" } : undefined}>{line}</div>}
+      <h2 className="cz h2" style={fitted(fit(s(`${k}Title`)))}>{w(`${k}Title`)}</h2>
     </>
   );
 }
+/** No empty style="" on a page that has nothing of its own. */
+const fitted = (s: React.CSSProperties) => (Object.keys(s).length ? s : undefined);
 
 /**
  * The studio's address as tidy lines. Lines the studio typed itself stay as they are. One long line with commas
@@ -417,7 +434,15 @@ export function addressLines(a: string): string {
   return lines.join("\n");
 }
 
-export function SiteView({ data, preview, base, page = "home", albumId, storyId, offerId, member, scan }: { data: SiteData; preview?: boolean; /** "" on <address>.stupanel.com; default /site/<address> */ base?: string; page?: SitePageName; albumId?: string; storyId?: string; /** One website package's own page */ offerId?: string; /** A team member's page */ member?: SiteMember; /** Opened from the ID card QR: the "verified" bar */ scan?: boolean }) {
+export function SiteView(p: SiteViewProps) {
+  const words = useWordsOf(p.data, p.preview && p.edit);
+  return <WordsProvider value={words}><SitePage {...p} /></WordsProvider>;
+}
+
+type SiteViewProps = { data: SiteData; preview?: boolean; /** In the editor with its Words tab open: texts can be pressed */ edit?: boolean; /** "" on <address>.stupanel.com; default /site/<address> */ base?: string; page?: SitePageName; albumId?: string; storyId?: string; /** One website package's own page */ offerId?: string; /** A team member's page */ member?: SiteMember; /** Opened from the ID card QR: the "verified" bar */ scan?: boolean };
+
+function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, offerId, member, scan }: SiteViewProps) {
+  const { w, s, t, k, fit, type, lang } = useWords();
   const { content: c, photos, studio, packages } = data;
   const root = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLElement>(null);
@@ -501,6 +526,8 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   }, [album, menu, shot, step, closeAlbum]);
   const closeShot = useCallback(() => setShot(null), []);
 
+  /** A menu link, by its address. */
+  const nv = (href: string, x: string) => { const at = href.replace(/\?.*$/, "").split("/").pop() ?? ""; const key = `nav${at[0]?.toUpperCase() ?? ""}${at.slice(1)}`; return s(key) === x ? w(key) : t(x); };
   const words = c.headline.split(/\s+/).filter(Boolean);
   const [aboutScript, ...aboutRest] = c.aboutTitle.split(/\s+/).filter(Boolean);
   const filmPoster = c.filmPhoto && photos[c.filmPhoto] ? photos[c.filmPhoto].url : "";
@@ -514,12 +541,12 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   const router = useRouter();
   const thanks = useCallback(() => router.push(L("/thank-you")), [router, L]);
   const nav = [
-    c.albums.length ? [L("/portfolio"), "Portfolio"] : null, films.length || c.filmId ? [L("/films"), "Films"] : null, [L("/about"), "About"],
-    packages.length || liveOffers(data).length ? [L("/packages"), "Packages"] : null, (c.stories ?? []).length ? [L("/stories"), "Stories"] : null,
+    c.albums.length ? [L("/portfolio"), s("navPortfolio")] : null, films.length || c.filmId ? [L("/films"), s("navFilms")] : null, [L("/about"), s("navAbout")],
+    packages.length || liveOffers(data).length ? [L("/packages"), s("navPackages")] : null, (c.stories ?? []).length ? [L("/stories"), s("navStories")] : null,
   ].filter(Boolean) as [string, string][];
   const bookHref = home && !mono ? "#book" : L("/contact");
   // Reviews and FAQ sit in the footer and the phone menu, not the top bar (Faisal, 22-NOV).
-  const more = [...nav, c.reviews.length ? [L("/reviews"), "Reviews"] : null, (c.faqs ?? []).length ? [L("/faq"), "FAQ"] : null, [L("/contact"), "Contact"]].filter(Boolean) as [string, string][];
+  const more = [...nav, c.reviews.length ? [L("/reviews"), s("navReviews")] : null, (c.faqs ?? []).length ? [L("/faq"), s("navFaq")] : null, [L("/contact"), s("navContact")]].filter(Boolean) as [string, string][];
   const left = nav.slice(0, Math.ceil(nav.length / 2)), right = nav.slice(Math.ceil(nav.length / 2));
   /** Extra photos for the main Home photo (computers). */
   const heroMore = (c.slides ?? []).filter((id, k, all) => photos[id] && id !== c.heroPhotos[0] && all.indexOf(id) === k);
@@ -544,15 +571,15 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
   const homeParts: Record<string, React.ReactNode> = !home || mono ? {} : {
     marquee: c.events.length > 0 && !hide.includes("marquee") && (
           <div aria-hidden="true" style={{ overflow: "hidden", padding: "10px 0 40px" }}>
-            <div className="mq cz out">{[...c.events, ...c.events, ...c.events, ...c.events].map((e, i) => <span key={i} className={i % 2 ? "fill" : undefined}>{e}</span>)}</div>
+            <div className="mq cz out">{[...c.events, ...c.events, ...c.events, ...c.events].map((e, i) => <span key={i} className={i % 2 ? "fill" : undefined}>{t(k(e))}</span>)}</div>
           </div>
         ),
     about: (<section id="about" className="wrap g2 sec">
           <div className="rv">
-            {aboutRest.length > 0 && <div className="sc sch">{aboutScript.toLowerCase()}</div>}
-            <h2 className="cz h2" style={{ marginBottom: 26 }}>{aboutRest.length ? aboutRest.join(" ") : aboutScript}</h2>
-            {c.aboutText.split(/\n+/).filter(Boolean).map((t, i) => <p key={i} style={{ margin: "0 0 18px", maxWidth: 460 }}>{t}</p>)}
-            <a href="#book" className="cap ul" style={{ display: "inline-block", marginTop: 12 }}>Talk to the studio</a>
+            {aboutRest.length > 0 && <div className="sc sch">{t(aboutScript.toLowerCase(), "aboutTitle")}</div>}
+            <h2 className="cz h2" style={{ marginBottom: 26, ...fit(c.aboutTitle) }}>{t(aboutRest.length ? aboutRest.join(" ") : aboutScript, "aboutTitle")}</h2>
+            {c.aboutText.split(/\n+/).filter(Boolean).map((x, i) => <p key={i} style={{ margin: "0 0 18px", maxWidth: 460 }}>{t(x, "aboutText")}</p>)}
+            <a href="#book" className="cap ul" style={{ display: "inline-block", marginTop: 12 }}>{w("talk")}</a>
           </div>
           <Rise3D style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
@@ -563,43 +590,43 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         </section>),
     albums: c.albums.length > 0 && !hide.includes("albums") && (
           <section id="albums" style={{ paddingBottom: "clamp(70px,8vw,120px)" }}>
-            <div className="wrap rv" style={{ textAlign: "center", marginBottom: 40 }}><Heading script="recent" title="Albums" /></div>
+            <div className="wrap rv" style={{ textAlign: "center", marginBottom: 40 }}><Heading k="albums" /></div>
               <div className="wrap agrid">
                 {c.albums.slice(0, 8).map((a, i) => <AlbumCard key={a.id} a={a} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={c.crop?.[`album:${a.id}`]} onOpen={() => openAlbum(a)} i={i} />)}
               </div>
-            <div style={{ textAlign: "center", marginTop: 50 }}><Link href={L("/portfolio")} className="cap ol">View all albums</Link></div>
+            <div style={{ textAlign: "center", marginTop: 50 }}><Link href={L("/portfolio")} className="cap ol">{w("albumsAll")}</Link></div>
           </section>
         ),
     film: c.filmId && !hide.includes("film") && (
           <section id="film" style={{ background: "var(--dark)", color: "var(--ond)", padding: "clamp(70px,9vw,120px) 0" }}>
             <div className="wrap" style={{ textAlign: "center" }}>
-              <Heading script="wedding" title="Films" light />
+              <Heading k="film" light />
               <div style={{ height: 40 }} />
               <FilmTheater id={c.filmId} title={c.filmTitle} big className="cine rv" poster={filmPoster || undefined} frame={c.filmFrame} posterStyle={cropStyle(c.filmPhoto ? c.crop?.film : c.crop?.filmf)} />
               {c.filmTitle && <p className="pf" style={{ margin: "34px 0 0", fontSize: 22, fontStyle: "italic" }}>{c.filmTitle}</p>}
-              {films.some(f => f.id !== c.filmId) && <Link href={L("/films")} className="cap ol fmore">More films</Link>}
+              {films.some(f => f.id !== c.filmId) && <Link href={L("/films")} className="cap ol fmore">{w("filmMore")}</Link>}
             </div>
           </section>
         ),
     stories: (c.stories ?? []).length > 0 && !hide.includes("stories") && <HomeStories stories={(c.stories ?? []).slice(0, 4)} photos={photos} crops={c.crop} L={L} />,
     packages: liveOffers(data).length > 0 && !hide.includes("packages") ? (
           <section id="packages" className="wrap sec" style={{ textAlign: "center" }}>
-            <Heading script="our" title="Packages" />
+            <Heading k="packages" />
             {/* Home shows the first two (the studio orders them in Website → Packages); the rest are one tap away */}
             <OfferCards data={data} L={L} limit={HOME_PACKAGES} />
-            {liveOffers(data).length > HOME_PACKAGES && <div style={{ marginTop: 44 }}><Link href={L("/packages")} className="cap ol">See all {liveOffers(data).length} packages</Link></div>}
+            {liveOffers(data).length > HOME_PACKAGES && <div style={{ marginTop: 44 }}><Link href={L("/packages")} className="cap ol">{w("packagesAllN", { n: liveOffers(data).length })}</Link></div>}
           </section>
         ) : packages.length > 0 && !hide.includes("packages") && (
           <section id="packages" className="wrap sec" style={{ textAlign: "center" }}>
-            <Heading script="our" title="Packages" />
+            <Heading k="packages" />
             {/* The studio's price list: the first two packages (with their versions), then the Packages page */}
-            <PackageBrowser packages={homeList} heading="h3" ask={p => <a href="#book" className="cap ul" onClick={() => setAsk(p.name)}>Ask about this</a>} />
-            {homeFamilies.length > HOME_PACKAGES && <div style={{ marginTop: 44 }}><Link href={L("/packages")} className="cap ol">See all packages</Link></div>}
+            <PackageBrowser packages={homeList} heading="h3" ask={p => <a href="#book" className="cap ul" onClick={() => setAsk(p.name)}>{w("packageAsk")}</a>} />
+            {homeFamilies.length > HOME_PACKAGES && <div style={{ marginTop: 44 }}><Link href={L("/packages")} className="cap ol">{w("packagesAll")}</Link></div>}
           </section>
         ),
     reviews: nRev > 0 && !hide.includes("reviews") && (
           <section id="reviews" style={{ background: "var(--panel)", padding: "clamp(70px,9vw,120px) 28px clamp(80px,9vw,130px)", textAlign: "center" }}>
-            <Heading script="kind" title="Words" />
+            <Heading k="reviews" />
             <div style={{ height: 56 }} />
             <div className="deck" aria-live="polite">
               {c.reviews.map((r, i) => {
@@ -607,20 +634,22 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
                 return (
                   <figure key={i} className="rvw" aria-hidden={k !== 0} style={{ margin: 0, ...(slot[k] ?? { ...slot[2], opacity: 0 }) }}>
                     <blockquote className="pf" style={{ margin: "0 0 20px", fontSize: "clamp(17px,2vw,22px)", fontStyle: "italic", lineHeight: 1.55 }}>“{r.text}”</blockquote>
-                    {r.name && <figcaption className="cap">{r.name}</figcaption>}
+                    {r.name && <figcaption className="cap">{t(r.name)}</figcaption>}
                   </figure>
                 );
               })}
             </div>
-            {nRev > 1 && <button type="button" onClick={() => setRev((rev + 1) % nRev)} className="cap ol nrv" style={{ marginTop: 60, background: "transparent", cursor: "pointer", color: "var(--ink)", fontFamily: "inherit" }}>Next review</button>}
+            {nRev > 1 && <button type="button" onClick={() => setRev((rev + 1) % nRev)} className="cap ol nrv" style={{ marginTop: 60, background: "transparent", cursor: "pointer", color: "var(--ink)", fontFamily: "var(--fm,inherit)" }}>{w("reviewNext")}</button>}
           </section>
         ),
   };
 
   return (
-    <div ref={root} id="top" style={data.brand?.size ? { ...own.style, ["--blz" as string]: data.brand.size / 100 } : own.style} className={`sg${data.theme && data.theme !== "signature" ? ` t-${data.theme}` : ""}${home ? " home" : " noin inner"}${over ? " ovr" : ""}${chosen === "none" ? " noopen" : ""}${own.cls}`}>
+    <div ref={root} id="top" lang={lang} style={data.brand?.size || type ? { ...own.style, ...type?.vars, ...(data.brand?.size ? { ["--blz" as string]: data.brand.size / 100 } : {}) } : own.style} className={`sg${data.theme && data.theme !== "signature" ? ` t-${data.theme}` : ""}${home ? " home" : " noin inner"}${over ? " ovr" : ""}${chosen === "none" ? " noopen" : ""}${own.cls}${type?.cls ?? ""}${edit ? " eds" : ""}`}>
       <link rel="stylesheet" href={fontHref(data.theme)} precedence="default" />
       {own.fontQuery && <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?${own.fontQuery}&display=swap`} precedence="default" />}
+      {type?.hrefs.map(h => <link key={h} rel="stylesheet" href={h} precedence="default" />)}
+      {!!data.fonts?.length && <style dangerouslySetInnerHTML={{ __html: ownFontCss(data.fonts, API) }} />}
       {nameFonts && <link rel="stylesheet" href={nameFonts} precedence="default" />}
       <div className="prog" aria-hidden="true" />
 
@@ -636,23 +665,23 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
 
       <header className="wrap hd">
         <button type="button" className="mbtn" aria-label="Open the menu" aria-expanded={menu} onClick={() => setMenu(true)}><Ic d={ICON.menu} size={26} /></button>
-        <nav className="cap hnav" aria-label="Main" style={{ display: "flex", gap: 34 }}>{left.map(([h, t]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}</nav>
+        <nav className="cap hnav" aria-label="Main" style={{ display: "flex", gap: 34 }}>{left.map(([h, x]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}</nav>
         <Link href={L("")} style={{ textAlign: "center", gridColumn: 2 }} aria-label={`${name}, home`}>
           <SiteMark data={data} place="header" over={over} />
         </Link>
         <div className="cap" style={{ display: "flex", gap: 30, justifyContent: "flex-end", alignItems: "center" }}>
-          {right.map(([h, t]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}
-          <Link href={bookHref} className="gold shine hbook" style={{ padding: "13px 22px" }}>Book us</Link>
+          {right.map(([h, x]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}
+          <Link href={bookHref} className="gold shine hbook" style={{ padding: "13px 22px" }}>{w("book")}</Link>
         </div>
       </header>
 
       <div className={`mnu${menu ? " on" : ""}`} aria-hidden={!menu} role="dialog" aria-modal={menu || undefined} aria-label="Menu">
         <button type="button" className="x" aria-label="Close the menu" onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1}><Ic d={ICON.x} size={26} /></button>
-        {[[L(""), "Home"] as [string, string], ...more].map(([h, t], i) => (
-          <Link key={h} href={h} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} aria-current={h === L(`/${page}`) || (page === "home" && h === L("")) ? "page" : undefined} style={{ ["--i" as string]: i }}>{t}</Link>
+        {[[L(""), s("navHome")] as [string, string], ...more].map(([h, x], i) => (
+          <Link key={h} href={h} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} aria-current={h === L(`/${page}`) || (page === "home" && h === L("")) ? "page" : undefined} style={{ ["--i" as string]: i }}>{nv(h, x)}</Link>
         ))}
         {/* The one thing a visitor came for, right in the menu. */}
-        <Link href={bookHref} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} className="cap mbook" style={{ ["--i" as string]: more.length + 1, marginTop: 18, fontFamily: "var(--fb)", padding: "15px 30px", border: "1px solid currentColor", fontSize: 12, letterSpacing: ".2em" }}>Book your date</Link>
+        <Link href={bookHref} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} className="cap mbook" style={{ ["--i" as string]: more.length + 1, marginTop: 18, fontFamily: "var(--fm,var(--fb))", padding: "15px 30px", border: "1px solid currentColor", fontSize: "calc(12px*var(--zm,1))", letterSpacing: ".2em" }}>{w("bookDate")}</Link>
       </div>
 
       <main>
@@ -669,25 +698,25 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
             <div className="bob badge" aria-hidden="true" style={{ position: "absolute", left: -18, bottom: 18, width: 128, height: 128, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", translate: "calc(var(--mx, 0) * -30px) calc(var(--my, 0) * -22px)" }}>
               <svg className="spin" viewBox="0 0 128 128" width="128" height="128" style={{ position: "absolute", inset: 0 }}>
                 <defs><path id="sgc" d="M64 64m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
-                <text fill="var(--badget)" style={{ fontFamily: "var(--fb)", fontSize: 10, letterSpacing: "3.4px", fontWeight: 600 }}><textPath href="#sgc">BOOKING THIS SEASON ✦ BOOKING THIS SEASON ✦ </textPath></text>
+                <text fill="var(--badget)" style={{ fontFamily: "var(--fb)", fontSize: 10, letterSpacing: hasBangla(s("badge")) ? 0 : "3.4px", fontWeight: 600 }} {...(s("badge") !== usualWord("badge") ? { textLength: 285, lengthAdjust: hasBangla(s("badge")) ? "spacingAndGlyphs" : "spacing" } as const : {})}><textPath href="#sgc">{`${s("badge").toUpperCase()} ✦ ${s("badge").toUpperCase()} ✦ `}</textPath></text>
               </svg>
               <span className="sc" style={{ fontSize: 40, color: "var(--badget)", lineHeight: 1 }}>{initials(name).toLowerCase()}</span>
             </div>
           </div>
           <div className="htxt">
-            {c.script && <div className="sc hscr" style={{ lineHeight: 1, marginLeft: 6 }}><span className="wr" style={d(0.4)}>{c.script}</span></div>}
-            <h1 className="cz hh1" style={{ margin: "6px 0 0", lineHeight: 1.04, letterSpacing: ".04em" }}>
-              {words.map((w, i) => (
-                <span key={i}><span className="wd"><span style={d(0.7 + i * 0.15)}>{w}</span></span>{words.length <= 3 ? <br /> : " "}</span>
+            {c.script && <div className="sc hscr" style={{ lineHeight: 1, marginLeft: 6 }}><span className="wr" style={d(0.4)}>{t(c.script, "script")}</span></div>}
+            <h1 className="cz hh1" style={{ margin: "6px 0 0", lineHeight: 1.04, letterSpacing: ".04em", ...fit(c.headline) }}>
+              {words.map((x, i) => (
+                <span key={i}><span className="wd"><span style={d(0.7 + i * 0.15)}>{t(x, "headline")}</span></span>{words.length <= 3 ? <br /> : " "}</span>
               ))}
             </h1>
-            {c.kicker && <div style={{ display: "flex", alignItems: "center", gap: 16, margin: "30px 0 26px" }}><span style={{ width: 70, height: 1, background: "var(--ac)", flex: "none" }} /><span className="cap">{c.kicker}</span></div>}
-            {c.intro && <p className="hintro" style={{ margin: "0 0 34px", maxWidth: 420 }}>{c.intro}</p>}
+            {c.kicker && <div style={{ display: "flex", alignItems: "center", gap: 16, margin: "30px 0 26px" }}><span style={{ width: 70, height: 1, background: "var(--ac)", flex: "none" }} /><span className="cap">{t(c.kicker, "kicker")}</span></div>}
+            {c.intro && <p className="hintro" style={{ margin: "0 0 34px", maxWidth: 420 }}>{t(c.intro, "intro")}</p>}
             <div className="hbtns" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-              <a href="#book" className={`cap gold shine btn${c.albums.length > 0 ? " hbk" : ""}`}>Book your date</a>
-              {c.albums.length > 0 && <a href="#albums" className="cap ol">See our albums</a>}
+              <a href="#book" className={`cap gold shine btn${c.albums.length > 0 ? " hbk" : ""}`}>{w("bookDate")}</a>
+              {c.albums.length > 0 && <a href="#albums" className="cap ol">{w("seeAlbums")}</a>}
               {/* Phones: Book us is already in the header, so the one button here opens the work. */}
-              {c.albums.length > 0 && <a href="#albums" className="cap gold shine btn hwk">See our work</a>}
+              {c.albums.length > 0 && <a href="#albums" className="cap gold shine btn hwk">{w("seeWork")}</a>}
             </div>
           </div>
         </section>
@@ -707,7 +736,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
           <div>
             {data.brand?.show?.footer && <SiteMark data={data} place="footer" />}
             <span>© {new Date().getFullYear()} {studio.name}</span>
-            <span className="mfl"><Link href={L("/privacy")}>Privacy Policy</Link><Link href={L("/terms")}>Terms &amp; Conditions</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer">Made with StuPanel</a>}</span>
+            <span className="mfl"><Link href={L("/privacy")}>{w("mPrivacy")}</Link><Link href={L("/terms")}>{w("mTerms")}</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer">Made with StuPanel</a>}</span>
           </div>
           <div className="mfl">
             {c.instagram && <a href={c.instagram} target="_blank" rel="noopener noreferrer">Instagram</a>}
@@ -720,39 +749,39 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
       <footer style={{ background: "var(--dark)", color: "var(--ond)", position: "relative", overflow: "hidden" }}>
         {/* Not on the booking form's own page or right after sending it. */}
         {page !== "contact" && page !== "thank-you" && <div className="wrap" style={{ paddingTop: "clamp(70px,9vw,110px)", textAlign: "center" }}>
-          <div className="sc rv" style={{ fontSize: "clamp(34px, 3.4vw, 48px)", lineHeight: 1, color: "var(--sc2)" }}>let us tell</div>
-          <h2 className="cz rv" style={{ margin: "4px 0 28px", fontSize: "clamp(26px, 3.2vw, 46px)", letterSpacing: ".08em", lineHeight: 1.1 }}>Your story next</h2>
-          <Link href={bookHref} className="cap fbtn" style={{ display: "inline-block", padding: "18px 38px", border: "1px solid var(--ond2)", color: "var(--ond2)" }}>Book your date</Link>
+          {s("endLine") && <div className="sc rv" style={{ fontSize: "calc(clamp(34px, 3.4vw, 48px)*var(--zs,1))", lineHeight: 1, color: "var(--sc2)" }}>{w("endLine")}</div>}
+          <h2 className="cz rv" style={{ margin: "4px 0 28px", fontSize: TITLE("clamp(26px, 3.2vw, 46px)"), letterSpacing: ".08em", lineHeight: 1.1, ...fit(s("endTitle")) }}>{w("endTitle")}</h2>
+          <Link href={bookHref} className="cap fbtn" style={{ display: "inline-block", padding: "18px 38px", border: "1px solid var(--ond2)", color: "var(--ond2)" }}>{w("bookDate")}</Link>
         </div>}
         <div className="wrap" style={{ paddingTop: "clamp(60px,8vw,90px)" }}>
           <div className="fline" aria-hidden="true" style={{ height: 1, background: "var(--ond2)", opacity: 0.35, transformOrigin: "left" }} />
           <div className="fcols" style={{ padding: "60px 0 56px" }}>
             <div>
               <div className="cz" style={{ fontSize: 24, letterSpacing: ".14em", lineHeight: 1.2 }}><SiteMark data={data} place="footer" /></div>
-              {c.footerLine && <p style={{ margin: "20px 0 0", maxWidth: 260, opacity: 0.8 }}>{c.footerLine}</p>}
+              {c.footerLine && <p style={{ margin: "20px 0 0", maxWidth: 260, opacity: 0.8 }}>{t(c.footerLine, "footerLine")}</p>}
             </div>
             {(c.address || c.hours) && (
               <div>
-                <div className="cap" style={{ fontSize: 10, color: "var(--ond2)", marginBottom: 16 }}>Office</div>
+                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endOffice")}</div>
                 {c.address && <address className="fadr">{addressLines(c.address)}</address>}
                 {c.hours && <p className="fhrs">{c.hours}</p>}
               </div>
             )}
             {(c.phone || c.email || wa) && (
               <div className="fcon">
-                <div className="cap" style={{ fontSize: 10, color: "var(--ond2)", marginBottom: 16 }}>Contact</div>
+                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endContact")}</div>
                 {c.phone && <><a className="fl" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a><br /></>}
                 {c.email && <><a className="fl fem" href={`mailto:${c.email}`}>{c.email}</a><br /></>}
-                {wa && <a className="fl" href={wa} target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>}
+                {wa && <a className="fl" href={wa} target="_blank" rel="noopener noreferrer">{w("waChat")}</a>}
               </div>
             )}
             <div>
-              <div className="cap" style={{ fontSize: 10, color: "var(--ond2)", marginBottom: 16 }}>Explore</div>
-              {more.map(([h, t]) => <span key={h}><Link className="fl" href={h}>{t}</Link><br /></span>)}
+              <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endExplore")}</div>
+              {more.map(([h, x]) => <span key={h}><Link className="fl" href={h}>{x}</Link><br /></span>)}
             </div>
             {(c.facebook || c.instagram || c.youtube || wa) && (
               <div>
-                <div className="cap" style={{ fontSize: 10, color: "var(--ond2)", marginBottom: 16 }}>Follow</div>
+                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endFollow")}</div>
                 <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                   {c.facebook && <a className="fic" href={c.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook"><Ic d={ICON.fb} /></a>}
                   {c.instagram && <a className="fic" href={c.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram"><Ic d={ICON.ig} /></a>}
@@ -764,9 +793,9 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
           </div>
         </div>
         <div className="wrap" style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 20, flexWrap: "wrap", paddingTop: 22, paddingBottom: 26, fontSize: 12 }}>
-          <span style={{ opacity: 0.75 }}>© {new Date().getFullYear()} {studio.name}. All rights reserved.</span>
-          <span style={{ display: "flex", gap: 22, opacity: 0.75, flexWrap: "wrap" }}><Link className="fl" href={L("/privacy")}>Privacy</Link><Link className="fl" href={L("/terms")}>Terms</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer" className="fl">Made with StuPanel</a>}</span>
-          <a href="#top" className="cap ftop" style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 10, color: "var(--ond2)" }}>Back to top<span style={{ width: 44, height: 44, border: "1px solid var(--ond2)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={<path d="M12 20V5M5 11l7-7 7 7" />} size={14} w={1.6} /></span></a>
+          <span style={{ opacity: 0.75 }}>© {new Date().getFullYear()} {studio.name}.{s("endRights") && <> {w("endRights")}</>}</span>
+          <span style={{ display: "flex", gap: 22, opacity: 0.75, flexWrap: "wrap" }}><Link className="fl" href={L("/privacy")}>{w("endPrivacy")}</Link><Link className="fl" href={L("/terms")}>{w("endTerms")}</Link>{!data.noBrand && <a href="https://stupanel.com" target="_blank" rel="noopener noreferrer" className="fl">Made with StuPanel</a>}</span>
+          <a href="#top" className="cap ftop" style={{ display: "flex", alignItems: "center", gap: 12, fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)" }}>{w("endTop")}<span style={{ width: 44, height: 44, border: "1px solid var(--ond2)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic d={<path d="M12 20V5M5 11l7-7 7 7" />} size={14} w={1.6} /></span></a>
         </div>
       </footer>
       )}
@@ -775,7 +804,7 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
         <div className="ab" role="dialog" aria-modal="true" aria-label={album.title}>
           <div className="abh">
             <div style={{ minWidth: 0 }}>
-              {album.tag && <div className="cap" style={{ fontSize: 9, color: "var(--mut)" }}>{album.tag}</div>}
+              {album.tag && <div className="cap" style={{ fontSize: "calc(9px*var(--zm,1))", color: "var(--mut)" }}>{t(k(album.tag))}</div>}
               <div className="pf" style={{ fontSize: "clamp(20px,3vw,30px)", lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{album.title}</div>
             </div>
             <button type="button" className="abx" onClick={closeAlbum} aria-label="Close the album" autoFocus><Ic d={ICON.x} size={20} /></button>
@@ -793,11 +822,11 @@ export function SiteView({ data, preview, base, page = "home", albumId, storyId,
       <div className={`stk${stuck ? " on" : ""}`} aria-hidden={!stuck}>
         {/* Phone: the menu button. Computer: the same links as the top of the page (Faisal, 1-DEC). */}
         <button type="button" className="mbtn2" aria-label="Open the menu" onClick={() => setMenu(true)} tabIndex={stuck ? 0 : -1}><Ic d={ICON.menu} size={24} /></button>
-        <nav className="cap snav" aria-label="Main">{left.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}</nav>
+        <nav className="cap snav" aria-label="Main">{left.map(([h, x]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}</nav>
         <Link href={L("")} className="cz sname" tabIndex={stuck ? 0 : -1} style={{ fontSize: 17, letterSpacing: ".14em" }} aria-label={`${name}, home`}><SiteMark data={data} place="bar" /></Link>
         <div className="cap snav r">
-          {right.map(([h, t]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{t}</Link>)}
-          <Link href={bookHref} className="gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: 10 }}>Book us</Link>
+          {right.map(([h, x]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}
+          <Link href={bookHref} className="gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: "calc(10px*var(--zm,1))" }}>{w("book")}</Link>
         </div>
       </div>
       {wa && !album && <a className="waf" href={wa} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp"><Ic d={ICON.wa} size={26} w={1.6} /></a>}
@@ -832,6 +861,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   /** Extras picked on a package's own page (shown and sent instead of the remembered ones) */ chosen?: string[];
   /** The website package being booked: one event per day of it, and what to send with the enquiry */ offer?: { id: string; days: string[]; extras: string[]; extraDays?: Record<string, string[]> };
 }) {
+  const { w, s, fit, lang, k: kind } = useWords();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
@@ -880,12 +910,12 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
       message: String(f.get("message") || "").trim() || undefined, website: String(f.get("website") || "") || undefined,
       ...(pkgInfo && ask ? { offerId: pkgInfo.id, extras: pkgInfo.extras.length ? pkgInfo.extras : undefined, extraDays: pkgInfo.extraDays && Object.keys(pkgInfo.extraDays).length ? pkgInfo.extraDays : undefined } : {}),
     };
-    if (!body.name) return bad("name", "Please write your name.");
-    if (body.phone.replace(/\D/g, "").length < 7) return bad("phone", "Please write a phone number we can reach you on.");
+    if (!body.name) return bad("name", s("eName"));
+    if (body.phone.replace(/\D/g, "").length < 7) return bad("phone", s("ePhone"));
     // A Bangladesh mobile has 11 digits (01712345678); the studio needs it right to call back.
     const pd = body.phone.replace(/\D/g, "");
-    if (!/^\s*(\+|00)(?!\s*880)/.test(body.phone) && ((pd.startsWith("01") && pd.length !== 11) || (pd.startsWith("8801") && pd.length !== 13))) return bad("phone", "Please write the 11-digit mobile number, like 01712345678.");
-    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return bad("email", "Please check the email address.");
+    if (!/^\s*(\+|00)(?!\s*880)/.test(body.phone) && ((pd.startsWith("01") && pd.length !== 11) || (pd.startsWith("8801") && pd.length !== 13))) return bad("phone", s("ePhoneBd"));
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return bad("email", s("eEmail"));
     setErr("");
     const finish = () => { try { sessionStorage.removeItem(buildKey(slug)); } catch { /* private window */ } if (onDone) onDone(); else setDone(true); };
     if (preview) return finish();
@@ -898,15 +928,15 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
         siteTrack("lead", j?.offerId ? packageDetail({ id: j.offerId, name: j.offerName || body.packageName || j.offerId }, j.value, j.currency || "BDT") : { content_name: body.packageName || undefined });
         finish();
       }
-      else if (res.status === 429) setErr("Too many tries. Please wait a minute and send again.");
+      else if (res.status === 429) setErr(s("eMany"));
       else {
         // The server says what is wrong (for example the phone number); otherwise a plain message.
         const j = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
         const m = Array.isArray(j?.message) ? j?.message[0] : j?.message;
-        setErr(res.status === 400 && m ? m : "That did not go through. Please check the phone number and send again.");
+        setErr(res.status === 400 && m && lang !== "bn" ? m : s("eFail"));
       }
     } catch {
-      setErr("No internet connection. Please try again.");
+      setErr(s("eNet"));
     } finally {
       setBusy(false);
     }
@@ -915,47 +945,47 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   if (done) {
     return (
       <div className="ok" role="status">
-        <div className="sc sch">thank you</div>
-        <h2 className="cz h2" style={{ marginBottom: 14 }}>Enquiry sent</h2>
-        <p style={{ margin: "0 auto 26px", maxWidth: 460 }}>{preview ? "This is the preview, so nothing was sent." : "We have your date. The studio will call or message you soon."}</p>
-        {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol">Chat on WhatsApp now</a>}
+        {s("doneLine") && <div className="sc sch">{w("doneLine")}</div>}
+        <h2 className="cz h2" style={{ marginBottom: 14, ...fit(s("doneTitle")) }}>{w("doneTitle")}</h2>
+        <p style={{ margin: "0 auto 26px", maxWidth: 460 }}>{preview ? "This is the preview, so nothing was sent." : w("doneText")}</p>
+        {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol">{w("waNow")}</a>}
       </div>
     );
   }
   return (
     <>
       {!bare && <>
-        <div className="sc sch">save</div>
-        <h2 className="cz h2" style={{ marginBottom: 14, letterSpacing: ".1em" }}>Your date</h2>
-        <p style={{ margin: "0 auto 40px", maxWidth: 460 }}>Tell us the date and we will get back to you with a quote.</p>
+        {s("formLine") && <div className="sc sch">{w("formLine")}</div>}
+        <h2 className="cz h2" style={{ marginBottom: 14, letterSpacing: ".1em", ...fit(s("formTitle")) }}>{w("formTitle")}</h2>
+        {s("formSub") ? <p style={{ margin: "0 auto 40px", maxWidth: 460 }}>{w("formSub")}</p> : <div style={{ height: 26 }} />}
       </>}
       <form onSubmit={send} onInput={() => { if (err) setErr(""); }} style={{ textAlign: "left" }} noValidate>
         <div className="fm2" style={{ marginTop: 0 }}>
-          <label><span className="cap" style={{ fontSize: 11.5 }}>Your name</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
-          <label><span className="cap" style={{ fontSize: 11.5 }}>Phone or WhatsApp</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
+          <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fName")}</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
+          <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fPhone")}</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
         </div>
-        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 11.5 }}>Email</span><input type="email" name="email" autoComplete="email" inputMode="email" maxLength={255} spellCheck={false} autoCapitalize="none" /></label>
+        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fEmail")}</span><input type="email" name="email" autoComplete="email" inputMode="email" maxLength={255} spellCheck={false} autoCapitalize="none" /></label>
         {events.map((ev, i) => (
           <fieldset key={i} className="evr">
-            <legend className="cap" style={{ fontSize: 11.5 }}>{events.length > 1 ? `Event ${i + 1}` : "Your event"}</legend>
-            <label className="evk"><span className="cap" style={{ fontSize: 11.5 }}>Event</span>
+            <legend className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{events.length > 1 ? w("fEventN", { n: i + 1 }) : w("fYourEvent")}</legend>
+            <label className="evk"><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fEvent")}</span>
               <select value={ev.kind} onChange={e => setEv(i, { kind: e.target.value })}>
-                <option value="">Not sure</option>
-                {kindList.map(k => <option key={k} value={k}>{k}</option>)}
-                <option value={OTHER}>Other</option>
+                <option value="">{s("fUnsure")}</option>
+                {kindList.map(k => <option key={k} value={k}>{kind(k)}</option>)}
+                <option value={OTHER}>{s("fOther")}</option>
               </select>
             </label>
-            {ev.kind === OTHER && <label className="evo"><span className="cap" style={{ fontSize: 11.5 }}>Which event?</span><input type="text" value={ev.other} maxLength={60} placeholder="e.g. Aqiqah, anniversary" onChange={e => setEv(i, { other: e.target.value })} /></label>}
-            <label className="evd"><span className="cap" style={{ fontSize: 11.5 }}>Date</span><input type="date" value={ev.date} min={today()} onChange={e => setEv(i, { date: e.target.value })} /></label>
-            <label className="evt"><span className="cap" style={{ fontSize: 11.5 }}>Time of day</span>
+            {ev.kind === OTHER && <label className="evo"><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fWhich")}</span><input type="text" value={ev.other} maxLength={60} placeholder={s("fWhichEg")} onChange={e => setEv(i, { other: e.target.value })} /></label>}
+            <label className="evd"><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fDate")}</span><input type="date" value={ev.date} min={today()} onChange={e => setEv(i, { date: e.target.value })} /></label>
+            <label className="evt"><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fTime")}</span>
               <select value={ev.shift} onChange={e => setEv(i, { shift: e.target.value })}>
-                <option value="">Not sure</option><option>Morning</option><option>Day</option><option>Evening</option><option>Full day</option>
+                <option value="">{s("fUnsure")}</option>{([["Morning", "fMorning"], ["Day", "fDay"], ["Evening", "fEvening"], ["Full day", "fFullDay"]] as const).map(([v, k]) => <option key={v} value={v}>{s(k)}</option>)}
               </select>
             </label>
             {packages.length > 0 && !locked && (
-              <label className="evp"><span className="cap" style={{ fontSize: 11.5 }}>Package</span>
+              <label className="evp"><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fPackage")}</span>
                 <select value={i === 0 ? ask : ev.pkg} onChange={e => (i === 0 ? setAsk(e.target.value) : setEv(i, { pkg: e.target.value }))}>
-                  <option value="">Not sure</option>
+                  <option value="">{s("fUnsure")}</option>
                   <PackageOptions packages={packages} />
                 </select>
               </label>
@@ -964,22 +994,22 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
           </fieldset>
         ))}
         {locked && ask && (
-          <p className="cap" style={{ fontSize: 11.5, marginTop: 22, opacity: 0.85 }}>Package: {ask}. Only the dates are needed for each event.</p>
+          <p className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))", marginTop: 22, opacity: 0.85 }}>{w("fLocked", { name: ask })}</p>
         )}
-        {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: 10 }} onClick={() => setEvents(list => [...list, NEW_EV])}>+ Add another event</button>}
+        {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
         {addons.length > 0 && (
           <div style={{ marginTop: 26 }}>
-            <span className="cap" style={{ fontSize: 10, display: "block", marginBottom: 8 }}>Add-ons you picked</span>
+            <span className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", display: "block", marginBottom: 8 }}>{w("fAddons")}</span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {addons.map(a => <button type="button" key={a} className="chip" onClick={() => setAddons(l => l.filter(x => x !== a))} aria-label={`Remove ${a}`}>{a}<Ic d={ICON.x} size={12} /></button>)}
             </div>
           </div>
         )}
-        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: 11.5 }}>Anything we should know</span><textarea name="message" maxLength={1000} placeholder="Venue, number of guests, anything special" /></label>
+        <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fNote")}</span><textarea name="message" maxLength={1000} placeholder={s("fNoteEg")} /></label>
         <label className="hp" aria-hidden="true">Website<input type="text" name="website" tabIndex={-1} autoComplete="off" /></label>
         {err && <p className="err" role="alert">{err}</p>}
         <div style={{ textAlign: "center", marginTop: 34 }}>
-          <button type="submit" disabled={busy} className="cap gold shine btn" style={{ padding: "19px 44px", opacity: busy ? 0.6 : 1 }}>{busy ? "Sending" : "Send enquiry"}</button>
+          <button type="submit" disabled={busy} className="cap gold shine btn" style={{ padding: "19px 44px", opacity: busy ? 0.6 : 1 }}>{busy ? w("fSending") : w("formSend")}</button>
         </div>
       </form>
     </>

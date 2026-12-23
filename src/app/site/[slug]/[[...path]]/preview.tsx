@@ -2,6 +2,7 @@
 
 /** The studio's draft website, as visitors would see it. Asks the API as the signed-in studio. */
 import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { SiteView, type SiteData, type SitePageName } from "@/components/site/site-view";
 
@@ -25,6 +26,47 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
     }).catch(() => on && setBad(true));
     return () => { on = false; };
   }, []);
+  /** The editor's Words tab is open: a press on a text opens its box there instead of following a link. */
+  const [edit, setEdit] = useState(false);
+  const router = useRouter();
+  const at = usePathname();
+  useEffect(() => {
+    if (!edit) return;
+    const press = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.("[data-w]");
+      if (!el) return;
+      e.preventDefault(); e.stopPropagation();
+      window.parent.postMessage({ type: "sg-word", key: el.getAttribute("data-w") }, window.location.origin);
+    };
+    window.addEventListener("click", press, true);
+    return () => window.removeEventListener("click", press, true);
+  }, [edit]);
+  /** The text whose box is open in the editor: marked here, and brought into view (on its own page when it is elsewhere). */
+  const [mark, setMark] = useState<{ key: string; page: string } | null>(null);
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== window.parent || e.data?.type !== "sg-show") return;
+      const { key, page: to } = e.data as { key: string; page: string };
+      if (/^[A-Za-z0-9:]{1,40}$/.test(key) && /^[a-z-]{0,20}$/.test(to)) setMark({ key, page: to });
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, []);
+  const slug = data?.slug;
+  useEffect(() => {
+    if (!mark || !slug) return;
+    const t = setTimeout(() => {
+      const el = [...document.querySelectorAll<HTMLElement>(`[data-w="${mark.key}"]`)].find(x => x.getClientRects().length && !x.closest(".mnu,.stk"));
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.top < 60 || r.bottom > window.innerHeight - 60) el.scrollIntoView({ block: "center", behavior: "smooth" });
+        return;
+      }
+      const root = `/site/${slug}`;
+      if (at.replace(root, "").replace(/^\//, "") !== mark.page) router.push(`${root}${mark.page ? `/${mark.page}` : ""}?preview=1`);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [mark, slug, at, router]);
   useEffect(() => {
     const yt = (v?: string | null) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/.exec(v || "")?.[1] ?? null;
     const on = (e: MessageEvent) => {
@@ -34,17 +76,18 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
         try { sessionStorage.removeItem("sg-in"); } catch { /* storage off */ }
         setOpened(n => n + 1);
       }
-      const m = e.data as { brand?: SiteData["brand"]; theme: string; content: SiteData["content"]; photos: SiteData["photos"]; styleOk: boolean };
+      const m = e.data as { brand?: SiteData["brand"]; theme: string; content: SiteData["content"]; photos: SiteData["photos"]; fonts?: SiteData["fonts"]; styleOk: boolean; edit?: boolean };
+      setEdit(!!m.edit);
       setData(d => {
         if (!d) return d;
         const b = base.current;
         const c = m.content;
         return {
-          ...d, brand: m.brand, theme: m.theme || d.theme, photos: { ...d.photos, ...m.photos },
+          ...d, brand: m.brand, fonts: m.styleOk ? m.fonts : [], theme: m.theme || d.theme, photos: { ...d.photos, ...m.photos },
           content: {
             ...c,
             phone: c.phone || b?.phone || "", email: c.email || b?.email || "", address: c.address || b?.address || "",
-            filmId: yt(c.filmUrl), style: m.styleOk ? c.style : {}, tracking: undefined,
+            filmId: yt(c.filmUrl), style: m.styleOk ? c.style : {}, fonts: m.styleOk ? c.fonts : undefined, tracking: undefined,
             offers: (c.offers ?? []).map(o => ({ ...o, filmId: yt(o.film) })),
           },
         };
@@ -55,5 +98,5 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
   }, []);
   if (bad) return <p style={{ padding: 40, textAlign: "center", font: "500 16px system-ui" }}>The preview could not load. Open it again from the Website page.</p>;
   if (!data) return <div style={{ minHeight: "100dvh", background: "#17151F" }} aria-busy="true" />;
-  return <SiteView key={`${page}-${storyId ?? ""}-${offerId ?? ""}-${opened}`} data={data} preview page={page} albumId={albumId} storyId={storyId} offerId={offerId} />;
+  return <>{edit && mark && <style>{`.sg .edw[data-w="${mark.key}"]{outline:2px solid #7D5CEF!important;background:rgba(125,92,239,.12)}`}</style>}<SiteView key={`${page}-${storyId ?? ""}-${offerId ?? ""}-${opened}`} data={data} preview edit={edit} page={page} albumId={albumId} storyId={storyId} offerId={offerId} /></>;
 }

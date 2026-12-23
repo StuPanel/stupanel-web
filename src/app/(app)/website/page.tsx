@@ -8,7 +8,7 @@ import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, Download, EyeOff } from "lucide-react";
+import { Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, PenLine, Type, Download, EyeOff } from "lucide-react";
 import "./website.css";
 import { SITE_SUBDOMAINS, siteUrl } from "@/lib/site-url";
 import { DomainGuide } from "./domain-guide";
@@ -18,8 +18,12 @@ import { VisitorsTab } from "./visitors-tab";
 import { HomeParts } from "./home-parts";
 import { StylePanel } from "./style-panel";
 import { BrandTab } from "./brand-tab";
-import { SitePreviewPane } from "./site-preview";
+import { FontsTab } from "./fonts-tab";
+import { PAGE_OF, WordsTab } from "./words-tab";
+import { SitePreviewPane, type Device } from "./site-preview";
+import { Cols, SplitHandle, useSplit } from "./split";
 import { brandView, type SiteLogo } from "@/lib/site-brand";
+import type { OwnFont } from "@/lib/site-fonts";
 import { PackagesTab } from "./packages-tab";
 import { TeamSheet } from "./team-sheet";
 import { FrameModal } from "@/components/site/frame-modal";
@@ -45,13 +49,13 @@ const small = (p: Photo) => p.thumbUrl || p.url;
 const TABS = [
   ["home", "Home page", Home], ["about", "About", Users], ["albums", "Albums", Images], ["films", "Films", Clapperboard],
   ["stories", "Stories", BookOpen], ["packages", "Packages", Package], ["more", "Reviews & FAQ", MessageSquareQuote], ["contact", "Contact", Phone], ["legal", "Terms & privacy", Scale],
-  ["design", "Look", Palette], ["brand", "Logo & name", Sparkles], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
+  ["design", "Look", Palette], ["brand", "Logo & name", Sparkles], ["fonts", "Fonts", Type], ["words", "Words", PenLine], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
   ["address", "Address & domain", Link2], ["seo", "Google & sharing", Search], ["tracking", "Ads & analytics", BarChart3],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const GROUPS: { id: string; name: string; icon: typeof Home; tabs: Tab[] }[] = [
   { id: "pages", name: "Pages", icon: LayoutGrid, tabs: ["home", "about", "albums", "films", "stories", "packages", "more", "contact", "legal"] },
-  { id: "look", name: "Design", icon: Palette, tabs: ["design", "brand", "photos"] },
+  { id: "look", name: "Design", icon: Palette, tabs: ["design", "brand", "fonts", "words", "photos"] },
   { id: "visitors", name: "Visitors", icon: TrendingUp, tabs: ["visitors"] },
   { id: "settings", name: "Settings", icon: Settings2, tabs: ["address", "seo", "tracking"] },
 ];
@@ -62,6 +66,8 @@ type Mine = {
   slug: string; theme: string; content: SiteContent; isPublished: boolean; publishedAt: string | null; hasChanges: boolean;
   /** Logos uploaded for the website (Design → Logo & name) */
   logos?: SiteLogo[];
+  /** Font files the studio uploaded, and whether its plan has that (Design → Fonts) */
+  fonts?: OwnFont[]; fontsAllowed?: boolean;
   photos: Photo[]; photoLimit: number; /** Unused photos are removed for good after this many days */ unusedDays?: number; studio: { name: string; logoUrl: string | null };
   /** Visitors can't see the website now: StuPanel took it offline, the studio is closed, or the plan is unpaid. */
   offline?: "admin" | "closed" | "unpaid" | "plan" | null; offlineNote?: string | null;
@@ -167,6 +173,12 @@ export default function WebsitePage() {
   const togglePhone = (on: boolean) => { setShowPhone(on); try { localStorage.setItem("site-ed-phone", on ? "on" : "off"); } catch { /* storage off */ } };
   /** Phones and tablets: the preview opened over the page. */
   const [peek, setPeek] = useState(false);
+  /** Design: the preview beside the settings, as a computer or a phone, or put away (remembered on this device). */
+  const [beside, setBeside] = useState<{ device: Device; hidden: boolean }>({ device: "computer", hidden: false });
+  useEffect(() => { const t = setTimeout(() => { try { const v = JSON.parse(localStorage.getItem("site-ed-beside") ?? "null"); if (v) setBeside({ device: v.device === "phone" ? "phone" : "computer", hidden: v.hidden === true }); } catch { /* storage off */ } }, 0); return () => clearTimeout(t); }, []);
+  const putBeside = (v: Partial<typeof beside>) => { const next = { ...beside, ...v }; setBeside(next); try { localStorage.setItem("site-ed-beside", JSON.stringify(next)); } catch { /* storage off */ } };
+  const [splitRow, setSplitRow] = useState<HTMLDivElement | null>(null);
+  const split = useSplit(splitRow, beside.hidden ? "off" : beside.device);
   const reopen = useRef(false);
   const [allPhotos, setAllPhotos] = useState(false);
   /** Time the page opened, for "days left" on unused photos. */
@@ -322,6 +334,16 @@ export default function WebsitePage() {
     put({ ...site, content, hasChanges: true });
     queue({ content });
   };
+  /** Fonts and words: like setBrand, and "nothing set" leaves no trace in the website. */
+  const setDesign = (patch: Partial<Pick<SiteContent, "fonts" | "words" | "lang" | "style">>, key: string) => {
+    if (!live.current) return;
+    remember(key, true);
+    const site = live.current;
+    const content = { ...site.content, ...patch };
+    for (const k of ["fonts", "words", "lang"] as const) if (content[k] === undefined) delete content[k];
+    put({ ...site, content, hasChanges: true });
+    queue({ content });
+  };
   /** Several fields in one save (two set() calls in a row would lose the first). */
   const setMany = (patch: Partial<SiteContent>) => {
     if (!live.current) return;
@@ -332,6 +354,15 @@ export default function WebsitePage() {
     queue({ content });
   };
   // Send the draft to the phone preview as it changes; the preview asks for it when it (re)loads.
+  /** The Words tab is open: texts in the preview can be pressed. */
+  const wordsOpen = useRef(false);
+  useLayoutEffect(() => { wordsOpen.current = tab === "words"; }, [tab]);
+  const [wordFocus, setWordFocus] = useState<{ key: string; n: number } | null>(null);
+  /** The text being changed, shown in the preview (again after it opened another page). */
+  const showing = useRef<{ key: string; page: string } | null>(null);
+  const tellPreview = useCallback((m: object) => frameRef.current?.contentWindow?.postMessage(m, window.location.origin), []);
+  /** The box of a text got the cursor: the preview shows where that text is. */
+  const showText = useCallback((key: string, group: string) => { const at = { key, page: PAGE_OF[group] ?? "" }; showing.current = at; tellPreview({ type: "sg-show", ...at }); }, [tellPreview]);
   const draftMsg = useCallback(() => {
     const st = live.current;
     if (!st) return null;
@@ -355,20 +386,23 @@ export default function WebsitePage() {
       }),
       ...shown.filter(p => !placed.has(p.id)).map(p => asMember(`m${p.id.replace(/-/g, "").slice(0, 20)}`, p)),
     ];
-    return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, styleOk: st.styleAllowed !== false };
+    return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, fonts: st.fontsAllowed ? st.fonts ?? [] : [], styleOk: st.styleAllowed !== false, edit: wordsOpen.current };
   }, []);
   useEffect(() => {
     const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(reopen.current ? { ...m, reopen: true } : m, window.location.origin); reopen.current = false; }, 60);
     return () => clearTimeout(t);
-  }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, draftMsg]);
+  }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, site?.fonts, tab, draftMsg]);
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.data?.type !== "sg-ready" || e.source !== frameRef.current?.contentWindow) return;
-      const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(m, window.location.origin);
+      if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
+      if (e.data?.type === "sg-word" && typeof e.data.key === "string") { setPeek(false); setWordFocus(f => ({ key: e.data.key, n: (f?.n ?? 0) + 1 })); return; }
+      if (e.data?.type !== "sg-ready") return;
+      const m = draftMsg(); if (m) tellPreview(m);
+      if (wordsOpen.current && showing.current) tellPreview({ type: "sg-show", ...showing.current });
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
-  }, [draftMsg]);
+  }, [draftMsg, tellPreview]);
   const setTheme = (theme: string) => { if (!live.current) return; remember("theme:" + theme); put({ ...live.current, theme, hasChanges: true }); queue({ theme }); };
 
   // Address: checked while typing, saved when it is free.
@@ -585,7 +619,7 @@ export default function WebsitePage() {
   const adjustYt = (key: string, vid: string, n: number, title: string) => setFrame({ key, photo: ytPhoto(vid, n), title, ratio: RATIO.film });
   const dropCrop = (key: string) => { if (!crops[key]) return; const next = { ...crops }; delete next[key]; set("crop", next); };
   /** Design: a large preview beside the settings. */
-  const big = tab === "design" || tab === "brand";
+  const big = tab === "design" || tab === "brand" || tab === "fonts" || tab === "words";
   const shownPhotos = allPhotos ? site.photos : site.photos.slice(0, 11);
 
   return (
@@ -612,8 +646,8 @@ export default function WebsitePage() {
           </div>
         </div>
       )}
-    <div className={big ? "lg:flex lg:gap-5 lg:items-start" : "xl:flex xl:gap-6 xl:items-start"}>
-    <div className={cn("min-w-0", big ? "lg:w-[340px] xl:w-[420px] lg:flex-shrink-0" : "flex-1")}>
+    <div ref={setSplitRow} className={big ? "lg:flex lg:items-start" : "xl:flex xl:gap-6 xl:items-start"}>
+    <div className={cn("min-w-0 @container", big ? "lg:w-[var(--set)] lg:flex-shrink-0" : "flex-1")} style={big ? { ["--set" as string]: split.width ? `${split.width}px` : "36%" } : undefined}>
       <div className="sticky top-3 z-20 mb-5">
         <div className="ed-tabs sp-card bg-white rounded-[18px] p-1.5">
           <button type="button" onClick={() => setPeek(true)} className={cn("w-full h-10 mb-1.5 rounded-[13px] bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[#5B3FD0] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2", big ? "lg:hidden" : "xl:hidden")}><Eye className="w-4 h-4" aria-hidden="true" />See my website</button>
@@ -624,7 +658,7 @@ export default function WebsitePage() {
                 <button key={g.id} type="button" role="tab" aria-selected={on} onClick={() => { if (!on) { setTab(g.tabs[0]); window.scrollTo({ top: 0 }); } }}
                   className={cn("h-10 px-2 rounded-[13px] text-[13px] font-semibold transition-all inline-flex items-center justify-center gap-1.5 min-w-0",
                     on ? "bg-[#7D5CEF] text-white shadow-[0_6px_16px_-6px_rgba(125,92,239,.8)]" : "text-[#4A4658] hover:bg-[#F1EEF8]")}>
-                  <g.icon className={cn("w-4 h-4 flex-shrink-0 hidden", big ? "sm:block lg:hidden xl:block" : "sm:block")} aria-hidden="true" /><span className="truncate">{g.name}</span>
+                  <g.icon className={cn("w-4 h-4 flex-shrink-0 hidden", big ? "@[400px]:block" : "sm:block")} aria-hidden="true" /><span className="truncate">{g.name}</span>
                 </button>
               );
             })}
@@ -638,6 +672,7 @@ export default function WebsitePage() {
                   <Icon className="w-4 h-4" aria-hidden="true" />{name}
                 </button>
               ))}
+              {big && beside.hidden && <button type="button" onClick={() => putBeside({ hidden: false })} className="h-9 px-3.5 ml-auto rounded-[11px] bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold whitespace-nowrap flex-shrink-0 hidden lg:inline-flex items-center gap-1.5"><Eye className="w-4 h-4" aria-hidden="true" />Show the preview</button>}
             </div>
           )}
         </div>
@@ -729,15 +764,15 @@ export default function WebsitePage() {
       </div>
 
       <div hidden={tab !== "design"}>
-      <TabIntro icon={Palette} title="Look" text="Choose one of the six looks, then make it yours with fonts and colours." />
-      <Sec icon={Palette} tone="violet" where="Every page" title="Look" help="All six have the same sections. You can change the look any time; your text and photos stay.">
-        <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Website look">
+      <TabIntro icon={Palette} title="Look" text="Choose one of the six looks, then make it yours with colours and shapes." />
+      <Cols left={<Sec icon={Palette} tone="violet" where="Every page" title="Look" help="All six have the same sections. You can change the look any time; your text and photos stay.">
+        <div className="p-3 grid grid-cols-2 @[430px]:grid-cols-3 @[820px]:grid-cols-2 @[1100px]:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Website look">
           {THEMES.map(t => {
             const on = site.theme === t.id;
             return (
               <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
-                className={cn("text-left rounded-[14px] p-2.5 border-2 transition-colors", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-transparent hover:bg-[#F5F3FA]")}>
-                <span className="flex h-14 rounded-[10px] overflow-hidden border border-[#E4E0EC]" aria-hidden="true">
+                className={cn("text-left rounded-[14px] p-2.5 border-2 transition-colors flex flex-col justify-start", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-transparent hover:bg-[#F5F3FA]")}>
+                <span className="flex h-14 @[560px]:h-20 rounded-[10px] overflow-hidden border border-[#E4E0EC]" aria-hidden="true">
                   <span className="flex-[3]" style={{ background: t.colors[0] }} /><span className="flex-1" style={{ background: t.colors[1] }} /><span className="flex-1" style={{ background: t.colors[2] }} />
                 </span>
                 <span className="block text-[13px] font-bold text-[#17151F] mt-2">{t.name}</span>
@@ -746,13 +781,21 @@ export default function WebsitePage() {
             );
           })}
         </div>
-      </Sec>
-      <StylePanel value={c.style} allowed={site.styleAllowed !== false} onChange={v => set("style", v)} />
+      </Sec>} right={<StylePanel value={c.style} allowed={site.styleAllowed !== false} onChange={v => set("style", v)} />} />
       </div>
 
       {tab === "brand" && (
-        <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false}
+        <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false} fonts={site.fontsAllowed ? site.fonts : undefined}
           onChange={setBrand} onLogos={logos => { if (live.current) put({ ...live.current, logos }); }} />
+      )}
+
+      {tab === "fonts" && (
+        <FontsTab fonts={c.fonts} style={c.style} theme={site.theme} own={site.fonts ?? []} styled={site.styleAllowed !== false} canUpload={!!site.fontsAllowed} headline={c.headline}
+          onChange={setDesign} onOwn={fonts => { if (live.current) put({ ...live.current, fonts }); }} />
+      )}
+      {tab === "words" && (
+        <WordsTab content={c} theme={site.theme} focus={wordFocus} onWords={(words, key) => setDesign({ words }, key)} onLang={lang => setDesign({ lang }, "words.lang")} onText={(k, v) => set(k, v)}
+          onFocusWord={showText} />
       )}
 
       <div hidden={tab !== "photos"}>
@@ -1298,7 +1341,8 @@ export default function WebsitePage() {
       {frame && <FrameModal {...frame} value={crops[frame.key]} onClose={() => setFrame(null)}
         onSave={v => { const next = { ...crops }; if (v) next[frame.key] = v; else delete next[frame.key]; set("crop", next); setFrame(null); }} />}
     </div>
-    <SitePreviewPane slug={site.slug} frameRef={frameRef} big={big} peek={peek} onPeek={setPeek} show={showPhone} onShow={togglePhone} />
+    {big && !beside.hidden && (beside.device === "computer" ? <SplitHandle split={split} /> : <div className="hidden lg:block w-6 flex-shrink-0" />)}
+    <SitePreviewPane slug={site.slug} frameRef={frameRef} big={big && !beside.hidden} peek={peek} onPeek={setPeek} show={big ? false : showPhone} onShow={togglePhone} device={beside.device} onDevice={device => putBeside({ device })} onHide={() => putBeside({ hidden: true })} width={split.phone} still={split.drag} away={big && beside.hidden} />
     </div>
     </div>
   );

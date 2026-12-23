@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useWords } from "./words";
 
 const YT = "https://www.youtube-nocookie.com";
 const fmt = (s: number) => {
@@ -53,6 +54,7 @@ export function FilmTheater({ id, title, poster, posterStyle, className, big, fr
   const [lowRes, setLowRes] = useState(false);
   const src = poster || ytPicture(id, frame ?? 0, !lowRes);
   const ring = big ? 92 : 70;
+  const { w } = useWords();
   // The Home film (Faisal 24-NOV): once the page itself has loaded, the player loads hidden and fills its first seconds,
   // so Play starts at once and in the same HD. Not for visitors who asked their phone to save data.
   useEffect(() => {
@@ -73,7 +75,7 @@ export function FilmTheater({ id, title, poster, posterStyle, className, big, fr
         <img src={src} alt="" loading="lazy" decoding="async" style={posterStyle}
           onLoad={e => { if (!poster && !lowRes && e.currentTarget.naturalWidth <= 120) setLowRes(true); }} onError={() => { if (!poster && !lowRes) setLowRes(true); }} />
         {big
-          ? <span className="play pcine"><span className="pring"><Svg d={P.play} size={24} /></span><span className="pf plbl">Play film</span></span>
+          ? <span className="play pcine"><span className="pring"><Svg d={P.play} size={24} /></span><span className="pf plbl">{w("filmPlay")}</span></span>
           : <span className="play"><span className="gold" style={{ width: ring, height: ring }}><Svg d={P.play} size={22} /></span></span>}
       </button>
       {(warm || open) && <Theater id={id} title={title} poster={src} from={open} preload={!!big} back={() => btn.current?.getBoundingClientRect() ?? open ?? new DOMRect()} anchor={() => btn.current} onClosed={() => setOpen(null)} />}

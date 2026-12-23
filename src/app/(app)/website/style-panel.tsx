@@ -1,16 +1,13 @@
 "use client";
 /**
- * Website → Look → Make it yours: fonts, colour, background, corners, buttons, headings and logo on top of the
+ * Website → Look → Make it yours: colour, background, corners, buttons and logo place on top of the
  * chosen look, so two studios with the same look still look different. Every box has "As the look".
  */
 import { Hint } from "@/components/ui/hint";
 import { AlertTriangle, RotateCcw, Shuffle } from "lucide-react";
 import { FormGroup } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
-import { ACCENTS, BACKGROUNDS, BUTTONS, CORNERS, FONT_PAIRS, HEADINGS, LOGOS, accentHex, contrast, randomStyle, textOn, type SiteStyle } from "@/lib/site-style";
-
-/** All the font pairs at once, only for this panel's samples. */
-const SAMPLE_FONTS = `https://fonts.googleapis.com/css2?${[...new Set(FONT_PAIRS.flatMap(p => p.q.split("&")))].join("&")}&display=swap`;
+import { ACCENTS, BACKGROUNDS, BUTTONS, CORNERS, LOGOS, accentHex, contrast, randomStyle, textOn, type SiteStyle } from "@/lib/site-style";
 
 const chip = (on: boolean) => cn("rounded-[12px] border-2 px-3 py-2 text-left transition-colors min-h-[44px]", on ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-[#ECE9F2] hover:bg-[#F7F5FB]");
 
@@ -43,7 +40,6 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
 
   return (
     <FormGroup title="Make it yours" note={<>Small changes on top of the look, so your website doesn&apos;t look like another studio&apos;s.<Hint text="Shown in the phone preview at once; visitors see it after you publish." /></>}>
-      <link rel="stylesheet" href={SAMPLE_FONTS} />
       {!allowed && <p className="px-4 py-3 text-[13px] text-[#7A5410] bg-[#FFF8EA]">Your own fonts and colours are not part of your plan.</p>}
       <fieldset disabled={!allowed} className="contents">
         <div className="px-4 py-3.5 flex flex-wrap gap-2">
@@ -51,21 +47,6 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
           {any && <button type="button" onClick={() => onChange({})} className="h-11 px-4 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-sm font-semibold inline-flex items-center gap-2"><RotateCcw className="w-4 h-4" />Back to the look</button>}
           <p className="basis-full text-[12px] text-[#6B6680]">&ldquo;Make one for me&rdquo; mixes the choices below. Press again for another.</p>
         </div>
-
-        <Row label="Fonts" hint="Headings and text are chosen together so they always match.">
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
-            <button type="button" onClick={() => set("font", undefined)} aria-pressed={!s.font} className={chip(!s.font)}>
-              <span className="block text-[18px] leading-tight text-[#17151F]">As the look</span>
-              <span className="block text-[11px] text-[#6B6680] mt-1">The look&apos;s own fonts</span>
-            </button>
-            {FONT_PAIRS.map(p => (
-              <button key={p.id} type="button" onClick={() => set("font", p.id)} aria-pressed={s.font === p.id} className={chip(s.font === p.id)}>
-                <span className="block text-[21px] leading-tight text-[#17151F] truncate" style={{ fontFamily: p.fd, fontWeight: p.fdw, textTransform: p.tt, letterSpacing: p.ls }}>Our story</span>
-                <span className="block text-[12px] text-[#4A4658] mt-1 truncate" style={{ fontFamily: p.fb }}>{p.name} · {p.like}</span>
-              </button>
-            ))}
-          </div>
-        </Row>
 
         <Row label="Main colour" hint="Buttons, lines and small titles.">
           <div className="flex flex-wrap gap-2 items-center">
@@ -121,17 +102,6 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
           </div>
         </Row>
 
-        <Row label="Headings">
-          <div className="flex flex-wrap gap-2">
-            {asLook("heading")}
-            {HEADINGS.map(([id, name]) => (
-              <button key={id} type="button" onClick={() => set("heading", id)} aria-pressed={s.heading === id} className={chip(s.heading === id)}>
-                <span className="text-[13px] font-semibold text-[#4A4658]">{name}</span>
-              </button>
-            ))}
-          </div>
-        </Row>
-
         <Row label="Logo and menu places" hint="On computers. Phones always show the logo with a menu button.">
           <div className="flex flex-wrap gap-2">
             {asLook("logo")}
@@ -146,7 +116,7 @@ export function StylePanel({ value, allowed, onChange }: { value: SiteStyle | un
               </button>
             ))}
           </div>
-          <p className="mt-2.5 text-[12.5px] text-[#6B6680]">The logo itself and its size are under <b className="font-semibold text-[#4A4658]">Logo &amp; name</b>.</p>
+          <p className="mt-2.5 text-[12.5px] text-[#6B6680]">The logo itself and its size are under <b className="font-semibold text-[#4A4658]">Logo &amp; name</b>, letters under <b className="font-semibold text-[#4A4658]">Fonts</b>.</p>
         </Row>
       </fieldset>
     </FormGroup>

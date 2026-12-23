@@ -13,6 +13,7 @@ import { FilmTheater } from "./site-film";
 import { PhotoViewer } from "./site-viewer";
 import "./site-offers.css";
 import { packageDetail, siteTrack } from "./site-tracking";
+import { useWords } from "./words";
 import { extraCost, liveOffers, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
 import { siteHome } from "@/lib/site-seo";
 
@@ -23,7 +24,7 @@ const TWO_UP = new Set(["editorial", "dark"]);
 /** Small counts get their own arrangement (one wide card, two side by side, two by two). */
 const COUNT: Record<number, string> = { 1: "one", 2: "two", 3: "three", 4: "four" };
 
-const endsText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
+const endsText = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "short" }) : "");
 
 /** For the enquiry form: website packages when there are any, else the studio's price list. */
 /**
@@ -31,9 +32,10 @@ const endsText = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateStrin
  * with the side as a small label, so it reads at a glance on a phone. Anything else shows as written.
  */
 function DayTeam({ text }: { text: string }) {
+  const { s } = useWords();
   const sides = text.split(" · ").map(p => /^(Bride's side|Groom's side): (.*)$/.exec(p.trim()));
   if (sides.length < 2 || sides.some(m => !m)) return <span>{text}</span>;
-  return <>{sides.map(m => <span key={m![1]} className="ofside"><i>{m![1]}</i>{m![2]}</span>)}</>;
+  return <>{sides.map(m => <span key={m![1]} className="ofside"><i>{s(m![1] === "Bride's side" ? "oBride" : "oGroom")}</i>{m![2]}</span>)}</>;
 }
 
 export function bookChoices(d: SiteData): SitePackage[] {
@@ -50,12 +52,12 @@ function daysLeft(ends: string, now = new Date()): number {
   return end < now.getTime() ? 0 : Math.ceil((end - now.getTime()) / 86400000);
 }
 /** The label on a card: the studio's own words, else the offer and how long it runs. */
-function offerBadge(o: SiteOffer, offer: boolean): string {
+function offerBadge(o: SiteOffer, offer: boolean, s: ReturnType<typeof useWords>["s"], lang?: string): string {
   if (o.badge) return o.badge;
   if (!offer) return "";
-  if (!o.ends) return "Offer";
+  if (!o.ends) return s("oOffer");
   const left = daysLeft(o.ends);
-  return left === 1 ? "Offer ends today" : left > 1 && left <= 7 ? `Offer: ${left} days left` : `Offer until ${endsText(o.ends)}`;
+  return left === 1 ? s("oToday") : left > 1 && left <= 7 ? s("oLeft", { n: left }) : s("oUntil", { date: endsText(o.ends, lang) });
 }
 
 /**
@@ -63,6 +65,7 @@ function offerBadge(o: SiteOffer, offer: boolean): string {
  * end of its last day). Nothing on the server or after it ended, so the page never shows a wrong clock.
  */
 function OfferCountdown({ ends }: { ends: string }) {
+  const { s, w } = useWords();
   const [left, setLeft] = useState<number | null>(null);
   useEffect(() => {
     const end = new Date(`${ends}T23:59:59`).getTime();
@@ -73,21 +76,21 @@ function OfferCountdown({ ends }: { ends: string }) {
   if (left === null || left <= 0) return null;
   const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
   const two = (n: number) => String(n).padStart(2, "0");
-  const cells: [string, string][] = d > 0 ? [[String(d), d === 1 ? "day" : "days"], [two(h), "hrs"], [two(m), "min"], [two(sec), "sec"]] : [[two(h), "hrs"], [two(m), "min"], [two(sec), "sec"]];
+  const cells: [string, string][] = d > 0 ? [[String(d), s(d === 1 ? "oD1" : "oDn")], [two(h), s("oH")], [two(m), s("oM")], [two(sec), s("oS")]] : [[two(h), s("oH")], [two(m), s("oM")], [two(sec), s("oS")]];
   return (
     <div className="ofcd" role="timer" aria-label={`Offer ends in ${d ? `${d} day${d > 1 ? "s" : ""} ` : ""}${h} hours ${m} minutes`}>
-      <span className="ofcdl">Offer ends in</span>
+      <span className="ofcdl">{w("oEnds")}</span>
       <span className="ofcdc" aria-hidden="true">{cells.map(([v, l]) => <span key={l}><b>{v}</b><i>{l}</i></span>)}</span>
     </div>
   );
 }
 
 function PriceLine({ o, cur, big }: { o: SiteOffer; cur: string; big?: boolean }) {
-  const p = priceNow(o);
-  if (p.price === null) return <span className="ofpr ask">Ask for the price</span>;
+  const p = priceNow(o), { w } = useWords();
+  if (p.price === null) return <span className="ofpr ask">{w("oAsk")}</span>;
   return (
     <span className={`ofpr${big ? " big" : ""}`}>
-      {o.from && <span className="offrom">from </span>}{money(p.price, cur)}
+      {o.from && <span className="offrom">{w("oFrom")} </span>}{money(p.price, cur)}
       {p.was !== null && <s className="ofwas">{money(p.was, cur)}</s>}
     </span>
   );
@@ -95,13 +98,13 @@ function PriceLine({ o, cur, big }: { o: SiteOffer; cur: string; big?: boolean }
 
 /** One package card. The look decides its shape (photo with words on it, a framed card, a plain photo…). */
 function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: number; photo?: SitePhoto; crop?: SiteCrop; href: string; cur: string; theme: string }) {
-  const p = priceNow(o);
-  const badge = offerBadge(o, p.offer);
+  const p = priceNow(o), { w, s, t, lang } = useWords();
+  const badge = offerBadge(o, p.offer, s, lang);
   return (
     <Link href={href} className={`ofc${badge ? " has-b" : ""}`} style={{ ["--i" as string]: Math.min(i, 8) }}>
       <span className="ofi">
         {photo ? <Ph p={photo} alt="" eager={i < 3} crop={crop} sizes="(max-width: 860px) 92vw, 33vw" /> : <AutoArt name={o.name} />}
-        {badge && <span className="ofb" suppressHydrationWarning>{badge}</span>}
+        {badge && <span className="ofb" suppressHydrationWarning>{t(badge)}</span>}
         {theme === "dark" && <span className="ofplay" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg></span>}
       </span>
       <span className="oft">
@@ -109,7 +112,7 @@ function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: n
         <span className="ofn">{o.name}</span>
         {o.tagline && <span className="oftg">{o.tagline}</span>}
         {o.facts.length > 0 && <span className="off">{o.facts.slice(0, 3).map((f, k) => <span key={k}>{[f.v, f.l].filter(Boolean).join(" ")}</span>)}</span>}
-        <span className="ofrow"><PriceLine o={o} cur={cur} /><span className="ofv">View package</span></span>
+        <span className="ofrow"><PriceLine o={o} cur={cur} /><span className="ofv">{w("packageView")}</span></span>
       </span>
     </Link>
   );
@@ -120,6 +123,7 @@ function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: n
  * one card lies wide, two sit side by side, an odd last row is centred.
  */
 export function OfferCards({ data, L, limit }: { data: SiteData; L: (path: string) => string; /** Home: only the first few */ limit?: number }) {
+  const { w } = useWords();
   const all = liveOffers(data);
   const groups = useMemo(() => Array.from(new Set(all.map(o => o.group).filter(Boolean))), [all]);
   const [tab, setTab] = useState("");
@@ -132,7 +136,7 @@ export function OfferCards({ data, L, limit }: { data: SiteData; L: (path: strin
     <div className={`ofw th-${theme}`}>
       {!limit && groups.length > 1 && (
         <div className="oftabs" role="group" aria-label="Category">
-          <button type="button" aria-pressed={!tab} onClick={() => setTab("")}>All <span>{all.length}</span></button>
+          <button type="button" aria-pressed={!tab} onClick={() => setTab("")}>{w("all")} <span>{all.length}</span></button>
           {groups.map(g => <button key={g} type="button" aria-pressed={tab === g} onClick={() => setTab(g)}>{g} <span>{all.filter(o => o.group === g).length}</span></button>)}
         </div>
       )}
@@ -146,6 +150,7 @@ export function OfferCards({ data, L, limit }: { data: SiteData; L: (path: strin
 /** One package's own page. */
 export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: SiteData; L: (path: string) => string; preview?: boolean; wa: string }) {
   const router = useRouter();
+  const { w, s, t, fit, lang } = useWords();
   const cur = data.currency ?? "BDT";
   const p = priceNow(o);
   const [pick, setPick] = useState<string[]>([]);
@@ -169,7 +174,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
     const on = e.perDay && manyDays ? ` — ${daysOf(e.name).join(", ")}` : "";
     return c ? `${e.name}${on} (+${money(c, cur)})` : `${e.name}${on}`;
   });
-  const badge = offerBadge(o, p.offer);
+  const badge = offerBadge(o, p.offer, s, lang);
   // Facebook / Google count a look at a package (for ads that show one package).
   useEffect(() => {
     if (preview) return;
@@ -197,11 +202,11 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   const over = theme === "signature" || theme === "dark";
   const mono = theme === "mono";
 
-  const crumbs = <p className="ofcr"><Link href={L("/packages")}>Packages</Link>{o.group && <> / {o.group}</>}</p>;
+  const crumbs = <p className="ofcr"><Link href={L("/packages")}>{w("navPackages")}</Link>{o.group && <> / {o.group}</>}</p>;
   const heading = (
     <div className="ofh">
-      {badge && <span className="ofb" suppressHydrationWarning>{badge}</span>}
-      <h1 className="ofh1">{o.name}</h1>
+      {badge && <span className="ofb" suppressHydrationWarning>{t(badge)}</span>}
+      <h1 className="ofh1" style={fit(o.name)}>{o.name}</h1>
       {o.tagline && <p className="ofh2">{o.tagline}</p>}
     </div>
   );
@@ -218,7 +223,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
       {o.facts.length > 0 && <div className="ofts">{o.facts.map((f, k) => <div key={k}><b>{f.v}</b><span>{f.l}</span></div>)}</div>}
       {o.extras.length > 0 && (
         <fieldset className="ofx">
-          <legend>Add extras</legend>
+          <legend>{w("oExtras")}</legend>
           {o.extras.map(e => {
             const on = pick.includes(e.name);
             const perDay = !!e.perDay && manyDays;
@@ -226,8 +231,8 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
               <div key={e.name} className="ofxi">
                 <label className={on ? "on" : undefined}>
                   <input type="checkbox" checked={on} onChange={() => toggle(e.name)} />
-                  <span className="ofxn">{e.name}{perDay && <small className="ofxu"> per day</small>}</span>
-                  <span>{e.price ? `+${money(on ? cost(e) : e.price, cur)}` : "Free"}</span>
+                  <span className="ofxn">{e.name}{perDay && <small className="ofxu"> {w("oPerDay")}</small>}</span>
+                  <span>{e.price ? `+${money(on ? cost(e) : e.price, cur)}` : w("oFree")}</span>
                 </label>
                 {on && perDay && (
                   <div className="ofxd" role="group" aria-label={`Days for ${e.name}`}>
@@ -241,10 +246,10 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
           })}
         </fieldset>
       )}
-      {total !== null && extras.length > 0 && <p className="oftot"><span>Total</span><b aria-live="polite">{money(total, cur)}</b></p>}
-      <button type="button" className="ofbk gold" onClick={book}>Book this package</button>
-      {waHref && <a className="ofwa" href={waHref} target="_blank" rel="noopener noreferrer" onClick={() => siteTrack("contact", { content_name: o.name, method: "whatsapp" })}>Ask on WhatsApp</a>}
-      <p className="oftr">No payment now. We confirm your date first.</p>
+      {total !== null && extras.length > 0 && <p className="oftot"><span>{w("oTotal")}</span><b aria-live="polite">{money(total, cur)}</b></p>}
+      <button type="button" className="ofbk gold" onClick={book}>{w("oBook")}</button>
+      {waHref && <a className="ofwa" href={waHref} target="_blank" rel="noopener noreferrer" onClick={() => siteTrack("contact", { content_name: o.name, method: "whatsapp" })}>{w("packWa")}</a>}
+      {s("oTrust") && <p className="oftr">{w("oTrust")}</p>}
     </aside>
   );
 
@@ -252,11 +257,11 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
     <div className="ofmain">
       {o.days.length > 0 && (
         <section className="ofsec rv">
-          <h2 className="ofh3">{o.days.length > 1 ? `Your ${o.days.length} days` : "The day"}</h2>
+          <h2 className="ofh3">{o.days.length > 1 ? w("oDays", { n: o.days.length }) : w("oTheDay")}</h2>
           <ol className="ofdays">
             {o.days.map((d, k) => (
               <li key={k}>
-                <span className="ofdn">{o.days.length > 1 ? `Day ${k + 1}` : "Day"}</span>
+                <span className="ofdn">{o.days.length > 1 ? w("oDayN", { n: k + 1 }) : w("oDay")}</span>
                 <span className="ofdt"><b>{d.name}</b>{d.team && <DayTeam text={d.team} />}</span>
                 {d.hours && <span className="ofdh">{d.hours}</span>}
               </li>
@@ -266,7 +271,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
       )}
       {o.gets.length > 0 && (
         <section className="ofsec rv">
-          <h2 className="ofh3">What you get</h2>
+          <h2 className="ofh3">{w("oGets")}</h2>
           <ul className="ofgets">
             {o.gets.map((g, k) => <li key={k}><Ic d={<path d="M5 12l5 5 9-10" />} size={16} w={2} /><span><b>{g.t}</b>{g.d && <span>{g.d}</span>}</span></li>)}
           </ul>
@@ -279,19 +284,19 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
       )}
       {o.filmId && (
         <section id="film" className="ofsec rv">
-          <h2 className="ofh3">The film</h2>
+          <h2 className="ofh3">{w("oFilm")}</h2>
           <FilmTheater id={o.filmId} title={o.name} />
         </section>
       )}
       {(o.note || o.faqs.length > 0) && (
         <section className="ofsec ofnote rv">
-          <h2 className="ofh3">Good to know</h2>
+          <h2 className="ofh3">{w("oKnow")}</h2>
           {o.note && o.note.split(/\n+/).map((t, k) => <p key={k}>{t}</p>)}
           {o.faqs.map((f, k) => <details key={k}><summary>{f.q}</summary><p>{f.a}</p></details>)}
         </section>
       )}
       <section className="ofsec ofform rv" id="ask">
-        <h2 className="ofh3">Ask for your date</h2>
+        <h2 className="ofh3">{w("oDate")}</h2>
         <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare chosen={addonNames} offer={{ id: o.id, days: o.days.map(d => d.name), extras: extras.map(e => e.name), extraDays }} onDone={() => router.push(L("/thank-you"))} />
       </section>
     </div>
@@ -330,9 +335,9 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
         </>
       )}
       <div className="ofbar" role="region" aria-label="Book this package">
-        <span className="ofbt">{total !== null ? <><small>{extras.length ? "Total" : o.from ? "From" : "Price"}</small><b>{money(total, cur)}</b></> : <b>{o.name}</b>}</span>
+        <span className="ofbt">{total !== null ? <><small>{w(extras.length ? "oTotal" : o.from ? "oFromCap" : "oPrice")}</small><b>{money(total, cur)}</b></> : <b>{o.name}</b>}</span>
         {waHref && <a href={waHref} target="_blank" rel="noopener noreferrer" className="ofbw" aria-label="Ask on WhatsApp"><Ic d={ICON.wa} size={22} w={1.6} /></a>}
-        <button type="button" className="gold" onClick={book}>Book this</button>
+        <button type="button" className="gold" onClick={book}>{w("oBookShort")}</button>
       </div>
       {shot !== null && shots[shot] && <PhotoViewer shots={shots} at={shot} title={o.name} onStep={step} onClose={closeShot} />}
     </div>

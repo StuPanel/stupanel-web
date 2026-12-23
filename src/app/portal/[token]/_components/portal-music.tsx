@@ -78,10 +78,10 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
         <div className="px-5 pb-5">
           {sent ? (
             <div className="rounded-[18px] bg-[#E7F5EE] px-4 py-3.5 flex items-center gap-3">
-              <CheckCircle2 className="w-6 h-6 text-[#1F8A5B] flex-shrink-0" />
+              <CheckCircle2 className="w-6 h-6 text-[#17754D] flex-shrink-0" />
               <div className="min-w-0">
                 <p className="text-[14.5px] font-bold text-[#14613F]">{t.sent}</p>
-                <p className="text-[12.5px] text-[#14613F]/80">{total} song{total === 1 ? "" : "s"} for {filled} of {parts} videos</p>
+                <p className="text-[12.5px] text-[#14613F]">{total} song{total === 1 ? "" : "s"} for {filled} of {parts} videos</p>
               </div>
             </div>
           ) : (
@@ -115,7 +115,7 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-[#17151F]">{t.card}</p>
           <p className="text-xs text-[#4A4658]">
-            {sent ? <span className="inline-flex items-center gap-1 text-[#1F8A5B] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent}</span>
+            {sent ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent}</span>
               : music.counts.total ? t.done(music.counts.filled, music.counts.parts) : t.cardSub}
           </p>
         </div>
@@ -382,14 +382,14 @@ function MusicSheet({ api, music, brand, onClose }: {
           <span className="min-w-0 flex-1">
             <span className="text-[13.5px] font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]" style={{ color: on ? brand : "#17151F" }}>{s.title}</span>
             <span className="block text-xs text-[#6B6680] truncate">
-              {at >= 0 ? <span className="font-semibold text-[#1F8A5B]">✓ {t.yourPick(at + 1)} · </span> : null}
+              {at >= 0 ? <span className="font-semibold text-[#17754D]">✓ {t.yourPick(at + 1)} · </span> : null}
               {on ? <span className="font-semibold" style={{ color: brand }}>{player.broken ? t.cantPlay : player.state === "loading" ? "…" : `${t.playingNow} · ${clock(player.time)}`}</span>
                 : <>{s.instrumental && <span className="inline-flex items-center gap-0.5 mr-1 font-semibold text-[#0F5A4C]"><Piano className="w-3 h-3" aria-hidden />{t.inst} ·</span>}{fromOf(s)}</>}
             </span>
           </span>
         </button>
         {at >= 0
-          ? <span className="w-10 h-10 rounded-full bg-[#E6F4EC] text-[#1F8A5B] flex items-center justify-center flex-shrink-0" aria-label={t.picked}><Check className="w-5 h-5" /></span>
+          ? <span className="w-10 h-10 rounded-full bg-[#E6F4EC] text-[#17754D] flex items-center justify-center flex-shrink-0" aria-label={t.picked}><Check className="w-5 h-5" /></span>
           : <button type="button" onClick={() => addSong(s, "studio")} aria-label={`${t.add}: ${s.title}`}
               className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", full ? "bg-[#EEEBF4] text-[#8A8599]" : "text-white")} style={full ? undefined : { backgroundColor: brand }}><Plus className="w-5 h-5" /></button>}
       </li>
@@ -482,7 +482,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           <p className="text-[13.5px] font-bold text-[#17151F]">{t.progress(done, parts.length)}</p>
           <span className="text-[12.5px] font-semibold text-[#6B6680] tabular-nums">{t.nSongs(total)}</span>
         </div>
-        <div className="h-2 rounded-full bg-[#EEEBF4] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={done}>
+        <div className="h-2 rounded-full bg-[#EEEBF4] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={done} aria-label="Videos with songs">
           <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${parts.length ? (done / parts.length) * 100 : 0}%`, backgroundColor: brand }} />
         </div>
       </div>
@@ -578,7 +578,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           {locked && (
             <div className="mb-3 rounded-2xl bg-[#F0FAF4] border border-[#E7F5EE] p-3.5">
               <p className="text-sm font-bold text-[#14613F] flex items-center gap-1.5"><Lock className="w-4 h-4" />{t.locked}</p>
-              <p className="text-[13px] text-[#14613F]/80 mt-0.5">{sentAt ? `${t.sentOn(fmt(sentAt))}. ` : ""}{asked ? t.asked : t.lockedSub}</p>
+              <p className="text-[13px] text-[#14613F] mt-0.5">{sentAt ? `${t.sentOn(fmt(sentAt))}. ` : ""}{asked ? t.asked : t.lockedSub}</p>
               {!asked && !asking && <button type="button" onClick={() => setAsking(true)} className="mt-2.5 h-9 px-4 rounded-full bg-white text-[#14613F] text-[13px] font-semibold border border-[#CDEBDB]">{t.ask}</button>}
               {asking && (
                 <div className="mt-2.5 space-y-2">
@@ -795,7 +795,7 @@ function MusicSheet({ api, music, brand, onClose }: {
             <div className="flex items-center justify-end gap-1.5 min-w-0">
               {list.some(x => x.youtubeId === player.song!.youtubeId)
                   ? <>
-                    <span className="h-11 px-3 rounded-full bg-[#E6F4EC] text-[#1F8A5B] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
+                    <span className="h-11 px-3 rounded-full bg-[#E6F4EC] text-[#17754D] text-sm font-semibold inline-flex items-center gap-1.5 min-w-0"><Check className="w-4 h-4 flex-shrink-0" /><span className="truncate">{t.picked}</span></span>
                     <button type="button" onClick={() => { setNoteOpen(player.song!.youtubeId); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); }}
                       className="h-11 px-4 rounded-full bg-white border text-sm font-bold inline-flex items-center gap-1.5 flex-shrink-0" style={{ borderColor: brand, color: brand }}><Pencil className="w-4 h-4" aria-hidden />{t.noteFor}</button>
                   </>
@@ -812,7 +812,7 @@ function MusicSheet({ api, music, brand, onClose }: {
         <div className="px-4 sm:px-5 py-3 bg-white/85 backdrop-blur border-t border-[#F1EFF6] flex items-center gap-2">
           {locked ? (
             <>
-              <span className="flex-1 text-[13px] text-[#6B6680] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1F8A5B]" />{t.songs(total)}</span>
+              <span className="flex-1 text-[13px] text-[#6B6680] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#17754D]" />{t.songs(total)}</span>
               <button type="button" onClick={onClose} className="h-11 px-6 rounded-full text-white text-sm font-semibold" style={{ backgroundColor: brand }}>{t.close}</button>
             </>
           ) : review ? (
@@ -826,7 +826,7 @@ function MusicSheet({ api, music, brand, onClose }: {
             <>
               <span className={cn("flex-1 text-[13px] inline-flex items-center gap-1.5", save === "error" ? "text-[#C2304F]" : "text-[#6B6680]")} aria-live="polite">
                 {save === "saving" && <><Loader2 className="w-3.5 h-3.5 animate-spin" />{t.saving}</>}
-                {save === "saved" && <><Check className="w-3.5 h-3.5 text-[#1F8A5B]" />{t.saved}</>}
+                {save === "saved" && <><Check className="w-3.5 h-3.5 text-[#17754D]" />{t.saved}</>}
                 {save === "error" && t.notSaved}
               </span>
               {/* Next part always stays here; with a song on, the button to pick it sits beside the player (Faisal 9-DEC-2026). */}

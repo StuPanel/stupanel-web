@@ -840,3 +840,7 @@ html[data-backdrop="teal"] {
 @keyframes sp-chapter { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
 .sp-chapter { animation: sp-chapter .55s var(--sp-ease) both; }
 @media (prefers-reduced-motion: reduce) { .sp-chapter { animation: none; } }
+
+/* ── Pages clients open (components/public/client-page.tsx): the light greys a step darker, so small words pass 4.5:1 ── */
+html:has(.sp-client) { --tx-8A8599: #6B667C; --tx-9C97AC: #6B667C; --tx-9893A8: #6B667C; --tx-A29DB3: #6B667C; }
+html[data-backdrop="teal"]:has(.sp-shell):has(.sp-client) { --tx-8A8599: #567069; --tx-9C97AC: #567069; --tx-9893A8: #567069; --tx-A29DB3: #567069; }

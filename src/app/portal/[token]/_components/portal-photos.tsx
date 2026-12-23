@@ -86,8 +86,8 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-bold text-[#17151F] truncate">{t.card}</p>
                 <p className="text-xs text-[#4A4658] truncate">
-                  {g.status === "taken" ? <span className="inline-flex items-center gap-1 text-[#1F8A5B] font-semibold"><Lock className="w-3 h-3" />{t.started}</span>
-                    : g.status === "submitted" ? <span className="inline-flex items-center gap-1 text-[#1F8A5B] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent} · {t.chosen(g.picked)}</span>
+                  {g.status === "taken" ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><Lock className="w-3 h-3" />{t.started}</span>
+                    : g.status === "submitted" ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent} · {t.chosen(g.picked)}</span>
                     : g.picked ? t.chosen(g.picked) : t.cardSub(g.photos)}
                   {left && <span className={cn("ml-1.5 font-semibold", left.soon ? "text-[#C2304F]" : "text-[#6B6680]")}>· {left.text}</span>}
                 </p>
@@ -450,7 +450,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-bold text-[#17151F] truncate">{g?.title ?? "…"}</p>
             <p className="text-[12px] text-[#6B6680] truncate">
-              {save === "saving" ? t.saving : save === "error" ? <span className="text-[#C2304F]">{t.notSaved}</span> : save === "saved" ? <span className="text-[#1F8A5B]">{t.saved}</span> : g?.studio}
+              {save === "saving" ? t.saving : save === "error" ? <span className="text-[#C2304F]">{t.notSaved}</span> : save === "saved" ? <span className="text-[#17754D]">{t.saved}</span> : g?.studio}
             </p>
           </div>
           {left && <span className={cn("hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-semibold items-center gap-1", left.soon ? "bg-[#FEF5F7] text-[#C2304F]" : "bg-[#F1EFF6] text-[#4A4658]")}><CalendarClock className="w-3.5 h-3.5" />{left.text}</span>}
@@ -460,7 +460,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               <span className="w-6 h-6 rounded-full bg-[#1F8A5B] text-white flex items-center justify-center"><Check className="w-3.5 h-3.5" strokeWidth={3} /></span>
               <span className="leading-none">
                 <span key={totalPicked} className="sp-count text-[17px] font-extrabold text-[#14613F] tabular-nums">{totalPicked}</span>
-                <span className="block text-[10.5px] font-semibold text-[#3E8062] mt-0.5 whitespace-nowrap">{t.chosenOf(g.photos.length)}</span>
+                <span className="block text-[11.5px] font-semibold text-[#2F6B51] mt-0.5 whitespace-nowrap">{t.chosenOf(g.photos.length)}</span>
               </span>
             </span>
           )}
@@ -563,7 +563,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             {/* How many photos they have looked at */}
             {!locked && inAlbum.length > 0 && (
               <div className="mt-1 mb-1 flex items-center gap-3">
-                <p className={cn("text-[12.5px] font-semibold flex items-center gap-1.5 flex-shrink-0", seenIn >= inAlbum.length ? "text-[#1F8A5B]" : "text-[#4A4658]")}>
+                <p className={cn("text-[12.5px] font-semibold flex items-center gap-1.5 flex-shrink-0", seenIn >= inAlbum.length ? "text-[#17754D]" : "text-[#4A4658]")}>
                   {seenIn >= inAlbum.length ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   <span className="tabular-nums">{seenIn >= inAlbum.length ? t.seenAll(inAlbum.length) : t.seen(seenIn, inAlbum.length)}</span>
                 </p>
@@ -678,7 +678,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                     className={cn("block w-full text-left rounded-2xl px-3 py-2.5 transition-colors", on ? "bg-[#F5F3FA]" : "hover:bg-[#F7F6FA]")}>
                     <span className="flex items-center justify-between gap-3">
                       <span className="text-[13.5px] font-bold text-[#17151F] truncate">{a.name}</span>
-                      <span className={cn("text-[12.5px] font-bold tabular-nums", pr.over ? "text-[#C2304F]" : pr.okRange ? "text-[#1F8A5B]" : "text-[#4A4658]")}>{pr.text}</span>
+                      <span className={cn("text-[12.5px] font-bold tabular-nums", pr.over ? "text-[#C2304F]" : pr.okRange ? "text-[#17754D]" : "text-[#4A4658]")}>{pr.text}</span>
                     </span>
                     <span className="block h-1.5 rounded-full mt-2 bg-[#ECE9F2] overflow-hidden">
                       <span className={cn("block h-full rounded-full transition-[width] duration-500", pr.over ? "bg-[#C2304F]" : pr.okRange ? "bg-[#1F8A5B]" : "")} style={{ width: `${pr.pct}%`, ...(!pr.over && !pr.okRange ? { backgroundColor: brand } : {}) }} />
@@ -745,7 +745,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                 const pr = albumProgress(current, pickedIn(current.id));
                 return (
                   <>
-                    <p className="text-[13px] font-semibold text-[#17151F] truncate">{current.name}: <span className="tabular-nums">{pr.text}</span>{pr.full && !pr.over && <span className="ml-1.5 text-[#1F8A5B]">· {t.fullShort}</span>}</p>
+                    <p className="text-[13px] font-semibold text-[#17151F] flex min-w-0"><span className="truncate">{current.name}</span><span className="flex-shrink-0 whitespace-nowrap tabular-nums">: {pr.text}</span>{pr.full && !pr.over && <span className="ml-1.5 flex-shrink-0 text-[#17754D]">· {t.fullShort}</span>}</p>
                     <div className="h-1.5 rounded-full bg-[#F1EFF6] mt-1.5 overflow-hidden"><div className={cn("h-full rounded-full transition-[width] duration-500", pr.over ? "bg-[#C2304F]" : pr.okRange ? "bg-[#1F8A5B]" : "")} style={{ width: `${pr.pct}%`, ...(!pr.over && !pr.okRange ? { backgroundColor: brand } : {}) }} /></div>
                   </>
                 );
@@ -789,7 +789,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       {full && (
         <div className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-4 bg-black/55 backdrop-blur-sm sp-fade-in" role="alertdialog" aria-modal="true" aria-labelledby="sp-full-title" onClick={() => setFull(null)}>
           <div className="w-full max-w-sm bg-white rounded-[28px] p-6 text-center shadow-2xl sp-pop-in mb-[env(safe-area-inset-bottom)]" onClick={e => e.stopPropagation()}>
-            <span className={cn("w-16 h-16 mx-auto rounded-full flex items-center justify-center", full.why === "done" ? "bg-[#E2F4EA] text-[#1F8A5B]" : "bg-[#FDECEF] text-[#C2304F]")}>
+            <span className={cn("w-16 h-16 mx-auto rounded-full flex items-center justify-center", full.why === "done" ? "bg-[#E2F4EA] text-[#17754D]" : "bg-[#FDECEF] text-[#C2304F]")}>
               {full.why === "done" ? <CheckCircle2 className="w-9 h-9" /> : <Lock className="w-8 h-8" />}
             </span>
             <h2 id="sp-full-title" className="mt-4 text-[21px] leading-tight font-extrabold tracking-[-0.01em] text-[#17151F]">{full.why === "done" ? t.fullDoneTitle(full.max) : t.fullTitle(full.max)}</h2>
@@ -928,7 +928,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
                   <div key={a.id} className="bg-white rounded-2xl p-4 shadow-sm">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-[15px] font-bold text-[#17151F]">{a.name}</p>
-                      <span className={cn("h-7 px-2.5 rounded-full text-[12.5px] font-bold inline-flex items-center", pr.under || pr.over ? "bg-[#FEF5F7] text-[#C2304F]" : "bg-[#F0FAF4] text-[#1F8A5B]")}>
+                      <span className={cn("h-7 px-2.5 rounded-full text-[12.5px] font-bold inline-flex items-center", pr.under || pr.over ? "bg-[#FEF5F7] text-[#C2304F]" : "bg-[#F0FAF4] text-[#17754D]")}>
                         {pr.text}
                       </span>
                     </div>

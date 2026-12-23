@@ -11,7 +11,7 @@ import { SiteMark, siteName } from "./site-mark";
 import { TITLE, WordsProvider, useWords, useWordsOf } from "./words";
 import { usualWord, type SiteWordsOwn } from "@/lib/site-words";
 import type { SiteFonts } from "@/lib/site-type";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { API_URL as API } from "@/lib/api";
@@ -853,26 +853,26 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
             </div>
             {(c.address || c.hours) && (
               <div>
-                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endOffice")}</div>
+                <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endOffice")}</div>
                 {c.address && <address className="fadr">{addressLines(c.address)}</address>}
                 {c.hours && <p className="fhrs">{c.hours}</p>}
               </div>
             )}
             {(c.phone || c.email || wa) && (
               <div className="fcon">
-                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endContact")}</div>
+                <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endContact")}</div>
                 {c.phone && <><a className="fl" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a><br /></>}
                 {c.email && <><a className="fl fem" href={`mailto:${c.email}`}>{c.email}</a><br /></>}
                 {wa && <a className="fl" href={wa} target="_blank" rel="noopener noreferrer">{w("waChat")}</a>}
               </div>
             )}
             <div>
-              <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endExplore")}</div>
+              <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endExplore")}</div>
               {more.map(([h, x]) => <span key={h}><Link className="fl" href={h}>{x}</Link><br /></span>)}
             </div>
             {(c.facebook || c.instagram || c.youtube || wa) && (
               <div>
-                <div className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endFollow")}</div>
+                <div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--ond2)", marginBottom: 16 }}>{w("endFollow")}</div>
                 <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                   {c.facebook && <a className="fic" href={c.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook"><Ic d={ICON.fb} /></a>}
                   {c.instagram && <a className="fic" href={c.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram"><Ic d={ICON.ig} /></a>}
@@ -895,7 +895,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         <div className="ab" role="dialog" aria-modal="true" aria-label={album.title}>
           <div className="abh">
             <div style={{ minWidth: 0 }}>
-              {album.tag && <div className="cap" style={{ fontSize: "calc(9px*var(--zm,1))", color: "var(--mut)" }}>{t(k(album.tag))}</div>}
+              {album.tag && <div className="cap" style={{ fontSize: "calc(10.5px*var(--zm,1))", color: "var(--mut)" }}>{t(k(album.tag))}</div>}
               <div className="pf" style={{ fontSize: "clamp(20px,3vw,30px)", lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{album.title}</div>
             </div>
             <button type="button" className="abx" onClick={closeAlbum} aria-label="Close the album" autoFocus><Ic d={ICON.x} size={20} /></button>
@@ -945,7 +945,29 @@ export function readBuild(slug: string): Build {
   } catch { return { pkg: "", addons: [] }; }
 }
 
-export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa, bare, onDone, chosen, offer }: {
+const never = () => () => {};
+/**
+ * What this browser tab remembers (a package put together earlier, or `?package=`). The server cannot know it, so the
+ * first drawing leaves it out and `kept` turns true right after: the page starts once more with it. Without this React
+ * found two different pages and drew everything again (error 418, audit 23-DEC-2026).
+ */
+export function useKept(slug: string): boolean {
+  const live = useSyncExternalStore(never, () => true, () => false);
+  return useMemo(() => {
+    if (!live) return false;
+    const b = readBuild(slug);
+    return !!b.pkg || !!b.offer || b.addons.length > 0 || !!new URLSearchParams(window.location.search).get("package");
+  }, [live, slug]);
+}
+
+type BookFormProps = Parameters<typeof BookFormBody>[0];
+export function BookForm(p: Omit<BookFormProps, "live">) {
+  const live = useKept(p.slug);
+  return <BookFormBody key={live ? "kept" : "new"} {...p} live={live} />;
+}
+
+function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, wa, bare, onDone, chosen, offer }: {
+  /** This tab remembers something (useKept) */ live: boolean;
   slug: string; preview?: boolean; packages: SitePackage[]; /** The studio's own events (Website → Home); empty = the usual ones */ kinds?: string[];
   ask: string; setAsk: (v: string) => void; wa: string;
   /** The page already has the heading */ bare?: boolean; /** After a sent enquiry (goes to the Thank-you page) */ onDone?: () => void;
@@ -961,7 +983,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   // A website package (from its own page, or the one remembered from it) is booked as one package for all its days
   const remembered = (): { id: string; days: string[]; extras: string[]; extraDays?: Record<string, string[]> } | undefined => {
     if (offer) return offer;
-    if (typeof window === "undefined") return undefined;
+    if (!live) return undefined;
     const b = readBuild(slug);
     return b.offer && b.pkg === ask ? { id: b.offer, days: b.days ?? [], extras: b.extras ?? [], extraDays: b.extraDays } : undefined;
   };
@@ -975,7 +997,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
   const kindList = [...new Set([...(kinds.length ? kinds : DEFAULT_KINDS), ...events.map(e => e.kind).filter(k => k && k !== OTHER)])];
   /** What goes with the enquiry for a website package: its address and the extras by their plain names */
   const pkgInfo = locked;
-  const [kept, setAddons] = useState<string[]>(() => (typeof window === "undefined" ? [] : readBuild(slug).addons));
+  const [kept, setAddons] = useState<string[]>(() => (live ? readBuild(slug).addons : []));
   const addons = chosen ?? kept;
   const setEv = (i: number, patch: Partial<Ev>) => setEvents(list => list.map((e, k) => (k === i ? { ...e, ...patch } : e)));
 
@@ -1090,7 +1112,7 @@ export function BookForm({ slug, preview, packages, kinds: own, ask, setAsk, wa,
         {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
         {addons.length > 0 && (
           <div style={{ marginTop: 26 }}>
-            <span className="cap" style={{ fontSize: "calc(10px*var(--zm,1))", display: "block", marginBottom: 8 }}>{w("fAddons")}</span>
+            <span className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", display: "block", marginBottom: 8 }}>{w("fAddons")}</span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {addons.map(a => <button type="button" key={a} className="chip" onClick={() => setAddons(l => l.filter(x => x !== a))} aria-label={`Remove ${a}`}>{a}<Ic d={ICON.x} size={12} /></button>)}
             </div>

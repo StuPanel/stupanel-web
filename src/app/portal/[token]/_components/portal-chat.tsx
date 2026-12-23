@@ -83,7 +83,7 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
           <div className="text-center py-12">
             <MessageCircle className="w-10 h-10 text-[#E4E0EC] mx-auto mb-2" />
             <p className="text-sm text-[#8A8599]">No messages yet</p>
-            <p className="text-xs text-[#B5B0C4] mt-1">Send {companyName} a message anytime</p>
+            <p className="text-[13px] text-[#6B6680] mt-1">Send {companyName} a message anytime</p>
           </div>
         ) : (
           groupedMessages.map(({ date, msgs }) => (
@@ -136,7 +136,7 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
             style={{ minHeight: "42px" }}
           />
           <button
-            onClick={sendMessage}
+            onClick={sendMessage} type="button" aria-label="Send"
             disabled={!text.trim() || sending}
             className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-white"
             style={{ backgroundColor: brand }}>

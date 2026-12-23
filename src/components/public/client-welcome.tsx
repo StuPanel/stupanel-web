@@ -97,9 +97,9 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
 
         <div className="px-6 flex-shrink-0 text-center">
           {label && <p className="sp-rise text-[14px] font-medium text-white/70" style={{ animationDelay: "380ms" }}>{label}</p>}
-          <h1 className="sp-rise mt-1.5 text-[34px] leading-[1.04] font-extrabold tracking-[-0.03em] line-clamp-2 [text-wrap:balance]" style={{ animationDelay: "420ms" }}>{title}</h1>
+          <h1 className="sp-rise mt-1.5 text-[34px] leading-[1.04] pb-[0.14em] font-extrabold tracking-[-0.03em] line-clamp-2 [text-wrap:balance]" style={{ animationDelay: "420ms" }}>{title}</h1>
           {chips.length > 0 && (
-            <div className="sp-rise mt-4 flex flex-wrap justify-center gap-2" style={{ animationDelay: "480ms" }}>
+            <div className="sp-rise mt-3 flex flex-wrap justify-center gap-2" style={{ animationDelay: "480ms" }}>
               {chips.map(c => (
                 <span key={c.text} className={cn("h-[30px] px-3 rounded-full ring-1 backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap", c.strong ? "bg-[#F5A623]/[.18] ring-[#F5A623]/45 text-[#FFD48A]" : "bg-white/[.10] ring-white/20")}>
                   <c.icon className="w-3.5 h-3.5" />{c.text}

@@ -2,7 +2,9 @@
 
 import { use, useEffect, useState } from "react";
 import { FileText } from "lucide-react";
+import { LinkFailed } from "@/components/public/link-failed";
 import { API_URL as API } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
 import { PublicLoading, PublicMessage } from "@/components/public/public-shell";
 import { withDefaults } from "@/components/invoice-doc/design";
 import { DocViewer } from "@/components/invoice-doc/doc-viewer";
@@ -21,12 +23,12 @@ export default function PublicReceiptPage({ params }: { params: Promise<{ token:
       .catch(() => setError(true));
   }, [token]);
 
-  if (error) return <PublicMessage icon={FileText} title="Receipt not found" text="This receipt isn't available. It may have been cancelled and replaced — please ask the studio for the new one." />;
+  if (error) return <LinkFailed kind="receipt" token={token}><PublicMessage icon={FileText} title="Receipt not found" text="This receipt isn't available. It may have been cancelled and replaced — please ask the studio for the new one." /></LinkFailed>;
   if (!raw) return <PublicLoading />;
 
   const data = toDoc(raw);
   const design = withDefaults(raw.design);
-  const share = `Money receipt ${data.number} from ${data.studio.name} — received ${Number(raw.amount).toLocaleString("en-IN")} ${data.currency}`;
+  const share = `Money receipt ${data.number} from ${data.studio.name} — received ${formatCurrency(Number(raw.amount), data.currency)}`;
   return (
     <DocViewer data={data} design={design} fileName={`Receipt-${data.number}`} shareText={share} noBrand={!!raw.noBrand} backdrop={raw.backdrop}
       extra={raw.invoice?.publicToken && (

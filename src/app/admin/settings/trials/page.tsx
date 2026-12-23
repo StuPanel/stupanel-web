@@ -76,7 +76,7 @@ function LaunchCard() {
     if (!l) return;
     const ok = await askConfirm({
       title: "Launch StuPanel now?",
-      message: `${l.trialStudios} studio${l.trialStudios === 1 ? "" : "s"} on a free trial start a fresh ${l.trialDays}-day trial from today (a studio that already has a later end keeps it), and can take the 7 extra days again. Paying studios are not touched. Before launch turns off. This can't be undone.`,
+      message: `${l.trialStudios} studio${l.trialStudios === 1 ? "" : "s"} on a free trial start a fresh ${l.trialDays}-day trial from today (a studio that already has a later end keeps it), and can take the 7 extra days again. A plan bought before launch starts its paid time after the same free days; other paying studios are not touched. Before launch turns off. This can't be undone.`,
       confirmLabel: "Launch",
     });
     if (!ok) return;

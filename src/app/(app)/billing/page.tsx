@@ -68,7 +68,7 @@ export default function BillingPage() {
   const running = status.access.mode === "full" && !!status.plan;
   const currentPrice = plans.find(p => p.id === status.plan?.id)?.priceMonthly ?? null;
   const relationOf = (p: (typeof plans)[number]): PlanRelation => {
-    if (status.nextPlan?.id === p.id) return { kind: "waiting", startsAt: status.nextPlan.startsAt };
+    if (status.nextPlan?.id === p.id) return { kind: "waiting", startsAt: status.nextPlan.afterLaunch ? null : status.nextPlan.startsAt };
     if (currentSlug === p.slug) return { kind: status.nextPlan ? "keep" : "mine" };
     if (!running || currentPrice === null) return { kind: "other" };
     return { kind: status.nextPlan || p.priceMonthly > currentPrice ? "up" : "down" };
@@ -96,7 +96,7 @@ export default function BillingPage() {
         <div className="rounded-[20px] border border-[#E3DFEC] bg-white p-5 flex gap-4">
           <CalendarPlus className="w-6 h-6 text-[#7D5CEF] flex-shrink-0 mt-0.5" />
           <div className="text-sm text-[#4A4658]">
-            <p className="font-semibold text-base text-[#17151F]">{status.nextPlan.name} starts on {fmtDate(status.nextPlan.startsAt)}</p>
+            <p className="font-semibold text-base text-[#17151F]">{status.nextPlan.name} {status.nextPlan.afterLaunch ? `starts after your ${status.plan?.name ?? "plan"}` : `starts on ${fmtDate(status.nextPlan.startsAt)}`}</p>
             <p className="mt-1">Your {status.plan?.name ?? "plan"} keeps running until then. Nothing is deleted: anything over the {status.nextPlan.name} limits is kept, hidden, until you move to a bigger plan.</p>
             <p className="mt-1">Changed your mind? Choose {status.plan?.name ?? "your plan"} below: what you paid for {status.nextPlan.name} comes off the price.</p>
           </div>
@@ -177,6 +177,8 @@ export default function BillingPage() {
                     {r.state === "rejected" && r.rejectReason ? ` · Not accepted: ${r.rejectReason}` : ""}
                     {r.credit ? ` · ${money(r.credit.amount)} unused ${r.credit.from ?? "plan"} time taken off` : ""}
                     {r.state === "approved" && r.periodEnd ? ` · paid until ${fmtDate(r.periodEnd)}` : ""}
+                    {r.state === "approved" && r.freeDays ? ` · ${r.freeDays} free trial day${r.freeDays === 1 ? "" : "s"} added` : ""}
+                    {r.state === "approved" && r.afterLaunch ? " · paid time starts after our launch" : ""}
                   </p>
                 </div>
                 <span className={cn("text-xs font-semibold rounded-full px-2 py-0.5",
@@ -201,7 +203,7 @@ function CurrentPlan({ status }: { status: BillingStatus }) {
     : a.mode === "trial" ? { t: a.daysLeft !== null ? `${a.daysLeft} day${a.daysLeft === 1 ? "" : "s"} left` : "Trial", c: "bg-[#EEE8FD] text-[#5B3FD0]" }
     : a.mode === "grace" ? { t: "Ended — pay to keep going", c: "bg-[#FFF1E0] text-[#A15C07]" }
     : { t: "Ended", c: "bg-[#FDECEF] text-[#C2304F]" };
-  const line = a.mode === "full" ? (a.periodEndsAt ? `Paid until ${fmtDate(a.periodEndsAt)}` : "No end date")
+  const line = a.mode === "full" ? (a.periodEndsAt ? `Paid until ${fmtDate(a.periodEndsAt)}` : status.free?.afterLaunch ? "Paid. Your paid time has not started yet." : "No end date")
     : a.mode === "trial" ? (a.periodEndsAt ? `Free until ${fmtDate(a.periodEndsAt)}` : "")
     : a.mode === "grace" ? `Ended ${fmtDate(a.periodEndsAt)}. Everything works until ${fmtDate(a.graceEndsAt)}, then StuPanel pauses until you renew.`
     : `Ended ${fmtDate(a.periodEndsAt)}. Renew now to keep working — all your work is saved.`;
@@ -223,6 +225,9 @@ function CurrentPlan({ status }: { status: BillingStatus }) {
             <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", tag.c)}>{tag.t}</span>
           </p>
           {line && <p className={cn("text-sm mt-0.5", bad ? "text-[#8A1F37]" : "text-[#4A4658]")}>{line}</p>}
+          {status.free && <p className="text-[13px] mt-1 text-[#1F6B47]">{status.free.afterLaunch
+            ? "On StuPanel's launch day you get 30 free days, and your paid time starts after them."
+            : `Includes ${status.free.days} free day${status.free.days === 1 ? "" : "s"} from your trial. Your paid time starts on ${fmtDate(status.free.paidFrom)}.`}</p>}
         </div>
         {!status.pendingRequest && (
           <a href="#plans" className={cn("h-11 px-5 rounded-full text-sm font-bold inline-flex items-center justify-center gap-1.5 flex-shrink-0",

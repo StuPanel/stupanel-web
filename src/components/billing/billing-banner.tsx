@@ -12,6 +12,8 @@ export type BillingMode = "full" | "trial" | "grace" | "read_only";
 
 export interface BillingAccess {
   mode: BillingMode;
+  /** Bought before StuPanel's launch: the paid time has no date yet. */
+  afterLaunch?: boolean;
   periodEndsAt: string | null;
   graceEndsAt: string | null;
   daysLeft: number | null;

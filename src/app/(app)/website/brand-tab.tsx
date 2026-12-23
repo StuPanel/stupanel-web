@@ -153,8 +153,9 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
   const presetHref = fontsHref([...presets.map(p => ({ name: p.s.font!, weight: p.s.weight })), ...(n.font ? [{ name: n.font, weight: n.weight }] : []), ...(bn && f && !f.bn ? [{ name: banglaPartner(f), weight: n.weight }] : [])]);
   const gapNow = n.gap ?? ({ gold: 10, editorial: 20, cream: 0, mono: -1 } as Record<string, number>)[theme] ?? 14;
 
-  const tab = b.show?.tab ?? (light || dark ? "logo" : undefined);
   const iconLogo = shownLogo(b, logos, b.icon) ?? light ?? dark;
+  // Without a logo the website shows the first letters of the name.
+  const tab = !iconLogo ? "letters" : b.show?.tab ?? "logo";
 
   return (
     <div>
@@ -275,12 +276,12 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
           <div className="h-10 pl-2.5 pr-4 rounded-t-[12px] bg-[#EEEBF4] inline-flex items-center gap-2 max-w-[230px]" aria-hidden="true">
             {tab === "letters" || !iconLogo
               // eslint-disable-next-line @next/next/no-img-element
-              ? tab === "letters" ? <img src={lettersIcon(text, btn, textOn(btn))} alt="" className="w-[18px] h-[18px] rounded-[4px]" /> : <span className="w-[18px] h-[18px] rounded-[4px] bg-[#C9C3DA]" />
+              ? <img src={lettersIcon(text, btn, textOn(btn))} alt="" className="w-[18px] h-[18px] rounded-[4px]" />
               // eslint-disable-next-line @next/next/no-img-element
               : <span className="w-[18px] h-[18px] rounded-[4px] flex items-center justify-center overflow-hidden" style={{ background: iconLogo.tone === "light" ? "#141414" : "#fff" }}><img src={iconLogo.url} alt="" className="max-w-full max-h-full object-contain" /></span>}
             <span className="text-[13px] text-[#17151F] truncate">{text}</span>
           </div>
-          <Seg label="Tab icon" value={(tab ?? "") as string} options={[...(iconLogo ? [["logo", "Logo"] as [string, string]] : []), ["letters", "Letters"]]} onPick={v => setShow("tab", v)} />
+          <Seg label="Tab icon" value={tab as string} options={[...(iconLogo ? [["logo", "Logo"] as [string, string]] : []), ["letters", "Letters"]]} onPick={v => setShow("tab", v)} />
         </div>
         <div className="px-4 py-3 flex flex-wrap items-center gap-2">
           <p className="flex-1 basis-[180px] text-[13px] text-[#4A4658]">{b.icon ? "Your own icon is used." : "A long logo is hard to see this small. A square icon looks best."}</p>

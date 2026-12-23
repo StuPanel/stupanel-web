@@ -89,7 +89,7 @@ async function loadMember(slug: string, memberId: string): Promise<(SiteData & {
   }
 }
 
-/** The studio's own browser tab icon (Design → Brand); nothing chosen = as before. */
+/** The studio's own browser tab icon (Design → Brand); without a logo, the first letters of its name (Faisal 23-DEC-2026). */
 function tabIcons(d: SiteData): Metadata["icons"] {
   const b = d.brand, logo = b?.icon ?? b?.light ?? b?.dark;
   if (b?.show?.tab !== "letters" && logo) {
@@ -97,7 +97,6 @@ function tabIcons(d: SiteData): Metadata["icons"] {
     const at = (s: number) => `${API_URL}/public/site/${d.slug}/icon.png?s=${s}&v=${logo.url.replace(/[^a-z0-9]/gi, "").slice(-16)}`;
     return { icon: [{ url: at(64), type: "image/png", sizes: "64x64" }], shortcut: [{ url: at(64), type: "image/png" }], apple: [{ url: at(180), sizes: "180x180" }] };
   }
-  if (b?.show?.tab !== "letters") return undefined;
   const { btn: ac } = coloursOf(d.theme, d.content.style);
   return { icon: [{ url: lettersIcon(siteName(d), ac, textOn(ac)), type: "image/svg+xml" }] };
 }

@@ -786,7 +786,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         </svg>
       </div>}
 
-      <header className="wrap hd">
+      <header className={`wrap hd${name.split(/\s+/).some(x => [...x].length > 7) ? " lng" : ""}`}>
         <button type="button" className="mbtn" aria-label="Open the menu" aria-expanded={menu} onClick={() => setMenu(true)}><Ic d={ICON.menu} size={26} /></button>
         <nav className="cap hnav" aria-label="Main" style={{ display: "flex", gap: 34 }}>{left.map(([h, x]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}</nav>
         <Link href={L("")} style={{ textAlign: "center", gridColumn: 2 }} aria-label={`${name}, home`}>

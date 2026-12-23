@@ -89,6 +89,7 @@ const ROUTES: [RegExp, string][] = [
   [/^delete settings\//, "Removed a setting"],
   [/^post system\/backup-now/, "Started a backup"],
   [/^post system\/restore-test/, "Tested the database copy"],
+  [/^post system\/return-pictures/, "Put missing website pictures back"],
   [/^put watch\/costs/, "Changed StuPanel's monthly costs"],
   [/^post costs\/entries\/[^/]+\/restore/, "Brought back a StuPanel cost"],
   [/^post costs\/entries/, "Added a StuPanel cost"],

@@ -18,7 +18,7 @@ const goCls = "flex-[1.4] h-12 rounded-full bg-[#1F8A5B] hover:bg-[#19744C] disa
 const why = async (r: Response, fallback: string) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d?.message) ? d.message[0] : d?.message) || fallback; };
 const Err = ({ text }: { text: string }) => text ? <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{text}</div> : null;
 
-export function SalaryPayDrawer({ slip, onClose, onSaved }: { slip: SalaryToPay; onClose: () => void; onSaved: () => void }) {
+export function SalaryPayDrawer({ slip, onClose, onSaved, own }: { /** The owner takes their own (My work). */ own?: boolean; slip: SalaryToPay; onClose: () => void; onSaved: () => void }) {
   const [walletId, setWalletId] = useState("");
   const [date, setDate] = useState(() => localDateStr());
   const [saving, setSaving] = useState(false);
@@ -29,12 +29,12 @@ export function SalaryPayDrawer({ slip, onClose, onSaved }: { slip: SalaryToPay;
     try {
       const r = await apiFetch(`${API}/salary/${slip.id}/pay`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ walletId, date: date || undefined }) });
       if (!r.ok) { setErr(await why(r, "Couldn't save. Please try again.")); return; }
-      notify(`Salary paid to ${slip.name}`); onSaved(); onClose();
+      notify(own ? "Salary taken" : `Salary paid to ${slip.name}`); onSaved(); onClose();
     } catch { setErr("Couldn't save. Check your internet and try again."); }
     finally { setSaving(false); }
   }
   return (
-    <FormDrawer open onTop onClose={onClose} icon={Wallet} color="green" title={`Pay ${slip.name}`} sub={`Salary, ${MONTHS[slip.month - 1]} ${slip.year}`}
+    <FormDrawer open onTop onClose={onClose} icon={Wallet} color="green" title={own ? "Take my salary" : `Pay ${slip.name}`} sub={`Salary, ${MONTHS[slip.month - 1]} ${slip.year}`}
       footer={<>
         <button type="button" onClick={onClose} className={cancelCls}>Cancel</button>
         <button type="button" onClick={save} disabled={saving} className={goCls}>{saving && <Loader2 className="w-4 h-4 animate-spin" />}Save payment</button>
@@ -42,10 +42,10 @@ export function SalaryPayDrawer({ slip, onClose, onSaved }: { slip: SalaryToPay;
       <Err text={err} />
       <FormGroup title="Payment">
         <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-          <span className="text-[13px] font-semibold text-[#4A4658]">Salary to pay</span>
+          <span className="text-[13px] font-semibold text-[#4A4658]">{own ? "Your salary" : "Salary to pay"}</span>
           <span className="text-xl font-extrabold text-[#17151F] tabular-nums">{formatCurrency(slip.amount)}</span>
         </div>
-        <div className="px-4 py-3" data-field="wallet"><AccountPicker label="Paid from" value={walletId} method="cash" payOut={slip.amount} onChange={setWalletId} /></div>
+        <div className="px-4 py-3" data-field="wallet"><AccountPicker label={own ? "Take it from" : "Paid from"} value={walletId} method="cash" payOut={slip.amount} onChange={setWalletId} /></div>
         <Field label="Date">{id => <input id={id} type="date" value={date} max={localDateStr()} onChange={e => setDate(e.target.value)} className={inputCls} />}</Field>
       </FormGroup>
     </FormDrawer>

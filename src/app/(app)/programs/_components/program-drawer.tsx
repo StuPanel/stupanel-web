@@ -1280,7 +1280,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       // Only when the editors loaded and changed: an unloaded list would take every editor off (and delete their work).
       const ch = before ? editorChanges(before, editors) : null;
       if (id && ch && (ch.added.length || ch.removed.length)) await apiFetch(`${API}/bookings/${id}/editors`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
-      notify(!isEdit ? "Program created" : d.clientEmailed ? "Program saved. The client gets an email with the new date" : "Program saved");
+      notify(!isEdit ? "Program created" : d.clientEmailed ? "Saved, new date emailed" : "Program saved");
       if (!isEdit) await dropDraft(); // it is a real program now
       onSaved(); onClose();
     } catch { setError("Something went wrong. Please try again."); }

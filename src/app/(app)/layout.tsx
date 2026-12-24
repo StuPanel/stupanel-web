@@ -205,10 +205,11 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         {!emailVerified && <VerificationBanner email={user?.email ?? ""} />}
 
         {/* Trial / plan ending / view-only banner */}
-        <div className="lg:rounded-xl lg:overflow-hidden lg:mb-3 empty:hidden">
+        <div className={cn("lg:overflow-hidden empty:hidden", !editor && "lg:rounded-xl lg:mb-3")}>
           <BillingBanner />
         </div>
-        <div className="lg:mb-3 empty:hidden">
+        {/* The Website editor needs the height: there the notice waits in the bell and on every other page. */}
+        <div className={cn("empty:hidden", editor ? "lg:hidden" : "lg:mb-3")}>
           <AnnouncementBanner />
         </div>
 

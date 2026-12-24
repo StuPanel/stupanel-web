@@ -90,12 +90,16 @@ export type Source = {
 };
 export type AlbumDetail = AlbumRow & { spreads: Spread[]; source: Source | null; notes: AlbumNote[]; proofUrl: string | null; approvedAt: string | null; sentAt: string | null;
   printFolder: { url: string; email: string; at: string; pages: number | null; shared: boolean } | null;
+  /** The pages were changed after the client approved them. */
+  changedAfterApproval?: boolean;
   versions?: number; faces?: Faces | null; studio?: { name: string; logoUrl: string | null } };
 /** Faces per photo: boxes [x, y, w, h] in 0–1 of the photo. */
 export type Faces = Record<string, number[][]>;
 /** What the client's proof link gets. */
 export type ProofView = {
   title: string; size: AlbumSize; names: Names | null; spreads: Spread[]; status: AlbumStatus; approvedAt: string | null;
+  /** Which version of the pages this is; sent back with the approval. */
+  rev?: number;
   notes: { id: string; spread: string; text: string; at: string }[];
   photos: { id: string; d: string | null; w: number | null; h: number | null }[];
   studio: { name: string; logoUrl: string | null; phone: string | null };

@@ -24,7 +24,10 @@ const ICON: Record<ContractStatus, { icon: React.ElementType; color: TileColor }
   draft: { icon: PencilLine, color: "ink" }, sent: { icon: Send, color: "blue" }, viewed: { icon: Eye, color: "orchid" }, signed: { icon: CheckCircle2, color: "green" },
 };
 
+const offProgram = (c: ContractRow) => ["cancelled", "refunded"].includes((c.booking as { status?: string } | null)?.status ?? "");
+
 function activityLine(c: ContractRow) {
+  if (c.status !== "signed" && offProgram(c)) return "The program was cancelled";
   if (c.status === "signed") return `Signed ${fmtDay(c.signedAt)}${c.signerName ? ` by ${c.signerName}` : ""}`;
   if (c.status === "viewed") return `Opened ${ago(c.lastViewedAt ?? c.viewedAt ?? c.updatedAt)}${c.viewCount > 1 ? ` · ${c.viewCount} times` : ""}`;
   if (c.status === "sent") return `Sent ${fmtDay(c.sentAt)} · not opened yet`;
@@ -37,6 +40,7 @@ export default function ContractsPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<ContractRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [tpl, setTpl] = useState<{ starters: ContractTemplate[]; custom: ContractTemplate[] } | null>(null);
   const [drawer, setDrawer] = useState<{ template?: ContractTemplate; startFrom?: ContractTemplate } | null>(null);
@@ -48,7 +52,8 @@ export default function ContractsPage() {
     const p = new URLSearchParams(); if (filter !== "all") p.set("status", filter); if (search.trim()) p.set("search", search.trim());
     const r = await apiFetch(`${API}/contracts?${p}`).catch(() => null);
     if (n !== seq.current) return;
-    if (!r?.ok) { setRows([]); notify("Couldn't load contracts", { error: true }); return; }
+    if (!r?.ok) { setRows(cur => cur ?? []); setFailed(true); return; }
+    setFailed(false);
     const d = await r.json(); setRows(d.data ?? []); setCounts(d.counts ?? {});
   }, [filter, search]);
   useEffect(() => { const t = setTimeout(load, search ? 250 : 0); return () => clearTimeout(t); }, [load, search]);
@@ -77,14 +82,14 @@ export default function ContractsPage() {
   }
   async function remove(c: ContractRow) {
     if (!(await askConfirm({ title: `Delete "${c.title}"?`, message: c.status === "draft" ? "This draft will be removed." : "The client's link will stop working.", confirmLabel: "Delete", danger: true }))) return;
-    const r = await apiFetch(`${API}/contracts/${c.id}`, { method: "DELETE" });
-    if (!r.ok) { notify("Couldn't delete", { error: true }); return; }
+    const r = await apiFetch(`${API}/contracts/${c.id}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
     notify("Contract deleted"); void load();
   }
   async function removeTpl(t: ContractTemplate) {
     if (!(await askConfirm({ title: `Delete "${t.name}"?`, message: "Contracts already made from it stay as they are.", confirmLabel: "Delete", danger: true }))) return;
-    const r = await apiFetch(`${API}/contracts/templates/${t.id}`, { method: "DELETE" });
-    if (!r.ok) { notify("Couldn't delete", { error: true }); return; }
+    const r = await apiFetch(`${API}/contracts/templates/${t.id}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
     notify("Template deleted"); void loadTpl();
   }
 
@@ -96,7 +101,7 @@ export default function ContractsPage() {
     <div>
       <PageHeader icon={FileSignature} color="ink" title="Contracts"
         sub={total ? <>{counts.signed ?? 0} signed{waiting ? <> · <span className="font-semibold text-[#9E3A8C]">{waiting} waiting for the client</span></> : ""}{counts.draft ? ` · ${counts.draft} draft${counts.draft === 1 ? "" : "s"}` : ""}</> : "Agreements your clients read and sign online"}>
-        {tab === "contracts" && <SearchField value={search} onChange={setSearch} placeholder="Search contracts" className="flex-1 sm:w-56" />}
+        {tab === "contracts" && <SearchField value={search} onChange={setSearch} placeholder="Search contracts" className="flex-1 min-w-0 sm:w-56 sm:flex-none" />}
         <MainButton onClick={() => router.push("/contracts/new")} icon={Plus}>New contract</MainButton>
       </PageHeader>
 
@@ -131,7 +136,9 @@ export default function ContractsPage() {
             ...(["draft", "sent", "viewed", "signed"] as const).map(k => ({ value: k as Filter, label: STATUS_META[k].label, count: counts[k] ?? 0, dot: STATUS_META[k].dot })),
           ]} />
 
-          {rows === null ? <RowsSkeleton />
+          {failed ? (
+            <EmptyState icon={FileSignature} title="Couldn't load your contracts" text="Check your internet and try again." action={<MainButton onClick={() => void load()}>Try again</MainButton>} />
+          ) : rows === null ? <RowsSkeleton />
             : rows.length === 0 ? (
               <EmptyState icon={FileSignature} title={search || filter !== "all" ? "No contracts here" : "No contracts yet"}
                 text={search || filter !== "all" ? "Try another search or filter." : "Make one from a program — the days, package and price fill in, and your client signs on their phone."}

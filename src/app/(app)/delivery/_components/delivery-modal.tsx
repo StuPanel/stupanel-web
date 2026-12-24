@@ -158,7 +158,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     try {
       const res = await apiFetch(`${API}/deliveries/${booking!.id}/folder/${encodeURIComponent(folderName)}`, { method: "DELETE" });
       if (!res.ok) { notify("Delete failed", { error: true }); return; }
-      setR2Files(prev => prev.filter(f => f.folderName !== folderName));
+      setR2Files(prev => prev.filter(f => (f.folderName ?? "Other Files") !== folderName));
     } catch { notify("Delete failed", { error: true }); }
   }
 
@@ -360,12 +360,14 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     try {
       const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note || undefined, deliveryDate: date || undefined, status }),
+        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note.trim(), deliveryDate: date || null }),
       });
       const d = await r.json();
       if (!r.ok) { setLinkError(d.message || "Failed to save."); return; }
-      onSaved({ ...d, deliveryLinks: validLinks });
-      setLinks(validLinks);
+      // What the server kept (it completes an address such as "youtu.be/…").
+      const kept: DeliveryLink[] = Array.isArray(d.deliveryLinks) ? d.deliveryLinks : validLinks;
+      onSaved({ ...d, deliveryLinks: kept });
+      setLinks(kept);
       notify("Saved");
       setTab("home");
     } catch { setLinkError("Something went wrong."); }
@@ -390,11 +392,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       const sent = next === "delivered" || next === "completed";
       const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery${q}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note || undefined, deliveryDate: date || (sent ? new Date().toISOString().slice(0, 10) : undefined), status: next }),
+        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note.trim(), deliveryDate: date || (sent ? localDateStr() : null), status: next }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setStatus(before); notify(d?.message || "Couldn't save", { error: true }); return; }
-      if (sent && !date) setDate(new Date().toISOString().slice(0, 10));
+      if (sent && !date) setDate(localDateStr());
       onSaved({ ...d, deliveryLinks: validLinks });
     } catch { setStatus(before); notify("Couldn't save", { error: true }); }
     finally { setStageSaving(false); }
@@ -523,10 +525,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   }
 
   async function deleteFile(fileId: string) {
-    try {
-      await apiFetch(`${API}/deliveries/file/${fileId}`, { method: "DELETE" });
-      setR2Files(prev => prev.filter(f => f.id !== fileId));
-    } catch { /* ignore */ }
+    const name = r2Files.find(f => f.id === fileId)?.fileName;
+    if (!(await askConfirm({ title: name ? `Delete "${name}"?` : "Delete this file?", message: "It is deleted for good, and the client can't download it any more.", confirmLabel: "Delete", danger: true }))) return;
+    const r = await apiFetch(`${API}/deliveries/file/${fileId}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't delete the file", { error: true }); return; }
+    setR2Files(prev => prev.filter(f => f.id !== fileId));
   }
 
   return (

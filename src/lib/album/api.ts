@@ -63,5 +63,5 @@ export const proofApi = {
   note: (token: string, spread: string, text: string) =>
     fetch(`${API}/public/album/${encodeURIComponent(token)}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spread, text }) }).catch(() => null)
       .then(json<{ id: string; spread: string; text: string; at: string }>),
-  approve: (token: string) => fetch(`${API}/public/album/${encodeURIComponent(token)}/approve`, { method: "POST" }).catch(() => null).then(json<{ ok: boolean; approvedAt: string }>),
+  approve: (token: string, rev?: number) => fetch(`${API}/public/album/${encodeURIComponent(token)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(typeof rev === "number" ? { rev } : {}) }).catch(() => null).then(json<{ ok: boolean; approvedAt: string }>),
 };

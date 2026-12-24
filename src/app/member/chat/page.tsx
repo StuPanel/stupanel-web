@@ -5,20 +5,9 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { MessageCircle, Send, Loader2, Check, CheckCheck, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { chatTime } from "@/lib/chat-time";
 import { notify } from "@/components/feedback";
 import { LoadFailed } from "../_components/kit";
-
-function fmtTime(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  // By the calendar: a message from last evening is "Yesterday" this morning.
-  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diffDays = Math.round((midnight(now) - midnight(d)) / 86400000);
-  if (diffDays === 0) return d.toLocaleTimeString("en-BD", { hour: "2-digit", minute: "2-digit", hour12: true });
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return d.toLocaleDateString("en-BD", { weekday: "short" });
-  return `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}`;
-}
 
 interface DMMessage {
   id: string; content: string; createdAt: string; readAt: string | null;
@@ -131,7 +120,7 @@ export default function MemberChatPage() {
                         {msg.content}
                       </div>
                       <div className={cn("flex items-center gap-1 mt-1 text-xs", isMe ? "flex-row-reverse" : "flex-row")}>
-                        <span className="text-[#A29DB3]">{fmtTime(msg.createdAt)}</span>
+                        <span className="text-[#A29DB3]">{chatTime(msg.createdAt)}</span>
                         {isMe && (
                           msg.readAt
                             ? <CheckCheck className="w-3 h-3 text-[#7D5CEF]" />

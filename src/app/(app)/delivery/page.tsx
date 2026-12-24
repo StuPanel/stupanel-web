@@ -1,10 +1,10 @@
 "use client";
 
 import { ImageIcon as HeaderIcon } from "lucide-react";
-import { Chips, EmptyState, Group, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
+import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
 
-import { useState, useEffect, useCallback } from "react";
-import { Search, Video, Package, Send, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Search, Video, WifiOff, Package, Send, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { API_URL as API } from "@/lib/api";
 import { FILTER_TABS } from "./_components/constants";
@@ -21,29 +21,32 @@ export default function DeliveryPage() {
   const [page, setPage] = useState(1);
   const [editTarget, setEditTarget] = useState<Booking | null>(null);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
+  const [failed, setFailed] = useState(false);
+  const seq = useRef(0);
+  const fetchAll = useCallback(async (quiet = false) => {
+    const n = ++seq.current;
+    if (!quiet) setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: "24" });
       if (search) params.set("search", search);
-      const targetStatus = statusFilter !== "all" ? statusFilter : undefined;
-      if (targetStatus) params.set("status", targetStatus);
+      // Booked programs only, asked from the server: dropping the inquiries here left short or empty pages.
+      params.set("status", statusFilter !== "all" ? statusFilter : "confirmed,advance_received,in_progress,editing,ready_for_delivery,delivered,completed");
       const r = await apiFetch(`${API}/bookings?${params}`, { headers: { "Content-Type": "application/json" } });
-      if (r.ok) {
-        const d = await r.json();
-        const items = (d.data ?? []).filter((b: Booking) =>
-          !["inquiry", "quote_sent", "cancelled", "refunded"].includes(b.status)
-        );
-        setBookings(items);
-        setMeta(d.meta);
-      }
-    } finally { setLoading(false); }
+      if (n !== seq.current) return;
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      if (n !== seq.current) return;
+      setBookings(d.data ?? []); setMeta(d.meta); setFailed(false);
+    } catch { if (n === seq.current && !quiet) setFailed(true); }
+    finally { if (n === seq.current) setLoading(false); }
   }, [page, search, statusFilter]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => { const t = setTimeout(() => void fetchAll(), search ? 250 : 0); return () => clearTimeout(t); }, [fetchAll, search]);
 
   function onSaved(updated: Booking) {
+    const moved = bookings.find(b => b.id === updated.id)?.status !== updated.status;
     setBookings(bs => bs.map(b => b.id === updated.id ? { ...b, ...updated } : b));
+    if (moved) void fetchAll(true); // the numbers on top and the filter follow
   }
 
   // Counts for the whole studio (they come with the list), not just the page on screen.
@@ -73,6 +76,8 @@ export default function DeliveryPage() {
 
       {loading ? (
         <RowsSkeleton n={6} />
+      ) : failed ? (
+        <EmptyState icon={WifiOff} title="Couldn't load your deliveries" text="Check your internet and try again." action={<MainButton onClick={() => void fetchAll()}>Try again</MainButton>} />
       ) : bookings.length === 0 ? (
         <EmptyState icon={search ? Search : Package} title={search ? `No programs match "${search}"` : "Nothing to deliver here"}
           text={search ? "Try another name." : "Confirmed programs show here when it's time to deliver."} />

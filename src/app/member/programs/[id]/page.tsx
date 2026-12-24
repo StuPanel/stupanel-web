@@ -21,6 +21,7 @@ import { DateBox, Initial, Tile } from "@/components/ui/apple";
 import { CHIP, Chip, Empty, List, ProfileSkeleton, QuickAction, Row, Section, TabBar, card, linkBtn, softBtn, revealPanel, useTab } from "@/components/ui/profile-page";
 import { LoadFailed, StatusBadge } from "../../_components/kit";
 import { EditorRawAccess, MemberRawUpload } from "../../_components/raw-upload";
+import { ProgramNotes } from "../../_components/program-notes";
 import { MyCosts } from "../../_components/costs";
 import { withLevel } from "@/lib/member-levels";
 
@@ -83,7 +84,7 @@ const ASSIGNMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 
 const wa = (phone: string) => `https://wa.me/${waNumber(phone) ?? ""}`;
-const TABS = ["overview", "raw", "pay", "editing"] as const;
+const TABS = ["overview", "raw", "pay", "editing", "notes"] as const;
 type Tab = (typeof TABS)[number];
 const LABEL = "text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]";
 const WA_BTN = "w-9 h-9 rounded-full bg-[#E7F5EE] hover:bg-[#D6EEDF] text-[#1F8A5B] inline-flex items-center justify-center flex-shrink-0";
@@ -143,6 +144,7 @@ export default function ProgramHubPage() {
     { id: "raw", label: "Raw files" },
     { id: "pay", label: pay ? "Pay & costs" : "My costs" },
     hasEditing && { id: "editing", label: "Editing & delivery" },
+    { id: "notes", label: "Chat" },
   ].filter(Boolean)) as { id: Tab; label: string }[];
   const openTab: Tab = tabs.some(t => t.id === tab) ? tab : "overview";
 
@@ -354,6 +356,8 @@ export default function ProgramHubPage() {
             </>)}
             <MyCosts bookingId={hub.id} title="Costs I paid for this program" canAdd={!["cancelled", "refunded"].includes(hub.status)} onChanged={reloadHub} />
           </div>
+
+          <div role="tabpanel" hidden={openTab !== "notes"}><ProgramNotes bookingId={hub.id} active={openTab === "notes"} /></div>
 
           {hasEditing && (
             <div role="tabpanel" hidden={openTab !== "editing"}>

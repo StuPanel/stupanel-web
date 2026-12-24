@@ -113,8 +113,8 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
     // Computers: a bar fixed at the bottom of the page, the tags beside the controls.
     <div role="region" aria-label="Song player" className="fixed inset-0 z-[60] bg-slate-950 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-2 lg:pb-3 lg:sticky lg:inset-auto lg:bottom-0 lg:z-30 lg:-mx-8 lg:px-8 lg:bg-transparent lg:bg-gradient-to-t lg:from-slate-950 lg:via-slate-950/95 lg:to-transparent">
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 lg:items-start lg:bg-slate-800 lg:border lg:border-slate-600 lg:rounded-2xl lg:shadow-2xl lg:shadow-black/50 p-3">
-        <div className="flex flex-col md:flex-row gap-3 md:items-center lg:flex-1 min-w-0 flex-shrink-0">
-        <div className={cn("relative rounded-xl overflow-hidden bg-black flex-shrink-0 w-full md:w-[320px] aspect-video", small && "hidden")}>
+        <div className="flex flex-col md:flex-row gap-3 md:items-center lg:flex-col lg:items-stretch 2xl:flex-row 2xl:items-center lg:flex-1 min-w-0 flex-shrink-0">
+        <div className={cn("relative rounded-xl overflow-hidden bg-black flex-shrink-0 w-full md:w-[320px] lg:max-w-full aspect-video", small && "hidden")}>
           <iframe ref={frame} key={song.youtubeId} onLoad={listen}
             src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?autoplay=1&rel=0&enablejsapi=1&playsinline=1`}
             title={song.title} allow="autoplay; encrypted-media" allowFullScreen className="absolute inset-0 w-full h-full border-0" />
@@ -176,7 +176,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
           <p className="hidden lg:block text-[11px] text-slate-500">Keys: K {keepLabel.toLowerCase()}{onRemove ? ` · R ${removeLabel.toLowerCase()}` : ""} · N next · P previous</p>
         </div>
         </div>
-        {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[52%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 lg:pl-4 overflow-x-hidden overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]"><div className="pt-3 lg:pt-0 min-h-full flex flex-col">{side}</div></div>}
+        {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[58%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 lg:pl-4 overflow-x-hidden overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]"><div className="pt-3 lg:pt-0 min-h-full flex flex-col">{side}</div></div>}
       </div>
     </div>
   );

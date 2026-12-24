@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { bringUp, inPlace } from "./keep-place";
-import { AlertTriangle, Bot, Check, CheckCheck, Flame, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, CheckCheck, Flame, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, Pencil, RotateCcw, Save, Search, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
@@ -29,16 +29,52 @@ type Suggestion = {
   now: { events: string[]; videos: string[]; moods: string[]; language: string | null } & Facts;
   ai: { events: Scored[]; videos: Scored[]; moods: Scored[]; language: string | null; languageC: number | null } & Facts;
   confidence: number | null; newTags: { kind: "event" | "video" | "mood"; name: string; why: string }[];
-  note: string | null; error: string | null; status: string; decision: "take" | "merge" | "keep" | null;
+  note: string | null; error: string | null; status: string; decision: Decision | null;
 };
 type Lists = { EVENTS: Tag[]; VIDEOS: Tag[]; MOODS: Tag[]; LANGS: Tag[]; /** The blocks an event type's shots are listed in, in order */ GROUPS?: { id: string; name: string }[] };
 type Show = "check" | "failed" | "decided";
 type Decision = "take" | "merge" | "keep" | "pick";
 /** The tags the team tapped on (a "pick" decision). */
 type Picked = { events: string[]; videos: string[]; moods: string[]; language: string | null; tempo?: string | null; vocals?: string | null; year?: number | null };
+/** What the team changed on a song and has not saved yet. */
+type Draft = { on: Picked; extra: Record<"events" | "videos" | "moods", string[]> };
+/** A song just saved, to bring it back: the song as it was, what was saved, and its place in the list. */
+type Saved = { s: Suggestion; on: Picked; at: number };
+const NO_EXTRA: Draft["extra"] = { events: [], videos: [], moods: [] };
 const SURE = 80; // the AI's tags at or above this are the ones "Take" and "Add" use (same as the API)
 
 const msg = (d: { message?: string | string[] }, fallback: string) => (Array.isArray(d.message) ? d.message[0] : d.message) || fallback;
+
+const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
+/** What "Take AI's" saves (the same rule as the API: sure of no event at all, ours stay). */
+const aiChoice = (s: Suggestion): Picked => ({
+  events: sure(s.ai.events).length ? sure(s.ai.events) : s.now.events, videos: sure(s.ai.videos), moods: sure(s.ai.moods),
+  language: s.ai.language ?? s.now.language, tempo: s.ai.tempo ?? s.now.tempo ?? null, vocals: s.ai.vocals ?? s.now.vocals ?? null, year: s.ai.year ?? s.now.year ?? null,
+});
+const ourChoice = (s: Suggestion): Picked => ({ events: s.now.events, videos: s.now.videos, moods: s.now.moods, language: s.now.language, tempo: s.now.tempo ?? null, vocals: s.now.vocals ?? null, year: s.now.year ?? null });
+/** The tags a decision puts on the pick. */
+function savedBy(s: Suggestion, d: Decision, tags?: Picked): Picked {
+  if (d === "pick" && tags) return tags;
+  if (d === "take") return aiChoice(s);
+  const now = ourChoice(s);
+  if (d === "keep") return now;
+  const join = (a: string[], b: Scored[]) => [...new Set([...a, ...sure(b)])];
+  return { events: join(now.events, s.ai.events), videos: join(now.videos, s.ai.videos), moods: join(now.moods, s.ai.moods), language: now.language ?? s.ai.language, tempo: now.tempo ?? s.ai.tempo ?? null, vocals: now.vocals ?? s.ai.vocals ?? null, year: now.year ?? s.ai.year ?? null };
+}
+/** Those tags ticked again on the song; the ones that are neither on the pick nor from the AI are shown as added by hand. */
+const draftOf = (s: Suggestion, on: Picked): Draft => {
+  const own = (k: "events" | "videos" | "moods") => on[k].filter(id => !s.now[k].includes(id) && !s.ai[k].some(x => x.id === id));
+  return { on, extra: { events: own("events"), videos: own("videos"), moods: own("moods") } };
+};
+/** The same tags, in whatever order they were tapped. */
+const same = (a: Picked, b: Picked) => {
+  const key = (p: Picked) => JSON.stringify([[...p.events].sort(), [...p.videos].sort(), [...p.moods].sort(), p.language ?? null, p.tempo ?? null, p.vocals ?? null, p.year ?? null]);
+  return key(a) === key(b);
+};
+// Unsaved changes and the songs saved last stay while the team looks at another tab or reloads the page.
+const DRAFTS = "sp_admin_ai_drafts", LAST = "sp_admin_ai_last";
+function recall<T>(key: string, empty: T): T { try { return JSON.parse(sessionStorage.getItem(key) ?? "null") ?? empty; } catch { return empty; } }
+function keepFor(key: string, v: unknown) { try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* full or private: only this page then */ } }
 
 export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTagsChanged: () => Promise<void>; onCount: (n: number) => void }) {
   const [st, setSt] = useState<AiStatus | null>(null);
@@ -60,20 +96,40 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   useEffect(() => { const id = setTimeout(() => setQNow(q.trim()), 350); return () => clearTimeout(id); }, [q]);
   const [busy, setBusy] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => recall(DRAFTS, {}));
+  const [last, setLast] = useState<Saved[]>(() => recall(LAST, []));
+  useEffect(() => keepFor(DRAFTS, drafts), [drafts]);
+  useEffect(() => keepFor(LAST, last), [last]);
+  const [failed, setFailed] = useState(false);
+  const setDraft = (id: string, d: Draft | null) => setDrafts(all => { const next = { ...all }; if (d) next[id] = d; else delete next[id]; return next; });
+  /** Songs on the screen now: the next page starts a little before their end (the list gets shorter as songs are decided, one maybe in this moment). */
+  const have = useRef(0);
+  useEffect(() => { have.current = rows?.length ?? 0; }, [rows]);
+  /** The newest question to the server: an older, slower answer is not shown over it. */
+  const asked = useRef(0);
+  const waitNext = useRef<string | null>(null);
+  /** A song opened again from Done: put first when "To check" is loaded. */
+  const opened = useRef<Suggestion | null>(null);
 
   const loadStatus = useCallback(async () => {
-    const r = await fetch(`${API}/admin/music/ai`, { headers: authH() });
-    if (r.ok) { const d: AiStatus = await r.json(); setSt(d); onCount(d.toCheck); }
+    const r = await fetch(`${API}/admin/music/ai`, { headers: authH() }).catch(() => null);
+    if (r?.ok) { const d: AiStatus = await r.json(); setSt(d); onCount(d.toCheck); }
   }, [onCount]);
   const loadRows = useCallback(async (s: Show, p = 1) => {
     if (p > 1) setLoadingMore(true);
-    const qs = new URLSearchParams({ show: s, sort, page: String(p), ...(qNow ? { q: qNow } : {}), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) });
+    const mine = ++asked.current;
+    const qs = new URLSearchParams({ show: s, sort, page: String(p), ...(p > 1 ? { skip: String(Math.max(0, have.current - 5)) } : {}), ...(qNow ? { q: qNow } : {}), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) });
     const r = await fetch(`${API}/admin/music/ai/suggestions?${qs}`, { headers: authH() }).catch(() => null);
     setLoadingMore(false);
-    if (!r?.ok) return;
+    if (mine !== asked.current) return;
+    if (!r?.ok) { if (p === 1) setFailed(true); else setMore(false); return; }
+    setFailed(false);
     const d = await r.json();
+    if (mine !== asked.current) return;
     // Older API answered with a plain list.
-    const got: Suggestion[] = Array.isArray(d) ? d : d.rows ?? [];
+    let got: Suggestion[] = Array.isArray(d) ? d : d.rows ?? [];
+    const o = opened.current;
+    if (o && p === 1 && s === "check") { opened.current = null; got = [o, ...got.filter(x => x.youtubeId !== o.youtubeId)]; setPlaying(o.youtubeId); }
     setRows(l => (p > 1 ? [...(l ?? []), ...got.filter(x => !(l ?? []).some(y => y.youtubeId === x.youtubeId))] : got));
     setPage(p);
     setFacets(d.facets ?? null);
@@ -100,7 +156,9 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   }, [loadStatus]);
 
   async function call(path: string, body: Record<string, unknown> = {}, method = "POST") {
-    const r = await fetch(`${API}/admin/music/ai/${path}`, { method, headers: authH(), body: method === "DELETE" ? undefined : JSON.stringify(body) });
+    // No internet: said, and the buttons work again (it was left hanging and every button stayed off).
+    const r = await fetch(`${API}/admin/music/ai/${path}`, { method, headers: authH(), body: method === "DELETE" ? undefined : JSON.stringify(body) }).catch(() => null);
+    if (!r) { notify("No answer from the server. Check the internet and try again.", { error: true }); return undefined; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { notify(msg(d, "Couldn't do that"), { error: true }); return null; }
     return d;
@@ -108,8 +166,11 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
 
   /** Send a song back to the AI's line: its answer is thrown away and the AI listens again. */
   async function retry(s: Suggestion) {
+    if (s.status === "done" && !(await askConfirm({ title: "Let the AI listen again?", message: `${s.title}\nThis answer is thrown away${drafts[s.youtubeId] ? ", with the changes you made" : ""}. The song goes back in the line and comes here again when the AI has heard it.`, confirmLabel: "Listen again" }))) return;
+    setBusy(s.youtubeId + "retry");
     const ok = await call(`${s.youtubeId}/retry`);
-    if (ok) { notify("Back in the line: the AI will listen again"); setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l); void loadStatus(); }
+    setBusy(null);
+    if (ok) { notify("Back in the line: the AI will listen again"); gone(s); }
   }
 
   async function decide(s: Suggestion, decision: Decision, tags?: Picked) {
@@ -118,12 +179,51 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
     setBusy(null);
     if (!ok) return;
     notify(decision === "pick" ? "Your chosen tags are on the pick now" : decision === "take" ? "AI's tags are on the pick now" : decision === "merge" ? "AI's tags added to ours" : "Kept our tags");
+    setLast(l => [...l.filter(x => x.s.youtubeId !== s.youtubeId), { s, on: savedBy(s, decision, tags), at: Math.max(0, (rows ?? []).findIndex(x => x.youtubeId === s.youtubeId)) }].slice(-20));
     gone(s);
+  }
+  /**
+   * The song saved last, back as it was before saving, with the same tags ticked (Faisal 24-DEC-2026: a wrong tag was
+   * noticed right after). Again and again goes further back.
+   */
+  async function backToLast() {
+    const x = last[last.length - 1];
+    if (!x) return;
+    setBusy("back");
+    const ok = await call(`${x.s.youtubeId}/reopen`, { before: ourChoice(x.s) });
+    setBusy(null);
+    if (ok !== undefined) setLast(l => l.slice(0, -1));
+    if (!ok) return;
+    showAgain(x.s, x.on, x.at);
+  }
+  /** A song from Done, to change what was saved: its tags stay on the pick until the new ones are saved. */
+  async function change(s: Suggestion) {
+    setBusy(s.youtubeId + "reopen");
+    const ok = await call(`${s.youtubeId}/reopen`);
+    setBusy(null);
+    if (!ok) return;
+    setLast(l => l.filter(x => x.s.youtubeId !== s.youtubeId));
+    showAgain({ ...s, status: "done", decision: null }, ourChoice(s), 0);
+  }
+  function showAgain(s: Suggestion, on: Picked, at: number) {
+    setDraft(s.youtubeId, draftOf(s, on));
+    if (show === "check") {
+      setRows(l => { const rest = (l ?? []).filter(x => x.youtubeId !== s.youtubeId); return [...rest.slice(0, at), s, ...rest.slice(at)]; });
+      setTotal(n => n + 1);
+      setPlaying(s.youtubeId);
+    } else { opened.current = s; setPlaying(null); setShow("check"); }
+    void loadStatus();
   }
   /** Take a song off the list at once; while listening, the next one plays. */
   function gone(s: Suggestion) {
     // Take it off the list at once; while listening, the next one plays.
-    if (playing === s.youtubeId) setPlaying(nextAfter(s.youtubeId));
+    if (playing === s.youtubeId) {
+      const n = nextAfter(s.youtubeId), b = before(s.youtubeId);
+      if (!n && more) waitNext.current = b;
+      setPlaying(n ?? b);
+    }
+    setDraft(s.youtubeId, null);
+    setTotal(n => Math.max(0, n - 1));
     setRows(l => l?.filter(x => x.youtubeId !== s.youtubeId) ?? l);
     void loadStatus();
   }
@@ -153,6 +253,23 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
   const sureCount = show === "check" ? sureAll : 0;
   const songs: ReviewSong[] = list.map(r => ({ youtubeId: r.youtubeId, title: r.title, channel: r.channel, url: r.url, tags: [] }));
   const nextAfter = (id: string) => { const i = list.findIndex(r => r.youtubeId === id); return list[i + 1]?.youtubeId ?? null; };
+  const before = (id: string) => list[list.findIndex(r => r.youtubeId === id) - 1]?.youtubeId ?? null;
+  const goOn = (id: string) => { const n = nextAfter(id); if (n) setPlaying(n); else if (more) waitNext.current = id; else notify("This is the last song in the list"); };
+  // Next was pressed on the last loaded song while the rest was still coming: go on as soon as it is here.
+  useEffect(() => {
+    const id = waitNext.current, i = id ? list.findIndex(r => r.youtubeId === id) : -1;
+    if (i < 0 || !list[i + 1]) return;
+    waitNext.current = null;
+     
+    if (playing === id) setPlaying(list[i + 1].youtubeId);
+  }, [list, playing]);
+  // Listening near the end of what is loaded: the next songs come by themselves (the list under the player does not scroll).
+  const near = playing ? list.length - list.findIndex(r => r.youtubeId === playing) <= 10 : false;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (near && more && !loadingMore) void loadRows(show, page + 1);
+  }, [near, more, loadingMore, loadRows, show, page]);
+  const lastSaved = last[last.length - 1];
   const playingRow = playing ? list.find(r => r.youtubeId === playing) : undefined;
 
   if (!st) return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>;
@@ -162,7 +279,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
       <StatusCard st={st} busy={busy} onAct={async (what) => {
         setBusy(what);
         let d: AiStatus | null = null;
-        if (what === "run") { d = await call("run"); if (d) notify("Started — suggestions appear here in a minute or two"); }
+        if (what === "run") { d = await call("run"); if (d) notify(!d.waiting ? "No song is waiting for the AI" : d.quotaUntil || d.usedToday >= d.dailyLimit ? "Today's limit is used up. The AI goes on by itself when Google opens it again." : "Started — suggestions appear here in a minute or two"); }
         if (what === "pause") { d = await call("pause", { paused: !st.paused }); if (d) notify(st.paused ? "Running again" : "Paused"); }
         if (what === "older") {
           const r = await call("queue-older");
@@ -220,7 +337,19 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
 
       {facets && <FilterBar lists={lists} facets={facets} value={filters} onChange={f => { setFilters(f); setPlaying(null); }} />}
 
-      {!rows ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
+      {lastSaved && !playing && show === "check" && (
+        <div className="rounded-xl bg-slate-800 border border-slate-700 pl-4 pr-2 py-2 flex items-center gap-3">
+          <p className="flex-1 min-w-0 truncate text-sm text-slate-300">Saved last: <span className="text-white font-medium">{lastSaved.s.title}</span></p>
+          <button type="button" onClick={() => void backToLast()} disabled={busy === "back"} className="h-9 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50">
+            {busy === "back" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />}Bring it back
+          </button>
+        </div>
+      )}
+
+      {!rows && failed ? (
+        <div className="text-center py-12"><p className="text-sm text-slate-300 mb-3">The songs could not be loaded.</p>
+          <button type="button" onClick={() => { setFailed(false); void loadRows(show, 1); }} className="h-9 px-3.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold inline-flex items-center gap-1.5"><RefreshCw className="w-4 h-4" />Try again</button></div>
+      ) : !rows ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
         : list.length === 0 ? (
           <div className="text-center py-14 px-6 bg-slate-800 border border-slate-700 rounded-xl">
             <Bot className="w-8 h-8 text-slate-600 mx-auto mb-2" />
@@ -232,11 +361,11 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
             {list.map(s => (
               <SuggestionCard key={s.youtubeId} s={s} lists={lists} busy={busy} playing={playing === s.youtubeId}
                 onPlay={() => setPlaying(s.youtubeId)} onDecide={(d, t) => void decide(s, d, t)} onRemove={() => void removeSong(s)} onPin={() => void pin(s)}
-                onRetry={() => void retry(s)}
+                onRetry={() => void retry(s)} onChange={() => void change(s)} draft={drafts[s.youtubeId]} onDraft={d => setDraft(s.youtubeId, d)}
                 onAddTag={async (t) => {
-                  const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: t.kind, name: t.name, also: [], countries: [], hidden: false }) });
-                  const d = await r.json().catch(() => ({}));
-                  if (!r.ok) { notify(msg(d, "Couldn't add the tag"), { error: true }); return; }
+                  const r = await fetch(`${API}/admin/music/tags`, { method: "POST", headers: authH(), body: JSON.stringify({ kind: t.kind, name: t.name, also: [], countries: [], hidden: false }) }).catch(() => null);
+                  const d = await r?.json().catch(() => ({})) ?? {};
+                  if (!r?.ok) { notify(msg(d, "Couldn't add the tag"), { error: true }); return; }
                   notify(`“${t.name}” is now a tag for every studio`); await onTagsChanged();
                 }} />
             ))}
@@ -247,8 +376,9 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
 
       {playing && playingRow && show === "check" && (
         <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
-          keepLabel="Next" onKeep={id => setPlaying(nextAfter(id))} removeLabel="" undo={null} onUndo={() => undefined}
-          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onPin={() => void pin(playingRow)} onRetry={() => void retry(playingRow)} compact />} />
+          keepLabel="Next" onKeep={goOn} total={total} autoNext={false} hold={!!drafts[playingRow.youtubeId] && !same(drafts[playingRow.youtubeId].on, aiChoice(playingRow))}
+          back={lastSaved ? { label: "Last saved song", title: `Bring back: ${lastSaved.s.title}`, busy: busy === "back", onClick: () => void backToLast() } : undefined} removeLabel="" undo={null} onUndo={() => undefined}
+          side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onPin={() => void pin(playingRow)} onRetry={() => void retry(playingRow)} draft={drafts[playingRow.youtubeId]} onDraft={d => setDraft(playingRow.youtubeId, d)} compact />} />
       )}
     </div>
   );
@@ -329,7 +459,8 @@ function StatusCard({ st, busy, onAct }: {
 }
 
 /* ── One song's suggestion ──────────────────────────────────────────────────── */
-function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, onRetry, onAddTag, onPin }: {
+function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, onRetry, onAddTag, onPin, onChange, draft, onDraft }: {
+  onChange: () => void; draft?: Draft; onDraft: (d: Draft | null) => void;
   s: Suggestion; lists: Lists; busy: string | null; playing: boolean; onPlay: () => void;
   onDecide: (d: Decision, t?: Picked) => void; onRemove: () => void; onRetry: () => void; onAddTag: (t: Suggestion["newTags"][number]) => Promise<void>; onPin: () => void;
 }) {
@@ -351,14 +482,14 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
             </div>
             {s.trendingAt && <span title="Pinned as trending" className="h-6 px-2 rounded-md bg-pink-500/20 text-pink-200 text-xs font-semibold inline-flex items-center gap-1 flex-shrink-0"><Flame className="w-3 h-3" />Trending</span>}
             {s.status === "done" && <SureBadge c={conf} />}
-            {s.status === "decided" && s.decision && <span className="h-6 px-2 rounded-md bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center flex-shrink-0">{s.decision === "take" ? "Took AI's" : s.decision === "merge" ? "Added AI's" : "Kept ours"}</span>}
+            {s.status === "decided" && s.decision && <span className="h-6 px-2 rounded-md bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center flex-shrink-0">{s.decision === "take" ? "Took AI's" : s.decision === "merge" ? "Added AI's" : s.decision === "pick" ? "Your choice" : "Kept ours"}</span>}
           </div>
           {s.note && <p className="text-xs text-slate-300 mt-1.5 line-clamp-2">“{s.note}”</p>}
           {s.status === "failed" && <p className="text-xs text-rose-300 mt-1.5">{s.error || "Gemini could not listen to it."}</p>}
         </div>
       </div>
 
-      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} onPin={onPin} onRetry={s.status === "done" ? onRetry : undefined} /></div>}
+      {s.status !== "failed" && <div className="px-3 sm:px-4 pb-3"><Compare key={s.youtubeId} s={s} lists={lists} busy={busy} onDecide={onDecide} onRemove={onRemove} onPin={onPin} onRetry={s.status === "done" ? onRetry : undefined} draft={draft} onDraft={onDraft} /></div>}
 
       {s.newTags.length > 0 && s.status === "done" && (
         <div className="mx-3 sm:mx-4 mb-3 rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
@@ -378,8 +509,13 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
       )}
 
       {s.status !== "done" && (
-        <div className="border-t border-slate-700/70 px-3 sm:px-4 py-2.5 flex justify-end">
-          <button type="button" onClick={onRetry} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5">
+        <div className="border-t border-slate-700/70 px-3 sm:px-4 py-2.5 flex justify-end gap-2">
+          {s.status === "decided" && (
+            <button type="button" onClick={onChange} disabled={!!busy} title="Open it again with the tags that were saved" className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+              {busy === s.youtubeId + "reopen" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Pencil className="w-3.5 h-3.5" />}Change tags
+            </button>
+          )}
+          <button type="button" onClick={onRetry} disabled={!!busy} className="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5">
             {s.status === "failed" ? <><RefreshCw className="w-3.5 h-3.5" />Try again</> : <><RotateCcw className="w-3.5 h-3.5" />Ask the AI again</>}
           </button>
         </div>
@@ -497,14 +633,15 @@ function FactChoice({ label, opts, value, off, onPick }: { label: string; opts: 
  * the AI's sure tags on, the way "Take AI's" would save them; once something is changed, the main button saves exactly
  * what is on.
  */
-function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }: {
+function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact, draft, onDraft }: {
+  /** Changes not saved yet; they stay when the team goes to another song and back */ draft?: Draft; onDraft: (d: Draft | null) => void;
   s: Suggestion; lists: Lists; busy: string | null; onDecide: (d: Decision, t?: Picked) => void; onRemove?: () => void; /** Send the song back to the AI's line */ onRetry?: () => void;
   /** Pin as trending / take the pin off */ onPin?: () => void; compact?: boolean;
 }) {
   // A shot is named with its event type ("Muslim wedding › Couple"): the same shot name sits under several of them.
   const name = (l: Tag[], id: string) => { const t = l.find(x => x.id === id); if (!t) return id; const p = t.parent ? l.find(x => x.id === t.parent) : null; return p ? `${p.name} › ${t.name}` : t.name; };
   /** Tags the team added by hand to this answer (not on the pick, not suggested by the AI) */
-  const [extra, setExtra] = useState<Record<"events" | "videos" | "moods", string[]>>({ events: [], videos: [], moods: [] });
+  const extra = draft?.extra ?? NO_EXTRA;
   const [adding, setAdding] = useState<"events" | "videos" | "moods" | null>(null);
 
   /** Open or close "Other tag": the list comes to the top; closed, the row with the chosen tags does. */
@@ -513,13 +650,13 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
     bringUp(k ? row?.querySelector<HTMLElement>("[data-tags]") ?? null : row);
   };
 
-  const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
-  const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language, tempo: s.ai.tempo ?? s.now.tempo ?? null, vocals: s.ai.vocals ?? s.now.vocals ?? null, year: s.ai.year ?? s.now.year ?? null };
-  const [on, setOn] = useState<Picked>(start);
-  const changed = JSON.stringify(on) !== JSON.stringify(start);
+  const start = aiChoice(s);
+  const on = draft?.on ?? start;
+  const setOn = (f: Picked | ((p: Picked) => Picked)) => onDraft({ on: typeof f === "function" ? f(on) : f, extra });
+  const changed = !same(on, start);
   const addTag = (k: "events" | "videos" | "moods", id: string) => {
-    setExtra(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
-    setOn(p => (p[k].includes(id) ? p : { ...p, [k]: [...p[k], id] }));
+    const plus = (l: string[]) => (l.includes(id) ? l : [...l, id]);
+    onDraft({ on: { ...on, [k]: plus(on[k]) }, extra: { ...extra, [k]: plus(extra[k]) } });
   };
   const done = s.status === "done";
   type Kind = "events" | "videos" | "moods" | "language";
@@ -533,24 +670,29 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
   const flip = (k: Kind, id: string) => setOn(p => (k === "language"
     ? { ...p, language: p.language === id ? null : id }
     : { ...p, [k]: p[k].includes(id) ? p[k].filter(x => x !== id) : [...p[k], id] }));
+  /** "Add AI's" and "Keep ours" do not use the ticks: said first when some were changed. */
+  const without = async (d: "merge" | "keep") => {
+    if (changed && !(await askConfirm({ title: d === "merge" ? "Add the AI's tags to ours?" : "Keep our tags as they are?", message: "You changed some ticks here. This button does not use them; “Save ticked” does.", confirmLabel: d === "merge" ? "Add AI's" : "Keep ours" }))) return;
+    onDecide(d);
+  };
   const count = on.events.length + on.videos.length + on.moods.length;
 
   // A plain function, not a component: a component made in here is a new one on every tap, so React threw every tag away
   // and rebuilt it, and the panel jumped to the top (Faisal 23-DEC-2026).
   const chip = ({ k, id, label, pct, note, key = id }: { k: Kind; id: string; label: string; pct?: number; note: string; key?: string }) => {
     const sel = isOn(k, id);
-    if (!done) return <span key={key} className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 bg-slate-700 text-slate-200">{label}{pct !== undefined && <span className="tabular-nums opacity-60">{pct}%</span>}</span>;
+    if (!done) return <span key={key} className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 bg-slate-700 text-slate-200">{label}{pct !== undefined && <span className="tabular-nums opacity-60 whitespace-nowrap flex-shrink-0">{pct}%</span>}</span>;
     return (
       <button key={key} type="button" aria-pressed={sel} onClick={() => flip(k, id)} title={`${note} — tap to ${sel ? "leave it off" : "put it on"}`}
-        className={cn("min-h-7 max-w-full py-0.5 px-2 rounded-md text-xs text-left inline-flex items-center gap-1 border transition-colors",
+        className={cn("min-h-7 max-w-full [overflow-wrap:anywhere] py-0.5 px-2 rounded-md text-xs text-left inline-flex items-center gap-1 border transition-colors",
           sel ? "bg-indigo-500/25 border-indigo-400/70 text-white" : "bg-transparent border-slate-600 border-dashed text-slate-400 hover:text-slate-200 hover:border-slate-400")}>
-        {sel ? <Check className="w-3 h-3 text-indigo-300 flex-shrink-0" /> : <Plus className="w-3 h-3 opacity-60 flex-shrink-0" />}{label}{pct !== undefined && <span className="tabular-nums opacity-60">{pct}%</span>}
+        {sel ? <Check className="w-3 h-3 text-indigo-300 flex-shrink-0" /> : <Plus className="w-3 h-3 opacity-60 flex-shrink-0" />}{label}{pct !== undefined && <span className="tabular-nums opacity-60 whitespace-nowrap flex-shrink-0">{pct}%</span>}
       </button>
     );
   };
 
   return (
-    <div className={cn(compact ? "space-y-3" : "rounded-lg border border-slate-700/70 overflow-clip")}>
+    <div data-compare className={cn(compact ? "space-y-3 flex-1 flex flex-col" : "rounded-lg border border-slate-700/70 overflow-clip")}>
       {compact && <p className="text-sm font-semibold text-white truncate">{s.title} {s.confidence !== null && <span className="ml-1 align-middle"><SureBadge c={s.confidence} /></span>}</p>}
       {done && <p className={cn("text-[11px] text-slate-400", compact ? "" : "px-3 pt-2")}>Tap any tag to put it on or leave it off, or add another with <b className="text-slate-200">Other tag</b>. <span className="text-indigo-300">Ticked</span> tags are saved.</p>}
       <div className={cn(!compact && "divide-y divide-slate-700/70")}>
@@ -593,7 +735,8 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
         </div>
       </div>
       {done && (
-        <div className={cn("space-y-2", compact ? "pt-1" : "px-3 py-2.5 bg-slate-900/40")}>
+        // Always in reach (Faisal 24-DEC-2026): the tags scroll behind it. In a card of the list, while its tag list is open.
+        <div data-foot className={cn("space-y-2", compact ? "sticky bottom-0 z-20 !mt-auto pt-2.5 bg-slate-950 lg:bg-slate-800 border-t border-slate-700" : cn("px-3 py-2.5", adding ? "sticky bottom-0 z-20 bg-slate-900 border-t border-slate-700" : "bg-slate-900/40"))}>
           <div className="grid grid-cols-3 gap-2">
             {changed ? (
               <button type="button" title="Save exactly the ticked tags" disabled={!!busy || count === 0} onClick={() => onDecide("pick", on)}
@@ -607,14 +750,14 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
               </button>
             )}
             {([["merge", "Add AI's", "Keep ours and add the AI's sure tags"], ["keep", "Keep ours", "Leave the pick as it is"]] as const).map(([d, label, title]) => (
-              <button key={d} type="button" title={title} disabled={!!busy} onClick={() => onDecide(d)}
+              <button key={d} type="button" title={title} disabled={!!busy} onClick={() => void without(d)}
                 className="h-10 sm:h-9 px-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 bg-slate-700 hover:bg-slate-600 text-slate-100">
                 {busy === s.youtubeId + d ? <Loader2 className="w-4 h-4 animate-spin" /> : d === "merge" ? <Plus className="w-4 h-4 hidden min-[400px]:block" /> : <X className="w-4 h-4 hidden min-[400px]:block" />}{label}
               </button>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-2">
-            {changed ? <button type="button" onClick={() => setOn(start)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" />Back to the AI&apos;s choice</button> : <span />}
+          <div className={cn("flex items-center justify-between gap-x-1 sm:gap-2", adding && "max-lg:[@media(max-height:700px)]:hidden")}>
+            {changed ? <button type="button" onClick={() => onDraft(null)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" /><span className="sm:hidden lg:max-2xl:inline">Reset</span><span className="hidden sm:inline lg:max-2xl:hidden">Back to the AI&apos;s choice</span></button> : <span />}
             <span className="flex-1" />
             {onPin && (
               <button type="button" onClick={onPin} disabled={!!busy} aria-pressed={!!s.trendingAt}
@@ -625,11 +768,11 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
             )}
             {onRetry && (
               <button type="button" onClick={onRetry} disabled={!!busy} title="Throw this answer away and let the AI listen to the song again"
-                className="h-8 px-2.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" />Ask the AI again</button>
+                className="h-8 px-2.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5" /><span>Ask<span className={cn(changed && "hidden sm:inline")}> the AI</span> again</span></button>
             )}
             {onRemove && (
               <button type="button" onClick={onRemove} disabled={!!busy} className="h-8 px-2.5 rounded-lg text-xs font-semibold text-rose-300 hover:bg-rose-500/15 inline-flex items-center gap-1.5 disabled:opacity-50">
-                {busy === s.youtubeId + "remove" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}Remove song
+                {busy === s.youtubeId + "remove" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}<span className="whitespace-nowrap">Remove<span className={cn(changed && "hidden sm:inline")}> song</span></span>
               </button>
             )}
           </div>

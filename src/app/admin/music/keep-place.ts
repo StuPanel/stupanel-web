@@ -24,7 +24,9 @@ export function bringUp(el: HTMLElement | null, { under = 0, need }: { under?: n
   const box = el && scrollerOf(el);
   if (!el || !box) return;
   const a = el.getBoundingClientRect(), v = box.getBoundingClientRect(), end = (need ?? el).getBoundingClientRect().bottom;
-  if (a.top >= v.top + under && end <= v.bottom) return;
+  // The bar with the buttons covers the bottom.
+  const foot = el.closest("[data-compare]")?.querySelector<HTMLElement>("[data-foot]");
+  if (a.top >= v.top + under && end <= v.bottom - (foot && getComputedStyle(foot).position === "sticky" ? foot.offsetHeight : 0)) return;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   box.scrollTo({ top: box.scrollTop + a.top - v.top - under - (under ? 0 : 8), behavior: calm ? "auto" : "smooth" });
 }

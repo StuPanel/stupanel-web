@@ -19,7 +19,9 @@ import { CARD_SHADOW, EmptyState, Group } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { useTab } from "@/components/ui/profile-page";
 import { ShareTab } from "./share-tab";
-import { GallerySettings, type PageId } from "./gallery-settings";
+import { GallerySettings } from "@/components/face/settings/gallery";
+import { isPage, type PageId } from "@/components/face/settings/model";
+import { useWholeWindow } from "@/lib/whole-window";
 import { PublishCheck, PublishStrip, publishChecks, toFix, type CheckGo } from "./publish-check";
 import { GuestsTab } from "./guests-tab";
 import { ClientTab } from "./client-tab";
@@ -49,12 +51,20 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
-  /** "Live settings" in the Live tab opens Settings on its StuPanel Live section. */
-  const [settingsAt, setSettingsAt] = useState<"live" | "add" | PageId | undefined>(undefined);
+  /** The page open in Settings (null: the list on a phone, Overview on a computer); in the address as &set=. */
+  const [page, setPage] = useState<PageId | null>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("set"); return isPage(v) && v !== "new" ? v : null; });
+  /** Where the settings say "Saved" and offer Undo: in this page's header. */
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   /** The "Ready to publish?" list is open. */
   const [checking, setChecking] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
+
+  /** Opens Settings, on the page where the setting is. */
+  const openPage = useCallback((p: PageId | null) => { setPage(p); window.history.replaceState(window.history.state, "", `/face-search/${id}?tab=settings${p ? `&set=${p}` : ""}`); }, [id]);
+  const toSettings = (p: PageId | null = null) => { setTab("settings"); openPage(p); };
+  const inSettings = tab === "settings" && !!g;
+  useWholeWindow(inSettings);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/face-search/${id}`).catch(() => null);
@@ -80,7 +90,8 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     if (!r?.ok) return notify(errText(d, "Could not do that. Please try again."), { error: true });
     setG(d);
     if (action === "publish") setChecking(false);
-    notify(action === "publish" ? "Published. Guests can find their photos now." : action === "close" ? "Gallery closed." : "Guests can't open it now.");
+    // Opening a closed gallery goes back to what it was: published before = guests can use it again.
+    notify(d.status === "published" ? (action === "publish" ? "Published. Guests can find their photos now." : "Open again. Guests can find their photos.") : action === "close" ? "Gallery closed." : action === "reopen" ? "Open again. Publish it when the photos are ready." : "Unpublished. Guests can't see the photos now.");
   }
 
   if (missing) return <EmptyState icon={ScanFace} title="Gallery not found" text="It may have been removed." action={<Link href="/face-search" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center">Back to AI Face Search</Link>} />;
@@ -103,71 +114,63 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     setChecking(false);
     if (to === "add") return setAdding(true);
     if (to === "credits") return router.push("/face-search/credits");
-    if (to === "share") { setSettingsAt(undefined); return setTab("share"); }
-    if (to === "failed") { setSettingsAt(undefined); return setTab("photos"); }
-    setSettingsAt(to); setTab("settings");
+    if (to === "share") return setTab("share");
+    if (to === "failed") return setTab("photos");
+    toSettings(to);
   }
 
+  const plain = cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50", CARD_SHADOW);
+  /** Phones: inside a settings page only that page shows, with its own bar. */
+  const quiet = inSettings && page !== null;
+  const names = { photos: { label: "Photos", icon: Images, count: c.photos }, guests: { label: "Guests", icon: Users, count: c.guests }, live: { label: "Live", icon: Radio }, share: { label: "Share", icon: Share2 }, settings: { label: "Settings", icon: SettingsIcon } };
+
   return (
-    <div>
-      {/* On a narrow window the buttons go under the name; the name never gets squeezed. */}
-      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-4 mb-5">
-        <div className="flex items-center gap-3 min-w-0 flex-1 lg:basis-[320px]">
+    <div className={cn("@container", inSettings && "lg:h-full lg:flex lg:flex-col")}>
+      {/* The name, the parts of the gallery and what to do next. In one row when there is room; the name never gets squeezed. */}
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", inSettings ? "mb-4 lg:mb-0 lg:px-5 lg:py-2.5 lg:bg-white lg:border-b lg:border-[#EEEBF4] lg:flex-none" : "mb-5", quiet && "max-lg:hidden")}>
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-[260px]">
           <Link href="/face-search" aria-label="Back to AI Face Search" className={cn("w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0", CARD_SHADOW)}><ArrowLeft className="w-4 h-4" /></Link>
           <button type="button" onClick={() => setChoosingCover(true)} title="Change the cover photo" aria-label="Change the cover photo"
-            className="w-12 h-12 rounded-[14px] overflow-hidden bg-[#F1EFF6] flex-shrink-0 flex items-center justify-center text-[#A29DB3] hover:ring-2 hover:ring-[#7D5CEF] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">
+            className="w-11 h-11 rounded-[13px] overflow-hidden bg-[#F1EFF6] flex-shrink-0 flex items-center justify-center text-[#A29DB3] hover:ring-2 hover:ring-[#7D5CEF] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">
             {g.cover
               // eslint-disable-next-line @next/next/no-img-element
               ? <img src={facePhotoUrl(g.cover, 160)} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               : <Images className="w-5 h-5" />}
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-[20px] sm:text-[24px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">{g.title}</h1>
-              <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap", st.badge)}>{st.label}</span>
-            </div>
+            <h1 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight line-clamp-2">{g.title}</h1>
             <p className="text-xs text-[#6B6680] mt-0.5 truncate">{(g.program ? [g.program.client, g.program.number, day(g.program.eventDate)] : [g.client?.name, "Client only"]).filter(Boolean).join(" · ")}</p>
           </div>
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 max-lg:ml-auto", st.badge)}>{st.label}</span>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={() => setChoosingCover(true)} className={cn("h-11 pl-1.5 pr-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2", CARD_SHADOW)}>
-            <span className="w-8 h-8 rounded-full overflow-hidden bg-[#F1EFF6] flex items-center justify-center text-[#A29DB3] flex-shrink-0">
-              {g.cover
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={facePhotoUrl(g.cover, 160)} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                : <Images className="w-4 h-4" />}
-            </span>Cover photo
-          </button>
-          <button type="button" onClick={() => setPreviewing(true)} className={cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5", CARD_SHADOW)}><Eye className="w-4 h-4" />Guest preview</button>
-          {g.status === "published"
-            ? <button type="button" disabled={busy} onClick={() => act("unpublish")} className={cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] disabled:opacity-50", CARD_SHADOW)}>Unpublish</button>
-            : <button type="button" disabled={busy} onClick={tryPublish} title={c.ready ? "" : "Add photos first"} className="h-11 px-5 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Publish</button>}
-          <button type="button" onClick={() => setAdding(true)} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />Add photos</button>
-          <button type="button" onClick={() => { setSettingsAt(undefined); setTab("settings"); }} aria-label="Gallery settings" title="Gallery settings"
-            className={cn("w-11 h-11 rounded-full bg-white text-[#17151F] inline-flex items-center justify-center", CARD_SHADOW, tab === "settings" && "ring-2 ring-[#7D5CEF]")}><SettingsIcon className="w-[18px] h-[18px]" /></button>
+        <Sections value={tab} onChange={t => (t === "settings" ? toSettings() : setTab(t))} tabs={TABS.map(t => ({ id: t, ...names[t] }))} />
+        <div className="flex items-center gap-2 flex-wrap @min-[1080px]:order-3">
+          {inSettings && <div ref={setSlot} className="max-lg:hidden mr-1" />}
+          <button type="button" onClick={() => setPreviewing(true)} className={plain}><Eye className="w-4 h-4" />Guest preview</button>
+          {tab !== "settings" && <button type="button" onClick={() => setAdding(true)} className={cn(plain, g.status === "published" && "!bg-[#17151F] !text-white")}><ImagePlus className="w-4 h-4" />Add photos</button>}
+          {g.status !== "published" && (g.status === "closed"
+            ? <button type="button" disabled={busy} onClick={() => act("reopen")} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{busy && <Loader2 className="w-4 h-4 animate-spin" />}{g.publishedAt ? "Open for guests again" : "Open again"}</button>
+            : <button type="button" disabled={busy} onClick={tryPublish} title={c.ready ? "" : "Add photos first"} className="h-11 px-5 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold disabled:opacity-50 inline-flex items-center gap-1.5">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Publish</button>)}
         </div>
       </div>
 
-      {g.off && (
-        <div role="status" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-[#A82743] flex-shrink-0" />
-          <p className="flex-1 text-[14px] text-[#7A1F33]">{g.off} You can&apos;t add photos and guests can&apos;t search until it is on again.</p>
-        </div>
-      )}
-      {!g.ready && (
-        <div className="mb-4 rounded-[18px] bg-[#FFF3E0] p-4 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-[#8A5200] flex-shrink-0" />
-          <p className="flex-1 text-[14px] text-[#6B4100]"><b>Face search is being set up.</b> Photos you add wait here and are read once setup is finished.</p>
-        </div>
-      )}
-
-      {g.status === "draft" && <PublishStrip list={checks} onOpen={() => setChecking(true)} />}
+      <div className={cn("empty:hidden", inSettings && "lg:px-5 lg:pt-3", quiet && "max-lg:hidden")}>
+        {g.off && (
+          <div role="status" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-[#A82743] flex-shrink-0" />
+            <p className="flex-1 text-[14px] text-[#7A1F33]">{g.off} You can&apos;t add photos and guests can&apos;t search until it is on again.</p>
+          </div>
+        )}
+        {!g.ready && (
+          <div className="mb-4 rounded-[18px] bg-[#FFF3E0] p-4 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-[#8A5200] flex-shrink-0" />
+            <p className="flex-1 text-[14px] text-[#6B4100]"><b>Face search is being set up.</b> Photos you add wait here and are read once setup is finished.</p>
+          </div>
+        )}
+        {/* In Settings the same list is on Overview */}
+        {g.status === "draft" && !inSettings && <PublishStrip list={checks} onOpen={() => setChecking(true)} />}
+      </div>
       <PublishCheck open={checking} list={checks} busy={busy} published={g.status !== "draft"} onClose={() => setChecking(false)} onGo={goFix} onPublish={() => act("publish")} />
-
-      <Sections value={tab} onChange={t => { setSettingsAt(undefined); setTab(t); }} tabs={[
-        { id: "photos", label: "Photos", icon: Images, count: c.photos }, { id: "guests", label: "Guests", icon: Users, count: c.guests },
-        { id: "live", label: "Live", icon: Radio }, { id: "share", label: "Share", icon: Share2 }, { id: "settings", label: "Settings", icon: SettingsIcon },
-      ]} />
 
       {(tab === "photos" || tab === "guests") && (
         <div className={cn("bg-white rounded-[20px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 mb-5 overflow-hidden", CARD_SHADOW)}>
@@ -180,15 +183,16 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
       )}
 
       {/* Photos the client or guests sent wait here for a yes or a no (nothing shows when none are waiting). */}
-      {tab === "photos" && <ClientTab part="queue" g={g} onChanged={() => { load(); setTick(n => n + 1); }} onSettings={() => { setSettingsAt("add"); setTab("settings"); }} />}
+      {tab === "photos" && <ClientTab g={g} onChanged={() => { load(); setTick(n => n + 1); }} onSettings={() => toSettings("in")} />}
       {tab === "photos" && <Photos g={g} tick={tick} onChanged={load} onAdd={() => setAdding(true)} />}
       {previewing && <ClientPreview src={`${g.link}?preview=1`} title="Guest preview" onClose={() => setPreviewing(false)}
         note={g.status === "published" ? "What guests see when they open the link. Taps here are not counted." : "What guests will see once you publish. A search works only after Publish."} />}
       {choosingCover && <FaceCover g={g} onClose={() => setChoosingCover(false)} onSaved={setG} />}
-      {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={() => setTab("settings")} />}
-      {tab === "live" && <LiveTab g={g} onSettings={() => { setSettingsAt("live"); setTab("settings"); }} onChanged={() => { load(); setTick(n => n + 1); }} />}
-      {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={() => setTab("settings")} />}
-      {tab === "settings" && <GallerySettings key={settingsAt ?? "page"} start={settingsAt} g={g} onSaved={setG} onRemoved={() => router.replace("/face-search")} onAct={act} />}
+      {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={toSettings} />}
+      {tab === "live" && <LiveTab g={g} onSettings={() => toSettings("in")} onChanged={() => { load(); setTick(n => n + 1); }} />}
+      {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={toSettings} />}
+      {tab === "settings" && <GallerySettings g={g} page={page} onPage={openPage} slot={slot} onSaved={setG} onCover={() => setChoosingCover(true)} onRemoved={() => router.replace("/face-search")} onAct={act}
+        looks={g.status === "draft" ? checks.filter(x => (x.tone === "stop" || x.tone === "warn") && !x.set).map(x => ({ key: x.title, title: x.title, text: x.text, stop: x.tone === "stop", button: x.go?.label, onPress: x.go && (() => void goFix(x.go!.to)) })) : []} />}
 
       {adding && <AddPhotos g={g} onClose={() => setAdding(false)} onRefresh={() => { load(); setTick(n => n + 1); }}
         onAdded={() => { setAdding(false); setTab("photos"); load(); setTick(n => n + 1); }} />}
@@ -196,19 +200,20 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   );
 }
 
-/** The four parts of a gallery. One bar, always fully visible: icon and name, so Settings is never out of sight. */
+/** The parts of a gallery. Beside the name when there is room, else a bar of its own under it: always fully visible. */
 function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; icon: React.ElementType; count?: number }[]; value: Tab; onChange: (t: Tab) => void }) {
   return (
-    <div role="tablist" aria-label="Gallery sections" className={cn("bg-white rounded-[20px] p-1.5 grid grid-cols-5 gap-1 mb-5", CARD_SHADOW)}>
+    <div role="tablist" aria-label="Gallery sections" className={cn("order-last w-full bg-white rounded-[20px] p-1.5 grid grid-cols-5 gap-1 @min-[1080px]:order-none @min-[1080px]:w-auto @min-[1080px]:flex @min-[1080px]:rounded-full @min-[1080px]:p-1", CARD_SHADOW)}>
       {tabs.map(t => {
         const on = t.id === value;
         return (
           <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => onChange(t.id)}
-            className={cn("min-h-[56px] sm:min-h-[48px] min-w-0 rounded-[14px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 px-1 text-[12.5px] sm:text-[14px] font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
+            className={cn("min-h-[56px] sm:min-h-[44px] min-w-0 rounded-[14px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 px-1 text-[12.5px] sm:text-[13.5px] font-semibold transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
+              "@min-[1080px]:!min-h-9 @min-[1080px]:rounded-full @min-[1080px]:px-3.5",
               on ? "bg-[#EEE8FD] text-[#4B32B8]" : "text-[#4A4658] hover:bg-[#F5F3FA] hover:text-[#17151F]")}>
-            <t.icon className="w-[18px] h-[18px] flex-shrink-0" />
+            <t.icon className="w-[18px] h-[18px] flex-shrink-0 @min-[1080px]:hidden" />
             <span className="truncate max-w-full">{t.label}</span>
-            {t.count !== undefined && t.count > 0 && <span className={cn("hidden sm:inline text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded-full", on ? "bg-white/80 text-[#4B32B8]" : "bg-[#F1EFF6] text-[#4A4658]")}>{num(t.count)}</span>}
+            {t.count !== undefined && t.count > 0 && <span className={cn("hidden sm:inline text-[12px] font-bold tabular-nums", on ? "text-[#4B32B8]" : "text-[#6B6680]")}>{num(t.count)}</span>}
           </button>
         );
       })}

@@ -25,8 +25,8 @@ const fromPos = (p?: string) => {
   return { x: s[1] === "l" ? 0 : s[1] === "r" ? 100 : 50, y: s[0] === "t" ? 0 : s[0] === "b" ? 100 : 50 };
 };
 
-export function WatermarkEditor({ mark, studio, photo, save }: {
-  mark: Mark; studio: string; photo: string; save: (patch: Partial<Mark>) => void;
+export function WatermarkEditor({ mark, studio, photo, save, bare }: {
+  /** No heading and no line under it (the page around it says them) */ bare?: boolean; mark: Mark; studio: string; photo: string; save: (patch: Partial<Mark>) => void;
 }) {
   const kind = mark.watermarkKind === "logo" && mark.watermarkLogo ? "logo" : "text";
   const [at, setAt] = useState(() => (mark.watermarkX != null && mark.watermarkY != null ? { x: mark.watermarkX, y: mark.watermarkY } : fromPos(mark.watermarkPos)));
@@ -92,8 +92,8 @@ export function WatermarkEditor({ mark, studio, photo, save }: {
   const pill = (on: boolean) => cn("flex-1 h-9 rounded-full text-[13px] font-semibold transition-all", on ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.14)]" : "text-[#6B6680] hover:text-[#17151F]");
 
   return (
-    <section aria-label="Watermark" className="mb-5">
-      <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Watermark</h3>
+    <section aria-label="Watermark" className={bare ? undefined : "mb-5"}>
+      {!bare && <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Watermark</h3>}
       <div className="bg-white rounded-[20px] overflow-hidden shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
         {/* Preview on one of your photos */}
         <div ref={box} tabIndex={0} role="application" aria-label={`Preview. The watermark is ${at.x}% across and ${at.y}% down. Drag it, or use the arrow keys.`}
@@ -171,7 +171,7 @@ export function WatermarkEditor({ mark, studio, photo, save }: {
           </div>
         </div>
       </div>
-      <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">Pick a spot, then drag the mark on the preview to move it a little. Changes are saved at once.</p>
+      {!bare && <p className="px-1 mt-2 text-xs text-[#6B6680] leading-relaxed">Pick a spot, then drag the mark on the preview to move it a little. Changes are saved at once.</p>}
     </section>
   );
 }

@@ -53,7 +53,15 @@ export type FaceSettings = {
   message?: string;
   /** StuPanel Live (phone app): photos wait hidden until approved; who may send; most photos (0 = no limit); minutes between "new photos" emails */
   liveReview?: boolean; liveWho?: "team" | "studio" | "chosen"; liveMembers?: string[]; liveMax?: number; liveNotifyMin?: number;
+  /** Photos from the client and guests (changed on their own route: see use-client-panel) */
+  clientUpload?: boolean; guestUpload?: "off" | "all" | "registered" | "family";
+  /** The guests' link asks for the guests' code (off: the code is kept, nobody types it) */
+  pinOn?: boolean;
+  /** true = this gallery has its own watermark / cards; false = the ones the studio's galleries share */
+  ownMark?: boolean; ownCards?: boolean;
 };
+/** How many galleries share the studio's watermark and cards. */
+export type FaceSharing = { all: number; mark: number; cards: number };
 
 /** One phone sending with StuPanel Live, as the gallery's Live tab shows it. */
 export type LiveDevice = {
@@ -82,7 +90,7 @@ export type FaceGallery = {
   /** A cover uploaded from the studio's computer or phone, and how the cover sits in its frame. */
   coverImage?: { url: string; sm: string; w: number; h: number } | null; coverFocus?: CoverFocus | null;
 };
-export type FaceDetail = FaceGallery & { /** Photos already prepared with the watermark (null = no watermark) */ marked?: { made: number; total: number } | null; ready: boolean; /** Set while StuPanel has Face Search switched off (for everyone or this studio): the sentence to show. */ off?: string | null; folders: { name: string; photos: number }[]; creditsUsed: number; credits: Credits };
+export type FaceDetail = FaceGallery & { /** Photos already prepared with the watermark (null = no watermark) */ marked?: { made: number; total: number } | null; ready: boolean; /** Set while StuPanel has Face Search switched off (for everyone or this studio): the sentence to show. */ off?: string | null; folders: { name: string; photos: number }[]; creditsUsed: number; credits: Credits; /** Missing on an older server */ sharing?: FaceSharing };
 
 export type FacePhoto = {
   id: string; fileName: string; folder: string | null; driveFileId: string; width: number | null; height: number | null;

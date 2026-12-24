@@ -13,6 +13,8 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, Group } from "@/components/ui/apple";
+import type { PageId } from "@/components/face/settings/model";
+import { GrowNumbers } from "@/components/face/grow-numbers";
 import { dayTime, errText, num, type FaceGuest, type FaceGuestList, type FaceStatus } from "@/lib/face";
 
 type Filter = "all" | "send" | "sent" | "opened" | "waiting" | "none";
@@ -36,7 +38,7 @@ function familyOnly(u: FaceGuest) { return (u.via === "full" || u.via === "vip")
 const initials = (u: FaceGuest) => (u.name || "").trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? "").join("") || "?";
 const waLink = (u: FaceGuest) => `https://wa.me/${(u.phone ?? "").replace(/\D/g, "")}${u.text ? `?text=${encodeURIComponent(u.text)}` : ""}`;
 
-export function GuestsTab({ id, title, status, onSettings }: { id: string; title: string; status: FaceStatus; onSettings: () => void }) {
+export function GuestsTab({ id, title, status, onSettings }: { id: string; title: string; status: FaceStatus; onSettings: (p: PageId) => void }) {
   const [data, setData] = useState<FaceGuestList | null>(null);
   const [only, setOnly] = useState<Filter>("all");
   const [checking, setChecking] = useState(false);
@@ -145,7 +147,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
             <details className="px-5 sm:px-6 pb-4 group">
               <summary className="text-[13px] font-semibold text-[#4B32B8] cursor-pointer list-none inline-flex items-center gap-1 h-9">See the message</summary>
               <p className="mt-1 rounded-[16px] rounded-tl-[6px] bg-[#F1EFF6] px-4 py-3 text-[14px] leading-relaxed text-[#17151F] whitespace-pre-wrap [overflow-wrap:anywhere] max-w-[520px]">{next.text}</p>
-              <button type="button" onClick={onSettings} className="mt-2 text-[13px] font-semibold text-[#4B32B8] hover:underline">Change the message in Settings</button>
+              <button type="button" onClick={() => onSettings("tell")} className="mt-2 text-[13px] font-semibold text-[#4B32B8] hover:underline">Change the message in Settings</button>
             </details>
           )}
           {queue.length > 25 && <p className="px-5 sm:px-6 pb-4 text-xs text-[#6B6680]">Tip: send to about 30 guests, then take a short break. WhatsApp can limit a number that messages many new people at once.</p>}
@@ -167,6 +169,8 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
           </div>
         ))}
       </dl>
+
+      <GrowNumbers id={id} />
 
       {/* Filters and tools */}
       <div className={cn("bg-white rounded-[18px] p-2 flex flex-col lg:flex-row lg:items-center gap-2", CARD_SHADOW)}>
@@ -191,7 +195,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
 
       {registered.length === 0 && (
         <p className="rounded-[18px] bg-white px-4 py-3.5 text-[14px] text-[#4A4658] border border-[#EEEBF4]">
-          No guest has left a number or email yet. <button type="button" onClick={onSettings} className="font-semibold text-[#4B32B8] hover:underline">Ask for it in Settings → Access</button>, and you can send every guest their photos from here.
+          No guest has left a number or email yet. <button type="button" onClick={() => onSettings("details")} className="font-semibold text-[#4B32B8] hover:underline">Ask for it in Settings</button>, and you can send every guest their photos from here.
         </p>
       )}
 

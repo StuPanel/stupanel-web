@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ChevronRight, Coins, Images, Loader2, Plus, ScanFace, Search } from "lucide-react";
+import { AlertCircle, ChevronRight, Coins, Images, Loader2, Plus, ScanFace, Search, Settings } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { ClientPicker, saveNewClient } from "../programs/_components/program-drawer";
 import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
@@ -42,6 +42,7 @@ export default function FaceSearchPage() {
         <Link href="/face-search/credits" className={cn("h-11 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0", CARD_SHADOW)}>
           <Coins className="w-4 h-4 text-[#9A5B00]" /><span className="tabular-nums">{data ? num(data.credits.total) : "…"}</span><span className="hidden sm:inline text-[#6B6680] font-medium">credits</span>
         </Link>
+        <Link href="/face-search/settings" aria-label="Settings for all galleries" title="Settings for all galleries" className={cn("h-11 min-w-11 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center justify-center gap-1.5 flex-shrink-0", CARD_SHADOW)}><Settings className="w-4 h-4" /><span className="hidden sm:inline">Settings</span></Link>
         <MainButton icon={Plus} onClick={() => setCreating(true)}>New</MainButton>
       </PageHeader>
 

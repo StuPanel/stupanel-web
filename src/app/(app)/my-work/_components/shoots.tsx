@@ -121,8 +121,8 @@ export function Shoots({ d, go }: { d: MyWork; go: (t: "editing" | "money") => v
         <section className={cn(card, "p-5")} aria-label="Your pay">
           <p className="text-[14px] font-semibold text-[#4A4658]">Ready for you to take</p>
           <p className="mt-1 text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight">{formatCurrency(ready)}</p>
-          <p className="text-[13px] text-[#6B6680]">{ready > 0 ? (ready > 0 ? (salaryReady > 0 ? "For work you finished, and your salary" : "For work you finished") : "Your salary") : d.money.later > 0 ? `${formatCurrency(d.money.later)} comes after the work is done` : d.payTo === "studio" ? "Your pay stays in the studio's profit" : "Nothing waits right now"}</p>
-          <button type="button" onClick={() => go("money")} className={cn("sp-press mt-4 w-full h-11 rounded-full text-[14px] font-semibold", d.money.ready > 0 ? "bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white" : "bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F]")}>See my money</button>
+          <p className="text-[13px] text-[#6B6680]">{ready > 0 ? (d.money.ready > 0 ? (salaryReady > 0 ? "For work you finished, and your salary" : "For work you finished") : "Your salary") : d.money.later > 0 ? `${formatCurrency(d.money.later)} comes after the work is done` : d.payTo === "studio" ? "Your pay stays in the studio's profit" : "Nothing waits right now"}</p>
+          <button type="button" onClick={() => go("money")} className={cn("sp-press mt-4 w-full h-11 rounded-full text-[14px] font-semibold", ready > 0 ? "bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white" : "bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F]")}>See my money</button>
         </section>
         <section className={cn(card, "overflow-hidden")} aria-label="Your editing">
           <div className="flex items-center justify-between px-5 pt-4 pb-2"><h2 className="text-[17px] font-bold text-[#17151F]">Your editing</h2>{editing.length > 3 && <button type="button" onClick={() => go("editing")} className="text-[13.5px] font-semibold text-[#5B3FD0]">See all {editing.length}</button>}</div>

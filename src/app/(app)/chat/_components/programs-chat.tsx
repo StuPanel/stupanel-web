@@ -1,7 +1,7 @@
 "use client";
 import { SearchInline } from "@/components/ui/apple";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
 import { io, Socket } from "socket.io-client";
 import {
@@ -9,6 +9,8 @@ import {
   CheckCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { chatTime } from "@/lib/chat-time";
+import { notify } from "@/components/feedback";
 import { chatRead } from "@/lib/chat-unread";
 import { API_URL as API, WS_URL } from "@/lib/api";
 
@@ -17,16 +19,6 @@ const STATUS_COLOR: Record<string, string> = {
   advance_received: "bg-[#5B3FD0]", in_progress: "bg-[#126B66]", editing: "bg-[#1F5C99]",
   ready_for_delivery: "bg-[#7D5CEF]", delivered: "bg-[#4A4658]", completed: "bg-[#1F8A5B]",
 };
-
-function fmtTime(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86400000);
-  if (diffDays === 0) return d.toLocaleTimeString("en-BD", { hour: "2-digit", minute: "2-digit", hour12: true });
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return d.toLocaleDateString("en-BD", { weekday: "short" });
-  return `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}`;
-}
 
 interface BookingChat {
   id: string; bookingNumber: string; eventName?: string; status: string;
@@ -44,6 +36,7 @@ export function ProgramsChat() {
   const [bookings, setBookings] = useState<BookingChat[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [listFailed, setListFailed] = useState(false);
   const [selBooking, setSelBooking] = useState<BookingChat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [msgLoading, setMsgLoading] = useState(false);
@@ -67,26 +60,52 @@ export function ProgramsChat() {
       setMyId(payload.sub);
     } catch {}
 
-    apiFetch(`${API}/chat/bookings`)
-      .then(r => r.ok ? r.json() : [])
-      .then(d => setBookings(Array.isArray(d) ? d : []))
-      .catch(() => [])
-      .finally(() => setLoading(false));
-
+    // The sign-in key is read again at every connection: it changes every few minutes, and a chat that reconnected with
+    // an old one stayed dead until the page was refreshed.
     const sock = io(`${WS_URL}/chat`, {
-      auth: { token },
+      auth: cb => cb({ token: localStorage.getItem("access_token") ?? "" }),
       transports: ["websocket"],
     });
-    sock.on("connect", () => setConnected(true));
-    sock.on("disconnect", () => setConnected(false));
+    let again: ReturnType<typeof setTimeout> | null = null, tries = 0;
+    sock.on("connect", () => {
+      setConnected(true);
+      // Back after a break: open the program's chat again (this also brings the messages missed meanwhile).
+      if (openIdRef.current) sock.emit("join_booking", { bookingId: openIdRef.current });
+    });
+    sock.on("history", () => { tries = 0; });
+    sock.on("disconnect", why => {
+      setConnected(false);
+      // The server closed it (an old key): any API call gets a fresh one, then connect again, a few times at most.
+      if (why !== "io server disconnect" || tries >= 5) return;
+      again = setTimeout(() => { apiFetch(`${API}/auth/me`).catch(() => null).finally(() => sock.connect()); }, 1000 * 2 ** tries++);
+    });
     setSocket(sock);
-    return () => { sock.disconnect(); };
+    return () => { if (again) clearTimeout(again); sock.disconnect(); };
   }, []);
+
+  // The list: programs with messages first. Typing in the search looks through every program of the studio.
+  const listSeq = useRef(0);
+  const loadList = useCallback(async (q: string) => {
+    const n = ++listSeq.current;
+    const d = await apiFetch(`${API}/chat/bookings${q ? `?search=${encodeURIComponent(q)}` : ""}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (n !== listSeq.current) return;
+    if (Array.isArray(d)) { setBookings(d.map((b: BookingChat) => (b.id === openIdRef.current ? { ...b, unreadCount: 0 } : b))); setListFailed(false); } else setListFailed(true);
+    setLoading(false);
+  }, []);
+  useEffect(() => {
+    const q = search.trim();
+    const t = setTimeout(() => void loadList(q), q ? 300 : 0);
+    // New messages on other programs show by themselves.
+    const every = setInterval(() => { if (document.visibilityState === "visible") void loadList(q); }, 30_000);
+    return () => { clearTimeout(t); clearInterval(every); };
+  }, [search, loadList]);
 
   useEffect(() => {
     if (!socket) return;
 
     socket.on("history", (msgs: Message[]) => {
+      // The answer for a program that is no longer the open one.
+      if (msgs[0]?.bookingId && msgs[0].bookingId !== openIdRef.current) return;
       setMessages(msgs);
       setHasMore(msgs.length >= 40);
       setMsgLoading(false);
@@ -96,7 +115,8 @@ export function ProgramsChat() {
     socket.on("new_message", (msg: Message) => {
       // The chat is open, so this message is seen.
       if (msg.bookingId && msg.bookingId === openIdRef.current) { socket.emit("mark_read", { bookingId: msg.bookingId }); chatRead(); }
-      setMessages(prev => [...prev, msg]);
+      if (msg.bookingId && msg.bookingId !== openIdRef.current) return;
+      setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
       setBookings(prev => prev.map(b =>
         b.id === msg.bookingId ? { ...b, lastMessage: { content: msg.content, user: msg.user, createdAt: msg.createdAt }, unreadCount: 0 } : b
@@ -122,7 +142,12 @@ export function ProgramsChat() {
     };
   }, [socket]);
 
+  /** Words typed and not sent yet, kept per program (they used to follow you into the next program's chat). */
+  const drafts = useRef<Record<string, string>>({});
   function selectBooking(booking: BookingChat) {
+    if (selBooking) drafts.current[selBooking.id] = text;
+    setText(drafts.current[booking.id] ?? "");
+    openIdRef.current = booking.id;
     if (selBooking) socket?.emit("leave_booking", { bookingId: selBooking.id });
     setSelBooking(booking);
     setMessages([]);
@@ -130,18 +155,22 @@ export function ProgramsChat() {
     setMsgLoading(true);
     setMobileShowChat(true);
     socket?.emit("join_booking", { bookingId: booking.id });
-    openIdRef.current = booking.id;
     setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, unreadCount: 0 } : b));
     chatRead();
   }
 
   function sendMessage() {
     if (!text.trim() || !selBooking || !socket || sending) return;
+    if (!connected) { notify("No connection to the chat yet. Your words are kept — try again in a moment.", { error: true }); return; }
     setSending(true);
-    socket.emit("send_message", { bookingId: selBooking.id, content: text.trim() });
-    setText("");
-    textareaRef.current?.focus();
-    setTimeout(() => setSending(false), 300);
+    const id = selBooking.id;
+    // The words leave the box only when the server says they are saved.
+    socket.timeout(8000).emit("send_message", { bookingId: id, content: text.trim() }, (err: unknown, d?: { ok?: boolean; error?: string }) => {
+      setSending(false);
+      if (err || !d?.ok) { notify(d?.error || "Couldn't send. Please try again.", { error: true }); return; }
+      delete drafts.current[id];
+      if (openIdRef.current === id) { setText(""); textareaRef.current?.focus(); }
+    });
   }
 
   function handleTyping() {
@@ -158,11 +187,7 @@ export function ProgramsChat() {
     socket.emit("load_more", { bookingId: selBooking.id, before: messages[0].createdAt });
   }
 
-  const filtered = bookings.filter(b =>
-    b.bookingNumber.toLowerCase().includes(search.toLowerCase()) ||
-    (b.eventName ?? "").toLowerCase().includes(search.toLowerCase()) ||
-    b.client.firstName.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = bookings;
 
   const totalUnread = bookings.reduce((s, b) => s + b.unreadCount, 0);
 
@@ -202,7 +227,8 @@ export function ProgramsChat() {
           ) : filtered.length === 0 ? (
             <div className="text-center py-10 px-4">
               <MessageCircle className="w-8 h-8 text-[#E4E0EC] mx-auto mb-2" />
-              <p className="text-sm text-[#8A8599]">No programs found</p>
+              <p className="text-sm text-[#8A8599]">{listFailed ? "Couldn't load your programs" : "No programs found"}</p>
+              {listFailed && <button type="button" onClick={() => void loadList(search.trim())} className="mt-2 text-[13px] font-semibold text-[#5B3FD0]">Try again</button>}
             </div>
           ) : filtered.map(b => {
             const isActive = selBooking?.id === b.id;
@@ -223,7 +249,7 @@ export function ProgramsChat() {
                       {b.eventName || b.bookingNumber}
                     </p>
                     {b.lastMessage && (
-                      <span className="text-xs text-[#8A8599] flex-shrink-0">{fmtTime(b.lastMessage.createdAt)}</span>
+                      <span className="text-xs text-[#8A8599] flex-shrink-0">{chatTime(b.lastMessage.createdAt)}</span>
                     )}
                   </div>
                   <p className="text-xs text-[#8A8599] truncate mt-0.5">{b.client.firstName} · {b.bookingNumber}</p>
@@ -264,7 +290,7 @@ export function ProgramsChat() {
         ) : (
           <>
             <div className="flex items-center gap-3 px-4 py-3 border-b border-[#F1EFF6] bg-white flex-shrink-0">
-              <button onClick={() => setMobileShowChat(false)} className="md:hidden w-8 h-8 rounded-lg hover:bg-[#F1EFF6] flex items-center justify-center">
+              <button onClick={() => setMobileShowChat(false)} aria-label="Back to the list" className="md:hidden w-8 h-8 rounded-lg hover:bg-[#F1EFF6] flex items-center justify-center">
                 <ChevronLeft className="w-4 h-4 text-[#6B6680]" />
               </button>
               <div className="w-9 h-9 rounded-xl bg-[#7D5CEF] flex items-center justify-center flex-shrink-0">
@@ -329,12 +355,12 @@ export function ProgramsChat() {
                                 {msg.user.isOwner && <span className="ml-1 text-[#7D5CEF]">· Owner</span>}
                               </p>
                             )}
-                            <div className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed break-words",
+                            <div className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
                               isMe ? "bg-[#7D5CEF] text-white rounded-br-sm" : "bg-white text-[#17151F] border border-[#E4E0EC] rounded-bl-sm shadow-sm")}>
                               {msg.content}
                             </div>
                             <div className={cn("flex items-center gap-1 mt-1 text-xs", isMe ? "flex-row-reverse" : "flex-row")}>
-                              <span className="text-[#8A8599]">{fmtTime(msg.createdAt)}</span>
+                              <span className="text-[#8A8599]">{chatTime(msg.createdAt)}</span>
                               {isMe && (
                                 <CheckCheck className={cn("w-3 h-3", msg.readBy.length > 1 ? "text-[#7D5CEF]" : "text-[#B5B0C4]")} />
                               )}
@@ -360,13 +386,13 @@ export function ProgramsChat() {
                       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
                     }}
                     placeholder="Type a message… (Enter to send, Shift+Enter for new line)"
-                    rows={1}
+                    rows={1} maxLength={5000} aria-label="Message"
                     className="w-full px-4 py-2.5 rounded-2xl border border-[#E4E0EC] text-sm resize-none focus:outline-none focus:border-indigo-400 max-h-28 overflow-y-auto leading-relaxed"
                     style={{ minHeight: "42px" }}
                   />
                 </div>
                 <button
-                  onClick={sendMessage}
+                  onClick={sendMessage} aria-label="Send"
                   disabled={!text.trim() || !connected || sending}
                   className="w-10 h-10 rounded-2xl bg-[#7D5CEF] hover:bg-[#5B3FD0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
                   <Send className="w-4 h-4 text-white" />

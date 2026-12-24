@@ -11,7 +11,7 @@ import {
   AlertTriangle, AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Bookmark, Check, ChevronLeft, ChevronRight, Contrast, Download, History, ImagePlus, Loader2, MessageCircle, Move, Plus, Redo2, Repeat, Share2, Shuffle, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { notify, askText } from "@/components/feedback";
+import { askConfirm, notify, askText } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
 import { checkAlbum, dpiOf } from "@/lib/album/checks";
 import { focusFor, fromSaved, makeSpread, nextVariant, photosOn, relayout } from "@/lib/album/layout";
@@ -87,7 +87,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     if (!pending.current) return;
     const body = pending.current; pending.current = null;
     setSave("saving");
-    try { const r = await albumApi.save(id, { spreads: body, base: rev.current }); rev.current = typeof r.rev === "number" ? r.rev : rev.current + 1; setSave(pending.current ? "waiting" : "saved"); }
+    try { const r = await albumApi.save(id, { spreads: body, base: rev.current }); setAlbum(a => (a?.approvedAt && !a.changedAfterApproval ? { ...a, changedAfterApproval: true } : a)); rev.current = typeof r.rev === "number" ? r.rev : rev.current + 1; setSave(pending.current ? "waiting" : "saved"); }
     catch (e) {
       pending.current = pending.current ?? body;
       if ((e as { code?: string }).code === "ALBUM_CHANGED") { setSave("conflict"); return; }
@@ -179,7 +179,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
       }
       case "removeText": setSpread(s => ({ ...s, items: s.items.filter(i => i.k !== "text") })); setSel(null); notify("Text removed"); break;
       case "addPage": addPage(); break;
-      case "removePage": removePage(); break;
+      case "removePage": void removePage(); break;
       case "layout": setSpread(s => relayout(s, s.look, nextVariant(s), byId, ctxBase, spare)); setSel(null); notify("Another layout"); break;
       case "look": setSpread(s => relayout(s, c.look, null, byId, ctxBase, spare)); setSel(null); notify(`Design: ${lookOf(c.look).name}`); break;
       case "go": if (c.page >= 1 && c.page <= spreads.length) { setCur(c.page - 1); setSel(null); } else notify(`This album has ${spreads.length} pages.`, { error: true }); break;
@@ -216,7 +216,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     setSpread(s => fromSaved(l, [...own, ...spare], ctxBase, s)); setSel(null);
   }
   async function dropMine(layoutId: string) {
-    if (!confirm("Delete this saved layout? Pages that use it stay as they are.")) return;
+    if (!(await askConfirm({ title: "Delete this saved layout?", message: "Pages that use it stay as they are.", confirmLabel: "Delete", danger: true }))) return;
     try { await albumApi.removeLayout(layoutId); setMine(m => m.filter(x => x.id !== layoutId)); } catch (e) { notify((e as Error).message, { error: true }); }
   }
   function addText() {
@@ -241,11 +241,13 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
 
   async function setStatus(status: AlbumStatus) {
     if (!album) return;
-    try { await albumApi.save(id, { status }); setAlbum({ ...album, status }); notify(`Marked "${STATUS[status].label}"`); }
+    const again = !!album.approvedAt && (status === "draft" || status === "client");
+    if (again && !(await askConfirm({ title: "Ask the client to approve again?", message: "The client has approved this album. Taking it back opens their link again: they can write notes, and have to approve it once more.", confirmLabel: "Open it again" }))) return;
+    try { await albumApi.save(id, { status }); setAlbum(a => (a ? { ...a, status, ...(again ? { approvedAt: null, changedAfterApproval: false } : {}) } : a)); notify(`Marked "${STATUS[status].label}"`); }
     catch (e) { notify((e as Error).message, { error: true }); }
   }
   async function removeAlbum() {
-    if (!confirm("Delete this album? The client's photos stay in their selection.")) return;
+    if (!(await askConfirm({ title: "Delete this album?", message: `The client's photos stay in their selection.${album?.proofUrl ? " The client's link stops working." : ""}`, confirmLabel: "Delete", danger: true }))) return;
     try { await albumApi.remove(id); router.push("/album-studio"); } catch (e) { notify((e as Error).message, { error: true }); }
   }
 
@@ -257,8 +259,8 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     change(all => [...all.slice(0, cur + 1), s, ...all.slice(cur + 1)]);
     setCur(cur + 1); setSel(null);
   }
-  function removePage() {
-    if (spreads.length <= 1 || !confirm(`Remove page ${cur + 1}? Its photos go back to the photo list.`)) return;
+  async function removePage() {
+    if (spreads.length <= 1 || !(await askConfirm({ title: `Remove page ${cur + 1}?`, message: "Its photos go back to the photo list. You can undo this.", confirmLabel: "Remove", danger: true }))) return;
     change(all => all.filter((_, i) => i !== cur)); setCur(Math.max(0, cur - 1)); setSel(null);
   }
   function movePage(d: -1 | 1) {
@@ -335,6 +337,14 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
           <span className="flex-1 min-w-[220px]"><b>Someone else changed this album a moment ago.</b> Your latest changes are not saved yet.</span>
           <button onClick={loadTheirs} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold">Load their changes</button>
           <button onClick={keepMine} className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Keep mine</button>
+        </div>
+      )}
+
+      {album.approvedAt && album.changedAfterApproval && (
+        <div role="status" className="rounded-[18px] bg-[#FFF4D6] border border-[#F2D58B] p-3.5 flex flex-wrap items-center gap-3 text-[14px] text-[#4A3300]">
+          <AlertTriangle className="w-5 h-5 text-[#A15C00] flex-shrink-0" />
+          <span className="flex-1 min-w-[220px]"><b>Changed after the client approved it.</b> They have not seen these pages as final.</span>
+          <button onClick={() => void setStatus("client")} className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Ask them to approve again</button>
         </div>
       )}
 

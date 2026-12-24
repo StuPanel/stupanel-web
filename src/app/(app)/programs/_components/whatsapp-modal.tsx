@@ -5,6 +5,7 @@ import { Check, Loader2, MessageCircle, Send } from "lucide-react";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
+import { notify } from "@/components/feedback";
 import { API_URL as API } from "@/lib/api";
 import type { Booking } from "./types";
 import { waNumber } from "@/lib/phone";
@@ -44,14 +45,17 @@ export function WhatsAppModal({ booking, onClose, preferCategory }: {
 
   async function fillTemplate(id: string) {
     if (!booking || !id) return;
-    setFilling(true); setSelectedId(id);
+    // The message of the template chosen before must not stay under the new one.
+    setFilling(true); setSelectedId(id); setPreview("");
     try {
       const r = await apiFetch(`${API}/wa-templates/fill`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: id, bookingId: booking.id }),
       });
       if (r.ok) { const d = await r.json(); setPreview(d.filled); if (d.phone) setPhone(d.phone); }
-    } finally { setFilling(false); }
+      else notify("Couldn't fill this template. Please try again.", { error: true });
+    } catch { notify("Couldn't fill this template — check your internet", { error: true }); }
+    finally { setFilling(false); }
   }
 
   function sendWA() {

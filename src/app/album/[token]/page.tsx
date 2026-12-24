@@ -20,7 +20,7 @@ const WORDS = {
     pages: (n: string) => `${n} pages`, approvedTick: "Approved ✓", lookAndNote: "Look at each page and leave a note",
     prev: "Previous page", next: "Next page", bigger: "View larger", page: (a: string, b: string) => `Page ${a} / ${b}`,
     yourNote: "Your note", whatToChange: "What should change on this page?", notePh: "e.g. make the left photo bigger",
-    cancel: "Cancel", send: "Send", sent: "Note sent to the studio", thanks: "Thank you! The album is ready for print",
+    cancel: "Cancel", send: "Send", sent: "Note sent to the studio", changed: "The studio just changed the album. Please look at the new pages", thanks: "Thank you! The album is ready for print",
     youApproved: "You approved the album", noteBtn: "Note on this page", allGood: "All good ✓",
     callStudio: "To change anything, call the studio", afterAll: "When you have seen every page, press “All good” — then it goes to print",
     approveLabel: "Approve", finalQ: "Make the album final?",
@@ -32,7 +32,7 @@ const WORDS = {
     pages: (n: string) => `${n}টি পাতা`, approvedTick: "অ্যাপ্রুভ করা হয়েছে ✓", lookAndNote: "প্রতিটা পাতা দেখে মন্তব্য দিন",
     prev: "আগের পাতা", next: "পরের পাতা", bigger: "বড় করে দেখুন", page: (a: string, b: string) => `পাতা ${a} / ${b}`,
     yourNote: "আপনার মন্তব্য", whatToChange: "এই পাতায় কী বদলাবেন?", notePh: "যেমন: বাঁ দিকের ছবিটা বড় করুন",
-    cancel: "বাতিল", send: "পাঠান", sent: "মন্তব্য স্টুডিওতে পাঠানো হয়েছে", thanks: "ধন্যবাদ! অ্যালবাম প্রিন্টের জন্য রেডি",
+    cancel: "বাতিল", send: "পাঠান", sent: "মন্তব্য স্টুডিওতে পাঠানো হয়েছে", changed: "স্টুডিও এইমাত্র অ্যালবাম বদলেছে। নতুন পাতাগুলো দেখে নিন", thanks: "ধন্যবাদ! অ্যালবাম প্রিন্টের জন্য রেডি",
     youApproved: "আপনি অ্যালবামটি অ্যাপ্রুভ করেছেন", noteBtn: "এই পাতায় মন্তব্য", allGood: "সব ঠিক আছে ✓",
     callStudio: "কিছু বদলাতে চাইলে স্টুডিওকে ফোন করুন", afterAll: "সব পাতা দেখা হলে “সব ঠিক আছে” চাপুন — তারপর প্রিন্টে যাবে",
     approveLabel: "অ্যাপ্রুভ করুন", finalQ: "অ্যালবাম ফাইনাল করবেন?",
@@ -56,7 +56,7 @@ export default function AlbumProofPage({ params }: { params: Promise<{ token: st
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => { proofApi.view(token).then(setData).catch(e => setErr(e.message)); }, [token]);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4000); return () => clearTimeout(t); }, [toast]);
 
   const photos = useMemo(() => new Map((data?.photos ?? []).map(p => [p.id, p as unknown as APhoto])), [data]);
   const n = data?.spreads.length ?? 0;
@@ -85,8 +85,12 @@ export default function AlbumProofPage({ params }: { params: Promise<{ token: st
   }
   async function approve() {
     setBusy(true);
-    try { const r = await proofApi.approve(token); setData(d => (d ? { ...d, approvedAt: r.approvedAt, status: "approved" } : d)); setAsking(false); setToast(w.thanks); }
-    catch (e) { setToast((e as Error).message); } finally { setBusy(false); }
+    try { const r = await proofApi.approve(token, data?.rev); setData(d => (d ? { ...d, approvedAt: r.approvedAt, status: "approved" } : d)); setAsking(false); setToast(w.thanks); }
+    catch (e) {
+      // The studio changed the pages meanwhile: show the new ones from the start, with the reason.
+      if ((e as { status?: number }).status === 409) { setAsking(false); setToast(w.changed); proofApi.view(token).then(d => { setData(d); setPage(0); }).catch(() => undefined); }
+      else setToast((e as Error).message);
+    } finally { setBusy(false); }
   }
 
   if (err) return <Shell><p className="m-auto max-w-[320px] text-center text-[15px] leading-relaxed text-[#E9DFD3] px-6">{err}</p></Shell>;

@@ -72,7 +72,7 @@ export default function AlbumStudioPage() {
       </div>
 
       {err && <div role="alert" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 text-[14px] text-[#7A1F33]">{err}</div>}
-      {rows === null ? <RowsSkeleton n={3} /> : shown.length === 0 ? (
+      {rows === null ? <RowsSkeleton n={3} /> : err && !rows.length ? null : shown.length === 0 ? (
         <EmptyState icon={BookOpen} title={rows.length ? "No albums here" : "No albums yet"}
           text="Start one from a photo selection the client has sent. The pages are laid out for you; then change anything you like."
           action={<MainButton icon={Plus} onClick={() => router.push("/album-studio/new")}>New album</MainButton>} />

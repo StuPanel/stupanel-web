@@ -40,7 +40,7 @@ export function DeliverySection({ booking, r2Enabled, onRefresh }: {
     try {
       const r = await apiFetch(`${API}/bookings/${booking.id}/delivery`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deliveryMethod: "drive_link", deliveryLink: link.trim(), deliveryNote: note.trim() || undefined, deliveryDate: date || undefined, status: "delivered" }),
+        body: JSON.stringify({ deliveryMethod: "drive_link", deliveryLink: link.trim(), deliveryNote: note.trim(), deliveryDate: date || undefined, status: "delivered" }),
       });
       if (!r.ok) { const d = await r.json(); setError(d.message || "Failed."); return; }
       setEditing(false);

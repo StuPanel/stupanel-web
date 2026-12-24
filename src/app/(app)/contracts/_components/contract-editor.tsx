@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { currencySymbol, getStudioCurrency } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { askConfirm, notify } from "@/components/feedback";
-import { CARD_SHADOW, SearchInline } from "@/components/ui/apple";
+import { CARD_SHADOW, EmptyState, SearchInline } from "@/components/ui/apple";
 import { Field, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { ContractPaper } from "@/components/contracts/contract-paper";
 import {
@@ -65,6 +65,9 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
   const { companyName, companyLogo } = useAuth();
   const [loading, setLoading] = useState(!!id);
   const [saved, setSaved] = useState<Saved | null>(null);
+  /** An agreement that could not be read must not open as an empty new one. */
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const [client, setClient] = useState<ClientLite | null>(null);
   const [program, setProgram] = useState<ProgramLite | null>(null);
   const [typedTitle, setTypedTitle] = useState("");
@@ -104,8 +107,8 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
       const c = await r.json();
       setSaved(c); setClient(c.client); setProgram(c.booking); setTypedTitle(c.title); setTitleTouched(true);
       setDetails({ ...EMPTY_DETAILS, ...c.details }); setSections(c.sections ?? []); setTextTouched(true); setLoading(false);
-    }).catch(() => { notify("Couldn't load the contract", { error: true }); setLoading(false); });
-  }, [id, router]);
+    }).catch(() => { setFailed(true); setLoading(false); });
+  }, [id, router, tries]);
 
   const applyPrefill = useCallback((d: { booking: ProgramLite; client: ClientLite; details: ContractDetails }) => {
     setProgram(d.booking); setClient(d.client); setDetails({ ...EMPTY_DETAILS, ...d.details }); setDirty(true);
@@ -180,7 +183,8 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
       if (!c) return;
       notify("Saved");
       if (isNew) router.replace(`/contracts/${c.id}`);
-    } finally { setBusy(""); }
+    } catch { notify("Couldn't save — check your internet", { error: true }); }
+    finally { setBusy(""); }
   }
   async function onSend() {
     setBusy("send");
@@ -194,20 +198,21 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
       if (isNew) { router.replace(`/contracts/${c.id}?share=1`); return; }
       setSaved(s => (s ? { ...s, status: d.status, sentAt: s.sentAt ?? new Date().toISOString(), activity: [...(s.activity ?? []), { at: new Date().toISOString(), type: "sent" }] } : s));
       setShare(true);
-    } finally { setBusy(""); }
+    } catch { notify("Couldn't send — check your internet", { error: true }); }
+    finally { setBusy(""); }
   }
   async function onDuplicate() {
     if (!saved) return;
-    const r = await apiFetch(`${API}/contracts/${saved.id}/duplicate`, { method: "POST" });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { notify(errText(d, "Couldn't copy"), { error: true }); return; }
+    const r = await apiFetch(`${API}/contracts/${saved.id}/duplicate`, { method: "POST" }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { notify(errText(d, "Couldn't copy"), { error: true }); return; }
     notify("Copy made — change it and send"); router.push(`/contracts/${d.id}`);
   }
   async function onDelete() {
     if (!saved) return;
     if (!(await askConfirm({ title: "Delete this contract?", message: signed ? "It is signed. The client's link will stop working." : "The client's link will stop working.", confirmLabel: "Delete", danger: true }))) return;
-    const r = await apiFetch(`${API}/contracts/${saved.id}`, { method: "DELETE" });
-    if (!r.ok) { notify("Couldn't delete", { error: true }); return; }
+    const r = await apiFetch(`${API}/contracts/${saved.id}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
     notify("Contract deleted"); router.push("/contracts");
   }
   async function back() {
@@ -216,6 +221,11 @@ export function ContractEditor({ id, programId, templateId, openShare }: { id?: 
   }
 
   if (loading) return <div className="flex items-center justify-center py-32"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>;
+
+  if (failed) return (
+    <EmptyState icon={PencilLine} title="Couldn't load this contract" text="Check your internet and try again."
+      action={<button type="button" onClick={() => { setFailed(false); setLoading(true); setTries(n => n + 1); }} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-semibold">Try again</button>} />
+  );
 
   const studio: ContractStudio = saved?.company ?? { name: companyName || "Your studio", logoUrl: companyLogo || null };
   const st = saved ? STATUS_META[saved.status] : null;

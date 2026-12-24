@@ -7,17 +7,9 @@ import {
   MessageCircle, Send, Loader2, Search, ChevronLeft, CheckCheck, Check, UserCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { chatTime, saidBy } from "@/lib/chat-time";
+import { notify } from "@/components/feedback";
 import { chatRead } from "@/lib/chat-unread";
-
-function fmtTime(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86400000);
-  if (diffDays === 0) return d.toLocaleTimeString("en-BD", { hour: "2-digit", minute: "2-digit", hour12: true });
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return d.toLocaleDateString("en-BD", { weekday: "short" });
-  return `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}`;
-}
 
 interface Contact {
   key: string; name: string; avatarUrl?: string | null; sub?: string | null;
@@ -45,13 +37,20 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const listSeq = useRef(0);
+  const [listFailed, setListFailed] = useState(false);
+  /** The person whose chat is open now: an answer that comes late for someone else is dropped. */
+  const openKey = useRef<string | null>(null);
+  const drafts = useRef<Record<string, string>>({});
+
   const loadContacts = useCallback(async (q?: string) => {
     const url = kind === "team"
       ? `${API}/direct-messages/team`
       : `${API}/direct-messages/clients${q?.trim() ? `?search=${encodeURIComponent(q.trim())}` : ""}`;
-    const res = await apiFetch(url);
-    const data = await res.json();
-    setContacts(Array.isArray(data) ? data : []);
+    const n = ++listSeq.current;
+    const data = await apiFetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (n !== listSeq.current) return;
+    if (Array.isArray(data)) { setContacts(data); setListFailed(false); } else setListFailed(true);
   }, [kind]);
 
   useEffect(() => {
@@ -68,9 +67,10 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
   const loadThread = useCallback(async (contact: Contact, withSpinner = false) => {
     if (withSpinner) setMsgLoading(true);
     const param = kind === "team" ? `withUserId=${contact.key}` : `withClientId=${contact.key}`;
-    const res = await apiFetch(`${API}/direct-messages/thread?${param}`);
-    const data = await res.json();
-    setMessages(Array.isArray(data) ? data : []);
+    const data = await apiFetch(`${API}/direct-messages/thread?${param}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (openKey.current !== contact.key) return;
+    if (Array.isArray(data)) setMessages(data);
+    else if (withSpinner) notify("Couldn't load the messages — check your internet", { error: true });
     if (withSpinner) {
       setMsgLoading(false);
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
@@ -80,6 +80,10 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
   }, [kind]);
 
   function selectContact(c: Contact) {
+    if (selected) drafts.current[selected.key] = text;
+    setText(drafts.current[c.key] ?? "");
+    openKey.current = c.key;
+    setMessages([]);
     setSelected(c);
     setMobileShowChat(true);
     loadThread(c, true);
@@ -100,15 +104,20 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
     setSending(true);
     const body = kind === "team" ? { withUserId: selected.key, content: text.trim() } : { withClientId: selected.key, content: text.trim() };
     try {
-      await apiFetch(`${API}/direct-messages/send`, {
+      const res = await apiFetch(`${API}/direct-messages/send`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
+      // Not sent: the words stay in the box.
+      if (!res.ok) { notify(await saidBy(res, "Couldn't send. Please try again."), { error: true }); return; }
+      delete drafts.current[selected.key];
+      if (openKey.current !== selected.key) return;
       setText("");
       textareaRef.current?.focus();
       await loadThread(selected);
       await loadContacts(kind === "clients" ? search : undefined);
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } finally { setSending(false); }
+    } catch { notify("Couldn't send — check your internet", { error: true }); }
+    finally { setSending(false); }
   }
 
   const totalUnread = contacts.reduce((s, c) => s + c.unreadCount, 0);
@@ -155,7 +164,7 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
             <div className="text-center py-10 px-4">
               <MessageCircle className="w-8 h-8 text-[#E4E0EC] mx-auto mb-2" />
               <p className="text-sm text-[#8A8599]">
-                {kind === "clients" && search.trim() ? "No matching client" : `No ${emptyLabel}s yet`}
+                {listFailed ? "Couldn't load the list — check your internet" : kind === "clients" && search.trim() ? "No matching client" : `No ${emptyLabel}s yet`}
               </p>
             </div>
           ) : contacts
@@ -175,7 +184,7 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
                       <p className={cn("text-sm font-semibold truncate", isActive ? "text-[#5B3FD0]" : "text-[#17151F]")}>{c.name || "Unnamed"}</p>
-                      {c.lastMessageAt && <span className="text-xs text-[#8A8599] flex-shrink-0">{fmtTime(c.lastMessageAt)}</span>}
+                      {c.lastMessageAt && <span className="text-xs text-[#8A8599] flex-shrink-0">{chatTime(c.lastMessageAt)}</span>}
                     </div>
                     {c.sub && <p className="text-xs text-[#8A8599] truncate mt-0.5 first-letter:uppercase">{roleWords(c.sub)}</p>}
                     {c.lastMessage ? (
@@ -210,7 +219,7 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
         ) : (
           <>
             <div className="flex items-center gap-3 px-4 py-3 border-b border-[#F1EFF6] bg-white flex-shrink-0">
-              <button onClick={() => setMobileShowChat(false)} className="md:hidden w-8 h-8 rounded-lg hover:bg-[#F1EFF6] flex items-center justify-center">
+              <button onClick={() => setMobileShowChat(false)} aria-label="Back to the list" className="md:hidden w-8 h-8 rounded-lg hover:bg-[#F1EFF6] flex items-center justify-center">
                 <ChevronLeft className="w-4 h-4 text-[#6B6680]" />
               </button>
               <div className={cn("w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-white text-xs font-bold",
@@ -246,12 +255,12 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                       return (
                         <div key={msg.id} className={cn("flex animate-in fade-in slide-in-from-bottom-1 duration-200", isMe ? "justify-end" : "justify-start")}>
                           <div className={cn("max-w-xs sm:max-w-sm lg:max-w-md flex flex-col", isMe ? "items-end" : "items-start")}>
-                            <div className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed break-words",
+                            <div className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
                               isMe ? "bg-[#7D5CEF] text-white rounded-br-sm" : "bg-white text-[#17151F] border border-[#E4E0EC] rounded-bl-sm shadow-sm")}>
                               {msg.content}
                             </div>
                             <div className={cn("flex items-center gap-1 mt-1 text-xs", isMe ? "flex-row-reverse" : "flex-row")}>
-                              <span className="text-[#8A8599]">{fmtTime(msg.createdAt)}</span>
+                              <span className="text-[#8A8599]">{chatTime(msg.createdAt)}</span>
                               {isMe && (
                                 msg.readAt
                                   ? <CheckCheck className="w-3 h-3 text-[#7D5CEF]" />
@@ -277,13 +286,13 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                     onChange={e => setText(e.target.value)}
                     onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
                     placeholder="Type a message… (Enter to send, Shift+Enter for new line)"
-                    rows={1}
+                    rows={1} maxLength={5000} aria-label="Message"
                     className="w-full px-4 py-2.5 rounded-2xl border border-[#E4E0EC] text-sm resize-none focus:outline-none focus:border-indigo-400 max-h-28 overflow-y-auto leading-relaxed"
                     style={{ minHeight: "42px" }}
                   />
                 </div>
                 <button
-                  onClick={sendMessage}
+                  onClick={sendMessage} aria-label="Send"
                   disabled={!text.trim() || sending}
                   className="w-10 h-10 rounded-2xl bg-[#7D5CEF] hover:bg-[#5B3FD0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
                   {sending ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Send className="w-4 h-4 text-white" />}

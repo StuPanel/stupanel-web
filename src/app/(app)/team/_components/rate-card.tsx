@@ -216,7 +216,7 @@ function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: 
         <div className={cn("grid gap-2 mt-2.5", editor ? "grid-cols-1" : "grid-cols-2")}>
           <Money label={editor ? `${r.label} price` : `${r.label} — work only`} title={editor ? "Price" : "Work only"} sub={editor ? undefined : "Uses someone else's gear"}
             value={current?.rate ?? ""} onChange={v => setPrice({ rate: v })} hint={hint?.rate} />
-          {!editor && <Money label={`${r.label} — with own setup`} title="With own setup" sub="Brings their own gear" accent
+          {!editor && <Money label={`${r.label} — with own setup`} title="With own setup" sub="Brings own gear" accent
             value={current?.withSetup ?? ""} onChange={v => setPrice({ withSetup: v })} hint={hint?.withSetup} />}
         </div>
         <p className="mt-2 px-0.5 text-[11.5px] text-[#8A8599]" aria-live="polite">
@@ -290,7 +290,7 @@ export const SETUP_CATS: { v: string; l: string; icon: React.ElementType; tile: 
  * `own`: the member edits their own list — names only. Rent prices are the studio's, so they are
  * shown as text (when set) and cannot be typed.
  */
-export function SetupEditor({ items, onChange, own = false }: { items: SetupItem[]; onChange: (items: SetupItem[]) => void; own?: boolean }) {
+export function SetupEditor({ items, onChange, own = false, you = false }: { items: SetupItem[]; onChange: (items: SetupItem[]) => void; own?: boolean; /** The studio owner's own gear: they set the rent too. */ you?: boolean }) {
   const set = (id: string, p: Partial<SetupItem>) => onChange(items.map(i => i.id === id ? { ...i, ...p } : i));
   const add = (category: string) => onChange([...items, { id: uid(), category, name: "", rents: {} }]);
   const used = SETUP_CATS.filter(c => items.some(i => i.category === c.v));
@@ -343,7 +343,7 @@ export function SetupEditor({ items, onChange, own = false }: { items: SetupItem
       })}
 
       <section>
-        <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">{used.length ? "Add more" : own ? "What gear do you own?" : "What gear do they own?"}</h3>
+        <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">{used.length ? "Add more" : own || you ? "What gear do you own?" : "What gear do they own?"}</h3>
         <div className="flex flex-wrap gap-2">
           {unused.map(c => {
             const Icon = c.icon;
@@ -358,6 +358,10 @@ export function SetupEditor({ items, onChange, own = false }: { items: SetupItem
         {own ? (
           <p className="px-1 mt-3 text-xs text-[#6B6680] leading-relaxed">
             Add your own cameras, lenses, lights and other gear, so the studio knows what you can bring. The studio sets the rent price for each one.
+          </p>
+        ) : you ? (
+          <p className="px-1 mt-3 text-xs text-[#6B6680] leading-relaxed">
+            Each piece can have its own rent <strong>per shift</strong>, <strong>per day</strong> and <strong>per program</strong>. Fill the ones you use and leave the rest empty. The rent is yours when <strong>someone else</strong> works with your gear on a program.
           </p>
         ) : <p className="px-1 mt-3 text-xs text-[#6B6680] leading-relaxed">
           Each piece of gear can have its own rent <strong>per shift</strong>, <strong>per day</strong> and <strong>per program</strong> — fill the ones you use and leave the rest empty. The rent goes to this member when <strong>someone else</strong> works with their gear on a program. When they use it themselves, the &quot;With own setup&quot; price is used instead.

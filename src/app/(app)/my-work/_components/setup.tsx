@@ -103,7 +103,7 @@ export function Setup({ d, reload, openJoin }: { d: MyWork; reload: () => Promis
         </>}>
         {err && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{err}</div>}
         {edit === "rates" && <div className={card}><RateEditor roles={roles} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} /></div>}
-        {edit === "gear" && <SetupEditor items={items} onChange={setItems} />}
+        {edit === "gear" && <SetupEditor you items={items} onChange={setItems} />}
       </FormDrawer>
     </div>
   );

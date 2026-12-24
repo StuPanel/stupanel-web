@@ -27,6 +27,11 @@ export function saveSession(d: Session) {
   setAccessTokenCookie(d.accessToken);
 }
 
+/** They were just offered the setup guide and chose the dashboard: don't ask again until the next sign-in. */
+export function skipSetupNudge() {
+  try { localStorage.setItem("sp_setup_nudge_seen", localStorage.getItem("sp_signin_at") ?? "before"); } catch { /* private window */ }
+}
+
 /** One of our own pages (never another site, never the login page). */
 /** "/\\other-site.com" is refused too: browsers read a backslash as a slash, so it would leave StuPanel. */
 export const ownPage = (p?: string | null) => !!p && /^\/(?![/\\])[^\\\u0000-\u001f]*$/.test(p) && !p.startsWith("/login");

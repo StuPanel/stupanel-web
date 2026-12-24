@@ -8,6 +8,18 @@ export type Country = {
   tax: string; pay: string; phone: string;
 };
 
+/**
+ * The number without its country code, however it was typed or filled in: "01712…", "+880 1712…", "8801712…" and
+ * "008801712…" all give "1712…". A local number that happens to start with the same digits is left alone.
+ */
+export function localPhone(dial: string, typed: string): string {
+  const code = dial.replace(/\D/g, "");
+  let d = typed.replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.startsWith(code) && (typed.trim().startsWith("+") || d.length - code.length >= 9)) d = d.slice(code.length);
+  return d.replace(/^0+/, "");
+}
+
 export const COUNTRIES: Country[] = [
   { code: "BD", name: "Bangladesh", dial: "+880", currency: "BDT", tz: "Asia/Dhaka", tzLabel: "Dhaka, GMT+6", tax: "VAT", pay: "bKash, Nagad, Rocket, bank", phone: "1XXXXXXXXX" },
   { code: "IN", name: "India", dial: "+91", currency: "INR", tz: "Asia/Kolkata", tzLabel: "Kolkata, GMT+5:30", tax: "GST", pay: "UPI, bank, card", phone: "9XXXXXXXXX" },

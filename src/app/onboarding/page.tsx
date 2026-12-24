@@ -12,8 +12,9 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Loader2, MapPin, Search, Upload } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { BrandMark } from "@/components/layout/app-sidebar";
-import { COUNTRIES, COUNTRY_BY_CODE, CURRENCY_SIGN, countryByName, type Country } from "@/lib/countries";
+import { COUNTRIES, COUNTRY_BY_CODE, CURRENCY_SIGN, localPhone, type Country } from "@/lib/countries";
 import { cn } from "@/lib/utils";
+import { skipSetupNudge } from "@/lib/studio-session";
 
 const STEPS = ["Country", "Studio name", "Kind of work", "Logo"] as const;
 
@@ -57,13 +58,13 @@ export default function OnboardingPage() {
     if (!localStorage.getItem("access_token")) { router.replace("/login"); return; }
     apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(c => {
       if (!c) return;
+      // Set up already (the page opened again by Back or an old link): starting over would undo their settings.
+      if (c.onboardingCompleted) { router.replace("/dashboard"); return; }
       if (c.name) { setName(c.name); setSlug(slugify(c.name)); }
       if (c.logoUrl) setLogo(c.logoUrl);
       const p = String(c.phone ?? "");
-      const own = countryByName(c.country);
       const dial = COUNTRIES.filter(x => p.startsWith(x.dial)).sort((a, b) => b.dial.length - a.dial.length)[0];
       setPhone(dial ? p.slice(dial.dial.length) : p.replace(/^\+/, ""));
-      if (own && c.onboardingCompleted) setCountry(own);
     }).catch(() => {});
     fetch("/api/geo").then(r => r.json()).then((g: { country: string | null }) => {
       const c = g.country ? COUNTRY_BY_CODE.get(g.country) : undefined;
@@ -102,7 +103,7 @@ export default function OnboardingPage() {
     return [`${slug}-studio`, `${slug}${country.code.toLowerCase()}`, `${slug}-photo`].map(s => s.slice(0, 40));
   }, [check.state, slug, country.code]);
 
-  const canNext = step === 0 ? !!country : step === 1 ? name.trim().length > 1 && check.state !== "taken" && check.state !== "checking" : step === 2 ? works.length > 0 : true;
+  const canNext = step === 0 ? !!country : step === 1 ? name.trim().length > 1 && slug.length >= 3 && check.state !== "taken" && check.state !== "checking" : step === 2 ? works.length > 0 : true;
 
   const uploadLogo = useCallback(async (file: File) => {
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { setError("Use a JPG, PNG or WebP image"); return; }
@@ -129,7 +130,7 @@ export default function OnboardingPage() {
       const r = await apiFetch(`${API}/companies/onboarding`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: name.trim(), phone: phone.trim() ? `${country.dial}${phone.trim().replace(/^0+/, "").replace(/\s+/g, "")}` : undefined,
+          name: name.trim(), phone: localPhone(country.dial, phone) ? `${country.dial}${localPhone(country.dial, phone)}` : undefined,
           country: country.name, currency: country.currency, timezone: here, works, studioType: STUDIO_TYPE[works[0]] ?? "mixed",
         }),
       });
@@ -275,6 +276,8 @@ export default function OnboardingPage() {
                   <span className="pr-3.5 text-[14.5px] font-semibold text-[#5E5A72]">.stupanel.com</span>
                 </div>
                 <div id="sl-state" aria-live="polite" className="min-h-[22px]">
+                  {/* A name in Bangla or another script can't make a web address by itself. */}
+                  {!slug && name.trim().length > 1 && <span className="text-[13.5px] font-semibold text-[#9A5B00]">Type your web address in English letters, for example your studio&apos;s name.</span>}
                   {check.state === "checking" && <span className="text-[13px] text-[#6B6680] flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking…</span>}
                   {check.state === "ok" && (
                     <span key={slug} className="sp-pop text-[13.5px] font-semibold text-[#1F8A5B] flex items-center gap-1.5">
@@ -296,7 +299,7 @@ export default function OnboardingPage() {
               <Field label="Your phone (WhatsApp)" id="ph" delay={180}>
                 <div className="flex h-12 rounded-[13px] border border-[#E2DEEA] bg-white overflow-hidden focus-within:border-[#7D5CEF] focus-within:ring-4 focus-within:ring-[#7D5CEF]/15 transition">
                   <span className="px-3 flex items-center bg-[#F6F4FA] border-r border-[#E2DEEA] text-[14.5px] font-bold">{country.dial}</span>
-                  <input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={e => setPhone(e.target.value.replace(/[^\d\s]/g, ""))} placeholder={country.phone}
+                  <input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={e => setPhone(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder={country.phone}
                     style={{ outline: "none", boxShadow: "none" }} className="flex-1 min-w-0 px-3 bg-transparent text-[15.5px]" />
                 </div>
               </Field>
@@ -353,7 +356,7 @@ export default function OnboardingPage() {
               {siteNote && <p className="text-[13px] text-[#9A5B00] bg-[#FCEFD6] rounded-[12px] px-3 py-2">{siteNote}</p>}
               <div className="sp-rise flex flex-col sm:flex-row gap-2 pt-2" style={{ animationDelay: "200ms" }}>
                 <button onClick={() => router.push("/settings?pane=setup")} className="h-[50px] px-6 rounded-full bg-[#16141D] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2">Continue setup<ChevronRight className="w-4 h-4" /></button>
-                <button onClick={() => router.push("/dashboard")} className="h-[50px] px-6 rounded-full bg-white text-[#17151F] border border-[#E2DEEA] text-[15px] font-bold">Open my dashboard</button>
+                <button onClick={() => { skipSetupNudge(); router.push("/dashboard"); }} className="h-[50px] px-6 rounded-full bg-white text-[#17151F] border border-[#E2DEEA] text-[15px] font-bold">Open my dashboard</button>
               </div>
             </div>
           )}
@@ -362,7 +365,7 @@ export default function OnboardingPage() {
         {error && <p role="alert" className="w-full max-w-[520px] mt-3 px-4 py-3 rounded-[12px] bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</p>}
 
         {step < 4 && (
-          <div className="w-full max-w-[520px] sticky bottom-0 mt-6 pt-3 pb-1 flex items-center gap-2 max-lg:bg-[#F5ECEC]/90 max-lg:backdrop-blur-md max-lg:-mx-4 max-lg:px-4 max-lg:w-[calc(100%+2rem)]">
+          <div className="w-full max-w-[520px] sticky bottom-0 mt-6 pt-3 pb-1 flex items-center gap-2 max-lg:bg-[#EEF5F2]/90 max-lg:backdrop-blur-md max-lg:-mx-4 max-lg:px-4 max-lg:w-[calc(100%+2rem)]">
             {step > 0 && <button onClick={() => { setStep(s => s - 1); setError(null); }} className="h-[50px] px-3.5 rounded-full text-[15px] font-bold text-[#5E5A72] inline-flex items-center gap-1"><ChevronLeft className="w-4 h-4" />Back</button>}
             <span className="flex-1" />
             {step === 3 && !logo && <button onClick={finish} disabled={saving} className="h-[50px] px-4 rounded-full text-[15px] font-bold text-[#5B3FD0]">Skip, add later</button>}

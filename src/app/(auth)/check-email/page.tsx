@@ -14,6 +14,8 @@ function CheckEmailContent() {
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
   const [error, setError] = useState("");
+  // The first email could not be sent at all (a wrong address, or the email service).
+  const failed = params.get("sent") === "0" && !resent;
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -32,7 +34,11 @@ function CheckEmailContent() {
         body: JSON.stringify({ email }),
       });
       if (res.ok) { setResent(true); setCooldown(60); }
-      else setError("Failed to resend. Please try again.");
+      else {
+        const d = await res.json().catch(() => ({}));
+        setError(res.status === 429 ? "You asked for several links already. Wait an hour, then try again. Look in your spam folder too."
+          : (Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't send it. Please try again.");
+      }
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -47,16 +53,18 @@ function CheckEmailContent() {
       </div>
 
       <div>
-        <h2 className="text-2xl font-bold text-[#17151F]">Check your email</h2>
+        <h2 className="text-2xl font-bold text-[#17151F]">{failed ? "We couldn't send the email" : "Check your email"}</h2>
         <p className="text-[#6B6680] mt-2 text-sm leading-relaxed">
-          We sent a verification link to<br />
-          <span className="font-semibold text-[#17151F]">{email}</span>
+          {failed ? "Our email did not reach" : "We sent a verification link to"}<br />
+          <span className="font-semibold text-[#17151F] break-all">{email}</span>
         </p>
       </div>
 
       <div className="bg-[#FFF9EF] border border-[#F6E3B8] rounded-xl px-4 py-3 text-left">
-        <p className="text-sm text-[#8A5600] font-medium">Before you can login:</p>
-        <p className="text-xs text-[#9A5B00] mt-1">Please verify your email address by clicking the link we sent you. Check your spam folder if you don&apos;t see it.</p>
+        <p className="text-sm text-[#8A5600] font-medium">{failed ? "Your account is made, one step is left" : "One step before you sign in"}</p>
+        <p className="text-[13px] text-[#9A5B00] mt-1">{failed
+          ? "Check that the address is right. If it is, send the link again. If not, sign up again with the right one."
+          : "Press the link in that email. It works for 24 hours. Look in your spam folder if you don't see it."}</p>
       </div>
 
       {resent && (
@@ -81,8 +89,10 @@ function CheckEmailContent() {
         )}
       </Button>
 
+      <p className="text-sm text-[#6B6680]">Wrong address? <Link href="/register" className="text-[#7D5CEF] hover:text-[#5B3FD0] font-semibold">Sign up again</Link></p>
+
       <Link href="/login" className="flex items-center justify-center gap-1.5 text-sm text-[#7D5CEF] hover:text-[#5B3FD0] font-medium">
-        <ArrowLeft className="w-4 h-4" /> Back to login
+        <ArrowLeft className="w-4 h-4" /> Back to sign in
       </Link>
     </div>
   );

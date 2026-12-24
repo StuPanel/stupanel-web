@@ -12,12 +12,12 @@ import type { DayOff } from "@/lib/member-prefs";
 export type PayTo = "me" | "studio";
 export type MyWorkStatus = { on: boolean; wasOn: boolean; payTo: PayTo; memberRoles: string[]; roleLevels: Record<string, string>; showOnWebsite: boolean };
 export type Shoot = {
-  bookingId: string; number: string; program: string; status: string; booked: boolean; date: string | null; part: string; place: string; mapUrl: string | null;
+  bookingId: string; number: string; program: string; typeName?: string | null; status: string; booked: boolean; date: string | null; part: string; place: string; mapUrl: string | null;
   shifts: string[]; roles: string[]; ownSetup?: boolean; gear?: string[]; start?: string | null; worth?: number; inProfit?: boolean; forDays?: number;
 };
 export type EditJob = {
   id: string; role: string; status: string; due: string | null; finishedAt: string | null; items: string[];
-  start: { open: boolean; from: string | null }; bookingId: string; program: string; number: string; programStatus: string;
+  start: { open: boolean; from: string | null }; bookingId: string; program: string; typeName?: string | null; number: string; programStatus: string;
 };
 export type MoneyRow = {
   bookingId: string; number: string; program: string; status: string; date: string | null; done: boolean; what: { label: string; amount: number; kind: string }[];

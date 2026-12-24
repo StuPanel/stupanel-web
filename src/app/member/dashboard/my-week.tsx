@@ -5,6 +5,7 @@
  * what to bring — and the next 7 days as a strip, where the member can also say "I can't work this day".
  * Days off are the same list as Profile → Days I can't work; the studio sees them before giving a shift.
  */
+import { ProgramTypeChip, ProgramTypeText } from "@/components/program-type";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarOff, Camera, Clock, Loader2, MapPin, Navigation, Package, Phone, Users } from "lucide-react";
@@ -15,7 +16,7 @@ import { sideLabel } from "@/lib/coverage-side";
 import { dayRange, type DayOff, type MemberPrefs } from "@/lib/member-prefs";
 
 export type WeekItem = {
-  bookingId: string; program: string; part: string; side: string | null; location: string; mapUrl: string | null;
+  bookingId: string; program: string; typeName?: string | null; part: string; side: string | null; location: string; mapUrl: string | null;
   client: { name: string; phone: string | null };
   shifts: { label: string; start: string | null; end: string | null; text: string }[];
   roles: string[]; gear: string[]; team: { id: string; name: string; role: string; phone: string | null }[];
@@ -44,11 +45,12 @@ export function TodayCard({ day, isToday }: { day: WeekDay; isToday: boolean }) 
     <section aria-label={isToday ? "Today's work" : "Tomorrow's work"} className="mb-6 rounded-[24px] overflow-hidden bg-white shadow-[0_1px_2px_rgba(22,18,40,.04),0_12px_32px_rgba(22,18,40,.06)] border border-[#EEEBF4]">
       {/* Top: when and what */}
       <div className={cn("px-5 pt-5 pb-4 text-white", isToday ? "bg-gradient-to-br from-[#6B4AE0] to-[#9B5CE6]" : "bg-gradient-to-br from-[#2D2A3E] to-[#4A4560]")}>
-        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-white/85">
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-white/85">
           <span className={cn("h-6 px-2.5 rounded-full inline-flex items-center gap-1.5", isToday ? "bg-white/20" : "bg-white/15")}>
             {isToday && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}{isToday ? "Today" : "Tomorrow"}
           </span>
-          {when && <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{when}</span>}
+          {when && <span className="inline-flex items-center gap-1 whitespace-nowrap"><Clock className="w-3.5 h-3.5" />{when}</span>}
+          <ProgramTypeChip name={it.typeName} dark className="sm:ml-auto" />
         </div>
         <h2 className="mt-2.5 text-[22px] sm:text-[24px] font-extrabold leading-tight tracking-tight">{it.part || it.program}</h2>
         <p className="mt-0.5 text-[13.5px] text-white/80 truncate">{[it.part ? it.program : "", side, it.roles.join(" · ")].filter(Boolean).join(" · ")}</p>
@@ -199,7 +201,7 @@ export function WeekStrip({ week, prefs, onPrefs }: {
                     <span className="w-1 self-stretch rounded-full bg-[#7D5CEF]" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13.5px] font-semibold text-[#17151F] truncate">{it.part ? `${it.part} · ${it.program}` : it.program}</span>
-                      <span className="block text-[12px] text-[#6B6680] truncate">{[timeOf(it), it.location].filter(Boolean).join(" · ") || "Time and venue not added yet"}</span>
+                      <span className="block text-[12px] text-[#6B6680] truncate"><ProgramTypeText name={it.typeName} />{[timeOf(it), it.location].filter(Boolean).join(" · ") || "Time and venue not added yet"}</span>
                     </span>
                     <ArrowRight className="w-3.5 h-3.5 text-[#A29DB3] flex-shrink-0" />
                   </Link>

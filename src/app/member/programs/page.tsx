@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgramTypeText } from "@/components/program-type";
 import { SideBadge } from "@/lib/coverage-side";
 import { useState, useEffect, useCallback } from "react";
 import { Camera, MapPin, Phone } from "lucide-react";
@@ -13,7 +14,7 @@ import Link from "next/link";
 // the studio approves every editor's work); editors hand in their work on their Editing page.
 
 interface Booking {
-  id: string; bookingNumber: string; eventName?: string; coverageSide?: string | null;
+  id: string; bookingNumber: string; eventName?: string; coverageSide?: string | null; /** "Muslim wedding" */ typeName?: string | null;
   eventDate?: string; eventLocation?: string; status: string;
   deliveryLink?: string;
   client: { id: string; firstName: string; lastName?: string; phone?: string };
@@ -78,7 +79,7 @@ export default function MemberProgramsPage() {
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-1.5 min-w-0"><span className="text-[15px] font-semibold text-[#17151F] truncate">{b.eventName || "Program"}</span><SideBadge side={b.coverageSide} short className="flex-shrink-0" /></span>
                     <span className="block text-xs text-[#6B6680] truncate">
-                      {b.client.firstName} {b.client.lastName ?? ""}{b.program ? ` · ${b.program.name}` : ""}
+                      <ProgramTypeText name={b.typeName} />{b.client.firstName} {b.client.lastName ?? ""}{b.program ? ` · ${b.program.name}` : ""}
                       {b.eventLocation && <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</>}
                     </span>
                   </span>

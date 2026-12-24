@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgramTypeText } from "@/components/program-type";
 import { SideBadge, daySide } from "@/lib/coverage-side";
 import { useState, useEffect } from "react";
 import { CalendarDays, CalendarPlus, Download, ExternalLink, MapPin, Phone } from "lucide-react";
@@ -26,6 +27,7 @@ interface Event {
   myDays?: { date: string; part: string; location: string; shifts: string[]; start?: string | null; mapUrl?: string | null; side?: string | null }[];
   /** Whose side the program covers: bride | groom | both. */
   coverageSide?: string | null;
+  typeName?: string | null;
   /** Which studio (one login, many studios). */
   studio?: Studio;
 }
@@ -46,7 +48,7 @@ function calDays(e: Event): CalDay[] {
     date: d.date.slice(0, 10),
     title: d.part && d.part.toLowerCase() !== name.toLowerCase() ? `${d.part} — ${name}` : name,
     location: d.location || e.eventLocation || undefined,
-    details: [who, d.shifts.length ? `Shift: ${d.shifts.join(", ")}` : "", link].filter(Boolean).join("\n"),
+    details: [e.typeName && `Program type: ${e.typeName}`, who, d.shifts.length ? `Shift: ${d.shifts.join(", ")}` : "", link].filter(Boolean).join("\n"),
   }));
 }
 
@@ -88,7 +90,7 @@ function myEntries(events: Event[], many: boolean): CalEntry[] {
     return mine.filter(d => /^\d{4}-\d{2}-\d{2}/.test(d.date)).map((d, i) => ({
       key: `${e.studio?.userId ?? ""}${e.id}-${i}`, date: d.date.slice(0, 10), dot, chip, side: daySide(d, e.coverageSide),
       title: d.part && d.part.toLowerCase() !== name.toLowerCase() ? `${name} · ${d.part}` : name,
-      sub: [many && e.studio ? e.studio.name : "", d.shifts.join(", ") || (d.start ? timeRange(d.start, null) : ""), d.location || e.eventLocation, e.clientName].filter(Boolean).join(" · "),
+      sub: [many && e.studio ? e.studio.name : "", e.typeName, d.shifts.join(", ") || (d.start ? timeRange(d.start, null) : ""), d.location || e.eventLocation, e.clientName].filter(Boolean).join(" · "),
       href: elsewhere ? undefined : `/member/programs/${e.id}`,
     }));
   });
@@ -164,7 +166,7 @@ export default function SchedulePage() {
 
       {next && nextDays !== null && (
         <NextUp days={nextDays} title={next.eventName || "Program"} href={next.studio && !next.studio.current ? "/member/schedule" : `/member/programs/${next.id}`}
-          sub={`${many && next.studio ? `${next.studio.name} · ` : ""}${next.clientName} · ${fmtDate(nextWorkDay(next, now))}${placeOn(next, nextWorkDay(next, now)) ? ` · ${placeOn(next, nextWorkDay(next, now))}` : ""}`} />
+          sub={`${many && next.studio ? `${next.studio.name} · ` : ""}${next.typeName ? `${next.typeName} · ` : ""}${next.clientName} · ${fmtDate(nextWorkDay(next, now))}${placeOn(next, nextWorkDay(next, now)) ? ` · ${placeOn(next, nextWorkDay(next, now))}` : ""}`} />
       )}
 
       <Chips label="View" value={view} onChange={setView}
@@ -217,7 +219,7 @@ export default function SchedulePage() {
                   )}
                   {elsewhere && <span className="block text-[11.5px] text-[#8A8599]">Switch studio to open</span>}
                   <span className="block text-xs text-[#6B6680] truncate">
-                    {ev.clientName}{place && <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {place}</>}
+                    <ProgramTypeText name={ev.typeName} />{ev.clientName}{place && <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {place}</>}
                     {ev.clientPhone && <> · <Phone className="inline w-3 h-3 -mt-0.5" /> {ev.clientPhone}</>}
                   </span>
                   {(ev.days.length > 1 || open || nextShift(ev)) && (

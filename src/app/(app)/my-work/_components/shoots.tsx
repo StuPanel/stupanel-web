@@ -1,6 +1,7 @@
 "use client";
 
 /** The next shoot large on the dark card, the days ahead by month, and what is done in its own list. */
+import { ProgramTypeChip, ProgramTypeText } from "@/components/program-type";
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, MapPin } from "lucide-react";
@@ -42,7 +43,7 @@ export function Shoots({ d, go }: { d: MyWork; go: (t: "editing" | "money") => v
           {next ? (
             <div className="flex flex-wrap items-end gap-x-6 gap-y-5">
               <div className="flex-1 min-w-[240px]">
-                <p className="text-[14px] font-semibold text-white/80">{n === 0 ? "You shoot today" : n === 1 ? "Your next shoot is tomorrow" : `Your next shoot is in ${n} days`}</p>
+                <div className="flex flex-wrap items-center gap-2"><p className="text-[14px] font-semibold text-white/80">{n === 0 ? "You shoot today" : n === 1 ? "Your next shoot is tomorrow" : `Your next shoot is in ${n} days`}</p><ProgramTypeChip name={next.typeName} dark /></div>
                 <h2 className="mt-1.5 text-[22px] sm:text-[27px] font-extrabold tracking-[-0.02em] leading-tight break-words">{next.program}</h2>
                 <p className="mt-2 text-[14px] text-white/85">{day(next.date!, { weekday: "short", day: "numeric", month: "short" })}{next.part ? `, ${next.part}` : ""}{next.shifts.length ? `. ${next.shifts.join(", ")}` : ""}</p>
                 {next.place && (next.mapUrl
@@ -137,7 +138,7 @@ function ShootRow({ s }: { s: Shoot }) {
       <DateBox date={s.date ? `${s.date}T12:00:00` : null} />
       <span className="flex-1 min-w-0">
         <span className="block text-[15px] font-semibold text-[#17151F] truncate">{s.program}{s.part && !s.program.toLowerCase().includes(s.part.toLowerCase()) ? `, ${s.part}` : ""}</span>
-        <span className="block text-[13px] text-[#6B6680] truncate">{[role(s), s.shifts.join(", ")].filter(Boolean).join(". ")}{!s.booked ? ". Not confirmed yet" : ""}</span>
+        <span className="block text-[13px] text-[#6B6680] truncate"><ProgramTypeText name={s.typeName} />{[role(s), s.shifts.join(", ")].filter(Boolean).join(". ")}{!s.booked ? ". Not confirmed yet" : ""}</span>
       </span>
       {!!s.worth && <span className="text-right flex-shrink-0">
         <span className="block text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(s.worth)}</span>

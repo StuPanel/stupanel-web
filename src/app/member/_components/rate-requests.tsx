@@ -153,7 +153,7 @@ export function RateRequests({ data, prefs, onChange, openSignal = 0 }: { data: 
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm" aria-hidden>{currencySymbol().trim()}</span>
                     <input type="number" inputMode="numeric" min="0" step="50" value={v} placeholder="New price" aria-label={`${n.title}, ${n.sub}: new price`}
                       onChange={e => setWant(w => ({ ...w, [l.key]: e.target.value }))} style={{ paddingLeft: currencyPad() }}
-                      className={cn(inputCls, "h-11 pr-2 text-[15px] tabular-nums w-full", changed && "font-bold text-[#17151F] ring-2 ring-[#7D5CEF]/40")} />
+                      className={cn(inputCls, "h-11 pl-8 pr-2 text-[15px] tabular-nums w-full", changed && "font-bold text-[#17151F] ring-2 ring-[#7D5CEF]/40")} />
                   </span>
                 </label>
               );

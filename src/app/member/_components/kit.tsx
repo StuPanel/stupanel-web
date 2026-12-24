@@ -2,11 +2,13 @@
 
 /** Shared bits for the member panel (same look as the studio app). */
 import { cn } from "@/lib/utils";
-import { CARD_SHADOW } from "@/components/ui/apple";
+import { WifiOff } from "lucide-react";
+import { CARD_SHADOW, EmptyState } from "@/components/ui/apple";
 
 export const PROGRAM_STATUS: Record<string, { label: string; badge: string }> = {
-  inquiry:            { label: "Inquiry",      badge: "bg-[#FDECEF] text-[#C2304F]" },
-  quote_sent:         { label: "Quote sent",   badge: "bg-[#FBF2FA] text-[#9E3A8C]" },
+  // Before the client says yes: for the team both mean the date is not sure yet.
+  inquiry:            { label: "Not confirmed", badge: "bg-[#FFF3E0] text-[#7A4800]" },
+  quote_sent:         { label: "Not confirmed", badge: "bg-[#FFF3E0] text-[#7A4800]" },
   confirmed:          { label: "Confirmed",    badge: "bg-[#EEE8FD] text-[#5B3FD0]" },
   // Client money is the studio's business — for the team an advance just means "confirmed".
   advance_received:   { label: "Confirmed",    badge: "bg-[#EEE8FD] text-[#5B3FD0]" },
@@ -16,6 +18,8 @@ export const PROGRAM_STATUS: Record<string, { label: string; badge: string }> = 
   delivered:          { label: "Delivered",    badge: "bg-[#E9F5EF] text-[#1F8A5B]" },
   completed:          { label: "Completed",    badge: "bg-[#EEEDF2] text-[#4A4658]" },
   cancelled:          { label: "Cancelled",    badge: "bg-[#F3E3E3] text-[#8A2E2E]" },
+  // A refund is between the studio and its client; for the team the program is off.
+  refunded:           { label: "Cancelled",    badge: "bg-[#F3E3E3] text-[#8A2E2E]" },
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -72,6 +76,14 @@ export function MemberPhoto({ url, name, size = 32, round = false, className }: 
 
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("bg-white rounded-[20px]", CARD_SHADOW, className)}>{children}</div>;
+}
+
+/** The page could not be read (no internet, server busy): say so and offer to try again, never "nothing here". */
+export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <EmptyState icon={WifiOff} title={`Couldn't load ${what}`} text="Check your internet and try again."
+      action={<button type="button" onClick={onRetry} className="h-11 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-[14px] font-semibold">Try again</button>} />
+  );
 }
 
 export function Spinner() {

@@ -208,6 +208,16 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
     } finally { setBusy(false); }
   }
 
+  /** A row that is sent as a link, with no upload. Without it, a studio with no Google Drive and no list of videos left the
+   *  editor with nothing to press (audit 24-DEC-2026). */
+  function addByLink() {
+    const label = WORK_LABEL[kind] ?? "Work";
+    let key: string = kind, name = label;
+    for (let n = 2; rows.some(r => r.key === key); n++) { name = `${label} ${n}`; key = makeKey(kind, name); }
+    setAdded(a => [...a, { key, title: name, planned: false }]);
+    setLinkOpen(m => ({ ...m, [key]: true }));
+  }
+
   async function removeFile(key: string, f: Pending["files"][number]) {
     const ok = await askConfirm({ title: `Remove "${f.name}"?`, message: "It is taken out of this version (moved to Drive trash).", confirmLabel: "Remove", danger: true });
     if (!ok) return;
@@ -257,7 +267,8 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
       if (!r.ok) { setErr((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't send"); return; }
       notify(items.length > 1 ? `${items.length} sent — the studio checks each one separately` : "Sent to the studio for review");
       onDone();
-    } finally { setSending(false); }
+    } catch { setErr("Couldn't send — check your internet and try again"); }
+    finally { setSending(false); }
   }
 
   const tag = (s?: SentItem) => !s ? null
@@ -303,7 +314,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
                 <p className="text-[12px] text-[#6B6680]">The studio checks each one separately</p>
               </div>
               {connected === false && (
-                <p className="text-sm text-[#6B6680] rounded-2xl bg-[#F7F5FB] p-3">The studio hasn&apos;t connected Google Drive, so files can&apos;t be uploaded here. Use <b className="text-[#17151F]">Paste a link</b> on each one.</p>
+                <p className="text-sm text-[#6B6680] rounded-2xl bg-[#F7F5FB] p-3">The studio hasn&apos;t connected Google Drive, so files can&apos;t be uploaded here. Send a link instead (Google Drive, Dropbox, WeTransfer…).</p>
               )}
 
               {rows.map(r => {
@@ -404,6 +415,12 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
                   className="w-full min-h-[52px] rounded-[18px] border-2 border-dashed border-[#D9D3E6] hover:border-[#7D5CEF] text-[#5B3FD0] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 px-4 py-3 disabled:opacity-60">
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                   {rows.length ? `Add ${isPhoto ? "another set (folder)" : "more videos — choose several at once"}` : `Choose ${isPhoto ? "a folder" : "your videos — several at once is fine"}`}
+                </button>
+              )}
+              {connected !== null && (
+                <button type="button" onClick={addByLink}
+                  className={cn("w-full rounded-[18px] text-[#5B3FD0] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 px-4", connected ? "min-h-[44px] hover:bg-[#F7F5FB]" : "min-h-[52px] border-2 border-dashed border-[#D9D3E6] hover:border-[#7D5CEF]")}>
+                  <Link2 className="w-4 h-4" />{rows.length ? `Add another ${isPhoto ? "set" : "video"} by link` : `Add a ${isPhoto ? "set" : "video"} by link`}
                 </button>
               )}
               {connected !== false && !isPhoto && days.length > 0 && rows.length === 0 && (

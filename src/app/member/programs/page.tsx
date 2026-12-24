@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Camera, MapPin, Phone } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { Chips, DateBox, EmptyState, PageHeader, Pager, RowsSkeleton } from "@/components/ui/apple";
-import { Card, StatusBadge } from "../_components/kit";
+import { Card, LoadFailed, StatusBadge } from "../_components/kit";
 import Link from "next/link";
 
 // No "Mark editing" / "Mark ready" here (Faisal 5-DEC-2026): any member saw them, a cinematographer too, and they
@@ -22,16 +22,19 @@ interface Booking {
 
 const FILTERS = [
   { value: "all", label: "All" },
+  { value: "inquiry,quote_sent", label: "Not confirmed" },
   { value: "confirmed,advance_received", label: "Confirmed" },
   { value: "in_progress", label: "Shooting" },
   { value: "editing", label: "Editing" },
   { value: "ready_for_delivery", label: "Ready" },
-  { value: "completed", label: "Completed" },
+  { value: "delivered,completed", label: "Completed" },
+  { value: "cancelled,refunded", label: "Cancelled" },
 ];
 
 export default function MemberProgramsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -45,13 +48,15 @@ export default function MemberProgramsPage() {
     setLoading(true);
     const qs = new URLSearchParams({ page: String(page), limit: "15" });
     if (statusFilter !== "all") qs.set("status", statusFilter);
-    const res = await apiFetch(`${API}/member/programs?${qs}`);
-    if (res.ok) {
+    try {
+      const res = await apiFetch(`${API}/member/programs?${qs}`);
+      if (!res.ok) throw new Error();
       const d = await res.json();
       setBookings(d.data ?? []);
       setTotalPages(d.meta?.totalPages ?? 1);
-    }
-    setLoading(false);
+      setFailed(false);
+    } catch { setFailed(true); }
+    finally { setLoading(false); }
   }, [page, statusFilter]);
 
   useEffect(() => { load(); }, [load]);
@@ -61,7 +66,7 @@ export default function MemberProgramsPage() {
       <PageHeader icon={Camera} color="deep" title="My programs" sub="Every program you shoot" />
       <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : f.value.split(",").reduce((a, s) => a + (counts[s] ?? 0), 0) }))} />
 
-      {loading ? <RowsSkeleton /> : bookings.length === 0 ? (
+      {loading ? <RowsSkeleton /> : failed ? <LoadFailed what="your programs" onRetry={load} /> : bookings.length === 0 ? (
         <EmptyState icon={Camera} title="No programs here" text={statusFilter === "all" ? "When the studio adds you to a program, it shows up here." : "Try another filter."} />
       ) : (
         <div className="space-y-3">
@@ -96,7 +101,7 @@ export default function MemberProgramsPage() {
           })}
         </div>
       )}
-      <div className="mt-4"><Pager page={page} pages={totalPages} onChange={setPage} /></div>
+      {!failed && <div className="mt-4"><Pager page={page} pages={totalPages} onChange={setPage} /></div>}
     </div>
   );
 }

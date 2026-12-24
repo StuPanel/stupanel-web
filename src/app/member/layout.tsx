@@ -20,6 +20,7 @@ import {
 import { MemberPhoto, PROFILE_EVENT } from "./_components/kit";
 import { MemberBell, MemberSearch } from "./_components/member-topbar";
 import { cn } from "@/lib/utils";
+import { getStudioCurrency, setStudioCurrency } from "@/lib/format";
 import { apiFetch, API_URL as API, LOCKED_EVENT, studioLocked } from "@/lib/api";
 import { LockedForTeam } from "@/components/billing/locked-studio";
 import { BrandMark } from "@/components/layout/app-sidebar";
@@ -195,6 +196,8 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
   const router = useRouter();
   const pathname = usePathname();
   const [profile, setProfile] = useState<Profile | null>(null);
+  // The studio's own currency: the member panel showed ৳ in every studio (audit 24-DEC-2026).
+  const [currency, setCurrency] = useState(getStudioCurrency());
   const [menuOpen, setMenuOpen] = useState(false);
   // Phone Back closes the menu
   useBackClose(menuOpen, () => setMenuOpen(false));
@@ -238,6 +241,7 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
     apiFetch(`${API}/auth/me`).then(r => (r.ok ? r.json() : null)).then(me => {
       const now = me?.role ?? me?.user?.role;
       if ((now === "staff" || now === "manager") && now !== role) { localStorage.setItem("user_role", now); window.location.reload(); }
+      if (me?.company?.currency) { setStudioCurrency(me.company.currency); setCurrency(me.company.currency); }
       // The name, even when the studio is locked and the member's own profile cannot be read.
       const u = me?.user ?? me;
       if (u?.firstName) setProfile(p => p ?? { firstName: u.firstName, lastName: u.lastName ?? "", avatarUrl: u.avatarUrl ?? null });
@@ -320,7 +324,7 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
         )}
 
         <main className="flex-1 min-w-0 px-3 sm:px-4 lg:px-0 pt-1 lg:pt-2 pb-28 lg:pb-8">
-          <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300"><ErrorBoundary>{locked ? <LockedForTeam /> : children}</ErrorBoundary></div>
+          <div key={`${pathname}|${currency}`} className="animate-in fade-in slide-in-from-bottom-1 duration-300"><ErrorBoundary>{locked ? <LockedForTeam /> : children}</ErrorBoundary></div>
           <FloatingUploadPanel />
         </main>
 

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { Chips, DateBox, EmptyState, Group, PageHeader } from "@/components/ui/apple";
 import { FormDrawer } from "@/components/ui/form-kit";
 import { downloadIcs, googleCalendarUrl, type CalDay } from "@/lib/calendar";
-import { NextUp, Spinner, StatusBadge, daysUntil } from "../_components/kit";
+import { LoadFailed, NextUp, Spinner, StatusBadge, daysUntil } from "../_components/kit";
 import Link from "next/link";
 import { StudioLogo } from "@/components/studio-logo";
 import { EntryRow, MonthCalendar, type CalEntry } from "@/components/month-calendar";
@@ -63,6 +63,12 @@ const nextShift = (e: Event) => {
   return d?.shifts.join(", ") ?? "";
 };
 
+const isOff = (e: Event) => e.status === "cancelled" || e.status === "refunded";
+/** The day a program stands on in the list: my next work day on it, or my last one when it is over. */
+const listDay = (e: Event, now: Date) => nextWorkDay(e, now) || workDates(e).sort().slice(-1)[0] || (e.eventDate ? String(e.eventDate).slice(0, 10) : "");
+/** Where I work that day. */
+const placeOn = (e: Event, day: string) => (e.myDays ?? []).find(d => d.date.slice(0, 10) === day)?.location || e.eventLocation || "";
+
 const STATUS_DOT: Record<string, [string, string]> = {
   confirmed: ["bg-[#7D5CEF]", "bg-[#EEE8FD] text-[#5B3FD0]"], advance_received: ["bg-[#5B3FD0]", "bg-[#EEE8FD] text-[#5B3FD0]"],
   in_progress: ["bg-[#126B66]", "bg-[#E0F2F1] text-[#126B66]"], editing: ["bg-[#1F5C99]", "bg-[#E6F0FB] text-[#1F5C99]"],
@@ -71,7 +77,7 @@ const STATUS_DOT: Record<string, [string, string]> = {
 
 /** Only the days I work, one entry each (with my shift and the place). Cancelled programs are left out. */
 function myEntries(events: Event[], many: boolean): CalEntry[] {
-  return events.filter(e => e.status !== "cancelled" && e.status !== "refunded").flatMap(e => {
+  return events.filter(e => !isOff(e)).flatMap(e => {
     const [dot, chip] = STATUS_DOT[e.status] ?? ["bg-[#7D5CEF]", "bg-[#EEE8FD] text-[#5B3FD0]"];
     const name = e.eventName || "Program";
     const elsewhere = !!e.studio && !e.studio.current;
@@ -93,11 +99,13 @@ const nextWorkDay = (e: Event, now: Date) => {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   return workDates(e).map(d => d.slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= today).sort()[0] ?? "";
 };
-const isOpen = (e: Event, now: Date) => e.status !== "completed" && e.status !== "cancelled" && !!nextWorkDay(e, now);
+const isOpen = (e: Event, now: Date) => e.status !== "completed" && !isOff(e) && !!nextWorkDay(e, now);
 
 export default function SchedulePage() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const [filter, setFilter] = useState<"upcoming" | "all">("upcoming");
   const [cal, setCal] = useState<Event | null>(null);
   const [studios, setStudios] = useState<Studio[]>([]);
@@ -106,20 +114,21 @@ export default function SchedulePage() {
 
   useEffect(() => {
     apiFetch(`${API}/member/schedule`)
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) { setEvents(d.events ?? []); setStudios(d.studios ?? []); } })
-      .catch(() => {})
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => { setEvents(d.events ?? []); setStudios(d.studios ?? []); setFailed(false); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [tries]);
 
   if (loading) return <Spinner />;
+  if (failed) return <LoadFailed what="your schedule" onRetry={() => { setLoading(true); setTries(n => n + 1); }} />;
 
   const now = new Date(); now.setHours(0, 0, 0, 0);
-  const byDay = (a: Event, b: Event) => String(a.eventDate ?? "9999").localeCompare(String(b.eventDate ?? "9999"));
+  const byDay = (a: Event, b: Event) => (listDay(a, now) || "9999").localeCompare(listDay(b, now) || "9999");
   const shown = (filter === "upcoming" ? events.filter(e => isOpen(e, now)) : [...events]).sort(byDay);
   const groups: Record<string, Event[]> = {};
   for (const e of shown) {
-    const dt = e.eventDate ? new Date(e.eventDate) : null;
+    const at = listDay(e, now), dt = at ? new Date(`${at}T00:00:00`) : null;
     const key = dt && !isNaN(dt.getTime()) ? `${MONTHS_LONG[dt.getMonth()]} ${dt.getFullYear()}` : "No date";
     (groups[key] ??= []).push(e);
   }
@@ -127,12 +136,12 @@ export default function SchedulePage() {
   const next = events.filter(e => isOpen(e, now)).sort((a, b) => nextWorkDay(a, now).localeCompare(nextWorkDay(b, now)))[0];
   const nextDays = next ? daysUntil(nextWorkDay(next, now)) : null;
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const upcomingDays = events.filter(e => e.status !== "cancelled").flatMap(calDays).filter(d => d.date >= today);
+  const upcomingDays = events.filter(e => !isOff(e)).flatMap(calDays).filter(d => d.date >= today);
   const many = studios.length > 1;
   // A day booked by two studios → show it on both.
   const byDate = new Map<string, Set<string>>();
   for (const e of events) {
-    if (e.status === "cancelled" || !e.studio) continue;
+    if (isOff(e) || !e.studio) continue;
     for (const d of workDates(e)) (byDate.get(d) ?? byDate.set(d, new Set()).get(d)!).add(e.studio.name);
   }
   const clashWith = (e: Event) => {
@@ -155,7 +164,7 @@ export default function SchedulePage() {
 
       {next && nextDays !== null && (
         <NextUp days={nextDays} title={next.eventName || "Program"} href={next.studio && !next.studio.current ? "/member/schedule" : `/member/programs/${next.id}`}
-          sub={`${many && next.studio ? `${next.studio.name} · ` : ""}${next.clientName} · ${fmtDate(next.eventDate)}${next.eventLocation ? ` · ${next.eventLocation}` : ""}`} />
+          sub={`${many && next.studio ? `${next.studio.name} · ` : ""}${next.clientName} · ${fmtDate(nextWorkDay(next, now))}${placeOn(next, nextWorkDay(next, now)) ? ` · ${placeOn(next, nextWorkDay(next, now))}` : ""}`} />
       )}
 
       <Chips label="View" value={view} onChange={setView}
@@ -182,8 +191,9 @@ export default function SchedulePage() {
       ) : Object.entries(groups).map(([month, list]) => (
         <Group key={month} title={month}>
           {list.map(ev => {
-            const d = daysUntil(ev.eventDate);
-            const open = d !== null && d >= 0 && ev.status !== "completed" && ev.status !== "cancelled";
+            const at = listDay(ev, now), place = placeOn(ev, at);
+            const d = daysUntil(at);
+            const open = isOpen(ev, now) && d !== null;
             const elsewhere = !!ev.studio && !ev.studio.current;
             const clash = open ? clashWith(ev) : [];
             const rowCls = "flex-1 min-w-0 flex items-start gap-3 pl-4 sm:pl-5 pr-2 py-3.5 transition-colors";
@@ -193,7 +203,7 @@ export default function SchedulePage() {
             return (
               <div key={`${ev.studio?.userId ?? ""}${ev.id}`} className="flex items-stretch">
               <Row>
-                <DateBox date={ev.eventDate} />
+                <DateBox date={at || undefined} />
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-2">
                     <span className="text-[15px] font-semibold text-[#17151F] truncate">{ev.eventName || "Program"}</span>
@@ -207,7 +217,7 @@ export default function SchedulePage() {
                   )}
                   {elsewhere && <span className="block text-[11.5px] text-[#8A8599]">Switch studio to open</span>}
                   <span className="block text-xs text-[#6B6680] truncate">
-                    {ev.clientName}{ev.eventLocation && <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {ev.eventLocation}</>}
+                    {ev.clientName}{place && <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {place}</>}
                     {ev.clientPhone && <> · <Phone className="inline w-3 h-3 -mt-0.5" /> {ev.clientPhone}</>}
                   </span>
                   {(ev.days.length > 1 || open || nextShift(ev)) && (

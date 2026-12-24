@@ -5,11 +5,15 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { MessageCircle, Send, Loader2, Check, CheckCheck, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { notify } from "@/components/feedback";
+import { LoadFailed } from "../_components/kit";
 
 function fmtTime(iso: string) {
   const d = new Date(iso);
   const now = new Date();
-  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86400000);
+  // By the calendar: a message from last evening is "Yesterday" this morning.
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((midnight(now) - midnight(d)) / 86400000);
   if (diffDays === 0) return d.toLocaleTimeString("en-BD", { hour: "2-digit", minute: "2-digit", hour12: true });
   if (diffDays === 1) return "Yesterday";
   if (diffDays < 7) return d.toLocaleDateString("en-BD", { weekday: "short" });
@@ -26,6 +30,7 @@ export default function MemberChatPage() {
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [myId, setMyId] = useState("");
   const [studio, setStudio] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -42,8 +47,9 @@ export default function MemberChatPage() {
     if (withSpinner) setLoading(true);
     try {
       const res = await apiFetch(`${API}/member/admin-chat`);
-      const data = await res.json();
-      setMessages(Array.isArray(data) ? data : []);
+      const data = res.ok ? await res.json() : null;
+      if (Array.isArray(data)) { setMessages(data); setFailed(false); } else setFailed(true);
+    } catch { setFailed(true); // what is already on the screen stays
     } finally {
       if (withSpinner) {
         setLoading(false);
@@ -62,14 +68,17 @@ export default function MemberChatPage() {
     if (!text.trim() || sending) return;
     setSending(true);
     try {
-      await apiFetch(`${API}/member/admin-chat`, {
+      const res = await apiFetch(`${API}/member/admin-chat`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: text.trim() }),
       });
+      // Not sent: the words stay in the box.
+      if (!res.ok) { const d = await res.json().catch(() => ({})); notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't send. Please try again.", { error: true }); return; }
       setText("");
       textareaRef.current?.focus();
       await load(false);
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } finally { setSending(false); }
+    } catch { notify("Couldn't send — check your internet", { error: true }); }
+    finally { setSending(false); }
   }
 
   const groupedMessages: { date: string; msgs: DMMessage[] }[] = [];
@@ -95,6 +104,8 @@ export default function MemberChatPage() {
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F5F3FA]">
         {loading ? (
           <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
+        ) : failed && messages.length === 0 ? (
+          <LoadFailed what="your messages" onRetry={() => load(true)} />
         ) : messages.length === 0 ? (
           <div className="text-center py-16">
             <span className="w-14 h-14 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto mb-3"><MessageCircle className="w-6 h-6 text-[#5B3FD0]" /></span>
@@ -115,7 +126,7 @@ export default function MemberChatPage() {
                 return (
                   <div key={msg.id} className={cn("flex animate-in fade-in slide-in-from-bottom-1 duration-200", isMe ? "justify-end" : "justify-start")}>
                     <div className={cn("max-w-xs sm:max-w-sm lg:max-w-md flex flex-col", isMe ? "items-end" : "items-start")}>
-                      <div className={cn("px-3.5 py-2 rounded-[18px] text-[15px] leading-relaxed break-words",
+                      <div className={cn("px-3.5 py-2 rounded-[18px] text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
                         isMe ? "bg-[#7D5CEF] text-white rounded-br-md" : "bg-white text-[#17151F] rounded-bl-md shadow-[0_1px_2px_rgba(22,18,40,.06)]")}>
                         {msg.content}
                       </div>
@@ -146,13 +157,13 @@ export default function MemberChatPage() {
               onChange={e => setText(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
               placeholder="Write a message…" aria-label="Message"
-              rows={1}
+              rows={1} maxLength={5000}
               className="w-full px-4 py-2.5 rounded-[22px] bg-[#F5F3FA] text-[15px] resize-none focus:outline-none focus:ring-2 focus:ring-[#7D5CEF]/40 max-h-28 overflow-y-auto leading-relaxed"
               style={{ minHeight: "42px" }}
             />
           </div>
           <button
-            onClick={sendMessage}
+            onClick={sendMessage} aria-label="Send"
             disabled={!text.trim() || sending}
             className="w-11 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
             {sending ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Send className="w-4 h-4 text-white" />}

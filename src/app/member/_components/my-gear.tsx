@@ -7,7 +7,6 @@
  */
 import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -126,7 +125,6 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
               {it.rentedOut > 0 && <span>Rented to others <b className="text-[#17151F]">{it.rentedOut}</b></span>}
               <span>Rent earned <b className="text-[#1F8A5B]">{formatCurrency(it.rent.total)}</b></span>
               {it.rent.unpaid > 0 && <span>Not paid yet <b className="text-[#7A4800]">{formatCurrency(it.rent.unpaid)}</b></span>}
-              {next && !next.byMe && <Link href={`/member/programs/${next.bookingId}`} className="text-[#5B3FD0] font-semibold hover:underline ml-auto">Next rental</Link>}
             </div>
             </div>}
           </section>

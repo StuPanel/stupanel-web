@@ -1,6 +1,7 @@
 "use client";
 
 /** The owner's own editing. They are the one who checks, so "Mark done" finishes it: nothing waits for approval. */
+import { ProgramTypeText } from "@/components/program-type";
 import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronRight, Film, Loader2 } from "lucide-react";
@@ -58,7 +59,7 @@ export function Editing({ d, reload }: { d: MyWork; reload: () => Promise<void> 
                   <DateBox date={e.due} />
                   <span className="min-w-0">
                     <span className="block text-[15px] font-semibold text-[#17151F] group-hover:underline underline-offset-2">{what(e)}</span>
-                    <span className="block text-[13px] text-[#6B6680]">{e.program}{waiting(e) ? `. Opens on ${fmtDate(e.start.from)}` : ""}</span>
+                    <span className="block text-[13px] text-[#6B6680]"><ProgramTypeText name={e.typeName} />{e.program}{waiting(e) ? `. Opens on ${fmtDate(e.start.from)}` : ""}</span>
                   </span>
                 </Link>
                 <span className="max-sm:ml-[62px]"><DueChip e={e} today={d.today} /></span>

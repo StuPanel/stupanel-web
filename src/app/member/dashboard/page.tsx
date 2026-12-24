@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgramTypeText } from "@/components/program-type";
 import { SideBadge, sideLabel } from "@/lib/coverage-side";
 import { useState, useEffect } from "react";
 import {
@@ -21,7 +22,7 @@ interface DashData {
   upcoming: number;
   statusCounts: Record<string, number>;
   recentUpcoming: {
-    id: string; bookingNumber: string; eventName?: string; coverageSide?: string | null;
+    id: string; bookingNumber: string; eventName?: string; coverageSide?: string | null; /** "Muslim wedding" */ typeName?: string | null;
     eventDate?: string; eventLocation?: string; status: string;
     /** The member's own next day on this program ("Wedding"), when they work only some days. */
     dayName?: string | null;
@@ -101,7 +102,7 @@ export default function MemberDashboardPage() {
 
       {bigDay ? <TodayCard day={bigDay.day} isToday={bigDay.today} /> : next && nextDays !== null && nextDays >= 0 && (
         <NextUp days={nextDays} title={next.eventName || "Program"} href={`/member/programs/${next.id}`}
-          sub={`${sideLabel(next.coverageSide) ? `${sideLabel(next.coverageSide)} · ` : ""}${next.client.firstName} ${next.client.lastName ?? ""} · ${next.dayName ? `${next.dayName}, ` : ""}${fmtDate(next.eventDate)}${next.eventLocation ? ` · ${next.eventLocation}` : ""}`} />
+          sub={`${next.typeName ? `${next.typeName} · ` : ""}${sideLabel(next.coverageSide) ? `${sideLabel(next.coverageSide)} · ` : ""}${next.client.firstName} ${next.client.lastName ?? ""} · ${next.dayName ? `${next.dayName}, ` : ""}${fmtDate(next.eventDate)}${next.eventLocation ? ` · ${next.eventLocation}` : ""}`} />
       )}
 
       {todoCount > 0 && (
@@ -185,7 +186,7 @@ export default function MemberDashboardPage() {
         ) : data.recentUpcoming.map(b => (
           <ListRow key={b.id} href={`/member/programs/${b.id}`}
             title={<span className="flex items-center gap-3"><DateBox date={b.eventDate} /><span className="min-w-0"><span className="flex items-center gap-1.5 min-w-0"><span className="truncate">{b.eventName || "Program"}</span><SideBadge side={b.coverageSide} short className="flex-shrink-0" /></span>
-              <span className="block text-xs font-normal text-[#6B6680] truncate">{b.client.firstName} {b.client.lastName ?? ""}{b.dayName ? ` · ${b.dayName}` : ""}{b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}</span></span></span>}
+              <span className="block text-xs font-normal text-[#6B6680] truncate"><ProgramTypeText name={b.typeName} />{b.client.firstName} {b.client.lastName ?? ""}{b.dayName ? ` · ${b.dayName}` : ""}{b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}</span></span></span>}
             right={<StatusBadge status={b.status} />} />
         ))}
       </Group>

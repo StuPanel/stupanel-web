@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgramTypeText } from "@/components/program-type";
 import { useState, useEffect, useCallback } from "react";
 import { BookOpen, CalendarDays, Image as ImageIcon, Video, Wand2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -28,7 +29,7 @@ interface EditingAssignment {
   /** Closed until the shoot day of their own items. */
   start?: EditStart;
   booking: {
-    id: string; bookingNumber: string; eventName?: string; status?: string;
+    id: string; bookingNumber: string; eventName?: string; typeName?: string | null; status?: string;
     eventDays?: { name?: string | null; date?: string | null }[];
     client: { firstName: string; lastName?: string };
   };
@@ -95,7 +96,7 @@ export default function EditingPage() {
             return (
               <ListRow key={a.id} href={`/member/editing/${a.id}`} icon={kind.icon} color={kind.color}
                 title={a.booking.eventName ?? a.booking.bookingNumber}
-                sub={<>{kind.label} · {a.booking.client.firstName} {a.booking.client.lastName ?? ""}
+                sub={<><ProgramTypeText name={a.booking.typeName} />{kind.label} · {a.booking.client.firstName} {a.booking.client.lastName ?? ""}
                   {days.length > 0 && <> · <CalendarDays className="inline w-3 h-3 -mt-0.5" /> {days.slice(0, 3).map(d => `${d.name ? `${d.name} ` : ""}${fmtDate(d.date)}`).join(", ")}</>}
                   {deadline && <> · due {fmtDate(deadline)}</>}</>}
                 right={<span className={cn("text-xs px-2.5 py-1 rounded-full font-semibold whitespace-nowrap", off ? "bg-[#F3E3E3] text-[#8A2E2E]" : waits ? "bg-[#E6F0FB] text-[#1F5C99]" : st.badge)}>{off ? "Cancelled" : waits ? `Starts ${waits}` : st.label}</span>} />

@@ -4,6 +4,7 @@
  * Member panel: one program, laid out like the studio's program page —
  * what it is and my pay on the left, tabs for the rest on the right.
  */
+import { ProgramTypeChip } from "@/components/program-type";
 import { PointList, parsePoints } from "@/lib/note-points";
 import { SideBadge, dayCount } from "@/lib/coverage-side";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,6 +33,8 @@ type ProgramHub = {
   eventName?: string;
   /** Whose side the program covers: bride | groom | both. */
   coverageSide?: string | null;
+  /** The kind of program: "Muslim wedding". */
+  typeName?: string | null;
   /** The studio's note for the team, as points (may mention people). */
   teamNotes?: string | null;
   /** My user id — points that mention me are "For you". */
@@ -167,6 +170,7 @@ export default function ProgramHubPage() {
                 <p className="text-[13px] text-[#6B6680] mt-0.5 truncate">{clientName} · {dateText}</p>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2 lg:justify-center">
                   <StatusBadge status={hub.status} />
+                  <ProgramTypeChip name={hub.typeName} />
                   <SideBadge side={hub.coverageSide} className="h-6 text-[12px]" />
                   {myRoles.map(r => <Chip key={r} tone="grey">{r}</Chip>)}
                   <span className="h-6 px-2 rounded-full text-[12px] font-mono text-[#6B6680] inline-flex items-center">{hub.bookingNumber}</span>

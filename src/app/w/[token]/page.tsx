@@ -4,6 +4,7 @@
  * An editor's page for one piece of editing work, opened from a private link — no login.
  * See what to deliver, start, hand in a link, read the studio's answer, open the raw files and the songs.
  */
+import { ProgramTypeChip } from "@/components/program-type";
 import { use, useCallback, useEffect, useState } from "react";
 import {
   CalendarDays, Check, CheckCircle2, Clock, ExternalLink, FolderOpen, Link2, Loader2, MessageCircle,
@@ -28,7 +29,7 @@ type View = {
   studio: { name: string; logoUrl: string | null; phone: string | null };
   editor: { name: string };
   work: { role: string; status: string; editingDeadline?: string | null; deliveryDeadline?: string | null; studioNote?: string | null; revisionCount: number };
-  program: { number?: string; name?: string; kind?: string | null; date?: string | null; days: { name: string | null; date: string | null }[]; names?: EditNames; client: string };
+  program: { number?: string; name?: string; kind?: string | null; /** "Muslim wedding" */ type?: string | null; date?: string | null; days: { name: string | null; date: string | null }[]; names?: EditNames; client: string };
   start?: EditStart;
   progress: { plan: string[]; approved: string[]; missing: string[]; total: number; done: number; canComplete: boolean };
   submissions: Sub[];
@@ -119,6 +120,7 @@ export default function EditorWorkPage({ params }: { params: Promise<{ token: st
       <p className="text-[13.5px] text-[#6B6680]">Hi {first || "there"}</p>
       <h1 className="text-[26px] sm:text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight [overflow-wrap:anywhere]">{program.name ?? program.number}</h1>
       <p className="mt-1 text-[14px] text-[#4A4658] flex flex-wrap items-center gap-x-2 gap-y-1">
+        <ProgramTypeChip name={program.type} />
         <span>{work.role === "photo_editor" ? "Photo editing" : "Video editing"}</span>
         {program.number && <><span aria-hidden>·</span><span>{program.number}</span></>}
         {program.date && <><span aria-hidden>·</span><span className="whitespace-nowrap">{fmtDate(program.date)}</span></>}

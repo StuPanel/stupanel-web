@@ -4,6 +4,7 @@
  * Member panel: one piece of editing work, laid out like the studio's program page —
  * what it is and where it stands on the left, tabs for the rest on the right.
  */
+import { ProgramTypeChip } from "@/components/program-type";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -35,7 +36,7 @@ type Workspace = {
     editingDeadline?: string; deliveryDeadline?: string;
     studioNote?: string; editorNote?: string; revisionCount: number;
     booking: {
-      id: string; bookingNumber: string; eventName?: string; status?: string;
+      id: string; bookingNumber: string; eventName?: string; typeName?: string | null; status?: string;
       eventDays: { id: string; eventType: string; date?: string; location?: string }[];
       rawFilesInfo?: Record<string, any>;
       creativeBrief?: Record<string, any>;
@@ -265,6 +266,7 @@ export function EditorWorkspace({ own = false }: { own?: boolean }) {
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2 lg:justify-center">
                   <Chip tone={off ? "red" : waits ? "blue" : st.tone}>{off ? "Cancelled" : waits ? "Before the shoot" : st.label}</Chip>
+                  <ProgramTypeChip name={booking.typeName} />
                   <span className="h-6 px-2 rounded-full text-[12px] font-mono text-[#6B6680] inline-flex items-center">{booking.bookingNumber}</span>
                 </div>
               </div>

@@ -5,9 +5,10 @@
  * it off. The parts of a wedding (Holud parts, Sanatani rituals…) open under their wedding once it is on.
  * Each tap saves at once.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { bringUp } from "./keep-place";
 
 type Tag = { id: string; name: string; parent?: string | null; hidden?: boolean; also?: string[] };
 export type SongTagValues = { events: string[]; videos: string[]; moods: string[]; language: string | null };
@@ -126,8 +127,18 @@ export function SongTags({ value, lists, onChange, busy, onCreate }: {
   const kids = (id: string) => events.filter(t => t.parent === id).sort(byName);
   const parentName = (id?: string | null) => events.find(t => t.id === id)?.name ?? "";
   const has = (key: "events" | "videos" | "moods", id: string) => value[key].includes(id);
+  // An event just put on opens its parts under all the events, often below the edge of a phone: bring them up.
+  const root = useRef<HTMLDivElement>(null);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    const id = opened.current;
+    if (!id || !value.events.includes(id)) return;
+    opened.current = null;
+    bringUp(root.current?.querySelector<HTMLElement>(`[data-parts="${CSS.escape(id)}"]`) ?? null);
+  }, [value.events]);
   const toggle = (key: "events" | "videos" | "moods", id: string) => {
     const on = value[key];
+    opened.current = key === "events" && !k && !on.includes(id) && kids(id).length > 0 ? id : null;
     if (on.includes(id)) {
       // Taking a wedding off takes its parts off too.
       const drop = new Set([id, ...(key === "events" ? kids(id).map(c => c.id) : [])]);
@@ -157,7 +168,7 @@ export function SongTags({ value, lists, onChange, busy, onCreate }: {
   ] : [];
 
   return (
-    <div className="space-y-3.5">
+    <div ref={root} className="space-y-3.5">
       <div className="flex items-center gap-2">
         <p className="text-sm font-semibold text-white flex-1">Tags of this song <span className="text-xs font-normal text-slate-400">— tap to put on or take off</span></p>
         {busy && <Loader2 className="w-4 h-4 animate-spin text-indigo-300" aria-label="Saving" />}
@@ -196,7 +207,7 @@ export function SongTags({ value, lists, onChange, busy, onCreate }: {
           </Row>
           {/* The parts of each wedding the song is in, the way the Music Library shows them. */}
           {top.filter(t => has("events", t.id) && (kids(t.id).length > 0 || onCreate)).map(t => (
-            <div key={t.id} className="lg:ml-[84px] rounded-2xl bg-indigo-500/10 border border-indigo-400/25 p-2.5">
+            <div key={t.id} data-parts={t.id} className="lg:ml-[84px] rounded-2xl bg-indigo-500/10 border border-indigo-400/25 p-2.5">
               <p className="text-xs font-semibold text-indigo-200 mb-1.5">{t.name} — parts{kids(t.id).length === 0 && <span className="font-normal text-slate-400"> (none yet)</span>}</p>
               <div className="flex flex-wrap gap-1.5">
                 {kids(t.id).map(c => {

@@ -7,7 +7,8 @@
  *    "this is the same song as that one" (two uploads of one song are then counted together).
  */
 import { useBackClose } from "@/lib/back-stack";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AlertTriangle, Ban, Bot, Building2, Check, CheckCircle2, CopyX, ExternalLink, Flame, GitMerge, Headphones, Languages, SlidersHorizontal, ListChecks, FolderX, Loader2, Music2, Pencil, Play, Plus, Search, Sparkles, Tags, Trash2, Volume2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TEMPOS, VOCALS } from "@/lib/music";
@@ -20,6 +21,7 @@ import { SongTags, type SongTagValues } from "./song-tags";
 import { AiAudit } from "./ai-audit";
 import { TagOrganizer } from "./tag-organizer";
 import { Duplicates } from "./duplicates";
+import { bringUp } from "./keep-place";
 import { FilterBar, NO_FILTERS, type Filters } from "./filter-bar";
 import { BULK_MAX, OLD_PIN_DAYS, NEW_DAYS, byTrend, daysSince, filterPicks, inView, oldPin, type View } from "./picks-kit";
 import { BulkBar, FolderPicker, UndoBar, type BulkAction } from "./bulk-bar";
@@ -440,8 +442,14 @@ function Chips({ list, value, onChange, single }: { list: (Tag & { parent?: stri
   // Tags under another one (the rituals of a Sanatani wedding) show under it once it is ticked.
   const top = list.filter(t => !t.parent);
   const kidsOf = (id: string) => list.filter(t => t.parent === id);
+  const box = useRef<HTMLDivElement>(null);
   const toggle = (id: string) => {
-    if (!value.includes(id)) return onChange(single ? [id] : [...value, id]);
+    if (!value.includes(id)) {
+      flushSync(() => onChange(single ? [id] : [...value, id]));
+      // Its rituals open under all the events, often below the edge of a phone: bring them up.
+      if (kidsOf(id).length) bringUp(box.current?.querySelector<HTMLElement>(`[data-kids="${CSS.escape(id)}"]`) ?? null);
+      return;
+    }
     const kids = new Set(kidsOf(id).map(t => t.id));
     onChange(value.filter(x => x !== id && !kids.has(x)));
   };
@@ -450,10 +458,10 @@ function Chips({ list, value, onChange, single }: { list: (Tag & { parent?: stri
       className={cn("h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1", on ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")}>{on && <Check className="w-3 h-3" strokeWidth={3} />}{t.name}</button>
   ); };
   return (
-    <div className="space-y-2">
+    <div ref={box} className="space-y-2">
       <div className="flex flex-wrap gap-1.5">{top.map(chip)}</div>
       {top.filter(t => value.includes(t.id) && kidsOf(t.id).length > 0).map(p => (
-        <div key={p.id} className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 p-2.5">
+        <div key={p.id} data-kids={p.id} className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 p-2.5">
           <p className="text-xs font-semibold text-indigo-200 mb-1.5">{p.name}: which rituals? (none = the whole wedding)</p>
           <div className="flex flex-wrap gap-1.5">{kidsOf(p.id).map(chip)}</div>
         </div>

@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { bringUp, inPlace } from "./keep-place";
 import { AlertTriangle, Bot, Check, CheckCheck, Flame, Headphones, KeyRound, ListPlus, Loader2, Pause, Play, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -334,7 +335,7 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
 }) {
   const conf = s.confidence ?? 0;
   return (
-    <div className={cn("bg-slate-800 border rounded-xl overflow-hidden", playing ? "border-indigo-500" : "border-slate-700")}>
+    <div className={cn("bg-slate-800 border rounded-xl overflow-clip", playing ? "border-indigo-500" : "border-slate-700")}>
       <div className="p-3 sm:p-4 flex gap-3">
         <button type="button" onClick={s.status === "done" ? onPlay : () => window.open(s.url, "_blank", "noopener")} aria-label={`Play ${s.title}`}
           className="relative w-24 sm:w-32 aspect-video rounded-lg overflow-hidden bg-slate-900 flex-shrink-0 group">
@@ -387,24 +388,15 @@ function SuggestionCard({ s, lists, busy, playing, onPlay, onDecide, onRemove, o
   );
 }
 
-/** Make a change and keep the tapped thing where it is on the screen, whatever grew or closed above it. */
-function inPlace(el: HTMLElement, change: () => void) {
-  const was = el.getBoundingClientRect().top;
-  flushSync(change);
-  for (let box = el.parentElement; box; box = box.parentElement) {
-    const off = el.getBoundingClientRect().top - was;
-    if (Math.abs(off) < 1) return;
-    if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) box.scrollTop += off;
-  }
-}
-
 /**
  * Every tag of one kind, laid out the way the pickers show them (Faisal 8-DEC-2026): for events, each event type opens
  * to its shots block by block, so the reviewer sees all the places a song could go. A search narrows it.
+ * It has no scroll of its own: a list that scrolls inside a panel that scrolls catches the finger on a phone and stops
+ * at its end (Faisal 24-DEC-2026). The search and Done stay on top while the tags scroll under them.
  */
 function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
   kind: "events" | "videos" | "moods" | "language"; list: Tag[]; groups: { id: string; name: string }[];
-  isOn: (id: string) => boolean; name: (id: string) => string; onPick: (id: string) => void; onClose: () => void;
+  isOn: (id: string) => boolean; name: (id: string) => string; onPick: (id: string) => void; onClose: (e: React.MouseEvent<HTMLElement>) => void;
 }) {
   const [find, setFind] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -424,15 +416,15 @@ function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
   const fits = (t: Tag) => !w || name(t.id).toLowerCase().includes(w);
   return (
     <div className="mt-1 rounded-lg border border-slate-600 bg-slate-900 p-2.5">
-      <div className="flex items-center gap-2">
-        <input value={find} onChange={e => setFind(e.target.value)} placeholder={kind === "events" ? "Search, or open an event type below" : "Search a tag"} aria-label="Search a tag to add"
+      <div data-bar className="sticky top-0 z-10 -mx-2.5 -mt-2.5 px-2.5 py-2.5 rounded-t-lg bg-slate-900 flex items-center gap-2">
+        <input value={find} onChange={e => { const box = e.currentTarget.closest<HTMLElement>("[data-tags]"); flushSync(() => setFind(e.target.value)); bringUp(box); }} placeholder={kind === "events" ? "Search, or open an event type below" : "Search a tag"} aria-label="Search a tag to add"
           className="flex-1 min-w-0 h-9 px-3 rounded-md bg-slate-800 border border-slate-600 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
         <button type="button" onClick={onClose} className="h-9 px-3 rounded-md bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-slate-100">Done</button>
       </div>
       {kind !== "events" ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">{live.filter(fits).map(t => chip(t))}</div>
+        <div className="flex flex-wrap gap-1.5">{live.filter(fits).map(t => chip(t))}</div>
       ) : (
-        <div data-events className="mt-2 max-h-[26rem] overflow-y-auto pr-1 space-y-1 scroll-pt-1">
+        <div className="space-y-1">
           {events.map((e, i) => {
             const shots = shotsOf(e.id);
             const hits = w ? shots.filter(fits) : shots;
@@ -445,11 +437,10 @@ function TagTree({ kind, list, groups, isOn, name, onPick, onClose }: {
                 {head && <p className="px-1 pt-2 pb-1 text-[11px] font-semibold text-slate-500">{head}</p>}
                 <button type="button" aria-expanded={isOpen}
                   onClick={ev => {
-                    const row = ev.currentTarget, list = row.closest<HTMLElement>("[data-events]");
+                    const row = ev.currentTarget;
                     inPlace(row, () => setOpen(open === e.id ? null : e.id));
-                    // Its shots are below the edge of this list: bring them up, moving this list only, never the panel or the page.
-                    const shots = row.nextElementSibling;
-                    if (list && shots && shots.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom) list.scrollTo({ top: list.scrollTop + row.getBoundingClientRect().top - list.getBoundingClientRect().top, behavior: "smooth" });
+                    // Its shots are below the edge: bring the event up, just under the search.
+                    if (open !== e.id) bringUp(row, { under: row.parentElement?.parentElement?.parentElement?.querySelector<HTMLElement>("[data-bar]")?.offsetHeight, need: row.nextElementSibling as HTMLElement });
                   }}
                   className={cn("w-full min-h-9 px-2.5 rounded-md text-sm text-left flex items-center gap-2", isOpen ? "bg-slate-800 text-white" : "text-slate-200 hover:bg-slate-800/70")}>
                   <span className="flex-1 min-w-0 truncate font-medium">{e.name}</span>
@@ -516,6 +507,12 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
   const [extra, setExtra] = useState<Record<"events" | "videos" | "moods", string[]>>({ events: [], videos: [], moods: [] });
   const [adding, setAdding] = useState<"events" | "videos" | "moods" | null>(null);
 
+  /** Open or close "Other tag": the list comes to the top; closed, the row with the chosen tags does. */
+  const openTags = (k: "events" | "videos" | "moods" | null, row: HTMLElement | null) => {
+    flushSync(() => setAdding(k));
+    bringUp(k ? row?.querySelector<HTMLElement>("[data-tags]") ?? null : row);
+  };
+
   const sure = (l: Scored[]) => l.filter(x => x.c >= SURE).map(x => x.id);
   const start: Picked = { events: sure(s.ai.events), videos: sure(s.ai.videos), moods: sure(s.ai.moods), language: s.ai.language ?? s.now.language, tempo: s.ai.tempo ?? s.now.tempo ?? null, vocals: s.ai.vocals ?? s.now.vocals ?? null, year: s.ai.year ?? s.now.year ?? null };
   const [on, setOn] = useState<Picked>(start);
@@ -553,7 +550,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
   };
 
   return (
-    <div className={cn(compact ? "space-y-3" : "rounded-lg border border-slate-700/70 overflow-hidden")}>
+    <div className={cn(compact ? "space-y-3" : "rounded-lg border border-slate-700/70 overflow-clip")}>
       {compact && <p className="text-sm font-semibold text-white truncate">{s.title} {s.confidence !== null && <span className="ml-1 align-middle"><SureBadge c={s.confidence} /></span>}</p>}
       {done && <p className={cn("text-[11px] text-slate-400", compact ? "" : "px-3 pt-2")}>Tap any tag to put it on or leave it off, or add another with <b className="text-slate-200">Other tag</b>. <span className="text-indigo-300">Ticked</span> tags are saved.</p>}
       <div className={cn(!compact && "divide-y divide-slate-700/70")}>
@@ -561,7 +558,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
           <span className="hidden sm:block" /><span>Now</span><span>AI suggests</span>
         </div>
         {rowsOf.map(r => (
-          <div key={r.label} className={cn("grid grid-cols-2 sm:grid-cols-[5.5rem_1fr_1fr] gap-x-3 gap-y-1 px-3 py-2", compact && "sm:grid-cols-[4.5rem_1fr_1fr] px-0 py-1.5")}>
+          <div key={r.label} data-row={r.kind} className={cn("grid grid-cols-2 sm:grid-cols-[5.5rem_1fr_1fr] gap-x-3 gap-y-1 px-3 py-2", compact && "sm:grid-cols-[4.5rem_1fr_1fr] px-0 py-1.5")}>
             <span className="col-span-2 sm:col-span-1 text-[11px] font-semibold text-slate-400 sm:pt-1">{r.label}</span>
             <div className="flex flex-wrap gap-1 items-center">
               {r.now.length ? r.now.map(id => chip({ k: r.kind, id, label: name(r.l, id), note: "On the pick now" })) : <span className="text-xs text-slate-600">none</span>}
@@ -569,16 +566,16 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact }
             <div className="flex flex-wrap gap-1 items-center">
               {r.kind !== "language" && extra[r.kind].map(id => chip({ k: r.kind, id, key: "x" + id, label: name(r.l, id), note: "Added by you" }))}
               {done && r.kind !== "language" && r.l.some(t => !t.hidden) && (r.kind !== "videos" || r.now.length + r.ai.length > 0) && (
-                <button type="button" onClick={() => setAdding(adding === r.kind ? null : r.kind as "events" | "videos" | "moods")} aria-expanded={adding === r.kind}
+                <button type="button" onClick={ev => openTags(adding === r.kind ? null : r.kind as "events" | "videos" | "moods", ev.currentTarget.closest<HTMLElement>("[data-row]"))} aria-expanded={adding === r.kind}
                   className="h-7 px-2 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-slate-100"><Plus className="w-3 h-3" />Other tag</button>
               )}
               {r.ai.length ? r.ai.map(x => chip({ k: r.kind, id: x.id, label: name(r.l, x.id), pct: x.c, note: x.c < SURE ? "The AI is not sure" : r.now.includes(x.id) ? "Same as now" : "Not on the pick yet" })) : <span className="text-xs text-slate-600">none</span>}
             </div>
             {/* The whole list of tags, across the full width under the row */}
             {r.kind !== "language" && adding === r.kind && (
-              <div className="col-span-2 sm:col-span-3"><TagTree kind={r.kind} list={r.l} groups={lists.GROUPS ?? []} isOn={id => isOn(r.kind, id)} name={id => name(r.l, id)}
+              <div data-tags className="col-span-2 sm:col-span-3"><TagTree kind={r.kind} list={r.l} groups={lists.GROUPS ?? []} isOn={id => isOn(r.kind, id)} name={id => name(r.l, id)}
                   onPick={id => { const k = r.kind as "events" | "videos" | "moods"; if (r.now.includes(id) || r.ai.some(x => x.id === id) || extra[k].includes(id)) flip(k, id); else addTag(k, id); }}
-                  onClose={() => setAdding(null)} /></div>
+                  onClose={ev => openTags(null, ev.currentTarget.closest<HTMLElement>("[data-row]"))} /></div>
             )}
           </div>
         ))}

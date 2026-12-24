@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { fmtDate, fmtMonthYear, formatCurrency } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
 import { Chip, Empty, card } from "@/components/ui/profile-page";
+import { Salary } from "./salary";
 import { PayDrawer } from "@/app/(app)/team/_components/pay-drawer";
 import type { MoneyRow, MyWork, Taken } from "@/lib/my-work";
 
@@ -23,12 +24,14 @@ const state = (r: MoneyRow): { tone: "green" | "grey" | "violet" | "blue"; text:
 export function Money({ d, reload, me }: { d: MyWork; reload: () => Promise<void>; me: { id: string; firstName: string } }) {
   const [paying, setPaying] = useState(false);
   const [all, setAll] = useState(false);
+  const [allTaken, setAllTaken] = useState(false);
   const [undoing, setUndoing] = useState("");
   const { ready, later, takenThisMonth, taken } = d.money;
   // Ready first, then what comes later, then the rest (newest first).
   const rank = (r: MoneyRow) => (r.now > 0 ? 0 : r.later > 0 ? 1 : 2);
   const rows = [...d.money.rows].sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? String(b.date).localeCompare(String(a.date)) : String(a.date ?? "9").localeCompare(String(b.date ?? "9"))));
   const can = ready > 0 || later > 0;
+  const salaryReady = d.money.salaryReady ?? 0;
 
   async function undo(t: Taken) {
     if (!(await askConfirm({ title: "Undo this payment?", message: `${formatCurrency(t.amount)} goes back into ${t.account ?? "the account"} and waits for you again.`, confirmLabel: "Undo payment", danger: true }))) return;
@@ -42,14 +45,15 @@ export function Money({ d, reload, me }: { d: MyWork; reload: () => Promise<void
     <div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1fr] mb-5">
         <section className={cn(card, "p-5 flex flex-wrap items-end justify-between gap-4 sm:col-span-2 lg:col-span-1")} aria-label="Ready to take">
-          <div><p className="text-[14px] font-semibold text-[#4A4658]">Ready to take</p><p className="mt-1 text-[30px] font-extrabold tracking-[-0.02em] tabular-nums leading-tight text-[#17151F]">{formatCurrency(ready)}</p></div>
+          <div><p className="text-[14px] font-semibold text-[#4A4658]">Ready to take</p><p className="mt-1 text-[30px] font-extrabold tracking-[-0.02em] tabular-nums leading-tight text-[#17151F]">{formatCurrency(ready + salaryReady)}</p>{ready > 0 && salaryReady > 0 && <p className="text-[13px] text-[#6B6680]">{formatCurrency(ready)} for programs, {formatCurrency(salaryReady)} salary</p>}</div>
           {can && <button type="button" onClick={() => setPaying(true)} className={cn("sp-press h-11 px-5 rounded-full text-[14px] font-semibold inline-flex items-center justify-center gap-2 max-sm:w-full", ready > 0 ? "bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white" : "bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F]")}><HandCoins className="w-4 h-4" aria-hidden />{ready > 0 ? "Take my pay" : "Take some early"}</button>}
         </section>
         <section className={cn(card, "p-5")} aria-label="Later"><p className="text-[14px] font-semibold text-[#4A4658]">After the work is done</p><p className="mt-1 text-[24px] font-extrabold tracking-[-0.02em] tabular-nums text-[#17151F]">{formatCurrency(later)}</p></section>
         <section className={cn(card, "p-5")} aria-label="Taken this month"><p className="text-[14px] font-semibold text-[#4A4658]">Taken in {fmtMonthYear(d.today)}</p><p className="mt-1 text-[24px] font-extrabold tracking-[-0.02em] tabular-nums text-[#17151F]">{formatCurrency(takenThisMonth)}</p></section>
       </div>
 
-      {rows.length === 0 ? <Empty icon={Wallet} title="No pay yet" text="When you are on a program and your amount is written there, it shows here." /> : (
+      <Salary d={d} me={me} reload={reload} />
+      {rows.length === 0 ? ((d.monthly ?? 0) > 0 || (d.money.salary ?? []).length > 0 ? null : <Empty icon={Wallet} title="No pay yet" text="When you are on a program and your amount is written there, it shows here." />) : (
         <section className={cn(card, "mb-5 overflow-hidden")} aria-label="Pay for each program">
           <h2 className="px-5 pt-4 pb-3 text-[17px] font-bold text-[#17151F]">For each program</h2>
           <ul className="divide-y divide-[#EEEBF4] border-t border-[#EEEBF4]">
@@ -78,7 +82,7 @@ export function Money({ d, reload, me }: { d: MyWork; reload: () => Promise<void
         <section className={cn(card, "mb-5 overflow-hidden")} aria-label="What you took">
           <h2 className="px-5 pt-4 pb-3 text-[17px] font-bold text-[#17151F]">What you took</h2>
           <ul className="divide-y divide-[#EEEBF4] border-t border-[#EEEBF4]">
-            {taken.slice(0, all ? undefined : FIRST).map(t => (
+            {taken.slice(0, allTaken ? undefined : FIRST).map(t => (
               <li key={t.id} className="flex items-center gap-3 px-5 py-3">
                 <span className="flex-1 min-w-0">
                   <span className="block text-[15px] font-semibold text-[#17151F]">{fmtDate(t.date)}{t.account ? <span className="font-normal text-[#4A4658]">, from {t.account}</span> : null}</span>
@@ -89,9 +93,10 @@ export function Money({ d, reload, me }: { d: MyWork; reload: () => Promise<void
               </li>
             ))}
           </ul>
+          {taken.length > FIRST && !allTaken && <button type="button" onClick={() => setAllTaken(true)} className="w-full h-12 border-t border-[#EEEBF4] text-[14px] font-semibold text-[#5B3FD0] hover:bg-[#F7F5FB]">Show {taken.length - FIRST} more</button>}
         </section>
       )}
-      <p className="px-1 mb-5 text-[13px] text-[#6B6680]">This is pay for your own work. Taking the studio&rsquo;s profit is separate: Accounts, Owner took.</p>
+      <p className="px-1 mb-5 text-[13px] text-[#6B6680]">This is what you earn for your own work. Taking the studio&rsquo;s profit is separate: Accounts, Owner took.</p>
       {paying && <PayDrawer own member={me} onClose={() => setPaying(false)} onSaved={reload} />}
     </div>
   );

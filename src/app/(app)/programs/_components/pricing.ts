@@ -53,7 +53,7 @@ type Work = { day: EventDay; shiftLabel: string; a: ShiftAssignment };
 export const NO_PRICE_NOTE = "No price set — type the amount";
 /** Someone on a monthly salary needs no price per program; one can still be typed. */
 export const MONTHLY_NOTE = "Paid by monthly salary";
-export const onSalary = (m?: { payRate?: number | string | null; payRateType?: string | null } | null) => m?.payRateType === "monthly" && Number(m.payRate) > 0;
+export const onSalary = (m?: { payRate?: number | string | null; payRateType?: string | null; onSalary?: boolean } | null) => !!m?.onSalary || m?.payRateType === "monthly" && Number(m.payRate) > 0;
 /** A work line nobody wrote a price for (a 0 typed by hand is an answer). */
 export const needsPrice = (l: BillLine) => l.kind === "work" && !Number(l.amount) && !l.edited && l.note !== MONTHLY_NOTE;
 const KEPT_NOTE = "No saved price for this program type — using the amount typed here";
@@ -245,7 +245,7 @@ export function buildBill(opts: {
 }
 
 /** The owner's pay stays in the studio's profit: as chosen on this program, else their usual choice (the API decides the same way). */
-const leftInProfit = (old: CostEntry | undefined, m: TeamMember | undefined) => !!m?.isOwner && (old ? !!old.inProfit : m.payTo === "studio");
+const leftInProfit = (old: CostEntry | undefined, m: TeamMember | undefined) => old ? !!old.inProfit : !!m?.isOwner && m.payTo === "studio";
 /** Money they paid themselves for the program is given back either way. */
 const outOfPocket = (lines: BillLine[]) => lines.reduce((s, l) => s + (l.kind === "refund" ? l.amount : 0), 0);
 export const lineTotal = (lines: BillLine[]) => lines.reduce((s, l) => s + (l.kind === "deduction" ? -l.amount : l.amount), 0);

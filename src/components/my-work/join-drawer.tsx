@@ -8,10 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { Aperture, Loader2, Plus, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { currencyPad, currencySymbol } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
 import { askConfirm, notify } from "@/components/feedback";
 import { Tile, type TileColor } from "@/components/ui/apple";
-import { Field, FormDrawer, FormGroup, MoreDetails, inputCls } from "@/components/ui/form-kit";
+import { Field, FormDrawer, FormGroup, MoreDetails, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { Hint } from "@/components/ui/hint";
 import { MEMBER_LEVELS } from "@/lib/member-levels";
 import { DEFAULT_ROLES, roleConfig } from "@/app/(app)/team/_components/member-drawer";
@@ -39,6 +40,8 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
   const [seen, setSeen] = useState<string[]>([]);
   const [payTo, setPayTo] = useState<PayTo>("me");
   const [web, setWeb] = useState(true);
+  /** null = no monthly salary */
+  const [salary, setSalary] = useState<string | null>(null);
   const [custom, setCustom] = useState<string[]>([]);
   const [types, setTypes] = useState<Work[]>([]);
   const [studio, setStudio] = useState<SavedRate[]>([]);
@@ -58,6 +61,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
       const person = { firstName: p.firstName ?? "", lastName: p.lastName ?? "", phone: p.phone ?? "", bio: p.bio ?? "" };
       was.current = person; setMe(person); setEmail(p.email ?? "");
       setRoles(f.on ? f.memberRoles : f.lastRoles); setLevels(f.roleLevels ?? {}); setPayTo(f.payTo); setWeb(f.on ? f.showOnWebsite : true);
+      setSalary(Number(f.monthly) > 0 ? String(f.monthly) : null);
       setLines(ratesToLines(f.roleRates)); setGear(setupToItems(f.setup)); setSeen(f.setup.map(g => g.id).filter(Boolean));
       if (Array.isArray(c)) setCustom(c);
       if (Array.isArray(s?.workTypes)) setTypes(s.workTypes);
@@ -92,6 +96,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
     if (!roles.length) return fail("Choose at least one thing you do.", "who", "roles");
     if (lines.some(l => roles.includes(l.roleId) && l.unit === "custom" && !l.label.trim() && (l.rate || l.withSetup))) return fail("Please name each \"Other\" price.", "pay");
     if (gear.some(g => !g.name.trim() && gearHasRent(g))) return fail("Please write a name for each piece of gear.", "setup");
+    if (salary !== null && !(Number(salary) > 0)) return fail("Write your monthly salary, or switch it off.", "pay", "salary");
     setBusy("save"); setErr("");
     // Name, phone and note are the owner's own profile (the same as Settings → My profile): only what changed is sent.
     const diff = Object.fromEntries((Object.keys(NOBODY) as (keyof typeof NOBODY)[]).filter(k => me[k].trim() !== was.current[k].trim()).map(k => [k, me[k].trim()]));
@@ -102,7 +107,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
     }
     const r = await saveMyWork(on ? "/settings" : "/join", {
       memberRoles: roles, roleLevels: Object.fromEntries(Object.entries(levels).filter(([k, v]) => roles.includes(k) && v)), payTo, showOnWebsite: web,
-      roleRates: linesToRates(lines, roles), setup: itemsToSetup(gear), setupSeen: seen,
+      roleRates: linesToRates(lines, roles), setup: itemsToSetup(gear), setupSeen: seen, monthlySalary: Number(salary) || 0,
     }, on ? "PATCH" : "POST");
     setBusy("");
     if ("error" in r) { setErr(r.error); jumpToField(); return; }
@@ -225,10 +230,21 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
           <RateEditor roles={picked} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} emptyText="Pick what you do first, then set a price for each." />
           {!roles.length && <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what you do</button></div>}
         </FormGroup>
+        <FormGroup title="Monthly salary" note={salary !== null ? "Each month's salary waits in My money. It is a cost of the studio, so the real profit is less by this much." : undefined}>
+          <SwitchRow label="I take a monthly salary" hint="On top of, or instead of, the prices above" on={salary !== null} onChange={v => { setErr(""); setSalary(v ? "" : null); }} />
+          {salary !== null && (
+            <Field label="Salary per month" name="salary" required>
+              {id => <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{currencySymbol().trim()}</span>
+                <input id={id} style={{ paddingLeft: currencyPad() }} type="number" inputMode="numeric" min="0" step="500" value={salary} onChange={e => setSalary(e.target.value)} placeholder="0" className={cn(inputCls, "pl-8 tabular-nums")} />
+              </div>}
+            </Field>
+          )}
+        </FormGroup>
         <section className="mb-5">
           <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Where should your pay go?</h3>
           <PayChoice value={payTo} onChange={setPayTo} />
-          <p className="px-1 mt-2 text-[12.5px] text-[#6B6680]">For new programs. You can change it later, also on a single program.</p>
+          <p className="px-1 mt-2 text-[12.5px] text-[#6B6680]">For new programs. You can change it later, also on a single program.{salary !== null ? " Your salary is not part of this: it always comes to you." : ""}</p>
         </section>
       </>}
 

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { notify } from "@/components/feedback";
 import { card } from "@/components/ui/profile-page";
-import { saveMyWork, type PayTo } from "@/lib/my-work";
+import { saveMyWork, useMyWork, type PayTo } from "@/lib/my-work";
 import { lineTotal, needsPrice } from "@/app/(app)/programs/_components/pricing";
 import type { Booking } from "@/app/(app)/programs/_components/types";
 
@@ -18,12 +18,21 @@ export function OwnPayCard({ booking: b, userId, net, profit, onSaved, onWrite }
   booking: Booking; userId?: string; net: number; profit: number; onSaved: () => void | Promise<unknown>; /** Open the place where the amount is written. */ onWrite: () => void;
 }) {
   const [busy, setBusy] = useState<PayTo | null>(null);
+  const salary = (useMyWork()?.monthly ?? 0) > 0;
   const entry = (b.costEntries ?? []).find(e => !!userId && e.memberId === userId);
   const working = !!userId && ((b.eventDays ?? []).some(d => (d.shifts ?? []).some(s => (s.assignments ?? []).some(a => a.id === userId))) || (b.editorAssignments ?? []).some(e => e.userId === userId));
   if ((!entry && !working) || b.status === "cancelled" || b.status === "refunded") return null;
 
   const worth = entry ? (entry.lines ? lineTotal(entry.lines) : Number(entry.totalBill || 0)) : 0;
   const m = (n: number) => formatCurrency(n, b.currency);
+  if ((!entry || !(worth > 0)) && salary) {
+    return (
+      <section aria-label="Your pay on this program" className={cn(card, "mb-6 p-5")}>
+        <h2 className="text-[16px] font-bold text-[#17151F]">Your pay on this program</h2>
+        <p className="text-[13px] text-[#6B6680] mt-0.5">Your monthly salary covers it. You can still <button type="button" onClick={onWrite} className="font-semibold text-[#5B3FD0] underline underline-offset-2">write an amount</button> for this program.</p>
+      </section>
+    );
+  }
   if (!entry || !(worth > 0)) {
     return (
       <section aria-label="Your pay on this program" className={cn(card, "mb-6 p-5 flex flex-wrap items-center gap-3")}>

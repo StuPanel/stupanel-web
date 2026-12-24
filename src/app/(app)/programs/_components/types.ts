@@ -52,7 +52,7 @@ export interface TeamMember {
   role?: string;
   roleRates?: { roleId: string; rate: number; rateType: string; withSetup?: number; workType?: string; label?: string; note?: string }[];
   /** "monthly" with a payRate: paid by salary, no pay per program needed. */
-  payRate?: number | string | null; payRateType?: string | null;
+  payRate?: number | string | null; payRateType?: string | null; /** The owner on a monthly salary (its amount is for them alone). */ onSalary?: boolean;
   setup?: { id: string; category: string; name: string; rent: number; rentUnit: string; rents?: Record<string, number> }[];
   /** Days the member said they can't work (set in their panel). */
   daysOff?: { id: string; from: string; to: string; note?: string }[];

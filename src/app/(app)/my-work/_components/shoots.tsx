@@ -34,6 +34,7 @@ export function Shoots({ d, go }: { d: MyWork; go: (t: "editing" | "money") => v
   const strip = Array.from({ length: 14 }, (_, i) => add(d.today, i));
   const busy = new Set(dated.map(s => s.date!)), off = (x: string) => d.daysOff.some(o => x >= o.from && x <= o.to);
   const n = next ? gap(d.today, next.date!) : 0;
+  const salaryReady = d.money.salaryReady ?? 0, ready = d.money.ready + salaryReady;
   const editing = d.editing.filter(e => e.status !== "delivered");
 
   return (
@@ -119,8 +120,8 @@ export function Shoots({ d, go }: { d: MyWork; go: (t: "editing" | "money") => v
       <aside className="space-y-5 mb-5">
         <section className={cn(card, "p-5")} aria-label="Your pay">
           <p className="text-[14px] font-semibold text-[#4A4658]">Ready for you to take</p>
-          <p className="mt-1 text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight">{formatCurrency(d.money.ready)}</p>
-          <p className="text-[13px] text-[#6B6680]">{d.money.ready > 0 ? "For work you finished" : d.money.later > 0 ? `${formatCurrency(d.money.later)} comes after the work is done` : d.payTo === "studio" ? "Your pay stays in the studio's profit" : "Nothing waits right now"}</p>
+          <p className="mt-1 text-[30px] font-extrabold tracking-[-0.02em] text-[#17151F] tabular-nums leading-tight">{formatCurrency(ready)}</p>
+          <p className="text-[13px] text-[#6B6680]">{ready > 0 ? (ready > 0 ? (salaryReady > 0 ? "For work you finished, and your salary" : "For work you finished") : "Your salary") : d.money.later > 0 ? `${formatCurrency(d.money.later)} comes after the work is done` : d.payTo === "studio" ? "Your pay stays in the studio's profit" : "Nothing waits right now"}</p>
           <button type="button" onClick={() => go("money")} className={cn("sp-press mt-4 w-full h-11 rounded-full text-[14px] font-semibold", d.money.ready > 0 ? "bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white" : "bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F]")}>See my money</button>
         </section>
         <section className={cn(card, "overflow-hidden")} aria-label="Your editing">

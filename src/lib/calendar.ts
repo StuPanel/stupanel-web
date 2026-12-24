@@ -12,7 +12,7 @@ function nextDay(d: string) {
 const validDay = (d: string) => /^\d{4}-\d{2}-\d{2}/.test(d);
 
 /** Text values: escape \ ; , and line breaks (RFC 5545). */
-const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
 /** Lines longer than 75 bytes are folded onto the next line with a leading space. */
 function fold(line: string) {

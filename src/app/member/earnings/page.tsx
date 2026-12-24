@@ -21,6 +21,8 @@ interface Program {
   id: string; bookingNumber: string; eventName?: string; eventDate?: string; status: string; currency?: string;
   role: string; totalBill: number; clientName: string; paid?: number; due?: number;
   /** Work done? What is due now and what comes later. */
+  /** False when only my gear was rented for it: I am not on the program, so it does not open for me. */
+  canOpen?: boolean;
   done?: boolean; now?: number; later?: number;
   payments?: { id: string; amount: number; method: string; date: string }[];
 }
@@ -132,7 +134,7 @@ export default function EarningsPage() {
                 {isOpen && (
                   <div className="px-4 sm:px-5 pb-4 -mt-1 space-y-1.5">
                     <div className="flex items-center gap-2"><StatusBadge status={p.status} /><span className="text-xs text-[#6B6680]">{p.bookingNumber}</span>
-                      <Link href={`/member/programs/${p.id}`} className="ml-auto text-xs font-semibold text-[#5B3FD0]">Open program</Link></div>
+                      {p.canOpen === false ? <span className="ml-auto text-xs text-[#6B6680]">Gear rent only</span> : <Link href={`/member/programs/${p.id}`} className="ml-auto text-xs font-semibold text-[#5B3FD0]">Open program</Link>}</div>
                     {(p.payments ?? []).length === 0
                       ? <p className="text-xs text-[#A29DB3]">Nothing paid on this program yet.</p>
                       : p.payments!.map(x => (

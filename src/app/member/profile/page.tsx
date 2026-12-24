@@ -10,7 +10,7 @@ import { Field, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { IdentityCard } from "@/components/ui/profile-kit";
 import { askConfirm, notify } from "@/components/feedback";
 import { ImageCropModal } from "@/components/ui/image-crop";
-import { MemberPhoto, PROFILE_EVENT, Spinner } from "../_components/kit";
+import { LoadFailed, MemberPhoto, PROFILE_EVENT, Spinner } from "../_components/kit";
 import { DaysOffSection, PayoutSection } from "../_components/prefs";
 import type { MemberPrefs } from "@/lib/member-prefs";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -31,9 +31,13 @@ interface Profile {
   avatarUrl?: string;
 }
 
+/** The server's own words (one sentence, or the first of a list). */
+const said = (d: { message?: unknown }, usual: string) => { const m = Array.isArray(d?.message) ? d.message[0] : d?.message; return typeof m === "string" && m ? m : usual; };
+
 export default function MemberProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tries, setTries] = useState(0);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [prefs, setPrefs] = useState<MemberPrefs | null>(null);
   useEffect(() => {
@@ -117,20 +121,23 @@ export default function MemberProfilePage() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [tries]);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setSaveErr(""); setSavedOk(false); setSaving(true);
+    try {
     const res = await apiFetch(`${API}/member/profile`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim() || undefined, phone: phone.trim() || undefined, bio: bio.trim() || undefined }),
+      // Empty boxes are sent too, so a phone or a line about me can be taken off.
+      body: JSON.stringify({ firstName: firstName.trim(), lastName: lastName.trim(), phone: phone.trim(), bio: bio.trim() }),
     });
-    const d = await res.json();
-    if (!res.ok) { setSaveErr(d.message ?? "Failed to save"); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { setSaveErr(said(d, "Couldn't save. Please try again.")); }
     else { setSavedOk(true); setProfile(prev => prev ? { ...prev, ...d } : d); window.dispatchEvent(new Event(PROFILE_EVENT)); setTimeout(() => setSavedOk(false), 3000); }
-    setSaving(false);
+    } catch { setSaveErr("Couldn't save — check your internet"); }
+    finally { setSaving(false); }
   }
 
   async function changePassword(e: React.FormEvent) {
@@ -139,18 +146,22 @@ export default function MemberProfilePage() {
     if (newPw !== confirmPw) { setPwErr("New passwords do not match"); return; }
     if (newPw.length < 8) { setPwErr("New password must be at least 8 characters"); return; }
     setPwSaving(true);
+    try {
     const res = await apiFetch(`${API}/member/change-password`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ currentPassword: currentPw, newPassword: newPw }),
     });
-    const d = await res.json();
-    if (!res.ok) { setPwErr(d.message ?? "Failed to change password"); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { setPwErr(said(d, "Couldn't change the password. Please try again.")); }
     else { setPwOk(true); setCurrentPw(""); setNewPw(""); setConfirmPw(""); setTimeout(() => setPwOk(false), 3000); }
-    setPwSaving(false);
+    } catch { setPwErr("Couldn't change the password — check your internet"); }
+    finally { setPwSaving(false); }
   }
 
   if (loading) return <Spinner />;
+  // Never an empty form: saving it would wipe the name and phone.
+  if (!profile) return <LoadFailed what="your profile" onRetry={() => { setLoading(true); setTries(n => n + 1); }} />;
 
   const pwMismatch = !!confirmPw && newPw !== confirmPw;
   const btn = "w-full h-12 rounded-full text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors";
@@ -189,8 +200,8 @@ export default function MemberProfilePage() {
             <Field label="First name" required>{id => <input id={id} value={firstName} onChange={e => setFirstName(e.target.value)} required className={inputCls} />}</Field>
             <Field label="Last name">{id => <input id={id} value={lastName} onChange={e => setLastName(e.target.value)} className={inputCls} />}</Field>
           </div>
-          <Field label="Phone / WhatsApp">{id => <input id={id} type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone number" className={inputCls} />}</Field>
-          <Field label="About you" hint="A line about your work — the studio sees this.">{id => <textarea id={id} rows={2} value={bio} onChange={e => setBio(e.target.value)} placeholder="Wedding photographer, Sony A7 IV" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
+          <Field label="Phone / WhatsApp">{id => <input id={id} type="tel" maxLength={30} value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone number" className={inputCls} />}</Field>
+          <Field label="About you" hint="A line about your work — the studio sees this.">{id => <textarea id={id} rows={2} maxLength={1000} value={bio} onChange={e => setBio(e.target.value)} placeholder="Wedding photographer, Sony A7 IV" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
         </FormGroup>
         {saveErr && <p role="alert" className="mb-3 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{saveErr}</p>}
         <button type="submit" disabled={saving} className={cn(btn, "bg-[#7D5CEF] hover:bg-[#6C4BE0] text-white")}>

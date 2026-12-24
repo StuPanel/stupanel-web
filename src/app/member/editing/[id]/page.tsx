@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { Tile } from "@/components/ui/apple";
 import { CHIP, Chip, Empty, List, ProfileSkeleton, QuickAction, Row, Section, TabBar, card, linkBtn, softBtn, revealPanel, useTab } from "@/components/ui/profile-page";
-import { daysUntil } from "../../_components/kit";
+import { LoadFailed, daysUntil } from "../../_components/kit";
 import { EditorRawAccess } from "../../_components/raw-upload";
 import { EditorMusic } from "./editor-music";
 import { MusicSection } from "@/app/(app)/programs/_components/music-section";
@@ -35,7 +35,7 @@ type Workspace = {
     editingDeadline?: string; deliveryDeadline?: string;
     studioNote?: string; editorNote?: string; revisionCount: number;
     booking: {
-      id: string; bookingNumber: string; eventName?: string;
+      id: string; bookingNumber: string; eventName?: string; status?: string;
       eventDays: { id: string; eventType: string; date?: string; location?: string }[];
       rawFilesInfo?: Record<string, any>;
       creativeBrief?: Record<string, any>;
@@ -103,6 +103,8 @@ export default function EditorWorkspacePage() {
   const setTab = (t: Tab) => { if (t === "music") setMusicSeen(true); setTabRaw(t); };
   const [ws, setWs] = useState<Workspace | null>(null);
   const [error, setError] = useState("");
+  /** Could not be read at all (no internet, server busy) — not the same as "it isn't yours". */
+  const [offline, setOffline] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [chatMsg, setChatMsg] = useState("");
@@ -123,9 +125,9 @@ export default function EditorWorkspacePage() {
 
   function reload() {
     apiFetch(`${API}/member/editing/${id}/workspace`)
-      .then(r => r.ok ? r.json() : r.json().catch(() => ({})).then((e: any) => Promise.reject(e?.message || "Editing work not found")))
-      .then(d => { setWs(d); setError(""); })
-      .catch(e => setError(String(e)));
+      .then(r => { if (r.status === 403 || r.status === 404) { setOffline(false); setError("Editing work not found"); return null; } if (!r.ok) throw new Error(); return r.json(); })
+      .then(d => { if (d) { setWs(d); setError(""); setOffline(false); } })
+      .catch(() => setOffline(true));
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { reload(); }, [id]);
@@ -168,13 +170,14 @@ export default function EditorWorkspacePage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: chatMsg.trim() }),
       });
-      if (!r.ok) { notify("Couldn't send the note", { error: true }); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't send the note", { error: true }); return; }
       setChatMsg("");
       reload();
     } catch { notify("Couldn't send the note", { error: true }); }
     finally { setSendingChat(false); }
   }
 
+  if (offline && !ws) return <LoadFailed what="this work" onRetry={reload} />;
   if (error && !ws) return (
     <div className="max-w-md mx-auto pt-16">
       <Empty icon={VideoOff} title="Editing work not found" text="It may have been removed, or it isn't yours.">
@@ -188,7 +191,8 @@ export default function EditorWorkspacePage() {
   const booking = assignment.booking;
   const st = STATUS[assignment.status] ?? { label: assignment.status.replace(/_/g, " "), tone: "grey" as Tone, hint: "" };
   /** The shoot is still to come: nothing to start or send yet. */
-  const waits = waitsFor(ws.start);
+  const off = ["cancelled", "refunded"].includes(booking.status ?? "") && assignment.status !== "delivered";
+  const waits = off ? "" : waitsFor(ws.start);
   const isPhoto = assignment.role === "photo_editor";
   const brief = booking.creativeBrief ?? {};
   const rawFiles = booking.rawFilesInfo ?? {};
@@ -252,13 +256,13 @@ export default function EditorWorkspacePage() {
                   {isPhoto ? "Photo editing" : "Video editing"}{firstDay ? ` · ${fmtDate(firstDay.date)}` : ""}
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2 lg:justify-center">
-                  <Chip tone={waits ? "blue" : st.tone}>{waits ? "Before the shoot" : st.label}</Chip>
+                  <Chip tone={off ? "red" : waits ? "blue" : st.tone}>{off ? "Cancelled" : waits ? "Before the shoot" : st.label}</Chip>
                   <span className="h-6 px-2 rounded-full text-[12px] font-mono text-[#6B6680] inline-flex items-center">{booking.bookingNumber}</span>
                 </div>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1 mt-5">
-              <QuickAction icon={Upload} label="Send work" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setShowSubmitForm(true)} disabled={done || !!waits} />
+              <QuickAction icon={Upload} label="Send work" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setShowSubmitForm(true)} disabled={done || !!waits || off} />
               <QuickAction icon={HardDrive} label="Raw files" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => go("raw")} />
               <QuickAction icon={MessageCircle} label="Notes" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => go("notes")} />
             </div>
@@ -270,8 +274,8 @@ export default function EditorWorkspacePage() {
               <p className={LABEL}>Status</p>
               {showProg && prog!.total > 0 && <p className="text-[12.5px] text-[#6B6680]">{prog!.done} of {prog!.total} approved</p>}
             </div>
-            <p className={cn("text-[22px] font-extrabold tracking-[-0.02em] leading-tight mt-0.5", st.tone === "red" ? "text-[#C2304F]" : "text-[#17151F]")}>{waits ? "Waiting for the shoot" : st.label}</p>
-            {(waits || st.hint) && <p className="text-[13px] text-[#6B6680] mt-1">{waits ? <>You can start editing on <b className="text-[#17151F]">{waits}</b>. Nothing to do before that.</> : st.hint}</p>}
+            <p className={cn("text-[22px] font-extrabold tracking-[-0.02em] leading-tight mt-0.5", st.tone === "red" ? "text-[#C2304F]" : "text-[#17151F]")}>{off ? "Program cancelled" : waits ? "Waiting for the shoot" : st.label}</p>
+            {off ? <p className="text-[13px] text-[#6B6680] mt-1">The studio cancelled this program, so there is nothing to send. Ask in Notes if you already did the work.</p> : (waits || st.hint) && <p className="text-[13px] text-[#6B6680] mt-1">{waits ? <>You can start editing on <b className="text-[#17151F]">{waits}</b>. Nothing to do before that.</> : st.hint}</p>}
             {!done && prog && !prog.canComplete && prog.missing.length > 0 && assignment.status === "approved" && (
               <p className="text-[13px] text-[#4A4658] mt-1.5">Still to send: <b>{prog.missing.map(k => titleOf(k)).join(", ")}</b></p>
             )}
@@ -292,7 +296,7 @@ export default function EditorWorkspacePage() {
                 })}
               </div>
             )}
-            {!waits && (canComplete || st.next || !done) && (
+            {!waits && !off && (canComplete || st.next || !done) && (
               <div className="mt-4 space-y-2">
                 {canComplete ? (
                   <button type="button" disabled={completing} onClick={complete}
@@ -388,8 +392,8 @@ export default function EditorWorkspacePage() {
 
             <Section title="Work I've sent">
               {groups.length === 0 ? (
-                <Empty icon={Upload} title="Nothing sent yet" text={waits ? `The shoot is still to come. From ${waits} you can start and send your work here.` : "When your edit is ready, send it here for the studio to check."}>
-                  {!done && !waits && <button type="button" onClick={() => setShowSubmitForm(true)} className={softBtn}><Upload className="w-4 h-4" />Submit work</button>}
+                <Empty icon={Upload} title="Nothing sent yet" text={off ? "This program was cancelled." : waits ? `The shoot is still to come. From ${waits} you can start and send your work here.` : "When your edit is ready, send it here for the studio to check."}>
+                  {!done && !waits && !off && <button type="button" onClick={() => setShowSubmitForm(true)} className={softBtn}><Upload className="w-4 h-4" />Submit work</button>}
                 </Empty>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start [&>*]:min-w-0">
@@ -432,7 +436,7 @@ export default function EditorWorkspacePage() {
                 </div>
               )}
             </Section>
-            <MyCosts bookingId={booking.id} title="Costs I paid for this program" />
+            <MyCosts bookingId={booking.id} title="Costs I paid for this program" canAdd={!off} />
           </div>
 
           <div role="tabpanel" hidden={tab !== "brief"}>

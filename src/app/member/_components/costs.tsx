@@ -167,7 +167,7 @@ export function MyCosts({ bookingId, title = "Costs I paid", canAdd = true, onCh
                 <Field label="Amount" required>{id => (
                   <span className="relative block">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{currencySymbol().trim()}</span>
-                    <input id={id} inputMode="decimal" value={form.amount} onChange={e => set({ amount: e.target.value })} placeholder="500" style={{ paddingLeft: currencyPad() }} className={cn(inputCls, "tabular-nums")} />
+                    <input id={id} inputMode="decimal" value={form.amount} onChange={e => set({ amount: e.target.value })} placeholder="500" style={{ paddingLeft: currencyPad() }} className={cn(inputCls, "pl-8 tabular-nums")} />
                   </span>
                 )}</Field>
                 <Field label="Date">{id => <input id={id} type="date" max={todayStr()} value={form.spentOn} onChange={e => set({ spentOn: e.target.value })} className={inputCls} />}</Field>

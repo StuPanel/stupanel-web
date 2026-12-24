@@ -19,7 +19,7 @@ import { waNumber } from "@/lib/phone";
 import { timeRange } from "@/lib/shifts";
 import { DateBox, Initial, Tile } from "@/components/ui/apple";
 import { CHIP, Chip, Empty, List, ProfileSkeleton, QuickAction, Row, Section, TabBar, card, linkBtn, softBtn, revealPanel, useTab } from "@/components/ui/profile-page";
-import { StatusBadge } from "../../_components/kit";
+import { LoadFailed, StatusBadge } from "../../_components/kit";
 import { EditorRawAccess, MemberRawUpload } from "../../_components/raw-upload";
 import { MyCosts } from "../../_components/costs";
 import { withLevel } from "@/lib/member-levels";
@@ -95,6 +95,7 @@ export default function ProgramHubPage() {
   const [tab, setTab] = useTab<Tab>(`/member/programs/${id}`, TABS, sp.get("tab"));
   const [hub, setHub] = useState<ProgramHub | null>(null);
   const [missing, setMissing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const panels = useRef<HTMLDivElement>(null);
   // From a button in the summary: switch the tab and bring it into view (phones).
   const go = (t: Tab) => { setTab(t); revealPanel(panels.current); };
@@ -102,9 +103,9 @@ export default function ProgramHubPage() {
   const [editorShown, setEditorShown] = useState<boolean | null>(null);
 
   const loadHub = useCallback(() => apiFetch(`${API}/member/programs/${id}/hub`)
-    .then(r => (r.ok ? r.json() : Promise.reject()))
-    .then(setHub)
-    .catch(() => setMissing(true)), [id]);
+    .then(r => { if (r.status === 403 || r.status === 404) { setMissing(true); return null; } if (!r.ok) throw new Error(); return r.json(); })
+    .then(d => { if (d) { setHub(d); setOffline(false); } })
+    .catch(() => setOffline(true)), [id]);
   useEffect(() => { loadHub(); }, [loadHub]);
   // My pay changes only when the studio approves a cost, but refresh anyway after I add one.
   const reloadHub = () => { loadHub(); };
@@ -118,6 +119,7 @@ export default function ProgramHubPage() {
       </Empty>
     </div>
   );
+  if (!hub && offline) return <LoadFailed what="this program" onRetry={loadHub} />;
   if (!hub) return <ProfileSkeleton label="Loading program" />;
 
   const cur = hub.currency;

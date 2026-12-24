@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { localPhone } from "@/lib/countries";
 
 const COUNTRIES = [
   { code: "BD", dial: "+880", flag: "🇧🇩", name: "Bangladesh" },
@@ -76,13 +77,15 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  /** The email already has an account: offer to sign in. */
+  const [taken, setTaken] = useState(false);
 
   const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    setError(""); setTaken(false);
     // The browser's saved-login fill can put the email into the first box (the studio name).
     if (form.companyName.includes("@") || form.companyName.trim().toLowerCase() === form.email.trim().toLowerCase()) {
       setError("The studio name looks like an email. Type your studio's name.");
@@ -96,13 +99,18 @@ export default function RegisterPage() {
         credentials: "include",
         body: JSON.stringify({
           ...form,
-          phone: form.phone ? `${dialCode}${form.phone.replace(/^0/, "")}` : undefined,
+          phone: localPhone(dialCode, form.phone) ? `${dialCode}${localPhone(dialCode, form.phone)}` : undefined,
         }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.message || "Registration failed."); return; }
+      if (!res.ok) {
+        setTaken(res.status === 409);
+        setError(res.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
+        window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
+        return;
+      }
       // Do NOT store tokens — redirect to email verification page
-      window.location.href = `/check-email?email=${encodeURIComponent(form.email)}`;
+      window.location.href = `/check-email?email=${encodeURIComponent(form.email.trim())}${data.emailSent === false ? "&sent=0" : ""}`;
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -120,7 +128,9 @@ export default function RegisterPage() {
       </div>
 
       {error && (
-        <div className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</div>
+        <div className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm" role="alert">
+          {error}{taken && <>. <Link href="/login" className="font-semibold underline underline-offset-2">Sign in</Link> or <Link href="/forgot-password" className="font-semibold underline underline-offset-2">set a new password</Link>.</>}
+        </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -200,7 +210,8 @@ export default function RegisterPage() {
               type="tel"
               placeholder="1XXXXXXXXX"
               value={form.phone}
-              onChange={e => setForm(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, "") }))}
+              onChange={e => setForm(prev => ({ ...prev, phone: e.target.value.replace(/[^\d+\s-]/g, "") }))}
+              autoComplete="tel-national"
               className="flex-1 px-3 text-sm text-[#17151F] placeholder:text-[#8A8599] focus:outline-none bg-transparent"
             />
           </div>

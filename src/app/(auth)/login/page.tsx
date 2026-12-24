@@ -89,6 +89,7 @@ function LoginForm() {
       const data = await res.json();
 
       if (!res.ok) {
+        if (res.status === 429) { setError("Too many tries from this connection. Wait 15 minutes, then try again."); return; }
         const raw = data.message;
         const msg: string = Array.isArray(raw) ? raw[0] : (raw || "Login failed. Please try again.");
         // Email not verified — redirect to check-email page

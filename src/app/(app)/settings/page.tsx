@@ -230,9 +230,27 @@ export default function SettingsPage() {
     window.scrollTo({ top: 0 });
   }, []);
 
+  /** Is there a way for clients to pay now? (Accounts are added inside the step, so ask the server.) */
+  const payReady = useCallback(async () => {
+    const fresh = await apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).catch(() => null) as Company | null;
+    if (!fresh) return true; // no internet: go by the button
+    setData(d => (d ? { ...d, payAccounts: fresh.payAccounts } : d));
+    return setupDone(fresh, null).has("pay");
+  }, []);
+
+  // The open step is in the address, so a reload stays on it.
+  useEffect(() => {
+    if (!guide || !owner) return;
+    const url = `${window.location.pathname}?pane=setup${stepIdx === null ? "" : `&step=${stepIdx + 1}`}`;
+    if (url !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, "", url);
+  }, [guide, owner, stepIdx]);
+
   const finishStep = useCallback(async (i: number, markDone: boolean) => {
     const id = SETUP[i].id as SetupStepId;
-    if (markDone) {
+    // "Payment accounts" with nothing clients can pay to is not done, whatever was pressed: it stays "Not set".
+    const noPay = markDone && id === "pay" && !done.has("pay") && !(await payReady());
+    if (noPay) notify("Clients still see no way to pay. Add a payment account any time in Settings.");
+    if (markDone && !noPay) {
       const stored = (studio?.setup?.done ?? []) as SetupStepId[];
       if (!stored.includes(id)) {
         setStepBusy(true);
@@ -242,7 +260,7 @@ export default function SettingsPage() {
     }
     setStepIdx(i + 1 < SETUP.length ? i + 1 : null);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [studio, patchStudio]);
+  }, [studio, patchStudio, done, payReady]);
 
   const hideGuide = useCallback(async () => {
     await patchStudio("setup", { done: (studio?.setup?.done ?? []) as SetupStepId[], hidden: true });

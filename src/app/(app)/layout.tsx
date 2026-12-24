@@ -143,6 +143,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
       if (user.role === "staff") { rememberPanel("member"); router.replace("/member/dashboard"); return; }
     }
     if (role === "staff") { router.replace("/member/dashboard"); return; }
+    // Left before the first steps were finished: back to them (country, money and ready-made packages come from there).
+    if (user?.role === "owner" && !user.impersonatedBy && user.company?.onboardingCompleted === false) { router.replace("/onboarding"); return; }
     if (user?.role === "manager" && !canOpen(user, pathname)) { router.replace(homeFor(user)); return; }
     if (user?.role === "manager") rememberPanel("studio");
     if (!user) {
@@ -153,7 +155,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
     }
   }, [ready, user, router, pathname]);
 
-  if (!ready) return <AppLayoutSkeleton collapsed={collapsed} />;
+  if (!ready || (user?.role === "owner" && !user.impersonatedBy && user.company?.onboardingCompleted === false)) return <AppLayoutSkeleton collapsed={collapsed} />;
 
   // The Website editor has its own menu and bar: on a computer it takes the whole window beside a narrow StuPanel menu.
   const editor = pathname === "/website" && !lock.locked && canOpen(user, pathname) && !planLockedPage(pathname, features);

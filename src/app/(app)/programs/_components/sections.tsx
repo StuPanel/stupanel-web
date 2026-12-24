@@ -1,5 +1,7 @@
 "use client";
 
+import { OwnerMark } from "@/components/owner-mark";
+import { useAuth } from "@/context/auth-context";
 import { askClientMail, askEmail, askTeamMail } from "@/lib/ask-email";
 import { NotePoints, type NotePerson } from "@/lib/note-points";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -432,11 +434,12 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   );
 }
 
-export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean; payRate?: number | string | null; payRateType?: string | null }[]; onSaved: () => void;
+export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; isOwner?: boolean; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean; payRate?: number | string | null; payRateType?: string | null }[]; onSaved: () => void;
   /** A version was approved or sent back (the client's change requests may have closed). */
   onReviewed?: () => void;
   /** Open the place where this person's pay is written. */
   onPay?: (userId: string) => void }) {
+  const me = useAuth().user;
   const [assignments, setAssignments] = useState<EditorAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -504,7 +507,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
   };
   const peopleFor = (role: EditorRole) => teamMembers
     .filter(m => m.isActive !== false || draft.some(e => e.userId === m.id))
-    .map(m => ({ id: m.id, name: `${m.firstName} ${m.lastName ?? ""}`.trim(), fits: m.memberRoles.includes(role) }));
+    .map(m => ({ id: m.id, name: `${m.firstName} ${m.lastName ?? ""}`.trim(), fits: m.memberRoles.includes(role), owner: m.isOwner }));
   const has = (e: Draft, key: string) => e.deliverables.some(k => lower(k) === lower(key));
   const chosenFor = (role: EditorRole) => (key: string) => draft.filter(e => e.role === role && has(e, key)).map(e => e.userId);
   /** Who has an item now (names). An item given outside its own kind still shows. */
@@ -548,7 +551,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
   async function save() {
     // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026).
     const ok = await confirmEditorChanges(base, draft, {
-      nameOf, more,
+      nameOf, more, me: me?.id,
       sentBy: e => savedOne(e.userId, e.role)?.submissions?.length ?? 0,
       also: !hasNames(booking.videoNames) && [...added, ...more].some(e => e.role === "video_editor") ? "The bride's and groom's names are not written yet. You can add them above, before or after this." : undefined,
     });
@@ -666,6 +669,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-2 min-w-0">
                       <span className="text-[14px] font-semibold text-[#17151F] truncate">{name}</span>
+                      {teamMembers.find(m => m.id === a.userId)?.isOwner && <OwnerMark />}
                       <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${photo ? "bg-[#EEE8FD] text-[#5B3FD0]" : "bg-[#E3F4EE] text-[#0A5C47]"}`}>{photo ? "Photo editor" : "Video editor"}</span>
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2">

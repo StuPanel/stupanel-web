@@ -34,6 +34,8 @@ import { RefundDrawer } from "../_components/refund-modal";
 import { WhatsAppModal } from "../_components/whatsapp-modal";
 import { TeamPaySection } from "../_components/team-pay-section";
 import { editorPayMissing } from "../_components/editor-pay";
+import { OwnerMark } from "@/components/owner-mark";
+import { OwnPayCard } from "@/components/my-work/own-pay-card";
 import { entryMoney, mayPay } from "@/lib/team-money";
 import { InvoiceCard } from "../_components/invoice-card";
 import { ContractCard } from "../_components/contract-card";
@@ -359,6 +361,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   <span className="min-w-0 flex flex-col">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span className="font-semibold truncate">{who(a.id, a.name)}</span>
+                      {team.find(t => t.id === a.id)?.isOwner && <OwnerMark />}
                       {a.lead && <span className="flex-shrink-0 inline-flex items-center h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] whitespace-nowrap">Team lead</span>}
                     </span>
                     <span className="text-[11.5px] text-[#6B6680] leading-snug">{a.level ? `${LEVEL_LABELS[a.level] ?? a.level} ` : ""}{ROLE_LABEL[a.role] ?? a.role.replace(/_/g, " ")}{day.shifts.length > 1 ? ` · ${shift}` : ""}{a.setup ? ` · ${SETUP_LABEL[a.setup] ?? a.setup}` : ""}</span>
@@ -606,6 +609,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                 </Section>
               )}
               <div id="program-summary" className="scroll-mt-24" />
+              <OwnPayCard booking={b} userId={user?.role === "owner" ? user.id : undefined} net={net} profit={profit} onSaved={load} onWrite={() => { setPayFor(user?.id ?? null); setEditing(true); }} />
               <Section title="Costs and profit" action={changeBtn}>
                 <div className={cn(card, "divide-y divide-[#EEEBF4]")}>
                   <MoneyLine l="Price" v={formatCurrency(Number(b.totalAmount), b.currency)} />
@@ -635,6 +639,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   </Empty>
                 )}
               </Section>
+              <OwnPayCard booking={b} userId={user?.role === "owner" ? user.id : undefined} net={net} profit={profit} onSaved={load} onWrite={() => { setPayFor(user?.id ?? null); setEditing(true); }} />
               <div className="mb-6"><TeamPaySection booking={b} onSaved={load} canPay={mayPay(user)} team={team} onPay={userId => { setPayFor(userId); setEditing(true); }} /></div>
             </>
           )}

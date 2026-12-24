@@ -27,9 +27,12 @@ export async function confirmEditorChanges(before: EditorKey[], after: EditorKey
   also?: string;
   /** New items for editors who already have work here (they are told too). */
   more?: { userId: string; role: string; count: number }[];
+  /** The person saving: nobody is told about work they give themselves. */
+  me?: string;
 }): Promise<boolean> {
-  const { added, removed } = editorChanges(before, after);
-  const more = opts.more ?? [];
+  const all = editorChanges(before, after), others = (e: EditorKey) => e.userId !== opts.me;
+  const added = all.added.filter(others), removed = all.removed.filter(e => others(e) || (opts.sentBy?.(e) ?? 0) > 0);
+  const more = (opts.more ?? []).filter(others);
   if (!added.length && !removed.length && !more.length) return true;
   const lost = removed.filter(e => (opts.sentBy?.(e) ?? 0) > 0);
   // Settings → Notifications → "Ask before emailing the team" off: save straight away — unless sent work would be deleted.

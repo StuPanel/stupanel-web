@@ -69,7 +69,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/team/${id}/profile`).catch(() => null);
-    if (!r || r.status === 404) { setMissing(true); return; }
+    if (!r || r.status === 404 || r.status === 403) { setMissing(true); return; }
     if (r.ok) {
       const d: ProfileData = await r.json();
       setData(d);
@@ -102,6 +102,10 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
     }, 1000);
   }
 
+  // The owner's own work has its own page.
+  const mine = isOwner && user?.id === id;
+  useEffect(() => { if (mine) router.replace("/my-work"); }, [mine, router]);
+  if (mine) return <ProfileSkeleton label="Opening My work" />;
   if (missing) return (
     <div className="max-w-md mx-auto pt-16">
       <Empty icon={UserX} title="Team member not found" text="They may have been removed."><Link href="/team" className={softBtn}><ArrowLeft className="w-4 h-4" />All team</Link></Empty>

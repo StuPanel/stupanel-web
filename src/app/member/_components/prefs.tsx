@@ -26,7 +26,8 @@ async function send(path: string, method: string, body?: unknown): Promise<Membe
 }
 
 // ─── Days I can't work ──────────────────────────────────────────────────────
-export function DaysOffSection({ prefs, onChange }: { prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
+/** `own`: the studio owner's own days (My work). */
+export function DaysOffSection({ prefs, onChange, own }: { own?: boolean; prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -52,13 +53,13 @@ export function DaysOffSection({ prefs, onChange }: { prefs: MemberPrefs; onChan
     if (clash.length) {
       await askConfirm({
         title: "You're already on a shift then",
-        message: `${clash.map(c => `${dayRange({ from: c.date, to: c.date } as DayOff)} — ${[c.number, c.name].filter(Boolean).join(" · ")}`).join("\n")}\n\nThe day off is saved. Please tell the studio, so they can give this shift to someone else.`,
+        message: `${clash.map(c => `${dayRange({ from: c.date, to: c.date } as DayOff)} — ${[c.number, c.name].filter(Boolean).join(" · ")}`).join("\n")}\n\nThe day off is saved. ${own ? "Give this shift to someone else on the program." : "Please tell the studio, so they can give this shift to someone else."}`,
         confirmLabel: "OK", cancelLabel: "Close",
       });
-    } else notify("Saved — the studio will see it");
+    } else notify(own ? "Saved" : "Saved — the studio will see it");
   }
   async function remove(d: DayOff) {
-    if (!(await askConfirm({ title: "Remove this day off?", message: `${dayRange(d)} — the studio can give you work on this day again.`, confirmLabel: "Remove" }))) return;
+    if (!(await askConfirm({ title: "Remove this day off?", message: `${dayRange(d)} — ${own ? "you show as free on this day again" : "the studio can give you work on this day again"}.`, confirmLabel: "Remove" }))) return;
     const next = await send("/member/days-off", "PATCH", { items: prefs.daysOff.filter(x => x.id !== d.id) });
     if (next) onChange(next);
   }
@@ -66,19 +67,19 @@ export function DaysOffSection({ prefs, onChange }: { prefs: MemberPrefs; onChan
   return (
     <Section title="Days I can't work" action={list.length > 0 ? <button type="button" onClick={start} className={linkBtn}><Plus className="w-3.5 h-3.5" />Add</button> : undefined}>
       {list.length === 0 ? (
-        <Empty icon={CalendarOff} title="No days off" text="Going away or busy? Add the days, so the studio doesn't give you a shift then.">
+        <Empty icon={CalendarOff} title="No days off" text={own ? "Going away or busy? Add the days, and you show as off when a shift is given." : "Going away or busy? Add the days, so the studio doesn't give you a shift then."}>
           <button type="button" onClick={start} className={softBtn}><Plus className="w-4 h-4" />Add days off</button>
         </Empty>
       ) : (
         <List>
           {list.map(d => (
-            <Row key={d.id} icon={CalendarOff} color="red" title={dayRange(d)} sub={d.note || (d.from <= today ? "Today" : "The studio sees this")}
+            <Row key={d.id} icon={CalendarOff} color="red" title={dayRange(d)} sub={d.note || (d.from <= today ? "Today" : own ? "Shown when a shift is given" : "The studio sees this")}
               right={<button type="button" onClick={() => remove(d)} aria-label={`Remove ${dayRange(d)}`} className="w-9 h-9 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F]"><Trash2 className="w-4 h-4" /></button>} />
           ))}
         </List>
       )}
 
-      <FormDrawer open={open} onClose={() => { if (!busy) setOpen(false); }} icon={CalendarOff} color="red" title="Add days off" sub="The studio sees these before giving you a shift"
+      <FormDrawer open={open} onClose={() => { if (!busy) setOpen(false); }} icon={CalendarOff} color="red" title="Add days off" sub={own ? "Shown when you or a manager gives a shift" : "The studio sees these before giving you a shift"}
         footer={<>
           <button type="button" onClick={() => setOpen(false)} disabled={busy} className="h-12 px-6 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[15px] font-semibold">Cancel</button>
           <button type="button" onClick={add} disabled={busy || !from} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-50 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">

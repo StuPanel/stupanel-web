@@ -30,7 +30,8 @@ const when = (u: Use) => {
 };
 
 /** `category` of the saved gear (camera, lens, kit…) → icon; the server's kind is only used for counting. */
-export function MyGearCards({ categories, reloadKey }: { categories: Record<string, string>; reloadKey: number }) {
+/** `own`: the studio owner's own gear (My work). */
+export function MyGearCards({ categories, reloadKey, own }: { categories: Record<string, string>; reloadKey: number; own?: boolean }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [busy, setBusy] = useState("");
   /** The one card that is open (its switches, where it goes, what it earned). */
@@ -97,7 +98,7 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
             {open === it.itemId && <div className="sp-pane-in">
             <div className="border-t border-[#EEEBF4]">
               <SwitchRow label="Can be rented to others" on={it.lend} onChange={v => set(it, { lend: v })}
-                hint={it.lend ? "Other members can take it for a program; the studio pays you the rent." : "Only goes out when you work with it."} />
+                hint={it.lend ? own ? "Your team can take it for a program. The rent goes to you." : "Other members can take it for a program; the studio pays you the rent." : "Only goes out when you work with it."} />
             </div>
             <div className="px-4 py-3 border-t border-[#EEEBF4] flex items-center gap-2 flex-wrap">
               <span className="text-[13px] font-semibold text-[#4A4658] mr-1">State</span>
@@ -130,7 +131,7 @@ export function MyGearCards({ categories, reloadKey }: { categories: Record<stri
           </section>
         );
       })}
-      <p className="text-[12.5px] text-[#6B6680] px-1">When someone else uses your gear, the studio pays you the rent on that program&apos;s team bill.<Hint text="The studio may take it from that person&apos;s pay — you are paid either way." /></p>
+      {own ? <p className="text-[12.5px] text-[#6B6680] px-1">When someone else uses it, the rent is added to your pay on that program.</p> : <p className="text-[12.5px] text-[#6B6680] px-1">When someone else uses your gear, the studio pays you the rent on that program&apos;s team bill.<Hint text="The studio may take it from that person&apos;s pay — you are paid either way." /></p>}
     </div>
   );
 }

@@ -37,6 +37,7 @@ const PROTECTED_PREFIXES = [
   "/whatsapp",
   "/support",
   "/member",
+  "/my-work",
 ];
 
 // Routes that require super admin

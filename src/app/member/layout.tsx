@@ -192,6 +192,16 @@ function MemberSidebar({ profile, chatUnread, pathname, isMobile, onClose, onLog
   );
 }
 
+/** Where a team member's link opens for the studio owner. */
+function ownerPath(p: string) {
+  const [, area, id] = /^\/member\/([a-z-]+)(?:\/([A-Za-z0-9-]+))?/.exec(p) ?? [];
+  if (area === "programs" && id) return `/programs/${id}`;
+  if (area === "editing") return id ? `/my-work/editing/${id}` : "/my-work?tab=editing";
+  if (area === "earnings") return "/my-work?tab=money";
+  if (area === "rates") return "/my-work?tab=setup";
+  return "/my-work";
+}
+
 export default function MemberLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -235,6 +245,8 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
     const token = localStorage.getItem("access_token");
     if (!token) { router.replace(`/login?from=${encodeURIComponent(window.location.pathname + window.location.search)}`); return; }
     const role = localStorage.getItem("user_role");
+    // The owner has the same work inside the studio: a member link (from an old notice or email) opens there.
+    if (role === "owner") { router.replace(ownerPath(window.location.pathname)); return; }
     if (role !== "staff" && role !== "manager") { router.replace("/dashboard"); return; }
     if (role === "manager") rememberPanel("member");
     // Made a manager (or no longer one) since signing in → show the right menu.

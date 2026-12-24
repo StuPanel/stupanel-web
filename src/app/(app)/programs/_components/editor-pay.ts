@@ -8,6 +8,7 @@ import { onSalary } from "./pricing";
 export function editorPay(entries: CostEntry[] | null | undefined, userId: string, role: string): number | null {
   const e = (entries ?? []).find(x => x.memberId === userId);
   if (!e) return null;
+  if (e.inProfit) return 0; // the owner's own work, left in the studio's profit: nothing to write
   // The old form kept one amount without lines.
   if (!e.lines) return Number(e.totalBill) > 0 ? Number(e.totalBill) : null;
   const lines = e.lines.filter(l => l.key === `edit|${role}`);

@@ -44,7 +44,9 @@ const VIDEO_EXT = /\.(mp4|m4v|mov|avi|mkv|mxf|mts|m2ts|wmv|flv|webm|3gp|mpg|mpeg
 /** What a photo editor may pick: photos, RAW, PSD, TIFF */
 const PHOTO_ACCEPT = "image/*,.arw,.cr2,.cr3,.nef,.dng,.raf,.orf,.rw2,.pef,.srw,.psd,.psb,.tif,.tiff,.heic,.heif";
 
-export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan = [], sent = [], days = [], onClose, onDone }: {
+export function SubmitWorkDrawer({ own, assignmentId, token, first, role, title, plan = [], sent = [], days = [], onClose, onDone }: {
+  /** The studio owner's own work: saved for delivery at once, nobody checks it. */
+  own?: boolean;
   assignmentId: string; role: string; title: string;
   /** An editor's private work link (no login): the public endpoints are used. */
   token?: string;
@@ -255,7 +257,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
       // Still uploading (a full video can take half an hour): send it by itself when the upload is done
       if (running.length) {
         sendWhenUploaded({ base, uploadId, items, notes: common.trim() || undefined, onSent: onDone });
-        notify("Uploading in the background — it goes to the studio as soon as the upload finishes. Keep this tab open.");
+        notify(`Uploading in the background — ${own ? "it is added" : "it goes to the studio"} as soon as the upload finishes. Keep this tab open.`);
         onClose();
         return;
       }
@@ -265,7 +267,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErr((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't send"); return; }
-      notify(items.length > 1 ? `${items.length} sent — the studio checks each one separately` : "Sent to the studio for review");
+      notify(own ? "Added for delivery" : items.length > 1 ? `${items.length} sent — the studio checks each one separately` : "Sent to the studio for review");
       onDone();
     } catch { setErr("Couldn't send — check your internet and try again"); }
     finally { setSending(false); }
@@ -311,10 +313,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
             <section className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-[13px] font-bold text-[#4A4658]">2 · {isPhoto ? "Each set on its own" : "Each video on its own"}</p>
-                <p className="text-[12px] text-[#6B6680]">The studio checks each one separately</p>
+                <p className="text-[12px] text-[#6B6680]">{own ? "Each one is saved for delivery" : "The studio checks each one separately"}</p>
               </div>
               {connected === false && (
-                <p className="text-sm text-[#6B6680] rounded-2xl bg-[#F7F5FB] p-3">The studio hasn&apos;t connected Google Drive, so files can&apos;t be uploaded here. Send a link instead (Google Drive, Dropbox, WeTransfer…).</p>
+                <p className="text-sm text-[#6B6680] rounded-2xl bg-[#F7F5FB] p-3">{own ? "Google Drive is not connected" : "The studio hasn\u2019t connected Google Drive"}, so files can&apos;t be uploaded here. Send a link instead (Google Drive, Dropbox, WeTransfer…).</p>
               )}
 
               {rows.map(r => {
@@ -338,7 +340,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
                           <p className="text-[14.5px] font-bold text-[#17151F] break-words">{r.title}</p>
                         )}
                         <p className="text-[12px] text-[#6B6680] mt-0.5">
-                          {r.planned && !r.sent ? "Asked by the studio · not sent yet" : r.sent ? `Version ${r.sent.version} sent` : "Added by you"}
+                          {r.planned && !r.sent ? own ? "Not added yet" : "Asked by the studio · not sent yet" : r.sent ? `Version ${r.sent.version} sent` : "Added by you"}
                           {!approved && !waiting ? ` · this will be version ${nextV}` : ""}
                         </p>
                       </div>
@@ -433,7 +435,7 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
 
             <section className="space-y-2">
               <p className="text-[13px] font-bold text-[#4A4658]">3 · A note for all <span className="font-normal text-[#8A8599]">(optional)</span></p>
-              <textarea value={common} onChange={e => setCommon(e.target.value)} rows={2} maxLength={2000} placeholder="Anything the studio should know about all of them…" className={area} />
+              <textarea value={common} onChange={e => setCommon(e.target.value)} rows={2} maxLength={2000} placeholder={own ? "A note about all of them (optional)" : "Anything the studio should know about all of them…"} className={area} />
             </section>
           </div>
 
@@ -444,10 +446,10 @@ export function SubmitWorkDrawer({ assignmentId, token, first, role, title, plan
               <button type="button" onClick={send} disabled={!canSend}
                 className="flex-1 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {running.length > 0 ? "Send when uploaded" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
+                {own ? (running.length > 0 ? "Add when uploaded" : "Add for delivery") : running.length > 0 ? "Send when uploaded" : readyKeys.length > 1 ? `Send ${readyKeys.length} for review` : "Send for review"}
               </button>
             </div>
-            {running.length > 0 && <p className="text-[12px] leading-snug text-[#6B6680] text-center">No need to wait here — you can close this and keep working. It is sent to the studio as soon as the upload finishes. Keep this browser tab open.</p>}
+            {running.length > 0 && <p className="text-[12px] leading-snug text-[#6B6680] text-center">No need to wait here — you can close this and keep working. {own ? "It is added" : "It is sent to the studio"} as soon as the upload finishes. Keep this browser tab open.</p>}
           </div>
         </div>
       </div>

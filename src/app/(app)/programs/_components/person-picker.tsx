@@ -6,9 +6,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search, UserMinus } from "lucide-react";
+import { OwnerMark } from "@/components/owner-mark";
 import { cn } from "@/lib/utils";
 
-export type PickPerson = { id: string; name: string; /** Has the role this work needs. */ fits: boolean };
+export type PickPerson = { id: string; name: string; /** Has the role this work needs. */ fits: boolean; /** The studio owner */ owner?: boolean };
 
 export function PersonPicker({ people, chosen, onPick, onClear, onClose, label, manyLabel }: {
   people: PickPerson[];
@@ -50,6 +51,7 @@ export function PersonPicker({ people, chosen, onPick, onClear, onClose, label, 
           {on ? <Check className="w-4 h-4" /> : p.name.charAt(0).toUpperCase()}
         </span>
         <span className={cn("flex-1 min-w-0 truncate text-[14px]", on ? "font-bold text-[#0A5C47]" : "font-semibold text-[#17151F]")}>{p.name}</span>
+        {p.owner && <OwnerMark />}
       </button>
     );
   };

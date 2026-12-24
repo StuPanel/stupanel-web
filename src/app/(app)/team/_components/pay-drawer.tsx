@@ -81,7 +81,7 @@ function autoSplit(progs: Due[], amount: number): Record<string, number> {
   return out;
 }
 
-export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<Member, "id" | "firstName">; onClose: () => void; onSaved: () => void; /** How the member asked to be paid. */ payout?: Payout | null }) {
+export function PayDrawer({ member, onClose, onSaved, payout, own }: { /** The owner takes their own pay (My work). */ own?: boolean; member: Pick<Member, "id" | "firstName">; onClose: () => void; onSaved: () => void; /** How the member asked to be paid. */ payout?: Payout | null }) {
   const [dues, setDues] = useState<Due[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [amount, setAmount] = useState("");
@@ -115,7 +115,7 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<M
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!(amt > 0)) { setError("Write how much you are paying."); jumpToField("amount"); return; }
+    if (!(amt > 0)) { setError(own ? "Write how much you are taking." : "Write how much you are paying."); jumpToField("amount"); return; }
     if (!walletId) { setError("Pick the account the money was paid from."); jumpToField("wallet"); return; }
     if (!dues?.length) return;
     if (Math.abs(splitSum - amt) > 0.009) { setError(`The programs add up to ${formatCurrency(splitSum)}, not ${formatCurrency(amt)}.`); return; }
@@ -123,7 +123,7 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<M
     if (over && !(await askConfirm({
       title: "Pay more than is due?",
       message: amt > total + 0.009
-        ? `${member.firstName} has ${formatCurrency(total)} left to get in all. You are paying ${formatCurrency(amt - total)} extra.`
+        ? `${own ? "You have" : `${member.firstName} has`} ${formatCurrency(total)} left to get in all. You are ${own ? "taking" : "paying"} ${formatCurrency(amt - total)} extra.`
         : `One program gets more than its bill (${(dues ?? []).filter(p => (split[p.id] ?? 0) > p.due + 0.009).map(p => p.eventName || p.bookingNumber).join(", ")}).`,
       confirmLabel: "Pay anyway", cancelLabel: "Go back",
     }))) return;
@@ -138,13 +138,13 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<M
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save. Please try again."); return; }
-      notify(`Paid ${formatCurrency(amt)} to ${member.firstName}`); onSaved(); onClose();
+      notify(own ? `You took ${formatCurrency(amt)}` : `Paid ${formatCurrency(amt)} to ${member.firstName}`); onSaved(); onClose();
     } catch { setError("Couldn't save. Check your internet and try again."); }
     finally { setSaving(false); }
   }
 
   return (
-    <FormDrawer open onTop onClose={onClose} icon={HandCoins} color="green" title={`Pay ${member.firstName}`}
+    <FormDrawer open onTop onClose={onClose} icon={HandCoins} color="green" title={own ? "Take my pay" : `Pay ${member.firstName}`}
       sub={failed ? "Couldn't load what is due" : dues === null ? "Loading…" : now > 0 ? `Due now: ${formatCurrency(now)}${later > 0 ? `, ${formatCurrency(later)} later` : ""}` : later > 0 ? `Nothing due now, ${formatCurrency(later)} for work still to come` : "Nothing due right now"}
       footer={<>
         <button type="button" onClick={onClose} className="flex-1 h-12 rounded-full bg-[#EEEBF4] text-[15px] font-semibold text-[#17151F] hover:bg-[#E4E0EC]">Cancel</button>
@@ -154,7 +154,7 @@ export function PayDrawer({ member, onClose, onSaved, payout }: { member: Pick<M
         </button>
       </>}>
       {failed && !dues && <p role="alert" className="px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">Couldn&apos;t load what is due. Close this and try again.</p>}
-      {nothing && <p className="px-4 py-3 rounded-[14px] bg-[#E7F5EE] text-[#14613F] text-sm">{member.firstName} has nothing left to get for programs. A new bill shows here when they work on a program.</p>}
+      {nothing && <p className="px-4 py-3 rounded-[14px] bg-[#E7F5EE] text-[#14613F] text-sm">{own ? "Nothing is left for you to take. New pay shows here when you work on a program." : `${member.firstName} has nothing left to get for programs. A new bill shows here when they work on a program.`}</p>}
       <form id="pay-form" onSubmit={submit} noValidate hidden={!dues?.length}>
         {error && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}
         <FormGroup title="Payment">

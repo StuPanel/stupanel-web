@@ -43,6 +43,8 @@ export interface TeamMember {
   phone?: string;
   memberType?: string;
   isActive?: boolean;
+  /** The studio owner, when they shoot or edit too; payTo: where their own pay goes on a new program. */
+  isOwner?: boolean; payTo?: "me" | "studio";
   memberRoles: string[];
   /** Their level for a kind of work: { photographer: "senior" } (set on the member; optional). */
   roleLevels?: Record<string, string>;
@@ -159,6 +161,8 @@ export interface CostEntry {
   /** Payouts to this member for this program (server-managed). */
   payments?: TeamPayment[];
   note?: string;
+  /** The owner's own work, left in the studio's profit: the lines say what it is worth, the total counts nothing. */
+  inProfit?: boolean;
   /** Itemised bill (new form). totalBill = sum of lines (deductions subtract). */
   lines?: BillLine[];
 }

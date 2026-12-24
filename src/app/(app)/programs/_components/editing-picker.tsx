@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Film, Image as ImageIcon } from "lucide-react";
 import { Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
+import { OwnerMark } from "@/components/owner-mark";
 import type { EditorDraft, EventDay, Package, TeamMember } from "./types";
 
 type Kind = "photo_editor" | "video_editor";
@@ -91,7 +92,7 @@ export function EditingPicker({ team, days, pkg, editors, onChange }: {
                                 <span className={cn("w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold", on ? "bg-white/15" : "bg-[#F1EFF6] text-[#4A4658]")}>
                                   {on ? <Check className="w-3.5 h-3.5" /> : (m.firstName[0] ?? "?").toUpperCase()}
                                 </span>
-                                {name(m)}
+                                {name(m)}{m.isOwner && <OwnerMark className={on ? "bg-white/20" : ""} />}
                               </button>
                             );
                           })}

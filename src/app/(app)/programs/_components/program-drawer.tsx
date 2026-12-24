@@ -29,10 +29,12 @@ import { Field, FormDrawer, FormGroup, inputCls, phoneKey } from "@/components/u
 import { ClientFormFields, blankClientForm, type ClientFormData } from "@/components/client-form-fields";
 import { ReferrerPicker, type Referrer } from "@/components/ui/referrer-picker";
 import { TEAM_ROLES } from "../../team/_components/rate-card";
+import { OwnerMark } from "@/components/owner-mark";
+import { useAuth } from "@/context/auth-context";
 import { resendInvite } from "../../team/_components/member-drawer";
 import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
-import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem, needsPrice } from "./pricing";
+import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem, lineTotal, needsPrice } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
 import { shiftSeats } from "./seats";
 import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
@@ -333,7 +335,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
                     className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-[12px] hover:bg-[#F5F3FA] text-left">
                     <Tile icon={r0.icon} color={r0.tile as TileColor} size={32} />
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-semibold text-[#17151F] truncate">{fullName(m)}{m.memberType === "freelancer" && <span className="ml-1.5 text-[11px] font-bold text-[#9E3A8C]">Freelancer</span>}</span>
+                      <span className="block text-sm font-semibold text-[#17151F] truncate">{fullName(m)}{m.isOwner && <OwnerMark className="ml-1.5" />}{m.memberType === "freelancer" && <span className="ml-1.5 text-[11px] font-bold text-[#9E3A8C]">Freelancer</span>}</span>
                       <span className="block text-xs text-[#6B6680] truncate">{rolesText(m.memberRoles, m.roleLevels, r => role(r).label) || "No work set"}</span>
                     </span>
                     {fitsSeat(m) && <span className="text-[11px] font-bold text-[#1F6B4A] bg-[#E7F5EE] px-2 py-0.5 rounded-full whitespace-nowrap">{levelLabel(seatLevel)}</span>}
@@ -370,8 +372,8 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
           <Card className="flex items-center gap-3 p-4 mb-5">
             <span className="w-11 h-11 rounded-full text-white font-extrabold flex items-center justify-center" style={{ background: TILE[role(member.memberRoles[0] ?? "").tile as TileColor] ?? "#7D5CEF" }}>{member.firstName[0]?.toUpperCase()}</span>
             <div className="flex-1 min-w-0">
-              <p className="text-[15px] font-bold text-[#17151F] truncate">{fullName(member)}</p>
-              <p className="text-xs text-[#6B6680]">{member.memberType === "freelancer" ? "Freelancer" : "Team staff"}{!check && busyIds.has(member.id) ? " · busy on another program that day" : ""}</p>
+              <p className="text-[15px] font-bold text-[#17151F] truncate">{fullName(member)}{member.isOwner && <OwnerMark className="ml-1.5" />}</p>
+              <p className="text-xs text-[#6B6680]">{member.memberType === "freelancer" ? "Freelancer" : member.isOwner ? "Studio owner" : "Team staff"}{!check && busyIds.has(member.id) ? " · busy on another program that day" : ""}</p>
             </div>
             {!editing && <button type="button" onClick={() => setMemberId("")} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#5B3FD0]">Change</button>}
           </Card>
@@ -712,6 +714,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const daysBefore = useRef<EventDay[]>([]);
   const [studio, setStudio] = useState<StudioSetup>({ workTypes: [], shiftTemplates: [], studioRates: [], payMode: "per_shift", shifts: DEFAULT_SHIFTS });
   const [team, setTeam] = useState<TeamMember[]>(teamMembers);
+  const me = useAuth().user;
   const [busy, setBusy] = useState<Record<string, string[]>>({});
   const [assign, setAssign] = useState<{ open: boolean; start: SlotRef | null; editing: { slot: SlotRef; a: ShiftAssignment } | null }>({ open: false, start: null, editing: null });
   /** Quick seat fill from the program page: idle → waiting (picker open) → save (person added, save the program). */
@@ -1218,7 +1221,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       const name = (id: string) => { const m = team.find(x => x.id === id); return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : ""; };
       const ok = await confirmEditorChanges(before, editors, {
         nameOf: name, sentBy: e => before.find(x => x.userId === e.userId && x.role === e.role)?.sent ?? 0,
-        also: isEdit ? "The program is saved too." : undefined,
+        also: isEdit ? "The program is saved too." : undefined, me: me?.id,
       });
       if (!ok) return;
     }
@@ -1235,7 +1238,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         return m;
       };
       const was = slots(daysBefore.current), now = slots(days);
+      // The owner is not emailed about shifts they give themselves.
       const told = [...new Set([...was.keys(), ...now.keys()])].filter(id => {
+        if (me?.role === "owner" && id === me.id) return false;
         const x = was.get(id), y = now.get(id);
         return !x || !y || x.size !== y.size || [...x].some(k => !y.has(k));
       });
@@ -1573,7 +1578,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                       <button type="button" onClick={() => setAssign({ open: true, start: null, editing: { slot: { dayId: d.id, shiftId: s.id }, a } })} className="inline-flex items-center gap-2 text-left">
                                         <Tile icon={rc.icon} color={rc.tile as TileColor} size={30} />
                                         <span className="leading-tight">
-                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{a.lead && <span className="ml-1.5 inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle"><Star className="w-2.5 h-2.5" />Team lead</span>}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
+                                          <span className="block text-[13px] font-semibold text-[#17151F]">{m ? fullName(m) : a.name ?? "Unknown"}{m?.isOwner && <OwnerMark className="ml-1.5" />}{a.lead && <span className="ml-1.5 inline-flex items-center gap-0.5 h-[18px] px-1.5 rounded-full bg-[#FFF4DC] text-[10.5px] font-bold text-[#6B4300] align-middle"><Star className="w-2.5 h-2.5" />Team lead</span>}{busyHere.has(a.id) && <AlertTriangle className="inline w-3 h-3 ml-1 text-[#C2304F]" aria-label="Busy on another program" />}</span>
                                           <span className="block text-[11px] text-[#6B6680]">{crewLabel(a.role, a.level, rc.label)} · <span className={cn(a.setup === "rented" ? "text-[#9E3A8C]" : a.setup === "other" ? "text-[#1F5C99]" : "text-[#1F8A5B]")}>{setupLabel}</span></span>
                                         </span>
                                       </button>
@@ -1689,11 +1694,13 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                           <button type="button" onClick={() => setOpenBill(isOpen ? null : e.id)} aria-expanded={isOpen} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[#F7F5FB]">
                             <Tile icon={r0.icon} color={r0.tile as TileColor} size={32} />
                             <span className="flex-1 min-w-0">
-                              <span className="block text-[15px] font-semibold text-[#17151F] truncate">{e.memberName}</span>
+                              <span className="block text-[15px] font-semibold text-[#17151F] truncate">{e.memberName}{m?.isOwner && <OwnerMark className="ml-1.5" />}</span>
                               <span className="block text-xs text-[#6B6680] truncate">{(e.lines ?? []).map(l => l.label).join(" · ") || e.role}</span>
                             </span>
                             {missing && <span className="text-[11px] font-bold text-[#C2304F] bg-[#FDECEF] px-2 py-0.5 rounded-full">Price missing</span>}
-                            <span className="text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(e.totalBill)}</span>
+                            {e.inProfit
+                              ? <span className="text-right flex-shrink-0"><span className="block text-[13px] font-bold text-[#14613F]">Stays in profit</span><span className="block text-[12px] text-[#6B6680] tabular-nums">worth {formatCurrency(lineTotal(e.lines ?? []))}</span></span>
+                              : <span className="text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(e.totalBill)}</span>}
                             <ChevronDown className={cn("w-4 h-4 text-[#6B6680] transition-transform", isOpen && "rotate-180")} />
                           </button>
                           {isOpen && e.memberId && !billLocked && (

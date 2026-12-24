@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import {
   LayoutDashboard, CalendarDays, Users, Camera, CreditCard, Package, ImageIcon, BarChart3,
   MessageCircle, FileText, Wrench, Wallet, Landmark, Handshake, Receipt, Target, Music2, Images,
-  ScanFace, FileSignature, UserCog, Globe, BookOpen, ListMusic, ClipboardList,
+  ScanFace, FileSignature, UserCog, Globe, BookOpen, ListMusic, ClipboardList, Aperture,
 } from "lucide-react";
 import type { TileColor } from "@/components/ui/apple";
 import { API_URL as API, apiFetch } from "@/lib/api";
@@ -62,6 +62,8 @@ export const DEFAULT_MENU: MenuGroup[] = [
   ] },
 ];
 
+/** The owner's own shoots, editing and pay: under Chat, only while the owner is on the team (lib/my-work.ts). */
+export const MY_WORK = I("my-work", "My work", "/my-work", Aperture, "ink");
 export const ALL_ITEMS = DEFAULT_MENU.flatMap(g => g.items);
 /** Always in the menu (Settings sits at the bottom of the sidebar and is never hidden). */
 export const ALWAYS = ["dashboard"];

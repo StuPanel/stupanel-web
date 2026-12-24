@@ -16,6 +16,10 @@ import { WaitingCostsLink, useWaitingCosts } from "@/components/team-costs";
 import { offOn, todayStr } from "@/lib/member-prefs";
 import { DEFAULT_ROLES, DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite, roleConfig, type Member } from "./_components/member-drawer";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { OwnerMark } from "@/components/owner-mark";
+import { JoinDrawer } from "@/components/my-work/join-drawer";
+import { useMyWork, type MyWorkStatus } from "@/lib/my-work";
 import { unitLabel } from "./_components/rate-card";
 import { rolesText } from "@/lib/member-levels";
 import { formatCurrency } from "@/lib/format";
@@ -112,6 +116,28 @@ function rateLine(m: Member, customRoles: string[]) {
   return parts.length ? parts.join(" · ") : null;
 }
 
+/** The studio owner, first on the page: on the team or not yet. Only the owner changes it. */
+function OwnerRow({ m, name, photo, status, customRoles, canChange, onOpen }: { m?: Member; name: string; photo?: string | null; status: MyWorkStatus | null; customRoles: string[]; canChange: boolean; onOpen: () => void }) {
+  const on = !!m && m.memberRoles.length > 0;
+  return (
+    <Group>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 sm:px-5 py-3 min-h-[72px]">
+        <Avatar name={name} src={photo} size={40} color="#143A34" />
+        <div className="flex-1 min-w-[180px]">
+          <p className="text-[15px] font-semibold text-[#17151F] flex items-center gap-2"><span className="truncate">{name}</span><OwnerMark /></p>
+          <p className="text-[13px] text-[#6B6680] mt-0.5">{on ? rolesText(m!.memberRoles, m!.roleLevels, r => roleConfig(r, customRoles).label) : canChange ? "Do you also shoot or edit? Add yourself to the team." : "Not on the team for shoots"}{on && offOn(m!.daysOff, [todayStr()]).length > 0 ? ". Off today" : ""}</p>
+        </div>
+        {canChange && status && (
+          <span className="flex gap-2 max-sm:w-full">
+            {status.on && <Link href="/my-work" className="sp-press max-sm:flex-1 h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center justify-center">My work</Link>}
+            <button type="button" onClick={onOpen} className="sp-press max-sm:flex-1 h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[14px] font-semibold text-[#17151F]">{status.on ? "Change" : "Add yourself"}</button>
+          </span>
+        )}
+      </div>
+    </Group>
+  );
+}
+
 function MemberRow({ m, customRoles, owed, onView, onEdit, onReset, onToggle, onDelete }: {
   m: Member; customRoles: string[]; owed: number;
   onView: () => void; onEdit: () => void; onReset: () => void; onToggle: () => void; onDelete: () => void;
@@ -162,7 +188,12 @@ function MemberRow({ m, customRoles, owed, onView, onEdit, onReset, onToggle, on
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function TeamPage() {
   const waitingCosts = useWaitingCosts();
-  const [members, setMembers] = useState<Member[]>([]);
+  const [everyone, setMembers] = useState<Member[]>([]);
+  // The owner has their own row on top; the list and its counts are the team.
+  const ownerRow = everyone.find(m => m.isOwner), members = everyone.filter(m => !m.isOwner);
+  const { user } = useAuth(), myWork = useMyWork();
+  const [join, setJoin] = useState(false);
+  const amOwner = user?.role === "owner";
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Member | null>(null);
@@ -236,6 +267,11 @@ export default function TeamPage() {
         <MainButton icon={Plus} onClick={openAdd}>Add member</MainButton>
       </PageHeader>
       <WaitingCostsLink n={waitingCosts} />
+      {!loading && (amOwner || (ownerRow && ownerRow.memberRoles.length > 0)) && (
+        <OwnerRow m={ownerRow} name={ownerRow ? `${ownerRow.firstName} ${ownerRow.lastName ?? ""}`.trim() : `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim() || "You"} photo={ownerRow?.avatarUrl}
+          status={myWork} customRoles={customRoles} canChange={amOwner} onOpen={() => setJoin(true)} />
+      )}
+      {amOwner && <JoinDrawer open={join} status={myWork} onClose={() => setJoin(false)} onSaved={fetchMembers} />}
 
       {members.length > 0 && (
         <Chips label="Filter by role" value={roleFilter} onChange={setRoleFilter}

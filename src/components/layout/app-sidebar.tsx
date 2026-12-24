@@ -15,7 +15,8 @@ import { useAuth } from "@/context/auth-context";
 import { StudioSwitcher } from "@/components/layout/studio-switcher";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { AccountMenu } from "@/components/layout/account-menu";
-import { arrange, ownOff, planLocked, useStudioMenu, type MenuItem } from "@/lib/studio-menu";
+import { arrange, MY_WORK, ownOff, planLocked, useStudioMenu, type MenuItem } from "@/lib/studio-menu";
+import { useMyWork } from "@/lib/my-work";
 import { askConfirm, notify } from "@/components/feedback";
 
 /** Below the groups, the same for every studio: Settings and Support. WhatsApp templates live in Settings → Messages, for managers too. */
@@ -52,8 +53,10 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle, rail }: App
   // The studio's own menu (Settings → Menu); managers only see the parts the owner gave them;
   // features switched off in Settings are not in the menu; ones the plan leaves out stay, with a lock.
   const { features, menu } = useStudioMenu();
+  const working = !!useMyWork()?.on;
   const groups = arrange(menu)
     .map(g => ({ ...g, items: g.items.filter(i => !i.hidden && canOpen(user, i.href) && !ownOff(i.href, features)) }))
+    .map(g => (working && g.id === "top" ? { ...g, items: [...g.items, { ...MY_WORK, hidden: false }] } : g))
     .filter(g => g.items.length > 0);
   const bottom = BOTTOM.filter(i => canOpen(user, i.href));
   const [chatUnread, setChatUnread] = useState(0);

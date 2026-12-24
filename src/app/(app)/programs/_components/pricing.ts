@@ -235,7 +235,7 @@ export function buildBill(opts: {
     entries.push({
       id: old?.id ?? lid(), memberId, memberName: names.get(memberId) ?? old?.memberName ?? "",
       role: roles.join(", ") || old?.role || "", lines: all,
-      totalBill: all.reduce((s, l) => s + (l.kind === "deduction" ? -l.amount : l.amount), 0),
+      ...(leftInProfit(old, team.find(t => t.id === memberId)) ? { inProfit: true, totalBill: outOfPocket(all) } : { totalBill: lineTotal(all) }),
       paidAmount: old?.paidAmount ?? 0,
     });
   }
@@ -244,4 +244,8 @@ export function buildBill(opts: {
   return { entries, rentedFromOutside };
 }
 
+/** The owner's pay stays in the studio's profit: as chosen on this program, else their usual choice (the API decides the same way). */
+const leftInProfit = (old: CostEntry | undefined, m: TeamMember | undefined) => !!m?.isOwner && (old ? !!old.inProfit : m.payTo === "studio");
+/** Money they paid themselves for the program is given back either way. */
+const outOfPocket = (lines: BillLine[]) => lines.reduce((s, l) => s + (l.kind === "refund" ? l.amount : 0), 0);
 export const lineTotal = (lines: BillLine[]) => lines.reduce((s, l) => s + (l.kind === "deduction" ? -l.amount : l.amount), 0);

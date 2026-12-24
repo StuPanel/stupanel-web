@@ -48,7 +48,7 @@ export interface Member {
   id: string; memberId: string; username: string | null;
   email: string; memberType?: string;
   firstName: string; lastName?: string; phone?: string;
-  bio?: string; memberRoles: string[]; isActive: boolean; /** Switched off by a smaller plan (back on with a bigger one) */ planPausedAt?: string | null;
+  bio?: string; memberRoles: string[]; /** The studio owner, on the team for shoots */ isOwner?: boolean; isActive: boolean; /** Switched off by a smaller plan (back on with a bigger one) */ planPausedAt?: string | null;
   /** The member's own photo (they add it in their panel). */
   avatarUrl?: string | null;
   /** Set by the member in their panel (team list only). */

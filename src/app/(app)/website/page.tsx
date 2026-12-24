@@ -81,7 +81,7 @@ type Mine = {
   /** The studio's own domain (pending until its DNS records work, then live). */
   customDomain?: string | null; customDomainState?: "pending" | "live" | null;
   /** The studio's Team for Website → Team: who is shown, with their own name, title and photo */
-  people?: { id: string; memberId: string | null; name: string; title: string; photo: string | null; crop?: SiteCrop | null; show: boolean }[];
+  people?: { id: string; memberId: string | null; name: string; title: string; photo: string | null; crop?: SiteCrop | null; show: boolean; isOwner?: boolean }[];
 };
 
 const areaCls = inputCls.replace("h-11", "min-h-[96px] py-2.5 leading-relaxed");
@@ -377,19 +377,22 @@ export default function WebsitePage() {
     const shown = people.filter(p => p.show);
     const placed = new Set((st.content.team ?? []).map(r => r.userId).filter(Boolean));
     const crop: Record<string, SiteCrop> = { ...(st.content.crop ?? {}) };
-    const asMember = (id: string, p: (typeof people)[number]): SiteTeamMember => {
+    const asMember = (id: string, p: (typeof people)[number], own?: string | null): SiteTeamMember => {
       if (p.photo) photos[`u:${p.id}`] = { url: p.photo, sm: p.photo, w: 600, h: 600 };
       if (p.crop) crop[`team:${id}`] = p.crop;
-      return { id, userId: p.id, memberId: p.memberId ?? undefined, name: p.name, role: p.title, photo: p.photo ? `u:${p.id}` : null };
+      return { id, userId: p.id, memberId: p.memberId ?? undefined, name: p.name, role: p.title, photo: p.photo ? `u:${p.id}` : own ?? null };
     };
     const team: SiteTeamMember[] = [
       ...(st.content.team ?? []).flatMap(r => {
         if (!r.userId) return r.name ? [r] : [];
         const p = shown.find(x => x.id === r.userId);
-        return p ? [asMember(r.id, p)] : [];
+        return p ? [asMember(r.id, p, r.photo)] : [];
       }),
-      ...shown.filter(p => !placed.has(p.id)).map(p => asMember(`m${p.id.replace(/-/g, "").slice(0, 20)}`, p)),
+      ...shown.filter(p => !placed.has(p.id) && !p.isOwner).map(p => asMember(`m${p.id.replace(/-/g, "").slice(0, 20)}`, p)),
     ];
+    // The studio owner comes first until they are moved.
+    const boss = shown.find(p => p.isOwner && !placed.has(p.id));
+    if (boss) team.unshift(asMember(`m${boss.id.replace(/-/g, "").slice(0, 20)}`, boss));
     return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, fonts: st.fontsAllowed ? st.fonts ?? [] : [], styleOk: st.styleAllowed !== false, edit: mode.current.edit, pick: mode.current.pick };
   }, []);
   useEffect(() => {
@@ -728,11 +731,13 @@ export default function WebsitePage() {
   const people = site.people ?? [];
   const shownIds = new Set(people.filter(p => p.show).map(p => p.id));
   const placedIds = new Set((c.team ?? []).map(r => r.userId).filter(Boolean));
+  const asPlace = (p: (typeof people)[number]): SiteTeamMember => ({ id: `m${p.id.replace(/-/g, "").slice(0, 20)}`, name: "", role: "", photo: null, userId: p.id });
   const teamRows: SiteTeamMember[] = [
+    ...people.filter(p => p.show && p.isOwner && !placedIds.has(p.id)).map(asPlace),
     ...(c.team ?? []).filter(r => !r.userId || shownIds.has(r.userId)),
-    ...people.filter(p => p.show && !placedIds.has(p.id)).map(p => ({ id: `m${p.id.replace(/-/g, "").slice(0, 20)}`, name: "", role: "", photo: null, userId: p.id })),
+    ...people.filter(p => p.show && !p.isOwner && !placedIds.has(p.id)).map(asPlace),
   ];
-  function setRows(next: SiteTeamMember[]) { set("team", next.map(r => (r.userId ? { id: r.id, name: "", role: "", photo: null, userId: r.userId } : r))); }
+  function setRows(next: SiteTeamMember[]) { set("team", next.map(r => (r.userId ? { id: r.id, name: "", role: "", photo: r.photo ?? null, userId: r.userId } : r))); }
   const crops = c.crop ?? {};
   /** Gallery White: the photos of its full-screen slideshow. */
   const slides = (c.slides ?? []).filter(id => byId.has(id));
@@ -1368,7 +1373,7 @@ function TeamRows({ rows, people, photo, crops, busy, onOrder, onMember, onPerso
     <div ref={drag.box} className="border-t border-[#EEEBF4]">
       {rows.map((m, i) => {
         const p = m.userId ? people.find(x => x.id === m.userId) : undefined, name = p?.name || m.name.trim() || "New person", own = photo(m.photo);
-        const src = p ? p.photo : own ? small(own) : null, open = () => (p ? onMember(p.id) : onPerson(i));
+        const src = p?.photo ?? (own ? small(own) : null), open = () => (p ? onMember(p.id) : onPerson(i));
         return (
           <ListRow key={m.id} title={name} sub={p ? p.title || "From your team" : m.role || "Added by hand"} warn={!p && !m.name.trim() ? "Add a name to show them" : undefined} onOpen={open} menuLabel={`More for ${name}`}
             grip={rows.length > 1 ? drag.grip(i, name) : undefined} style={drag.style(i)} lifted={drag.lifted === i}

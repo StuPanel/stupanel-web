@@ -9,7 +9,8 @@
  * Saves the same booking fields as before; the team bill is written to costEntries
  * (with itemised lines), so profile / salary / reports / profit all stay in sync.
  */
-import { askEmail, askTeamMail } from "@/lib/ask-email";
+import { askEmail, askNewDateMail, askTeamMail } from "@/lib/ask-email";
+import { todayStr } from "@/lib/member-prefs";
 import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmEditorChanges, editorChanges } from "./editor-confirm";
@@ -1198,6 +1199,19 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       if (q === null) return;
       quiet = q;
     }
+    // The date of a booked program changed: the studio chooses whether the client is emailed (Faisal 24-DEC-2026).
+    let clientQ = "";
+    if (isEdit) {
+      const dates = (ds: EventDay[]) => ds.map(d => (d.date || "").slice(0, 10)).filter(Boolean).sort();
+      const was = dates(daysBefore.current), now = dates(days);
+      const booked = !["inquiry", "quote_sent", "cancelled", "refunded"].includes(initialBooking?.status ?? "");
+      const same = client && initialBooking?.client?.id === client.id;
+      if (booked && same && now.length && was.join() !== now.join() && now[now.length - 1] >= todayStr()) {
+        const t = await askNewDateMail({ to: client.email, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || null, now: [...new Set(now)].map(d => fmtDate(d)).join(", ") });
+        if (t === null) return;
+        if (t === "email") clientQ = "client=1";
+      }
+    }
     // Editors added or taken off are told: say who first (Faisal 12-DEC-2026).
     const before = editorsBefore.current;
     if (before) {
@@ -1257,7 +1271,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         ...(isEdit ? {} : { status: "confirmed" }),
       };
       const qs = [quiet.replace(/^\?/, ""), teamQ].filter(Boolean).join("&");
-      const url = isEdit ? `${API}/bookings/${initialBooking!.id}${teamQ ? `?${teamQ}` : ""}` : `${API}/bookings${qs ? `?${qs}` : ""}`;
+      const editQs = [teamQ, clientQ].filter(Boolean).join("&");
+      const url = isEdit ? `${API}/bookings/${initialBooking!.id}${editQs ? `?${editQs}` : ""}` : `${API}/bookings${qs ? `?${qs}` : ""}`;
       const r = await apiFetch(url, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the program."); return; }
@@ -1265,7 +1280,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       // Only when the editors loaded and changed: an unloaded list would take every editor off (and delete their work).
       const ch = before ? editorChanges(before, editors) : null;
       if (id && ch && (ch.added.length || ch.removed.length)) await apiFetch(`${API}/bookings/${id}/editors`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
-      notify(isEdit ? "Program saved" : "Program created");
+      notify(!isEdit ? "Program created" : d.clientEmailed ? "Saved, new date emailed" : "Program saved");
       if (!isEdit) await dropDraft(); // it is a real program now
       onSaved(); onClose();
     } catch { setError("Something went wrong. Please try again."); }

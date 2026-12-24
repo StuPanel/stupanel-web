@@ -13,7 +13,7 @@
 .fs-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 
 /* ── The menu ── */
-.fs-list { display: grid; align-content: start; }
+.fs-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .fs-g { font-size: 12px; line-height: 16px; font-weight: 700; color: var(--fs-ink3); padding: 14px 12px 6px; }
 .fs-i { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 14px; text-align: left; background: #fff; border-top: 1px solid var(--fs-line2); }
 .fs-block { background: #fff; border-radius: 20px; box-shadow: var(--fs-card); overflow: hidden; }
@@ -86,7 +86,7 @@ select.fs-inp { width: auto; appearance: none; font-size: 14px; font-weight: 600
 .fs-setup { display: grid; gap: 10px; }
 .fs-setup button { display: grid; gap: 3px; align-content: start; text-align: left; border: 1px solid var(--fs-line); background: #fff; border-radius: 16px; padding: 14px 16px; transition: border-color .18s; }
 .fs-setup button:hover { border-color: var(--fs-rim); }
-.fs-setup button[aria-pressed="true"] { border-color: var(--fs-main); box-shadow: 0 0 0 1px var(--fs-main); background: #FBFAFF; }
+.fs-setup button:is([aria-pressed="true"], [aria-checked="true"]) { border-color: var(--fs-main); box-shadow: 0 0 0 1px var(--fs-main); background: #FBFAFF; }
 .fs-trip button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 9px 18px; border-top: 1px solid var(--fs-line2); text-align: left; }
 .fs-trip > li:first-child button { border-top: 0; }
 .fs-trip button:hover { background: var(--fs-sub); }
@@ -112,7 +112,7 @@ select.fs-inp { width: auto; appearance: none; font-size: 14px; font-weight: 600
   .fs-body { grid-template-columns: 268px minmax(0, 1fr); flex: 1; min-height: 0; }
   .fs-menu { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 18px 12px 14px 20px; }
   .fs-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 12px; }
-  .fs-block { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+  .fs-list .fs-block { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
   .fs-i { min-height: 48px; padding: 6px 12px; gap: 12px; border: 0; border-radius: 13px; background: none; transition: background-color .18s; }
   .fs-i:hover { background: rgba(255, 255, 255, .7); }
   .fs-i b { font-size: 14px; line-height: 19px; }

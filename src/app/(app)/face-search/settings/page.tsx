@@ -119,7 +119,7 @@ function NewOnes({ d, setD }: { d: Studio; setD: React.Dispatch<React.SetStateAc
       <section className="fs-grp">
         <h2>A new gallery starts as</h2>
         <div className="fs-setup" role="radiogroup" aria-label="A new gallery starts as">
-          {BEGINS.map(b => <button key={b.id} type="button" role="radio" aria-checked={d.begin === b.id} aria-pressed={d.begin === b.id} onClick={() => void begin(b.id)}><span className="fs-n flex items-center gap-2">{b.name}{d.begin === b.id && <Check className="w-4 h-4 ml-auto text-[#5B3FD0]" strokeWidth={3} aria-hidden />}</span><span className="fs-d">{b.text}</span></button>)}
+          {BEGINS.map(b => <button key={b.id} type="button" role="radio" aria-checked={d.begin === b.id} onClick={() => void begin(b.id)}><span className="fs-n flex items-center gap-2">{b.name}{d.begin === b.id && <Check className="w-4 h-4 ml-auto text-[#5B3FD0]" strokeWidth={3} aria-hidden />}</span><span className="fs-d">{b.text}</span></button>)}
         </div>
         <p className="fs-note">Only for galleries you make from now on. You can change each one after.</p>
       </section>

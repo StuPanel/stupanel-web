@@ -92,14 +92,16 @@ export function PhoneSide(p: Props) {
   const [scale, setScale] = useState(0);
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
-    const size = () => { const r = el.getBoundingClientRect(); setScale(Math.max(0.4, Math.min(0.74, (r.width - 14) / W, (r.height - 14) / H))); };
+    const size = () => { const r = el.getBoundingClientRect(); setScale(Math.max(0.4, Math.min(0.74, (r.width - 14) / W, (r.height - 110) / H))); };
     size(); const o = new ResizeObserver(size); o.observe(el); return () => o.disconnect();
   }, []);
   return (
-    <aside aria-label="What guests see" className="hidden min-[1200px]:flex flex-col items-center gap-3 min-h-0 pt-[22px] pb-4 pr-5 pl-1">
-      <div ref={box} className="flex-1 min-h-0 w-full flex justify-center">{scale > 0 && <Frame {...p} scale={scale} />}</div>
-      <Pick {...p} />
-      <p className="text-[12px] leading-4 text-[#6B6680] text-center">A sample. Nothing here is saved or sent.</p>
+    <aside aria-label="What guests see" className="hidden min-[75rem]:flex flex-col min-h-0 pt-[22px] pb-4 pr-5 pl-1">
+      <div ref={box} className="flex-1 min-h-0 w-full flex flex-col items-center gap-3">
+        {scale > 0 && <Frame {...p} scale={scale} />}
+        <Pick {...p} />
+        <p className="text-[12px] leading-4 text-[#6B6680] text-center">A sample. Nothing here is saved or sent.</p>
+      </div>
     </aside>
   );
 }

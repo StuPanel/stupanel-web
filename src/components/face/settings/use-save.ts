@@ -44,7 +44,14 @@ export function useSave({ base, title, send }: { base: FaceSettings; title?: str
       // Saved or not, the screen now shows what the server has (unless a newer change of the same setting is on its way).
       setOver(o => { const n = { ...o }; for (const k of keys) if (n[k] === step.patch[k]) delete n[k]; return n; });
       if ("error" in r) { setState("error"); setFailed(step); notify(r.error, { error: true }); return false; }
-      for (const k of keys) { const want = step.patch[k]; if (HELP[k] && want && r.settings[k] !== want && (!r.settings[k] || r.settings[k] === back?.patch[k])) notify(HELP[k]!, { error: true }); }
+      for (const k of keys) {
+        const want = step.patch[k], was = back?.patch[k], got = r.settings[k];
+        if (!HELP[k] || !want || got === want || (got && got !== was)) continue;
+        notify(HELP[k]!, { error: true });
+        // The good one from before is not lost to a wrong one.
+        if (!got && was) { waiting.current++; const b = await now.current.send({ [k]: was }, {}).catch((): Sent => ({ error: "" })); waiting.current--; if ("error" in b) setState("error"); }
+        if (keys.length === 1) { if (!waiting.current) setState("saved"); return false; }
+      }
       if (back) setPast(p => [...p.slice(-29), back]);
       if (!waiting.current) setState("saved");
       return true;

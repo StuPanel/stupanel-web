@@ -105,7 +105,7 @@ export function SettingsFrame({ pages, page, onPage, title, g, s, studio, begin,
         <div className="fs-in" key={cur}>
           <div className="fs-h flex items-start gap-3">
             <div className="flex-1 min-w-0"><h1>{info.name}</h1><p>{info.sub}</p></div>
-            <button type="button" className="fs-btn hidden lg:inline-flex min-[1200px]:hidden mt-1" onClick={() => setPeek(true)}><Eye className="w-4 h-4" aria-hidden />Preview</button>
+            <button type="button" className="fs-btn hidden lg:inline-flex min-[75rem]:!hidden mt-1" onClick={() => setPeek(true)}><Eye className="w-4 h-4" aria-hidden />Preview</button>
           </div>
           {children(cur, go, see)}
         </div>

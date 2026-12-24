@@ -3,10 +3,10 @@
  * The frame of the Face Search settings, for one gallery and for all galleries: the menu with "Find a setting", one page
  * at a time, and the phone beside it. On a phone: the list, then one page. Everything saves by itself.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowLeft, Check, ChevronRight, Eye, Loader2, Search, Undo2 } from "lucide-react";
-import { useBackClose } from "@/lib/back-stack";
+import { smooth } from "@/lib/smooth";
 import type { FaceDetail, FaceSettings } from "@/lib/face";
 import { useGoTo } from "./kit";
 import { findSetting, nowOf, PAGES, type PageId, type View } from "./model";
@@ -52,8 +52,8 @@ function Find({ pages, go }: { pages: PageId[]; go: (p: PageId, row?: string) =>
 }
 
 export type Goto = (p: PageId, row?: string) => void;
-export function SettingsFrame({ pages, page, onPage, title, g, s, studio, begin, view, slot, children }: {
-  pages: PageId[]; /** null = nothing opened: the list on a phone, the first page on a computer */ page: PageId | null; onPage: (p: PageId | null) => void;
+export function SettingsFrame({ pages, page, onPage, onBack, title, g, s, studio, begin, view, slot, children }: {
+  pages: PageId[]; /** null = nothing opened: the list on a phone, the first page on a computer */ page: PageId | null; onPage: (p: PageId | null) => void; /** The arrow over a page on a phone: the same place as the Back button */ onBack: () => void;
   /** Over the page's name on a phone */ title: string; g: FaceDetail | null; s: FaceSettings; studio: string; begin?: string; view: SaveView; /** Where the saving line sits in the page's own header */ slot: HTMLElement | null;
   children: (page: PageId, go: Goto, see: (v: View) => void) => React.ReactNode;
 }) {
@@ -66,15 +66,33 @@ export function SettingsFrame({ pages, page, onPage, title, g, s, studio, begin,
   const work = useRef<HTMLDivElement>(null);
   const go: Goto = (p, r) => { onPage(p); setRow(r ? { name: r, n: Date.now() } : null); };
   useGoTo(row);
-  useBackClose(page !== null && typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches, () => onPage(null));
   // A page starts at its top (a setting found by its name scrolls there itself).
   const jump = !!row;
-  useEffect(() => { if (jump) return; work.current?.scrollTo({ top: 0 }); if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo({ top: 0 }); }, [page, jump]);
+  // Phones: the list comes back where it was left.
+  const listAt = useRef(0), was = useRef(page);
+  useEffect(() => {
+    if (page) return;
+    const keep = () => { if (!was.current) listAt.current = window.scrollY; };
+    window.addEventListener("scroll", keep, { passive: true });
+    return () => window.removeEventListener("scroll", keep);
+  }, [page]);
+  useLayoutEffect(() => {
+    if (was.current === page) return;
+    was.current = page;
+    if (jump && page) return;
+    work.current?.scrollTo({ top: 0 });
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      const top = page ? 0 : listAt.current;
+      window.scrollTo({ top });
+      // The browser's own Back puts the page at the top a moment later.
+      if (top) requestAnimationFrame(() => window.scrollTo({ top }));
+    }
+  }, [page, jump]);
 
   const groups: { head?: string; items: PageId[] }[] = [];
   for (const p of pages) { const head = g ? PAGES[p].head : p === "mark" ? "In all galleries" : PAGES[p].head; if (head || !groups.length) groups.push({ head, items: [p] }); else groups[groups.length - 1].items.push(p); }
   const phone = { g, s, studio, views: info.views, view: shown, onView: see };
-  const closePeek = useCallback(() => setPeek(false), []);
+  const closePeek = useCallback(() => smooth(() => setPeek(false)), []), openPeek = () => smooth(() => setPeek(true));
 
   return (
     <div className="fs fs-body pv">
@@ -97,15 +115,15 @@ export function SettingsFrame({ pages, page, onPage, title, g, s, studio, begin,
       </nav>
       <div ref={work} className={page ? "fs-work min-w-0" : "fs-work min-w-0 max-lg:hidden"}>
         <div className="lg:hidden sticky top-16 z-10 -mx-3 sm:-mx-4 px-3 sm:px-4 py-2 mb-3 flex items-center gap-3 sp-topbar">
-          <button type="button" aria-label="Back to the list of settings" onClick={() => onPage(null)} className="w-11 h-11 rounded-full bg-white flex items-center justify-center flex-none shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" aria-hidden /></button>
+          <button type="button" aria-label="Back" onClick={onBack} className="w-11 h-11 rounded-full bg-white flex items-center justify-center flex-none shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" aria-hidden /></button>
           <div className="flex-1 min-w-0"><p className="text-[14px] font-bold truncate">{title}</p></div>
           <SaveNote v={view} />
-          <button type="button" className="fs-btn" onClick={() => setPeek(true)}>Preview</button>
+          <button type="button" className="fs-btn" onClick={openPeek}>Preview</button>
         </div>
         <div className="fs-in" key={cur}>
           <div className="fs-h flex items-start gap-3">
             <div className="flex-1 min-w-0"><h1>{info.name}</h1><p>{info.sub}</p></div>
-            <button type="button" className="fs-btn hidden lg:inline-flex min-[75rem]:!hidden mt-1" onClick={() => setPeek(true)}><Eye className="w-4 h-4" aria-hidden />Preview</button>
+            <button type="button" className="fs-btn hidden lg:inline-flex min-[75rem]:!hidden mt-1" onClick={openPeek}><Eye className="w-4 h-4" aria-hidden />Preview</button>
           </div>
           {children(cur, go, see)}
         </div>
@@ -113,6 +131,20 @@ export function SettingsFrame({ pages, page, onPage, title, g, s, studio, begin,
       <PhoneSide {...phone} />
       {peek && createPortal(<PhoneSheet {...phone} onClose={closePeek} />, document.body)}
       {slot && createPortal(<SaveNote v={view} />, slot)}
+    </div>
+  );
+}
+
+/** While it loads: the same shape, so nothing jumps when it comes. */
+export function SettingsSkeleton() {
+  const bar = "rounded-full bg-[#E9E5F1] animate-pulse";
+  return (
+    <div role="status" aria-label="Loading" className="fs lg:h-full lg:flex lg:flex-col">
+      <div className="flex items-center gap-3 mb-4 lg:mb-0 lg:px-5 lg:py-2.5 lg:bg-white lg:border-b lg:border-[#EEEBF4] lg:flex-none"><span className={`${bar} w-11 h-11`} /><span className={`${bar} w-44 h-5`} /></div>
+      <div className="fs-body pv">
+        <div className="fs-menu">{Array.from({ length: 7 }, (_, i) => <span key={i} className="h-[46px] rounded-[13px] bg-white/70 animate-pulse max-lg:mb-2" />)}</div>
+        <div className="fs-work max-lg:hidden"><div className="fs-in"><span className={`${bar} w-56 h-7`} /><span className="h-[300px] rounded-[20px] bg-white/80 animate-pulse" /></div></div>
+      </div>
     </div>
   );
 }

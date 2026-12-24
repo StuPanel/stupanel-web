@@ -26,6 +26,10 @@
 
 /* ── One page ── */
 .fs-in { max-width: 680px; margin: 0 auto; display: grid; gap: 24px; }
+@keyframes fs-page { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
+/* Rows that open under a switch */
+.fs-r.sub, .fs-warn { animation: fs-page .24s cubic-bezier(.22, .8, .3, 1) backwards; }
+html[data-vt] .fs :is(.fs-r.sub, .fs-warn) { animation-duration: 0s; }
 .fs-h h1 { font-size: 25px; line-height: 32px; font-weight: 800; letter-spacing: -.02em; }
 .fs-h p { font-size: 14px; line-height: 21px; color: var(--fs-ink3); margin-top: 3px; text-wrap: pretty; }
 .fs-grp { display: grid; gap: 8px; min-width: 0; }

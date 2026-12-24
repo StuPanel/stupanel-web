@@ -5,16 +5,19 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { askConfirm, notify } from "@/components/feedback";
 import { Card, Row, Sw } from "@/components/face/settings/kit";
-import { SettingsFrame } from "@/components/face/settings/frame";
+import { SettingsFrame, SettingsSkeleton } from "@/components/face/settings/frame";
 import { isPage, STUDIO_PAGES, type PageId } from "@/components/face/settings/model";
 import { Cards, Mark } from "@/components/face/settings/pages";
+import { samePage } from "@/components/face/settings/use-back";
 import { useSave } from "@/components/face/settings/use-save";
 import { EmptyState } from "@/components/ui/apple";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { sameStep, useBackClose } from "@/lib/back-stack";
+import { smooth } from "@/lib/smooth";
 import { errText, FACE_STATUS, facePhotoUrl, type FaceDetail, type FaceSettings, type FaceSharing, type FaceStatus } from "@/lib/face";
 import { useWholeWindow } from "@/lib/whole-window";
 
@@ -23,6 +26,7 @@ type Studio = { begin: string; settings: FaceSettings; sharing: FaceSharing; gal
 const send = (path: string, method: string, body: unknown) => apiFetch(`${API}/face-search/studio${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export default function FaceStudioSettingsPage() {
+  useWholeWindow(true);
   const [d, setD] = useState<Studio | null>(null);
   const [failed, setFailed] = useState(false);
   /** The newest gallery, for the phone and the watermark's photo. */
@@ -38,16 +42,19 @@ export default function FaceStudioSettingsPage() {
   }, []);
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
   if (failed) return <EmptyState icon={ArrowLeft} title="Could not open the settings" text="Please check your internet and try again." action={<button type="button" onClick={() => void load()} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold">Try again</button>} />;
-  if (!d) return <div className="py-24 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (!d) return <SettingsSkeleton />;
   return <Inside d={d} setD={setD} g={g} />;
 }
 
 function Inside({ d, setD, g }: { d: Studio; setD: React.Dispatch<React.SetStateAction<Studio | null>>; g: FaceDetail | null }) {
   const { companyName } = useAuth();
-  useWholeWindow(true);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [page, setPage] = useState<PageId | null>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("set"); return isPage(v) && STUDIO_PAGES.includes(v) ? v : null; });
-  const onPage = (p: PageId | null) => { setPage(p); window.history.replaceState(window.history.state, "", `/face-search/settings${p ? `?set=${p}` : ""}`); };
+  const [entry] = useState(page);
+  const onPage = (p: PageId | null) => smooth(() => { setPage(p); sameStep(`/face-search/settings${p ? `?set=${p}` : ""}`); });
+  /** Back goes to the page opened first, then to the list of galleries. */
+  const deep = !samePage(page, entry, "new"), toEntry = () => onPage(entry);
+  useBackClose(deep, toEntry);
   const { s, save, view } = useSave({
     base: d.settings,
     send: async patch => {
@@ -60,14 +67,15 @@ function Inside({ d, setD, g }: { d: Studio; setD: React.Dispatch<React.SetState
   return (
     <div className="lg:h-full lg:flex lg:flex-col">
       <div className={`flex items-center gap-3 mb-4 lg:mb-0 lg:px-5 lg:py-2.5 lg:bg-white lg:border-b lg:border-[#EEEBF4] lg:flex-none ${page ? "max-lg:hidden" : ""}`}>
-        <Link href="/face-search" aria-label="Back to AI Face Search" className="w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0 shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" /></Link>
+        {deep ? <button type="button" onClick={toEntry} aria-label="Back" className="w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0 shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" /></button>
+          : <Link href="/face-search" aria-label="Back to AI Face Search" className="w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0 shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" /></Link>}
         <div className="flex-1 min-w-0">
           <h1 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight">Face Search settings</h1>
           <p className="text-xs text-[#6B6680] mt-0.5">For all your galleries. Codes, forms and downloads are in each gallery.</p>
         </div>
         <div ref={setSlot} className="max-lg:hidden" />
       </div>
-      <SettingsFrame pages={STUDIO_PAGES} page={page} onPage={onPage} title="Face Search settings" g={null} s={s} studio={companyName} begin={d.begin} view={view} slot={slot}>
+      <SettingsFrame pages={STUDIO_PAGES} page={page} onPage={onPage} onBack={() => (deep ? toEntry() : onPage(null))} title="Face Search settings" g={null} s={s} studio={companyName} begin={d.begin} view={view} slot={slot}>
         {(p, _go, see) => p === "new" ? <NewOnes d={d} setD={setD} />
           : p === "mark" ? <><Counts n={d.sharing.mark} all={d.sharing.all} onChoose={() => onPage("new")} /><Mark g={null} s={s} save={save} photo={photo} many={d.sharing.mark} /></>
           : <><Counts n={d.sharing.cards} all={d.sharing.all} onChoose={() => onPage("new")} /><Cards s={s} save={save} onView={see} scope="studio" /></>}

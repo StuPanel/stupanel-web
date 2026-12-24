@@ -844,3 +844,9 @@ html[data-backdrop="teal"] {
 /* ── Pages clients open (components/public/client-page.tsx): the light greys a step darker, so small words pass 4.5:1 ── */
 html:has(.sp-client) { --tx-8A8599: #6B667C; --tx-9C97AC: #6B667C; --tx-9893A8: #6B667C; --tx-A29DB3: #6B667C; }
 html[data-backdrop="teal"]:has(.sp-shell):has(.sp-client) { --tx-8A8599: #567069; --tx-9C97AC: #567069; --tx-9893A8: #567069; --tx-A29DB3: #567069; }
+
+/* ── One soft fade for a change of the whole page (lib/smooth.ts) ── */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: cubic-bezier(.22, .8, .3, 1); }
+/* The picture after the change is already in its place: the menu does not slide under the fade. */
+html[data-vt] .sp-vt-still { transition: none !important; }

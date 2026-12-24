@@ -71,6 +71,10 @@ function Frame({ g, s, studio, view, scale }: PhoneData & { view: View; scale: n
   }, [s, g, pub, photos, view, studio]);
   useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage({ type: "sp-face-preview", data }, window.location.origin); }, [ready, data]);
 
+  // Another screen comes in softly.
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } frame.current?.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 260, easing: "ease-out" }); }, [view]);
+
   return (
     <div className="mx-auto rounded-[34px] bg-[#17151F] p-[7px] shadow-[0_24px_50px_-24px_rgba(23,21,31,.55)] flex-none" style={{ width: W * scale + 14, height: H * scale + 14 }}>
       <div className="relative overflow-hidden rounded-[28px] bg-[#FAF4EB]" style={{ width: W * scale, height: H * scale }}>

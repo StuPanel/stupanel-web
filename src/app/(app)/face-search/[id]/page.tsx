@@ -17,7 +17,10 @@ import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, Group } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
-import { useTab } from "@/components/ui/profile-page";
+import { sameStep, useBackClose } from "@/lib/back-stack";
+import { smooth } from "@/lib/smooth";
+import { SettingsSkeleton } from "@/components/face/settings/frame";
+import { samePage } from "@/components/face/settings/use-back";
 import { ShareTab } from "./share-tab";
 import { GallerySettings } from "@/components/face/settings/gallery";
 import { isPage, type PageId } from "@/components/face/settings/model";
@@ -47,7 +50,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const router = useRouter();
   const [g, setG] = useState<FaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
-  const [tab, setTab] = useTab<Tab>(`/face-search/${id}`, TABS, typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"));
+  const [tab, showTab] = useState<Tab>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return TABS.includes(v as Tab) ? (v as Tab) : "photos"; });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
@@ -60,10 +63,24 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const [previewing, setPreviewing] = useState(false);
   const [choosingCover, setChoosingCover] = useState(false);
 
-  /** Opens Settings, on the page where the setting is. */
-  const openPage = useCallback((p: PageId | null) => { setPage(p); window.history.replaceState(window.history.state, "", `/face-search/${id}?tab=settings${p ? `&set=${p}` : ""}`); }, [id]);
-  const toSettings = (p: PageId | null = null) => { setTab("settings"); openPage(p); };
-  const inSettings = tab === "settings" && !!g;
+  /** Where Settings was opened from, and on which page: Back goes there. */
+  const [from, setFrom] = useState<{ tab: Tab; page: PageId | null }>({ tab: "photos", page });
+  const address = useCallback((t: Tab, p: PageId | null) => sameStep(`/face-search/${id}${t === "photos" ? "" : `?tab=${t}${t === "settings" && p ? `&set=${p}` : ""}`}`), [id]);
+  const setTab = (t: Tab) => { if (t !== tab) smooth(() => { showTab(t); address(t, null); }); };
+  /** Opens a page of Settings. */
+  const openPage = useCallback((p: PageId | null) => smooth(() => { setPage(p); address("settings", p); }), [address]);
+  const toSettings = (p: PageId | null = null) => {
+    if (tab === "settings") return openPage(p);
+    smooth(() => { setFrom({ tab, page: p }); setPage(p); showTab("settings"); address("settings", p); });
+  };
+  // Back, one place at a time: the page in Settings, Settings, the other tabs, then the list of galleries.
+  const deep = tab === "settings" && !samePage(page, from.page, "overview");
+  const toEntry = () => openPage(from.page), leaveSettings = () => setTab(from.tab), toPhotos = () => setTab("photos");
+  useBackClose(tab !== "photos" && (tab !== "settings" || from.tab !== "photos"), toPhotos);
+  useBackClose(tab === "settings", leaveSettings);
+  useBackClose(deep, toEntry);
+  const oneBack = deep ? toEntry : tab === "settings" ? leaveSettings : null;
+  const inSettings = tab === "settings";
   useWholeWindow(inSettings);
 
   const load = useCallback(async () => {
@@ -95,6 +112,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   }
 
   if (missing) return <EmptyState icon={ScanFace} title="Gallery not found" text="It may have been removed." action={<Link href="/face-search" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center">Back to AI Face Search</Link>} />;
+  if (!g && inSettings) return <SettingsSkeleton />;
   if (!g) return <div className="py-24 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
 
   const st = FACE_STATUS[g.status];
@@ -129,7 +147,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
       {/* The name, the parts of the gallery and what to do next. In one row when there is room; the name never gets squeezed. */}
       <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", inSettings ? "mb-4 lg:mb-0 lg:px-5 lg:py-2.5 lg:bg-white lg:border-b lg:border-[#EEEBF4] lg:flex-none" : "mb-5", quiet && "max-lg:hidden")}>
         <div className="flex items-center gap-3 min-w-0 flex-1 basis-[260px]">
-          <Link href="/face-search" aria-label="Back to AI Face Search" className={cn("w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0", CARD_SHADOW)}><ArrowLeft className="w-4 h-4" /></Link>
+          {oneBack
+            ? <button type="button" onClick={oneBack} aria-label="Back" className={cn("w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0", CARD_SHADOW)}><ArrowLeft className="w-4 h-4" /></button>
+            : <Link href="/face-search" aria-label="Back to AI Face Search" className={cn("w-11 h-11 rounded-full bg-white flex items-center justify-center text-[#17151F] flex-shrink-0", CARD_SHADOW)}><ArrowLeft className="w-4 h-4" /></Link>}
           <button type="button" onClick={() => setChoosingCover(true)} title="Change the cover photo" aria-label="Change the cover photo"
             className="w-11 h-11 rounded-[13px] overflow-hidden bg-[#F1EFF6] flex-shrink-0 flex items-center justify-center text-[#A29DB3] hover:ring-2 hover:ring-[#7D5CEF] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">
             {g.cover
@@ -191,7 +211,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
       {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={toSettings} />}
       {tab === "live" && <LiveTab g={g} onSettings={() => toSettings("in")} onChanged={() => { load(); setTick(n => n + 1); }} />}
       {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={toSettings} />}
-      {tab === "settings" && <GallerySettings g={g} page={page} onPage={openPage} slot={slot} onSaved={setG} onCover={() => setChoosingCover(true)} onRemoved={() => router.replace("/face-search")} onAct={act}
+      {tab === "settings" && <GallerySettings g={g} page={page} onPage={openPage} onBack={oneBack ?? leaveSettings} slot={slot} onSaved={setG} onCover={() => setChoosingCover(true)} onRemoved={() => router.replace("/face-search")} onAct={act}
         looks={g.status === "draft" ? checks.filter(x => (x.tone === "stop" || x.tone === "warn") && !x.set).map(x => ({ key: x.title, title: x.title, text: x.text, stop: x.tone === "stop", button: x.go?.label, onPress: x.go && (() => void goFix(x.go!.to)) })) : []} />}
 
       {adding && <AddPhotos g={g} onClose={() => setAdding(false)} onRefresh={() => { load(); setTick(n => n + 1); }}

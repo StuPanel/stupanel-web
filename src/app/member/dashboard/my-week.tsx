@@ -45,12 +45,12 @@ export function TodayCard({ day, isToday }: { day: WeekDay; isToday: boolean }) 
     <section aria-label={isToday ? "Today's work" : "Tomorrow's work"} className="mb-6 rounded-[24px] overflow-hidden bg-white shadow-[0_1px_2px_rgba(22,18,40,.04),0_12px_32px_rgba(22,18,40,.06)] border border-[#EEEBF4]">
       {/* Top: when and what */}
       <div className={cn("px-5 pt-5 pb-4 text-white", isToday ? "bg-gradient-to-br from-[#6B4AE0] to-[#9B5CE6]" : "bg-gradient-to-br from-[#2D2A3E] to-[#4A4560]")}>
-        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-white/85">
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-white/85">
           <span className={cn("h-6 px-2.5 rounded-full inline-flex items-center gap-1.5", isToday ? "bg-white/20" : "bg-white/15")}>
             {isToday && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}{isToday ? "Today" : "Tomorrow"}
           </span>
-          {when && <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{when}</span>}
-          <ProgramTypeChip name={it.typeName} dark className="ml-auto" />
+          {when && <span className="inline-flex items-center gap-1 whitespace-nowrap"><Clock className="w-3.5 h-3.5" />{when}</span>}
+          <ProgramTypeChip name={it.typeName} dark className="sm:ml-auto" />
         </div>
         <h2 className="mt-2.5 text-[22px] sm:text-[24px] font-extrabold leading-tight tracking-tight">{it.part || it.program}</h2>
         <p className="mt-0.5 text-[13.5px] text-white/80 truncate">{[it.part ? it.program : "", side, it.roles.join(" · ")].filter(Boolean).join(" · ")}</p>

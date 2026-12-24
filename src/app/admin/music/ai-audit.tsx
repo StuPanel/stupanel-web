@@ -757,7 +757,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact, 
             ))}
           </div>
           <div className={cn("flex items-center justify-between gap-x-1 sm:gap-2", adding && "max-lg:[@media(max-height:700px)]:hidden")}>
-            {changed ? <button type="button" onClick={() => onDraft(null)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" /><span className="sm:hidden">Reset</span><span className="hidden sm:inline">Back to the AI&apos;s choice</span></button> : <span />}
+            {changed ? <button type="button" onClick={() => onDraft(null)} className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"><RotateCcw className="w-3 h-3" /><span className="sm:hidden lg:max-2xl:inline">Reset</span><span className="hidden sm:inline lg:max-2xl:hidden">Back to the AI&apos;s choice</span></button> : <span />}
             <span className="flex-1" />
             {onPin && (
               <button type="button" onClick={onPin} disabled={!!busy} aria-pressed={!!s.trendingAt}

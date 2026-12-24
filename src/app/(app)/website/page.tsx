@@ -1,68 +1,56 @@
 "use client";
+/* eslint-disable react-hooks/refs -- useRowDrag hands out event handlers; they read its ref on a press, never while drawing */
 
 /**
- * Website: the studio builds its own public site here. Pick a look, add photos and text, publish.
- * Every change is saved as a draft straight away; visitors see it only after Publish.
+ * Website: the studio builds its own public site here (new arrangement, Faisal 24-DEC-2026). Its own menu on the left,
+ * the settings of one page in the middle, the live website beside them. Every change is saved as a draft straight
+ * away; visitors see it only after Publish, where each change is listed and can be taken back by itself.
  */
 import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
 import { shrink } from "@/lib/shrink-photo";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Droplet, LayoutTemplate, Scale, Sparkles, AlertTriangle, BarChart3, BookOpen, Check, HelpCircle, Link2, MessageSquareQuote, Settings2, Share2, ChevronDown, ChevronUp, Clapperboard, Copy, Crop, ExternalLink, Eye, Globe, Home, ImagePlus, Images, LayoutGrid, Loader2, Monitor, Users, ArrowUp, ArrowDown, ArrowRight, Package, Palette, Phone, Plus, Search, Smartphone, Trash2, TrendingUp, Undo2, Upload, X, PenLine, Type, Download, EyeOff } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, Clapperboard, Copy, Crop, Download, ExternalLink, Eye, EyeOff, Globe, ImagePlus, Images, Loader2, MessageSquareQuote, Monitor, PenLine, Plus, Share2, Smartphone, Trash2, Undo2, Users } from "lucide-react";
 import "./website.css";
 import { SITE_SUBDOMAINS, siteUrl } from "@/lib/site-url";
 import { DomainGuide } from "./domain-guide";
-import { SeoTab } from "./seo-tab";
+import { SeoPreview, SeoTab } from "./seo-tab";
 import { TrackingTab } from "./tracking-tab";
 import { VisitorsTab } from "./visitors-tab";
-import { HomeParts } from "./home-parts";
+import { HomeTab, PARTS } from "./home-tab";
+import { OverviewTab, tasksOf } from "./overview-tab";
 import { ColoursTab } from "./colours-tab";
 import { LayoutTab } from "./layout-tab";
-import { LookTab, type Design, type SavedDesign } from "./look-tab";
+import { LOOKS, LookTab, type Design, type SavedDesign } from "./look-tab";
 import { HERO_RATIO, layoutOf } from "@/lib/site-style";
 import { BrandTab } from "./brand-tab";
 import { FontsTab } from "./fonts-tab";
-import { PAGE_OF, WordsTab } from "./words-tab";
-import { SitePreviewPane, type Device } from "./site-preview";
-import { SplitHandle, useSplit } from "./split";
+import { OWN, PAGE_OF, WordsTab } from "./words-tab";
+import { Stage, useWide, type Device, type TextSpot } from "./stage";
+import { Alert, PhoneMenu, PlanLink, PublishSheet, SideMenu, StatusPill, TopBar, mainLabel, mainOff, type PublishState, type Status } from "./shell";
+import { TABS, TAB_OF_PAGE, groupOf, type Tab } from "./tabs";
+import { changesOf, type Change, type Version } from "./changes";
+import { EditorCtx } from "./editor-ctx";
+import { ListEditor, ListRow, Thumb } from "./list-editor";
+import { FramePick, PhotoPicker, ScreenPhotos, Slot, badFilm, small, ytId, ytPhoto, type Photo } from "./photo-tools";
 import { brandView, type SiteLogo } from "@/lib/site-brand";
+import { usualWord, wordInfo } from "@/lib/site-words";
 import type { OwnFont } from "@/lib/site-fonts";
 import { PackagesTab } from "./packages-tab";
 import { TeamSheet } from "./team-sheet";
 import { FrameModal } from "@/components/site/frame-modal";
 import { MemberSitePanel } from "@/components/team/member-site-panel";
 import { AutofillAdd, AutofillText } from "@/lib/site-autofill";
-import { PageHeader, RowsSkeleton, EmptyState } from "@/components/ui/apple";
+import { RowsSkeleton, EmptyState } from "@/components/ui/apple";
 import { Field, SwitchRow, inputCls } from "@/components/ui/form-kit";
-import { FoldList } from "./fold-list";
-import { Sec, TabIntro } from "./ed-kit";
+import { Pick2, Sec, Warn, moved, useRowDrag } from "./ed-kit";
 import { askConfirm, notify, copyText } from "@/components/feedback";
+import { useBackClose } from "@/lib/back-stack";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { LEGAL_MAX, standardLegal } from "@/components/site/site-legal";
-import { cropStyle, homeOrderOf, type SiteAlbum, type SiteContent, type SiteCrop, type SiteStory, type SiteTeamMember } from "@/components/site/site-view";
+import { cropStyle, type SiteAlbum, type SiteContent, type SiteCrop, type SiteTeamMember } from "@/components/site/site-view";
 
-type Photo = { id: string; url: string; thumbUrl?: string | null; width: number; height: number; blur: string; sizeBytes?: number; /** Nothing on the website (draft or published) uses it since then */ unusedSince?: string | null };
-const small = (p: Photo) => p.thumbUrl || p.url;
-
-/**
- * The editor in three groups: what is on the pages, how it looks, and the website's settings (address and
- * status now; Google, ads tracking and visitors join Settings later). Each group shows its own tabs.
- */
-const TABS = [
-  ["home", "Home page", Home], ["about", "About", Users], ["albums", "Albums", Images], ["films", "Films", Clapperboard],
-  ["stories", "Stories", BookOpen], ["packages", "Packages", Package], ["more", "Reviews & FAQ", MessageSquareQuote], ["contact", "Contact", Phone], ["legal", "Terms & privacy", Scale],
-  ["design", "Look", Palette], ["layout", "Layout", LayoutTemplate], ["colours", "Colours", Droplet], ["brand", "Logo & name", Sparkles], ["fonts", "Fonts", Type], ["words", "Words", PenLine], ["photos", "All photos", LayoutGrid], ["visitors", "Visitors", TrendingUp],
-  ["address", "Address & domain", Link2], ["seo", "Google & sharing", Search], ["tracking", "Ads & analytics", BarChart3],
-] as const;
-type Tab = (typeof TABS)[number][0];
-const GROUPS: { id: string; name: string; icon: typeof Home; tabs: Tab[] }[] = [
-  { id: "pages", name: "Pages", icon: LayoutGrid, tabs: ["home", "about", "albums", "films", "stories", "packages", "more", "contact", "legal"] },
-  { id: "look", name: "Design", icon: Palette, tabs: ["design", "layout", "colours", "fonts", "brand", "words", "photos"] },
-  { id: "visitors", name: "Visitors", icon: TrendingUp, tabs: ["visitors"] },
-  { id: "settings", name: "Settings", icon: Settings2, tabs: ["address", "seo", "tracking"] },
-];
-const groupOf = (t: Tab) => GROUPS.find(g => g.tabs.includes(t)) ?? GROUPS[0];
 /** Shape of each place a photo goes (width / height), so the framing window matches the website. */
 const RATIO = { hero0: 3 / 2, hero1: 3 / 3.6, about: 4 / 4.6, film: 16 / 9, story: 4 / 3, album: 3 / 4 };
 type Mine = {
@@ -72,6 +60,7 @@ type Mine = {
   /** The studio's own details, used where a contact box is empty */
   contact?: { phone: string; email: string; address: string };
   publishedAt: string | null; hasChanges: boolean;
+  /** What was published last (kept while the website is offline); null = never */ published?: Version | null;
   /** Logos uploaded for the website (Design → Logo & name) */
   logos?: SiteLogo[];
   /** Font files the studio uploaded, and whether its plan has that (Design → Fonts) */
@@ -99,41 +88,6 @@ const areaCls = inputCls.replace("h-11", "min-h-[96px] py-2.5 leading-relaxed");
 const newId = () => Math.random().toString(36).slice(2, 10);
 /** "Meherab Hosen Munna" → MM (first and last word, as the Team page shows). */
 const initialsOf = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
-/** The video id of a YouTube link (watch, share, shorts or embed address). */
-/** No own cover: pick YouTube's cover or one of three moments from the film (about ¼, ½, ¾ in). */
-function FramePick({ vid, value, onPick, name, onAdjust, crop }: { vid: string; value: number; onPick: (n: number) => void; name: string; onAdjust: () => void; crop?: SiteCrop }) {
-  const opts = [{ n: 0, label: "Cover" }, { n: 1, label: "Moment 1" }, { n: 2, label: "Moment 2" }, { n: 3, label: "Moment 3" }];
-  return (
-    <div role="group" aria-label={`Picture from ${name}`}>
-      <p className="text-[12.5px] font-semibold text-[#4A4658] mb-1.5">No cover photo? Pick a picture from the film</p>
-      <div className="grid grid-cols-4 gap-1.5 max-w-[420px]">
-        {opts.map(o => {
-          const on = value === o.n;
-          return (
-            <button key={o.n} type="button" aria-pressed={on} onClick={() => onPick(o.n)} aria-label={`${o.label} of ${name}`}
-              className={`relative rounded-[9px] overflow-hidden border-2 transition-colors ${on ? "border-[#7D5CEF]" : "border-transparent hover:border-[#C9C3DA]"}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`https://i.ytimg.com/vi/${vid}/${o.n ? `mq${o.n}` : "mqdefault"}.jpg`} alt="" className="block w-full aspect-video object-cover" loading="lazy" style={on ? cropStyle(crop) : undefined} />
-              <span className={`absolute inset-x-0 bottom-0 text-[10.5px] font-semibold py-0.5 text-center ${on ? "bg-[#7D5CEF] text-white" : "bg-black/55 text-white"}`}>{o.label}</span>
-            </button>
-          );
-        })}
-      </div>
-      <button type="button" onClick={onAdjust} className="mt-1.5 h-8 px-3 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[12px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Crop className="w-3.5 h-3.5" />Adjust this picture</button>
-    </div>
-  );
-}
-
-/** A picture from a YouTube film, as a Photo the Adjust window can open (1280 × 720). */
-const ytPhoto = (vid: string, n: number): Photo => ({ id: `yt-${vid}-${n}`, url: `https://i.ytimg.com/vi/${vid}/maxres${n || "default"}.jpg`, width: 1280, height: 720, blur: "" });
-
-const ytId = (v: string) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/.exec(v || "")?.[1] ?? null;
-
-/** Phones: the open tab is never half outside its row. */
-const inView = (el: HTMLElement | null) => { const row = el?.parentElement; if (el && row && row.scrollWidth > row.clientWidth) row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2; };
-/** A link that is not a YouTube film is not shown on the website: say so at the box. */
-const badFilm = (v: string) => (v.trim() && !ytId(v) ? <span className="text-[13px] text-[#8A5200]">This is not a link of a YouTube film, so it is not on the website yet.</span> : undefined);
-
 /** Website → Settings → Your own domain. */
 type DomainInfo = {
   allowed: boolean; ready: boolean; domain: string | null; main?: string; twin?: string | null; state: "pending" | "live" | null;
@@ -161,34 +115,39 @@ export default function WebsitePage() {
   const [addrTo, setAddrTo] = useState("");
   const [addrOk, setAddrOk] = useState(false);
   const [pick, setPick] = useState<{ title: string; multi: boolean; max: number; value: string[]; done: (ids: string[]) => void; first?: string[] } | null>(null);
-  // A link from another page can open a tab directly: /website?tab=packages (&add=1 opens "Make from my package").
-  /** The album whose category box is being typed in (its "Already used" chips show). */
-  const [tagAt, setTagAt] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>(() => {
-    const want = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return TABS.find(t => t[0] === want)?.[0] ?? "home";
-  });
-  const [addPackage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("add") === "1");
-  const [openPackage] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null));
-  /** Phone preview on the right (computers); the choice is remembered on this browser. */
-  const [showPhone, setShowPhone] = useState(true);
-  useEffect(() => {
-    let v: string | null = null;
-    try { v = localStorage.getItem("site-ed-phone"); } catch { /* storage off */ }
-    if (v !== "off") return;
-    const id = setTimeout(() => setShowPhone(false), 0);
-    return () => clearTimeout(id);
-  }, []);
-  const togglePhone = (on: boolean) => { setShowPhone(on); try { localStorage.setItem("site-ed-phone", on ? "on" : "off"); } catch { /* storage off */ } };
-  /** Phones and tablets: the preview opened over the page. */
-  const [peek, setPeek] = useState(false);
-  /** Design: the preview beside the settings, as a computer or a phone, or put away (remembered on this device). */
-  const [beside, setBeside] = useState<{ device: Device; hidden: boolean }>({ device: "computer", hidden: false });
-  useEffect(() => { const t = setTimeout(() => { try { const v = JSON.parse(localStorage.getItem("site-ed-beside") ?? "null"); if (v) setBeside({ device: v.device === "phone" ? "phone" : "computer", hidden: v.hidden === true }); } catch { /* storage off */ } }, 0); return () => clearTimeout(t); }, []);
-  const putBeside = (v: Partial<typeof beside>) => { const next = { ...beside, ...v }; setBeside(next); try { localStorage.setItem("site-ed-beside", JSON.stringify(next)); } catch { /* storage off */ } };
-  const [splitRow, setSplitRow] = useState<HTMLDivElement | null>(null);
-  const split = useSplit(splitRow, beside.hidden ? "off" : beside.device);
+  // A link from another page can open a page directly: /website?tab=packages (&add=1 opens "Add a package", &open= one package).
+  const [wanted] = useState(() => { const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null; return t && t in TABS ? (t as Tab) : null; });
+  const [tab, setTab] = useState<Tab>(wanted ?? "overview");
+  /** Phones: the list of pages is showing. */
+  const [atMenu, setAtMenu] = useState(!wanted);
+  /** The one item of the page's list that is open (albums, films, stories, reviews, questions, people added by hand). */
+  const [item, setItem] = useState<number | null>(null);
+  /** The part of the Home page that is open, and its Words / Photos. */
+  const [part, setPart] = useState<string | null>("first");
+  const [firstView, setFirstView] = useState<"words" | "photos">("words");
+  const [moreList, setMoreList] = useState<"reviews" | "faqs">("reviews");
+  const [legalList, setLegalList] = useState<"terms" | "privacy">("terms");
+  const [addPackage, setAddPackage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("add") === "1");
+  /** The website package that is open, by its address part. */
+  const [offer, setOffer] = useState<string | null>(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("open") : null));
+  const wide = useWide();
+  /** The website over the whole window: enlarged on a computer, "Preview" on a phone. */
+  const [over, setOver] = useState(false);
+  /** Beside the settings: as a computer or a phone, or put away; and how wide the settings are (all kept on this device). */
+  const [view, setView] = useState<{ device: Device; hidden: boolean; work: number | null }>({ device: "computer", hidden: false, work: null });
+  useEffect(() => { const t = setTimeout(() => { try { const v = JSON.parse(localStorage.getItem("we-view") ?? "null"); if (v) setView({ device: v.device === "phone" ? "phone" : "computer", hidden: v.hidden === true, work: typeof v.work === "number" ? v.work : null }); } catch { /* storage off */ } }, 0); return () => clearTimeout(t); }, []);
+  const putView = (v: Partial<typeof view>, keep = true) => { const next = { ...view, ...v }; setView(next); if (keep) try { localStorage.setItem("we-view", JSON.stringify(next)); } catch { /* storage off */ } };
+  const [overDevice, setOverDevice] = useState<Device | null>(null);
+  const [dragging, setDragging] = useState<{ x: number; w: number } | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const work = useRef<HTMLDivElement>(null);
+  const [pubOpen, setPubOpen] = useState(false);
+  const [toast, setToast] = useState<{ text: string; undo: boolean; n: number } | null>(null);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
+  const say = useCallback((text: string, undo = false) => setToast(t => ({ text, undo, n: (t?.n ?? 0) + 1 })), []);
+  const editorCtx = useMemo(() => ({ slot, say }), [slot, say]);
   const reopen = useRef(false);
+  const [library, setLibrary] = useState<"all" | "unused">("all");
   const [allPhotos, setAllPhotos] = useState(false);
   /** Time the page opened, for "days left" on unused photos. */
   const [openedAt] = useState(() => Date.now());
@@ -283,9 +242,6 @@ export default function WebsitePage() {
   const past = useRef<{ content: SiteContent; theme: string }[]>([]);
   const lastChange = useRef<{ key: string; t: ReturnType<typeof setTimeout> | null }>({ key: "", t: null });
   const [undoable, setUndoable] = useState(0);
-  /** Nothing left to publish and nothing changed for a few seconds: the bottom bar steps aside (Faisal 4-DEC-2026).
-   *  The Undo history stays; the next change brings the bar back with it. */
-  const [calm, setCalm] = useState(false);
   useLayoutEffect(() => { live.current = site; });
   const put = (next: Mine) => { live.current = next; setSite(next); };
   /** A member shown or hidden (saved at once on their profile): keep the list and the preview in step. */
@@ -324,7 +280,7 @@ export default function WebsitePage() {
   const remember = (key: string, typing = false) => {
     const site = live.current;
     if (!site) return;
-    setCalm(false);
+    setToast(null);
     const last = lastChange.current;
     const same = typing && last.key === key && last.t !== null;
     if (last.t) clearTimeout(last.t);
@@ -338,7 +294,7 @@ export default function WebsitePage() {
     const prev = past.current.pop();
     const site = live.current;
     if (!site || !prev) return;
-    setCalm(false);
+    setToast(null);
     lastChange.current.key = "";
     setUndoable(past.current.length);
     put({ ...site, content: prev.content, theme: prev.theme, hasChanges: true });
@@ -383,6 +339,14 @@ export default function WebsitePage() {
     put({ ...site, theme: d.theme, content, hasChanges: true });
     queue({ theme: d.theme, content });
   };
+  /** Only one of the changes since the last publish is taken back. */
+  const undoOne = (ch: Change) => {
+    if (!live.current) return;
+    remember(`undo.${ch.id}`);
+    const site = live.current, next = ch.undo({ theme: site.theme, content: site.content });
+    put({ ...site, theme: next.theme, content: next.content, hasChanges: true });
+    queue({ theme: next.theme, content: next.content });
+  };
   /** Several fields in one save (two set() calls in a row would lose the first). */
   const setMany = (patch: Partial<SiteContent>) => {
     if (!live.current) return;
@@ -393,9 +357,10 @@ export default function WebsitePage() {
     queue({ content });
   };
   // Send the draft to the phone preview as it changes; the preview asks for it when it (re)loads.
-  /** The Words tab is open: texts in the preview can be pressed. */
-  const wordsOpen = useRef(false);
-  useLayoutEffect(() => { wordsOpen.current = tab === "words"; }, [tab]);
+  /** What a press in the preview does: open the text's box in Words, open the part's settings (Pages), or nothing special. */
+  const mode = useRef({ edit: false, pick: false });
+  const isPages = groupOf(tab) === "pages";
+  useLayoutEffect(() => { mode.current = { edit: tab === "words", pick: isPages && !over }; }, [tab, isPages, over]);
   const [wordFocus, setWordFocus] = useState<{ key: string; n: number } | null>(null);
   /** The text being changed, shown in the preview (again after it opened another page). */
   const showing = useRef<{ key: string; page: string } | null>(null);
@@ -425,23 +390,141 @@ export default function WebsitePage() {
       }),
       ...shown.filter(p => !placed.has(p.id)).map(p => asMember(`m${p.id.replace(/-/g, "").slice(0, 20)}`, p)),
     ];
-    return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, fonts: st.fontsAllowed ? st.fonts ?? [] : [], styleOk: st.styleAllowed !== false, edit: wordsOpen.current };
+    return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, fonts: st.fontsAllowed ? st.fonts ?? [] : [], styleOk: st.styleAllowed !== false, edit: mode.current.edit, pick: mode.current.pick };
   }, []);
   useEffect(() => {
     const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(reopen.current ? { ...m, reopen: true } : m, window.location.origin); reopen.current = false; }, 60);
     return () => clearTimeout(t);
-  }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, site?.fonts, tab, draftMsg]);
+  }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, site?.fonts, tab, over, draftMsg]);
+  /** A text of the website opened right where it stands (computers). */
+  const [spot, setSpot] = useState<TextSpot | null>(null);
+  // The preview shows the page that is being edited; it is told only when that changes.
+  const sent = useRef<{ page: string; part: string | null }>({ page: "", part: null });
+  const lastGroup = useRef<string | null>(null);
+  const target = (() => {
+    const c = site?.content;
+    if (!c || !isPages) return null;
+    const page = TABS[tab].page ?? "";
+    if (tab === "home") return { page, part: part ?? null };
+    if (tab === "albums") { const a = item !== null ? c.albums[item] : undefined; return { page: a?.id && a.title.trim() && a.photos.length ? `portfolio/${a.id}` : page, part: null }; }
+    if (tab === "stories") { const x = item !== null ? (c.stories ?? [])[item] : undefined; return { page: x?.id && x.title.trim() && x.text.trim() ? `stories/${x.id}` : page, part: null }; }
+    if (tab === "packages") { const o = (c.offers ?? []).find(x => x.id === offer); return { page: o && !o.hidden && o.name.trim() && !o.id.startsWith("new-") ? `packages/${o.id}` : page, part: null }; }
+    if (tab === "more") return { page: moreList === "faqs" ? "faq" : "reviews", part: null };
+    if (tab === "legal") return { page: legalList, part: null };
+    return { page, part: null };
+  })();
+  const toPage = target?.page, toPart = target?.part ?? null, group = groupOf(tab);
   useEffect(() => {
-    const on = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
-      if (e.data?.type === "sg-word" && typeof e.data.key === "string") { setPeek(false); setWordFocus(f => ({ key: e.data.key, n: (f?.n ?? 0) + 1 })); return; }
-      if (e.data?.type !== "sg-ready") return;
-      const m = draftMsg(); if (m) tellPreview(m);
-      if (wordsOpen.current && showing.current) tellPreview({ type: "sg-show", ...showing.current });
+    const came = lastGroup.current; lastGroup.current = group;
+    // Look, Colours… start from Home, then leave the preview where the studio walked to.
+    const to = toPage !== undefined ? { page: toPage, part: toPart } : group === "look" && came !== "look" ? { page: "", part: null } : null;
+    if (!to || (sent.current.page === to.page && sent.current.part === to.part)) return;
+    // Closing a part does not move the page.
+    if (to.page === sent.current.page && to.part === null && toPage === "" && group === "pages") { sent.current = to; return; }
+    sent.current = to;
+    setTimeout(() => setSpot(null), 0);
+    tellPreview({ type: "sg-go", ...to });
+  }, [toPage, toPart, group, tellPreview]);
+
+  const go = (t: Tab, p?: string) => {
+    setTab(t); setAtMenu(false); setItem(null); setOffer(null); setPubOpen(false); setOver(false); setAddPackage(false); setSpot(null);
+    if (t === "home" && p) { if (p === "photos") { setPart("first"); setFirstView("photos"); } else { setPart(p); if (p === "first") setFirstView("words"); } }
+    if (t === "more") setMoreList(p === "faqs" ? "faqs" : "reviews");
+    if (t === "legal") setLegalList(p === "privacy" ? "privacy" : "terms");
+    if (!wide) window.scrollTo({ top: 0 });
+  };
+  /** The settings of a part that was pressed in the preview. */
+  const openPart = (id: string) => {
+    const c = live.current?.content; if (!c) return;
+    const [kind, key] = [id.split(":")[0], id.includes(":") ? id.slice(id.indexOf(":") + 1) : ""];
+    const at = (l: { id: string }[] | undefined) => { const i = (l ?? []).findIndex(x => x.id === key); return i < 0 ? null : i; };
+    /** The website leaves out what is half written: the n-th shown one, in the whole list. */
+    const nth = <T,>(l: T[], shown: (x: T) => boolean) => { let n = Number(key); const i = l.findIndex(x => shown(x) && n-- === 0); return i < 0 ? null : i; };
+    if (kind === "album") { go("albums"); setItem(at(c.albums)); }
+    else if (kind === "story") { go("stories"); setItem(at(c.stories)); }
+    else if (kind === "offer") { go("packages"); setOffer((c.offers ?? []).find(o => o.id.toLowerCase() === key.toLowerCase())?.id ?? null); }
+    else if (kind === "review") { go("more"); setItem(nth(c.reviews, r => !!r.text.trim())); }
+    else if (kind === "faq") { go("more", "faqs"); setItem(nth(c.faqs ?? [], f => !!f.q.trim() && !!f.a.trim())); }
+    else if (kind === "footer") { if (tab !== "contact") { sent.current = { page: "contact", part: null }; go("contact"); } }
+    else if (kind in PARTS && !sent.current.page) { sent.current = { page: "", part: kind }; if (tab !== "home") go("home"); setPart(kind); if (kind === "first" && firstView === "photos") setFirstView("words"); }
+  };
+  const openText = (x: { key: string; x: number; y: number; w: number; h: number }) => {
+    const c = live.current?.content; if (!c || !wide) return;
+    if (x.key.startsWith("c:")) {
+      const f = OWN.flatMap(g => g.fields).find(y => y[0] === x.key.slice(2));
+      if (f) setSpot({ ...x, label: f[1], value: String(c[f[0]] ?? ""), usual: "", max: f[2], long: !!f[3] });
+      return;
+    }
+    const info = wordInfo(x.key), usual = info ? usualWord(x.key, c.lang) : "";
+    // Words with a number or a name in them are changed in Words, where that is explained.
+    if (!info || usual.includes("{")) return;
+    const v = c.words?.[x.key];
+    setSpot({ ...x, label: info.label ?? usualWord(x.key), value: typeof v === "string" ? v : "", usual, max: info.long ? 400 : 80, long: !!info.long });
+  };
+  const typeText = (v: string) => {
+    const c = live.current?.content; if (!c || !spot) return;
+    if (spot.key.startsWith("c:")) return set(spot.key.slice(2) as "headline", v);
+    const words = { ...(c.words ?? {}) }, t = v.replace(/\n/g, " ");
+    if (t) words[spot.key] = t; else delete words[spot.key];
+    setDesign({ words: Object.keys(words).length ? words : undefined }, `words.${spot.key}.text`);
+  };
+  /** Someone walked to another page in the preview: its settings open beside it. */
+  const walked = (page: string) => {
+    if (page === sent.current.page) return;
+    sent.current = { page, part: null };
+    if (!mode.current.pick) return;
+    const [first, second] = page.split("/"), t = TAB_OF_PAGE[first];
+    if (!t || t === "words") return;
+    go(t, first === "faq" ? "faqs" : first === "privacy" ? "privacy" : undefined);
+    if (t === "home") setPart(null);
+    const c = live.current?.content;
+    if (second && c) { if (t === "packages") setOffer(second); else { const i = (t === "albums" ? c.albums : c.stories ?? []).findIndex(x => x.id === second); setItem(i < 0 ? null : i); } }
+  };
+  // An open item starts at its top; Back returns to the same place in the list (the work column on a computer, the page on a phone).
+  const opened = item !== null || offer !== null, listAt = useRef(0);
+  useEffect(() => { listAt.current = 0; }, [tab]);
+  useEffect(() => {
+    if (wide === null) return;
+    const el = work.current, move = (top: number) => (wide ? el?.scrollTo({ top }) : window.scrollTo({ top }));
+    if (opened) { move(0); return; }
+    move(listAt.current);
+    const from: HTMLElement | Window | null = wide ? el : window, on = () => { listAt.current = wide ? el?.scrollTop ?? 0 : window.scrollY; };
+    from?.addEventListener("scroll", on, { passive: true });
+    return () => from?.removeEventListener("scroll", on);
+  }, [opened, wide, tab]);
+  const heard = useRef<(d: Record<string, unknown>) => void>(() => {});
+  useLayoutEffect(() => {
+    heard.current = d => {
+      if (d.type === "sg-ready") {
+        const m = draftMsg(); if (m) tellPreview(m);
+        if (d.first) { if (sent.current.page || sent.current.part) tellPreview({ type: "sg-go", ...sent.current }); }
+        if (mode.current.edit && showing.current) tellPreview({ type: "sg-show", ...showing.current });
+      }
+      if (d.type === "sg-word" && typeof d.key === "string") { setOver(false); setWordFocus(f => ({ key: d.key as string, n: (f?.n ?? 0) + 1 })); }
+      if (d.type === "sg-part" && typeof d.id === "string") { openPart(d.id); const x = d.text as Parameters<typeof openText>[0] | null; setTimeout(() => (x && typeof x.key === "string" ? openText(x) : setSpot(null)), 0); }
+      if (d.type === "sg-at" && typeof d.page === "string") walked(d.page);
+      if (d.type === "sg-moved") setSpot(null);
+      if (d.type === "sg-esc") { setSpot(null); setOver(false); }
     };
+  });
+  useEffect(() => {
+    const on = (e: MessageEvent) => { if (e.origin === window.location.origin && e.source === frameRef.current?.contentWindow && e.data && typeof e.data === "object") heard.current(e.data); };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
-  }, [draftMsg, tellPreview]);
+  }, []);
+  // The address keeps the page, so a reload or a shared link opens the same one.
+  useEffect(() => {
+    const u = new URL(window.location.href), want = wide === false && atMenu ? null : tab;
+    if (u.searchParams.get("tab") === want && !u.searchParams.has("add") && !u.searchParams.has("open")) return;
+    if (want) u.searchParams.set("tab", want); else u.searchParams.delete("tab");
+    u.searchParams.delete("add"); u.searchParams.delete("open");
+    window.history.replaceState(window.history.state, "", u);
+  }, [tab, atMenu, wide]);
+  const closeOver = useCallback(() => setOver(false), []);
+  // The phone's Back: preview → item → list of pages.
+  useBackClose(wide === false && !atMenu, () => setAtMenu(true));
+  useBackClose(item !== null || offer !== null, () => { setItem(null); setOffer(null); });
+  useBackClose(over, closeOver);
 
   // Address: checked while typing, saved when it is free.
   useEffect(() => {
@@ -549,6 +632,18 @@ export default function WebsitePage() {
     } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
   };
 
+  /** Online again with what visitors saw before; changes made since then still wait for Publish. */
+  const backOnline = async () => {
+    setBusy(true);
+    try {
+      if (!(await saved())) return void (clashed.current || notify("Your last changes are not saved yet. Check your internet and try again.", { error: true }));
+      const res = await apiFetch(`${API}/site/online`, { method: "POST" });
+      if (!res.ok) throw new Error();
+      take((await res.json()) as Mine);
+      notify("Your website is online again");
+    } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
+  };
+
   /** Remove, for good, every photo the website does not use. */
   const cleanup = async (count: number, mb: string) => {
     if (!(await askConfirm({ title: `Remove ${count} unused photo${count > 1 ? "s" : ""}?`, message: `They are not used anywhere on your website, neither in your changes nor in the published version. They are deleted for good (${mb}). This cannot be undone.`, confirmLabel: "Remove for good", danger: true }))) return;
@@ -595,14 +690,6 @@ export default function WebsitePage() {
     if (res.ok) take(await res.json()); else notify("Could not remove the photo", { error: true });
   };
 
-  // Nothing waiting to be published: after a few quiet seconds the bar with only "Draft saved." and Undo hides.
-  const nothingToPublish = !(site?.isPublished && site?.hasChanges);
-  useEffect(() => {
-    if (!nothingToPublish || undoable === 0 || saving === "saving") return;
-    const t = setTimeout(() => setCalm(true), 5000);
-    return () => clearTimeout(t);
-  }, [nothingToPublish, undoable, saving]);
-
   // Back on this window after a while: a draft changed on the phone or by the other owner is read again, so work goes on from the newest.
   useEffect(() => {
     let left = 0;
@@ -619,15 +706,14 @@ export default function WebsitePage() {
   }, [take]);
   const newest = async () => { pending.current = {}; clashed.current = false; setClash(false); past.current = []; setUndoable(0); await load(); notify("This is the newest version"); };
 
-  if (state === "load") return <div><PageHeader icon={Globe} color="violet" title="Website" /><RowsSkeleton n={5} /></div>;
+  const changes = useMemo(() => (site ? changesOf({ theme: site.theme, content: site.content }, site.published ?? null, id => LOOKS.find(l => l.id === id)?.name ?? id) : []), [site]);
+
+  if (state === "load") return <div className="we p-4 lg:p-8"><RowsSkeleton n={6} /></div>;
   if (state !== "ok" || !site) {
-    return <div><PageHeader icon={Globe} color="violet" title="Website" />
-      <EmptyState icon={Globe} title={state === "denied" ? "Only the studio owner can edit the website" : "The website page could not load"} text={state === "denied" ? "Ask the owner to make changes here." : "Check your internet and open this page again."} /></div>;
+    return <div className="we p-4 lg:p-8"><EmptyState icon={Globe} title={state === "denied" ? "Only the studio owner can edit the website" : "The website page could not load"} text={state === "denied" ? "Ask the owner to make changes here." : "Check your internet and open this page again."} /></div>;
   }
 
   const c = site.content;
-  /** Album categories in use, each once (the first spelling wins). */
-  const albumTags = (() => { const out: string[] = []; for (const a of c?.albums ?? []) { const t = (a.tag ?? "").trim(); if (t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t); } return out; })();
   /** The categories the other albums use (for album i). */
   const tagsBut = (i: number) => { const out: string[] = []; (c?.albums ?? []).forEach((a, k) => { const t = (a.tag ?? "").trim(); if (k !== i && t && !out.some(x => x.toLowerCase() === t.toLowerCase())) out.push(t); }); return out.slice(0, 12); };
   /** The spelling another album already uses for the same category ("wedding " → "Wedding"), if any. */
@@ -636,8 +722,6 @@ export default function WebsitePage() {
   const origin = typeof window !== "undefined" ? window.location.origin : "https://app.stupanel.com";
   const url = site.customDomain && site.customDomainState === "live" ? `https://${site.customDomain}` : siteUrl(site.slug, "", origin);
   const choose = (title: string, value: string[], done: (ids: string[]) => void, multi = false, max = 1, first?: string[]) => setPick({ title, multi, max, value, done, first });
-  const setAlbum = (i: number, patch: Partial<SiteAlbum>) => set("albums", c.albums.map((a, k) => (k === i ? { ...a, ...patch } : a)));
-  const status = !site.isPublished ? "Not published yet" : site.hasChanges ? "Published, with changes not yet published" : "Published";
 
   const ph = (id: string | null | undefined) => (id ? byId.get(id) : undefined);
   // Website → Team: the studio's order; members shown in their profile but not placed yet come at the end.
@@ -677,78 +761,306 @@ export default function WebsitePage() {
   /** Adjust a picture from a film (no own cover); a new choice of picture starts without the old adjustment. */
   const adjustYt = (key: string, vid: string, n: number, title: string) => setFrame({ key, photo: ytPhoto(vid, n), title, ratio: RATIO.film });
   const dropCrop = (key: string) => { if (!crops[key]) return; const next = { ...crops }; delete next[key]; set("crop", next); };
-  /** Design: a large preview beside the settings. */
-  const big = tab === "design" || tab === "layout" || tab === "colours" || tab === "brand" || tab === "fonts" || tab === "words";
-  const shownPhotos = allPhotos ? site.photos : site.photos.slice(0, 11);
 
-  return (
-    <div className="site-ed">
-      <PageHeader icon={Globe} color="violet" title="Website" sub={<>{status}{saving === "saving" ? " · Saving" : saving === "saved" ? " · Draft saved" : ""}</>}>
-        <a href={`/site/${site.slug}?preview=1`} target="_blank" rel="noopener noreferrer"
-          className={cn("h-10 px-4 rounded-full bg-white border border-[#E4E0EC] hover:bg-[#F5F3FA] text-sm font-semibold text-[#17151F] items-center gap-1.5 flex-1 sm:flex-none justify-center", big ? "hidden lg:inline-flex" : "hidden xl:inline-flex")}>
-          <Eye className="w-4 h-4" />Preview
-        </a>
-        <button type="button" disabled={busy || (site.isPublished && !site.hasChanges)} onClick={() => publish(true)}
-          className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-1.5 flex-1 sm:flex-none justify-center">
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{site.isPublished ? (site.hasChanges ? "Publish changes" : "Published") : "Publish"}
-        </button>
-      </PageHeader>
-      {clash && (
-        <div className="mb-4 rounded-[16px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-3" role="alert">
-          <p className="flex-1 basis-[260px] text-[13px] leading-snug text-[#5A4A22]"><b className="block text-sm">Your website was changed in another window</b>It may be your phone, another tab or another owner. Your last changes here are not saved yet. Which one should stay?</p>
-          <div className="flex gap-2 flex-wrap">
-            <button type="button" onClick={() => void newest()} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Show the newest</button>
-            <button type="button" onClick={() => void flush(true)} className="h-10 px-4 rounded-full bg-white border border-[#E8D7AE] hover:bg-[#FFF1D6] text-[13px] font-semibold text-[#5A4A22]">Keep what is on this screen</button>
+
+  // ── What visitors do not see yet ──
+  const host = url.replace(/^https?:\/\//, "");
+  const published = site.published ?? null, fresh = !site.isPublished && !site.publishedAt, off = !site.isPublished && !fresh;
+  const dirty = fresh ? false : published ? changes.length > 0 : site.hasChanges;
+  const logo = (() => { const v = brandView(c.brand, site.logos ?? [], site.styleAllowed !== false); return v?.icon?.url ?? v?.light?.url ?? v?.dark?.url ?? site.studio.logoUrl; })();
+  const siteTitle = c.brand?.name?.text || site.studio.name;
+  const tasks = tasksOf(c, { photo: ph, contact: site.contact, published: site.isPublished, logo: !!logo });
+  const info = { busy, fresh, off, dirty, n: changes.length };
+  const status: Status = site.offline ? { kind: "bad", text: "Not visible" } : fresh ? { kind: "off", text: "Not published yet" } : off ? { kind: "wait", text: "Offline" } : { kind: "ok", text: "Online" };
+  const pub: PublishState = {
+    ...info, status, saving, list: changes, left: tasks.filter(t => !t.done).slice(0, 3).map(t => t.what.toLowerCase()),
+    onPublish: () => void publish(true), onOnline: () => void backOnline(), onUndoOne: undoOne, onRemoveAll: () => void discard(), go: t => go(t),
+  };
+  const counts: Partial<Record<Tab, number>> = { albums: c.albums.length, films: (c.films ?? []).length + (ytId(c.filmUrl) ? 1 : 0), stories: (c.stories ?? []).length, packages: (c.offers ?? []).length, more: c.reviews.length + (c.faqs ?? []).length };
+  const menu = { go, counts, changed: new Set(changes.map(x => x.tab)), photos: { n: site.photos.length, max: site.photoLimit } };
+  const share = async () => {
+    // A phone has its own share window (WhatsApp, Messenger…); elsewhere the link is copied.
+    if (navigator.share && wide === false) { try { await navigator.share({ title: siteTitle, url }); } catch { /* closed */ } return; }
+    void copyText(url, "Link");
+  };
+
+  // ── The page that is open ──
+  const T = TABS[tab], films = c.films ?? [], stories = c.stories ?? [], faqs = c.faqs ?? [];
+  const person = tab === "about" && item !== null ? teamRows[item] : undefined;
+  const detail: string | null = (() => {
+    if (tab === "packages") { const o = (c.offers ?? []).find(x => x.id === offer); return o ? o.name || "New package" : null; }
+    if (item === null) return null;
+    if (tab === "albums") return c.albums[item] ? c.albums[item].title.trim() || "New album" : null;
+    if (tab === "films") return films[item] ? films[item].title.trim() || "New film" : null;
+    if (tab === "stories") return stories[item] ? stories[item].title.trim() || "New story" : null;
+    if (tab === "more") return moreList === "reviews" ? (c.reviews[item] ? c.reviews[item].name.trim() || "New review" : null) : faqs[item] ? faqs[item].q.trim() || "New question" : null;
+    return person && !person.userId ? person.name.trim() || "New person" : null;
+  })();
+  const back = () => { setItem(null); setOffer(null); };
+  const hasStage = !T.wide, beside = hasStage && !!wide && !view.hidden;
+  const setPerson = (i: number, patch: Partial<SiteTeamMember>) => setRows(teamRows.map((y, k) => (k === i ? { ...y, ...patch } : y)));
+  const pic = (p: Photo | undefined, crop: SiteCrop | undefined, icon: React.ReactNode, wideThumb?: boolean) => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <Thumb wide={wideThumb}>{p ? <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crop)} /> : icon}</Thumb>
+  );
+  const unusedShown = library === "unused" ? unusedList : site.photos, shownPhotos = allPhotos ? unusedShown : unusedShown.slice(0, 40);
+
+  const body = (
+    <>
+      {tab === "overview" && <OverviewTab c={c} tasks={tasks} name={siteTitle} address={host} online={site.isPublished && !site.offline} logo={logo} photo={firstPhoto} go={go} onShare={() => void share()} />}
+      {tab === "visitors" && <VisitorsTab active published={site.isPublished} albums={c.albums} stories={stories} offers={c.offers ?? []} />}
+
+      {tab === "home" && (
+        <HomeTab c={c} mono={mono} open={part} onOpen={setPart} view={firstView} onView={setFirstView} set={set} setMany={setMany} goTab={go}
+          photos={
+          <div className="px-4 grid gap-3">
+            <p className="we-help">{slideshow ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos: one frame is wide, the other is tall. With more than one they change by themselves."}</p>
+            <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={slideshow ? "Home screen photos" : "Computer"} shape={slideshow || heroKind === "full" ? "Wide photos, across the whole screen" : heroKind === "split" ? "Photos for half the screen, about square" : heroKind === "mid" ? "Very wide photos, 2:1 frame" : "Wide photos, 3:2 frame"} ratio={heroRatio}
+              photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => crops[`slide:${id}`] ?? (!mono && i === 0 ? crops.hero0 : undefined)} first={!mono}
+              empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
+              onChoose={() => choose(slideshow ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
+              onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
+              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow ? "Home screen" : "Computer"} photo ${i + 1}`, heroRatio)}
+              onOrder={ids => {
+                if (mono) return set("slides", ids);
+                // The old main photo's position was kept under "hero0": give it to that photo before it moves.
+                const next = { ...crops };
+                if (next.hero0 && deskIds[0] && !next[`slide:${deskIds[0]}`]) next[`slide:${deskIds[0]}`] = next.hero0;
+                delete next.hero0;
+                setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1), crop: next });
+              }} />
+            {!slideshow && (
+              <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape="Tall photos, 4:5 frame" ratio={4 / 5}
+                photos={phoneSlides.map(id => byId.get(id)!)} crop={id => crops[`mslide:${id}`]} first
+                empty="Nothing chosen yet, so phones show the computer photos cut to the tall frame."
+                onChoose={() => choose("Phone photos (tall)", phoneSlides, ids => set("mobileSlides", ids), true, 40)}
+                onClear={() => set("mobileSlides", [])}
+                onAdjust={(id, i) => adjust(`mslide:${id}`, id, `Phone photo ${i + 1}`, 4 / 5)}
+                onOrder={ids => set("mobileSlides", ids)} />
+            )}
           </div>
-        </div>
+          } />
       )}
-      {site.offline && (
-        <div className="mb-4 rounded-[16px] border border-[#F3C9D2] bg-[#FFF1F4] px-4 py-3.5 flex gap-3" role="alert">
-          <AlertTriangle className="w-5 h-5 text-[#C2304F] flex-shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-[13px] leading-snug text-[#5A1F2C]">
-            <b className="block text-sm">Visitors can&apos;t see your website right now</b>
-            {site.offline === "admin" ? <>StuPanel has taken it offline.{site.offlineNote ? ` Note: ${site.offlineNote}` : ""} Please contact StuPanel support.</>
-              : site.offline === "unpaid" ? <>Your StuPanel plan has ended. It comes back as soon as the plan is paid.</>
-              : site.offline === "plan" ? <>A studio website is not part of your plan. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a> to change the plan.</>
-              : <>Your studio is closed. It comes back if the studio is opened again.</>}
-          </div>
+
+      {tab === "about" && (person && !person.userId && item !== null ? (
+        <div className="px-6 max-lg:px-5 py-5 grid gap-4">
+          <Slot p={ph(person.photo)} crop={crops[`team:${person.id}`]} label="Photo" onAdjust={() => adjust(`team:${person.id}`, person.photo, `${person.name || "Team member"}: photo`, 1, true)}
+            onPick={() => choose("Team member photo", person.photo ? [person.photo] : [], ids => setPerson(item, { photo: ids[0] ?? null }))} onClear={() => setPerson(item, { photo: null })} />
+          <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Name</span><input className={inputCls} placeholder="Rakib Hasan" value={person.name} maxLength={80} onChange={e => setPerson(item, { name: e.target.value })} /></label>
+          <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">What they do</span><input className={inputCls} placeholder="Photographer, Founder…" value={person.role} maxLength={60} list="team-roles" onChange={e => setPerson(item, { role: e.target.value })} /></label>
+          <datalist id="team-roles">{["Founder", "Lead photographer", "Photographer", "Cinematographer", "Lead cinematographer", "Video editor", "Photo editor", "Drone pilot", "Studio manager"].map(r => <option key={r} value={r} />)}</datalist>
+          <div className="mt-3 pt-5 border-t border-[#EEEBF4]"><button type="button" onClick={() => { setItem(null); setRows(teamRows.filter((_, x) => x !== item)); say("Person deleted", true); }} className="we-btn red sm"><Trash2 className="w-4 h-4" aria-hidden />Delete this person</button></div>
         </div>
-      )}
-    <div ref={setSplitRow} className={big ? "lg:flex lg:items-start" : "xl:flex xl:gap-6 xl:items-start"}>
-    <div className={cn("min-w-0 @container", big ? "lg:w-[var(--set)] lg:flex-shrink-0" : "flex-1")} style={big ? { ["--set" as string]: split.width ? `${split.width}px` : "36%" } : undefined}>
-      <div className="sticky top-3 z-20 mb-5">
-        <div className="ed-tabs sp-card bg-white rounded-[18px] p-1.5">
-          <button type="button" onClick={() => setPeek(true)} className={cn("w-full h-10 mb-1.5 rounded-[13px] bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[#5B3FD0] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2", big ? "lg:hidden" : "xl:hidden")}><Eye className="w-4 h-4" aria-hidden="true" />See my website</button>
-          <div role="tablist" aria-label="Website sections" className="grid grid-cols-4 gap-1">
-            {GROUPS.map(g => {
-              const on = groupOf(tab).id === g.id;
-              return (
-                <button key={g.id} type="button" role="tab" aria-selected={on} onClick={() => { if (!on) { setTab(g.tabs[0]); window.scrollTo({ top: 0 }); } }}
-                  className={cn("h-10 px-2 rounded-[13px] text-[13px] font-semibold transition-all inline-flex items-center justify-center gap-1.5 min-w-0",
-                    on ? "bg-[#7D5CEF] text-white shadow-[0_6px_16px_-6px_rgba(125,92,239,.8)]" : "text-[#4A4658] hover:bg-[#F1EEF8]")}>
-                  <g.icon className={cn("w-4 h-4 flex-shrink-0 hidden", big ? "@[400px]:block" : "sm:block")} aria-hidden="true" /><span className="truncate">{g.name}</span>
-                </button>
-              );
-            })}
-          </div>
-          {groupOf(tab).tabs.length > 1 && (
-            <div role="tablist" aria-label={groupOf(tab).name} className={cn("flex gap-1 mt-1.5 pt-1.5 border-t border-[#EEEBF4]", big ? "overflow-x-auto lg:flex-wrap lg:overflow-visible" : "overflow-x-auto sm:flex-wrap sm:overflow-visible")}>
-              {TABS.filter(([id]) => groupOf(tab).tabs.includes(id)).map(([id, name, Icon]) => (
-                <button key={id} type="button" role="tab" aria-selected={tab === id} ref={tab === id ? inView : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }}
-                  className={cn("h-9 px-3 rounded-[11px] text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 inline-flex items-center gap-1.5",
-                    tab === id ? "bg-[#F1EEF8] text-[#5B3FD0]" : "text-[#6B6680] hover:bg-[#F7F5FB]")}>
-                  <Icon className="w-4 h-4" aria-hidden="true" />{name}
-                </button>
-              ))}
-              {big && beside.hidden && <button type="button" onClick={() => putBeside({ hidden: false })} className="h-9 px-3.5 ml-auto rounded-[11px] bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold whitespace-nowrap flex-shrink-0 hidden lg:inline-flex items-center gap-1.5"><Eye className="w-4 h-4" aria-hidden="true" />Show the preview</button>}
+      ) : (
+        <>
+          <Sec title="Your story">
+        <Field label="Title" hint="The first word is shown in handwriting." action={<AutofillText field="about.title" value={c.aboutTitle} onFill={v => set("aboutTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.aboutTitle} maxLength={40} onChange={e => set("aboutTitle", e.target.value)} />}</Field>
+        <Field label="Text" action={<AutofillText field="about.text" value={c.aboutText} onFill={v => set("aboutText", v)} ctx={{ events: c.events }} />}>{id => <textarea id={id} className={areaCls.replace("min-h-[96px]", "min-h-[150px]")} value={c.aboutText} maxLength={900} onChange={e => set("aboutText", e.target.value)} />}</Field>
+        <div className="px-4 py-3.5"><Slot p={ph(c.aboutPhoto)} crop={crops.about} onAdjust={() => adjust("about", c.aboutPhoto, "About photo", RATIO.about)} label="Photo" onPick={() => choose("About photo (tall)", c.aboutPhoto ? [c.aboutPhoto] : [], ids => set("aboutPhoto", ids[0] ?? null))} onClear={() => set("aboutPhoto", null)} /></div>
+          </Sec>
+          <Sec title="Your team" flush help="Members of your StuPanel team come with their own name, title and photo. Others can be added by hand.">
+            <div className="px-2 pb-1">
+              <SwitchRow label="Open a member's page on click" hint="Clicking a member opens their own page." on={!!c.teamClick} onChange={v => set("teamClick", v)} />
+              <SwitchRow label="QR code for ID cards" hint={<>Each member gets a QR code (their profile → Website).<Hint text="Scanning it opens their page and shows if they still work here." /></>} on={!!c.teamQr} onChange={v => set("teamQr", v)} />
             </div>
-          )}
-        </div>
-      </div>
+            <TeamRows rows={teamRows} people={people} photo={ph} crops={crops} busy={showBusy} onOrder={setRows} onMember={setMemberEdit} onPerson={setItem} onHide={id => void showMember(id, false)} onDelete={i => { setRows(teamRows.filter((_, x) => x !== i)); say("Person deleted", true); }} />
+            {teamRows.length === 0 && <p className="px-6 py-6 we-help text-center border-t border-[#EEEBF4]">Nobody is on the website yet.</p>}
+            <div className="px-6 max-lg:px-5 pt-4 flex flex-wrap gap-2">
+              {people.some(p => !p.show) && <button type="button" onClick={() => setTeamPick(true)} className="we-btn plain sm"><Users className="w-4 h-4" aria-hidden />Choose from your team</button>}
+              {(c.team ?? []).length < 200 && <button type="button" onClick={() => { const next = [...teamRows, { id: newId(), name: "", role: "", photo: null }]; setRows(next); setItem(next.length - 1); }} className="we-btn plain sm"><Plus className="w-4 h-4" aria-hidden />Add someone else</button>}
+              {c.teamQr && people.length > 0 && (
+                <button type="button" onClick={async () => {
+                  const list = people.filter(p => p.memberId).map(p => ({ name: p.name, memberId: p.memberId!, link: `${url}/team/${p.memberId}?v=1` }));
+                  try { const { qrSheet, saveFile } = await import("@/lib/member-qr"); saveFile(await qrSheet(list, site.studio.name), "team-qr-codes.pdf"); } catch { notify("Couldn't make the file", { error: true }); }
+                }} className="we-btn plain sm"><Download className="w-4 h-4" aria-hidden />Everyone&apos;s QR codes (PDF)</button>
+              )}
+            </div>
+          </Sec>
+        </>
+      ))}
 
-      <div hidden={tab !== "address"}>
-      <TabIntro icon={Link2} title="Address & domain" text="Your website's link, your own domain and whether it is online." />
-      <Sec icon={Link2} tone="blue" title="Address" help={site.publishedAt ? "Changing it needs a code from the studio owner's email." : "The link works after you publish."}>
+      {tab === "albums" && (
+        <ListEditor list={c.albums} max={200} noun="album" first="your first album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] } as SiteAlbum} open={item} onOpen={setItem} keyOf={a => a.id || "new"}
+          set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} title={a => a.title.trim() || "New album"} sub={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")}
+          warn={a => (!a.photos.length ? "Add photos" : !a.title.trim() ? "Add a name" : undefined)} filled={a => !!(a.title.trim() || a.photos.length)}
+          icon={Images} emptyTitle="Show your first wedding" emptyText="Choose a name and a few photos. Six albums make a full Portfolio page."
+          thumb={a => pic(ph(a.cover) ?? ph(a.photos[0]), crops[`album:${a.id}`], <ImagePlus className="w-4 h-4" aria-hidden />)}
+          edit={(a, put, i) => {
+            const cover = ph(a.cover) ?? ph(a.photos[0]), name = a.title || "this album";
+            const pickPhotos = () => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 500);
+            const pickCover = () => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 500) : a.photos }), false, 1, a.photos);
+            return (
+              <div className="grid gap-4">
+                <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Album name</span><input className={inputCls} placeholder="Bride and groom’s names" value={a.title} maxLength={60} onChange={e => put({ title: e.target.value })} /></label>
+                <div className="grid gap-1.5">
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Category</span><input className={inputCls} placeholder="Wedding" value={a.tag} maxLength={30} onBlur={() => { const same = sameTag(a.tag, i); if (same && same !== a.tag.trim()) put({ tag: same }); }} onChange={e => put({ tag: e.target.value })} /></label>
+                  {tagsBut(i).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Use a category you already have">
+                      {tagsBut(i).map(t => <button key={t} type="button" aria-pressed={t.toLowerCase() === a.tag.trim().toLowerCase()} onClick={() => put({ tag: t })} className={cn("h-8 max-lg:h-10 px-3 rounded-full text-[13px] font-semibold border transition-colors", t.toLowerCase() === a.tag.trim().toLowerCase() ? "bg-[#EEE8FD] border-transparent text-[#5B3FD0]" : "bg-white border-[#E4E0EC] text-[#4A4658] hover:bg-[#F1EEF8]")}>{t}</button>)}
+                    </div>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <div className="flex justify-between items-baseline"><span className="text-[13px] font-semibold text-[#4A4658]">Photos</span><span className="we-cap">{a.photos.length ? `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}, the cover first` : ""}</span></div>
+                  <div className="grid grid-cols-3 @[560px]:grid-cols-4 gap-2.5">
+                    {cover && (
+                      <button type="button" onClick={pickCover} aria-label={`Change the cover of ${name}`} className="relative aspect-[3/4] rounded-[10px] overflow-hidden bg-[#F1EEF8]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /><span className="we-pill absolute left-1.5 bottom-1.5 bg-white !h-[22px] text-[#17151F]">Cover</span>
+                      </button>
+                    )}
+                    {a.photos.filter(id => id !== cover?.id && byId.has(id)).slice(0, 7).map(id => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={id} src={small(byId.get(id)!)} alt="" loading="lazy" className="w-full aspect-[3/4] rounded-[10px] object-cover" />
+                    ))}
+                    <button type="button" onClick={pickPhotos} className="aspect-[3/4] rounded-[10px] border-[1.5px] border-dashed border-[#C9C3DA] hover:bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold flex flex-col items-center justify-center gap-1 text-center px-1"><ImagePlus className="w-5 h-5" aria-hidden />{a.photos.length > 8 ? `All ${a.photos.length}` : a.photos.length ? "Add or change" : "Add photos"}</button>
+                  </div>
+                  {cover && <div className="flex gap-2 flex-wrap mt-1"><button type="button" onClick={pickCover} className="we-btn plain sm"><Images className="w-4 h-4" aria-hidden />Change cover</button><button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, RATIO.album)} className="we-btn plain sm"><Crop className="w-4 h-4" aria-hidden />Adjust cover</button></div>}
+                </div>
+              </div>
+            );
+          }} />
+      )}
+
+      {tab === "films" && (
+        <>
+          {detail === null && <Sec title="Main film" help="Shown big on Home and first on the Films page. Leave the link empty to hide it.">
+        <Field label="YouTube link" hint={badFilm(c.filmUrl)}>{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={c.filmUrl} maxLength={200} onChange={e => set("filmUrl", e.target.value)} />}</Field>
+        <Field label="Film name" action={<AutofillText field="film.title" value={c.filmTitle} onFill={v => set("filmTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="The couple’s wedding film" value={c.filmTitle} maxLength={80} onChange={e => set("filmTitle", e.target.value)} />}</Field>
+        <div className="px-4 py-3.5"><Slot p={ph(c.filmPhoto)} crop={crops.film} onAdjust={() => adjust("film", c.filmPhoto, "Film cover", RATIO.film)} label="Cover photo" onPick={() => choose("Film cover (wide)", c.filmPhoto ? [c.filmPhoto] : [], ids => set("filmPhoto", ids[0] ?? null))} onClear={() => set("filmPhoto", null)} /></div>
+        {!c.filmPhoto && ytId(c.filmUrl) && <div className="px-4 pb-3.5"><FramePick vid={ytId(c.filmUrl)!} value={c.filmFrame ?? 0} onPick={n => { set("filmFrame", n); dropCrop("filmf"); }} name={c.filmTitle || "the film"} crop={crops.filmf} onAdjust={() => adjustYt("filmf", ytId(c.filmUrl)!, c.filmFrame ?? 0, `Picture of ${c.filmTitle || "the film"}`)} /></div>}
+          </Sec>}
+          {detail === null && <Sec title="More films" flush help="On the Films page, under the main film. Without a cover of your own, a picture from the film is used."><span className="block h-3" /></Sec>}
+          <div className={detail === null ? "border-t border-[#EEEBF4]" : undefined}>
+          <ListEditor list={films} max={200} noun="film" first="another film" empty={{ url: "", title: "", id: "" } as (typeof films)[number]} open={item} onOpen={setItem} set={l => set("films", l)}
+            title={f => f.title.trim() || (ytId(f.url) ? "Film without a name" : "New film")} sub={f => f.url.trim() || "No link yet"} warn={f => (ytId(f.url) ? undefined : f.url.trim() ? "This is not a YouTube film" : "Add a YouTube link")} filled={f => !!(f.url.trim() || f.title.trim() || f.cover)}
+            icon={Clapperboard} emptyTitle="Add more films" emptyText="Paste the YouTube links of your trailers and films."
+            thumb={f => { const p = ph(f.cover), vid = ytId(f.url); return p ? pic(p, vid ? crops[`filmc:${vid}`] : undefined, null, true) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <Thumb wide>{vid ? <img src={`https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`filmf:${vid}`])} /> : <Clapperboard className="w-4 h-4" aria-hidden />}</Thumb>
+            ); }}
+            edit={(f, put, i) => {
+              const vid = ytId(f.url), name = f.title || `film ${i + 1}`;
+              return (
+                <div className="grid gap-4">
+                  <div className="grid gap-1.5"><label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">YouTube link</span><input className={inputCls} placeholder="https://youtu.be/…" value={f.url} maxLength={200} inputMode="url" onChange={e => put({ url: e.target.value })} /></label>{badFilm(f.url)}</div>
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Film name</span><input className={inputCls} placeholder="The couple’s wedding film" value={f.title} maxLength={80} onChange={e => put({ title: e.target.value })} /></label>
+                  <div className="flex flex-wrap gap-x-5 gap-y-3 items-start">
+                    <Slot p={ph(f.cover)} crop={vid ? crops[`filmc:${vid}`] : undefined} label="Cover photo" onAdjust={vid ? () => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, RATIO.film) : undefined}
+                      onPick={() => choose(`Cover of ${name} (wide)`, f.cover ? [f.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
+                    {!ph(f.cover) && vid && <div className="flex-1 min-w-[230px]"><FramePick vid={vid} value={f.frame ?? 0} onPick={n => { put({ frame: n }); dropCrop(`filmf:${vid}`); }} name={name} crop={crops[`filmf:${vid}`]} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} /></div>}
+                  </div>
+                </div>
+              );
+            }} />
+          </div>
+        </>
+      )}
+
+      {tab === "stories" && (
+        <ListEditor list={stories} max={200} noun="story" plural="stories" first="your first story" empty={{ id: "", title: "", date: "", cover: null, text: "" } as (typeof stories)[number]} open={item} onOpen={setItem} keyOf={x => x.id || "new"}
+          set={l => set("stories", l.map(x => (x.id ? x : { ...x, id: newId() })))} title={x => x.title.trim() || "New story"} sub={x => x.text.trim().slice(0, 120) || "No text yet"}
+          warn={x => (x.title.trim() && x.text.trim() ? undefined : "Shown when it has a title and text")} filled={x => !!(x.title.trim() || x.text.trim() || x.cover)}
+          icon={BookOpen} emptyTitle="Write your first story" emptyText="A few lines about a wedding you covered are enough."
+          thumb={x => pic(ph(x.cover), crops[`story:${x.id}`], <BookOpen className="w-4 h-4" aria-hidden />)}
+          edit={(x, put) => (
+            <div className="grid gap-4">
+              <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Title</span><input className={inputCls} placeholder="A winter wedding story" value={x.title} maxLength={100} onChange={e => put({ title: e.target.value })} /></label>
+              <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Date</span><input className={inputCls} placeholder="" value={x.date} maxLength={10} type="date" onChange={e => put({ date: e.target.value })} /></label>
+              <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Text</span><textarea className={areaCls.replace("min-h-[96px]", "min-h-[220px]")} placeholder="Write the story. An empty line starts a new paragraph." value={x.text} maxLength={4000} onChange={e => put({ text: e.target.value })} /></label>
+              <Slot p={ph(x.cover)} crop={crops[`story:${x.id}`]} onAdjust={() => adjust(`story:${x.id}`, x.cover, "Story cover", RATIO.story)} label="Cover photo" onPick={() => choose("Story cover (wide)", x.cover ? [x.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
+            </div>
+          )} />
+      )}
+
+      {tab === "packages" && <PackagesTab c={c} setMany={setMany} photo={ph} choose={choose} adjust={adjust} theme={site.theme} published={site.isPublished} link={path => `${url}${path}`} openPicker={addPackage} open={offer} onOpen={setOffer} />}
+
+      {tab === "more" && (
+        <>
+          {detail === null && <div className="px-6 max-lg:px-5 py-4 border-b border-[#EEEBF4]"><Pick2 label="Reviews or questions" value={moreList} onPick={v => { setItem(null); setMoreList(v); }} options={[["reviews", `Reviews (${c.reviews.length})`], ["faqs", `Questions (${faqs.length})`]]} /></div>}
+          {moreList === "reviews" ? (
+            <ListEditor key="r" list={c.reviews} max={8} noun="review" first="your first review" empty={{ text: "", name: "" }} set={l => set("reviews", l)} open={item} onOpen={setItem}
+              title={r => r.name.trim() || "New review"} sub={r => r.text.trim() || "No words yet"} warn={r => (!r.text.trim() ? "Write what they said" : !r.name.trim() ? "Add the client's name" : undefined)} filled={r => !!(r.text.trim() || r.name.trim())}
+              icon={MessageSquareQuote} emptyTitle="Add what a client said" emptyText="Use real words from your clients, with their permission. Up to eight."
+              edit={(r, put) => (
+                <div className="grid gap-4">
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Client name</span><input className={inputCls} placeholder="Tania Rahman" value={r.name} maxLength={60} onChange={e => put({ name: e.target.value })} /></label>
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">What they said</span><textarea className={areaCls} placeholder="What the client said" value={r.text} maxLength={400} onChange={e => put({ text: e.target.value })} /></label>
+                </div>
+              )} />
+          ) : (
+            <ListEditor key="q" list={faqs} max={200} noun="question" first="your first question" empty={{ q: "", a: "" }} set={l => set("faqs", l)} open={item} onOpen={setItem}
+              title={f => f.q.trim() || "New question"} sub={f => f.a.trim() || "No answer yet"} warn={f => (f.q.trim() && f.a.trim() ? undefined : "Shown when it has an answer")} filled={f => !!(f.q.trim() || f.a.trim())}
+              icon={MessageSquareQuote} emptyTitle="Answer what people always ask" emptyText="How to book, how much is the advance, when the photos are ready."
+              extraAdd={faqs.length < 200 ? <AutofillAdd field="faq" max={200} ctx={{ events: c.events }} have={faqs.map(f => f.q)} onAdd={v => set("faqs", [...faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 200))} /> : undefined}
+              edit={(f, put) => (
+                <div className="grid gap-4">
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Question</span><input className={inputCls} placeholder="How do we book a date?" value={f.q} maxLength={160} onChange={e => put({ q: e.target.value })} /></label>
+                  <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Answer</span><textarea className={areaCls} placeholder="Answer" value={f.a} maxLength={800} onChange={e => put({ a: e.target.value })} /></label>
+                </div>
+              )} />
+          )}
+        </>
+      )}
+
+      {tab === "contact" && <>
+        <Sec title="Reach you" help="Empty boxes use the phone, email and address from your studio settings.">
+        <Field label="Phone">{id => <input id={id} placeholder={site.contact?.phone || undefined} className={inputCls} inputMode="tel" value={c.phone} maxLength={30} onChange={e => set("phone", e.target.value)} />}</Field>
+        <Field label="WhatsApp number" hint={!c.whatsapp.trim() && (c.phone || site.contact?.phone) ? `Empty: the WhatsApp button opens ${c.phone || site.contact?.phone}.` : undefined}>{id => <input id={id} className={inputCls} inputMode="tel" value={c.whatsapp} maxLength={30} onChange={e => set("whatsapp", e.target.value)} />}</Field>
+        <Field label="Email">{id => <input id={id} placeholder={site.contact?.email || undefined} className={inputCls} inputMode="email" value={c.email} maxLength={120} onChange={e => set("email", e.target.value)} />}</Field>
+        <Field label="Address">{id => <input id={id} placeholder={site.contact?.address || undefined} className={inputCls} value={c.address} maxLength={200} onChange={e => set("address", e.target.value)} />}</Field>
+        <Field label="Open hours" action={<AutofillText field="contact.hours" value={c.hours} onFill={v => set("hours", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="Sat to Thu, 10 am to 8 pm" value={c.hours} maxLength={80} onChange={e => set("hours", e.target.value)} />}</Field>
+        </Sec>
+        <Sec title="Social pages">
+        <Field label="Facebook page">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://facebook.com/…" value={c.facebook} maxLength={200} onChange={e => set("facebook", e.target.value)} />}</Field>
+        <Field label="Instagram">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://instagram.com/…" value={c.instagram} maxLength={200} onChange={e => set("instagram", e.target.value)} />}</Field>
+        <Field label="YouTube channel">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtube.com/…" value={c.youtube} maxLength={200} onChange={e => set("youtube", e.target.value)} />}</Field>
+        </Sec>
+        <Sec title="Bottom of every page">
+        <Field label="One line about the studio (footer)" action={<AutofillText field="footer.line" value={c.footerLine} onFill={v => set("footerLine", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.footerLine} maxLength={160} onChange={e => set("footerLine", e.target.value)} />}</Field>
+        </Sec>
+      </>}
+
+      {tab === "legal" && (() => {
+        const kind = legalList, key = kind === "terms" ? "termsText" : "privacyText", val = c[key] ?? "", label = kind === "terms" ? "Terms" : "Privacy";
+        return (
+          <div className="px-6 max-lg:px-5 py-4 grid gap-3.5">
+            <Pick2 label="Which page" value={legalList} onPick={setLegalList} options={[["terms", "Terms"], ["privacy", "Privacy"]]} />
+            <textarea key={kind} aria-label={`${label} page text`} className={areaCls.replace("min-h-[96px]", "min-h-[380px]")} value={val} maxLength={LEGAL_MAX}
+              placeholder={`## Bookings\nYour date is held once the advance is paid.\n\n## Payments\n- Advance: 50% to book the date\n- The rest: on the wedding day`} onChange={e => set(key, e.target.value)} />
+            <p className="we-help flex justify-between gap-4"><span>Start a line with ## for a heading, or with - for a point. An empty box shows StuPanel&apos;s standard words.</span><span className="tabular-nums flex-none">{val.length.toLocaleString("en-US")} / {LEGAL_MAX.toLocaleString("en-US")}</span></p>
+            <AdvanceMismatch what={`Your ${label.toLowerCase()} page`} text={val} onFix={v => set(key, v)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <AutofillText field={`legal.${kind}`} value={val} onFill={v => set(key, v)} ctx={{ events: c.events }} />
+              {!val.trim() ? <button type="button" onClick={() => set(key, standardLegal(kind, site.studio.name))} className="we-btn plain sm">Start from the standard words</button>
+                : <button type="button" onClick={() => { set(key, ""); say("Back to the standard words", true); }} className="we-btn plain sm">Use the standard words</button>}
+            </div>
+          </div>
+        );
+      })()}
+
+      {tab === "design" && (
+        <LookTab now={{ theme: site.theme, style: c.style, fonts: c.fonts }} own={site.fonts ?? []} styled={site.styleAllowed !== false} designs={site.designs ?? []}
+          studio={{ name: siteTitle, script: c.script, headline: c.headline, photo: firstPhoto && small(firstPhoto) }}
+          onDesign={setLook} onDesigns={designs => { if (live.current) put({ ...live.current, designs }); }} />
+      )}
+      {tab === "layout" && <>
+        <LayoutTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />
+        <Sec title="Order of the Home page parts" help="Albums, films, packages, reviews: which come first, and which are left out."><div className="px-4 pb-2"><button type="button" onClick={() => { go("home"); setPart(null); }} className="we-btn plain sm">Open Home page</button></div></Sec>
+      </>}
+      {tab === "colours" && <ColoursTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />}
+      {tab === "brand" && (
+        <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false} fonts={site.fontsAllowed ? site.fonts : undefined}
+          onChange={setBrand} onLogos={logos => { if (live.current) put({ ...live.current, logos }); }} />
+      )}
+      {tab === "fonts" && (
+        <FontsTab fonts={c.fonts} style={c.style} theme={site.theme} own={site.fonts ?? []} styled={site.styleAllowed !== false} canUpload={!!site.fontsAllowed} headline={c.headline}
+          onChange={setDesign} onOwn={fonts => { if (live.current) put({ ...live.current, fonts }); }} />
+      )}
+      {tab === "words" && <WordsTab content={c} theme={site.theme} focus={wordFocus} onWords={(words, key) => setDesign({ words }, key)} onLang={lang => setDesign({ lang }, "words.lang")} onText={(k, v) => set(k, v)} onFocusWord={showText} />}
+
+      {tab === "address" && <>
+        <Sec title="Website address" help={site.publishedAt ? "Free with StuPanel. Changing it needs a code from the studio owner's email." : "Free with StuPanel. The link works after you publish."}>
         <Field label="Your website link" hint={slugNote && slug !== site.slug ? <span className={slugNote.ok ? "text-[#187A42]" : "text-[#C2304F]"}>{slugNote.message}</span> : editSlug ? "Small letters, numbers and dashes." : undefined}>
           {id => (
             <div className="flex gap-2 items-center flex-wrap">
@@ -771,8 +1083,8 @@ export default function WebsitePage() {
             </div>
           )}
         </Field>
-      </Sec>
-      <Sec icon={Globe} tone="blue" title="Your own domain" help={dom?.domain ? undefined : "Have a domain like yourstudio.com? Connect it and your website opens there. Your stupanel.com address keeps working and sends visitors to it."}>
+        </Sec>
+        <Sec title="Your own domain" help={dom?.domain ? undefined : "Have a domain like yourstudio.com? Connect it and your website opens there. Your stupanel.com address keeps working and sends visitors to it."}>
         {!dom ? <div className="px-4 py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#9A94AE]" /></div>
           : !dom.allowed ? <p className="px-4 py-3.5 text-[13px] text-[#6B6680]">Your plan doesn&apos;t include your own domain.</p>
           : !dom.domain ? (
@@ -803,483 +1115,135 @@ export default function WebsitePage() {
               </div>
             </div>
           )}
-      </Sec>
-      <Sec icon={Eye} tone="slate" title="Status">
-        <div className="px-4 py-3.5 flex flex-wrap items-center gap-3">
-          <span className={cn("inline-flex items-center gap-2 text-sm font-semibold", site.offline ? "text-[#C2304F]" : site.isPublished ? "text-[#187A42]" : "text-[#6B6680]")}>
-            <span className={cn("w-2.5 h-2.5 rounded-full", site.offline ? "bg-[#C2304F]" : site.isPublished ? "bg-[#1F8A4C]" : "bg-[#C9C3DA]")} aria-hidden="true" />
-            {site.offline ? "Offline — visitors can't see it" : site.isPublished ? "Online" : "Not published yet"}
-          </span>
-          <span className="text-[13px] text-[#6B6680] flex-1 basis-[200px]">{site.isPublished && site.publishedAt ? `Last published ${new Date(site.publishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Publish when you are ready. Bookings from the website go to your Leads."}</span>
-          {site.isPublished && (
-            <button type="button" disabled={busy} onClick={() => publish(false)} className="h-10 px-4 rounded-full border border-[#F3C9D2] text-[13px] font-semibold text-[#C2304F] hover:bg-[#FFF1F4] disabled:opacity-50">Take the website offline</button>
-          )}
-        </div>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "seo"}>
-        <TabIntro icon={Search} title="Google & sharing" text="How your website looks in Google, and what people see when they get your link on WhatsApp or Facebook." />
-        <SeoTab content={c} studio={site.studio} url={url} allowed={site.seoAllowed !== false} photo={ph}
-          onChange={seo => set("seo", seo)}
+        </Sec>
+        <Sec title="Online or offline" help="Offline, visitors see that the website is not here. Nothing is deleted.">
+          <div className="px-4 py-3.5 flex flex-wrap items-center gap-3">
+            <StatusPill s={status} />
+            <span className="we-help flex-1 basis-[200px]">{site.offline ? "Visitors can't see it now." : site.isPublished && site.publishedAt ? `Last published ${new Date(site.publishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : fresh ? "Publish when you are ready. Bookings from the website go to your Leads." : "You took it offline. Putting it online shows what visitors saw before."}</span>
+            {site.isPublished ? <button type="button" disabled={busy} onClick={() => publish(false)} className="we-btn red sm">Take the website offline</button>
+              : off && <button type="button" disabled={busy} onClick={() => void backOnline()} className="we-btn plain sm">Put it online</button>}
+          </div>
+        </Sec>
+      </>}
+      {tab === "seo" && (
+        <SeoTab content={c} studio={site.studio} url={url} allowed={site.seoAllowed !== false} photo={ph} onChange={seo => set("seo", seo)}
           onChoosePicture={() => choose("Share picture (wide works best)", c.seo?.image ? [c.seo.image] : [], ids => set("seo", { ...(c.seo ?? { title: "", description: "", image: null, pages: {}, google: "", bing: "", hidden: false }), image: ids[0] ?? null }))} />
-      </div>
-
-      <div hidden={tab !== "visitors"}>
-        <TabIntro icon={TrendingUp} title="Visitors" text="How many people visit your website, where they come from and what they look at." />
-        <VisitorsTab active={tab === "visitors"} published={site.isPublished} albums={c.albums} stories={c.stories ?? []} offers={c.offers ?? []} />
-      </div>
-
-      <div hidden={tab !== "tracking"}>
-        <TabIntro icon={BarChart3} title="Ads & analytics" text="Connect your own Facebook Pixel and Google Analytics to see which ads and pages bring bookings." />
-        <TrackingTab content={c} allowed={site.trackingAllowed !== false} onChange={t => set("tracking", t)} slug={site.slug} published={site.isPublished} />
-      </div>
-
-      {tab === "design" && (
-        <LookTab now={{ theme: site.theme, style: c.style, fonts: c.fonts }} own={site.fonts ?? []} styled={site.styleAllowed !== false} designs={site.designs ?? []}
-          studio={{ name: c.brand?.name?.text || site.studio.name, script: c.script, headline: c.headline, photo: firstPhoto && small(firstPhoto) }}
-          onDesign={setLook} onDesigns={designs => { if (live.current) put({ ...live.current, designs }); }} />
       )}
-      {tab === "layout" && <LayoutTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />}
-      {tab === "colours" && <ColoursTab theme={site.theme} style={c.style} styled={site.styleAllowed !== false} onChange={(style, key) => setDesign({ style }, key)} />}
+      {tab === "tracking" && <TrackingTab content={c} allowed={site.trackingAllowed !== false} onChange={t => set("tracking", t)} slug={site.slug} published={site.isPublished} />}
 
-      {tab === "brand" && (
-        <BrandTab brand={c.brand} logos={site.logos ?? []} studio={site.studio} theme={site.theme} style={c.style} showLogo={c.showLogo} styled={site.styleAllowed !== false} fonts={site.fontsAllowed ? site.fonts : undefined}
-          onChange={setBrand} onLogos={logos => { if (live.current) put({ ...live.current, logos }); }} />
-      )}
-
-      {tab === "fonts" && (
-        <FontsTab fonts={c.fonts} style={c.style} theme={site.theme} own={site.fonts ?? []} styled={site.styleAllowed !== false} canUpload={!!site.fontsAllowed} headline={c.headline}
-          onChange={setDesign} onOwn={fonts => { if (live.current) put({ ...live.current, fonts }); }} />
-      )}
-      {tab === "words" && (
-        <WordsTab content={c} theme={site.theme} focus={wordFocus} onWords={(words, key) => setDesign({ words }, key)} onLang={lang => setDesign({ lang }, "words.lang")} onText={(k, v) => set(k, v)}
-          onFocusWord={showText} />
-      )}
-
-      <div hidden={tab !== "photos"}>
-      <TabIntro icon={Images} title="All photos" text="Every photo on your website. Add photos here or right where you use them." />
-      <Sec icon={Images} tone="teal" where="Photo library" title={`Photos (${site.photos.length} of ${site.photoLimit})`} help="Every photo on your website is kept here. You can also add a photo right where you use it. Use only photos you have the right to show.">
-        <div className="p-3">
+      {tab === "photos" && (
+        <div className="grid gap-5 max-w-[1060px]">
           {site.photos.length > site.photoLimit && (
-            <p role="status" className="mb-3 rounded-[14px] bg-[#FFF7E8] border border-[#F3E1B8] px-3.5 py-3 text-[13px] leading-snug text-[#5A4A22]">
-              <b>Your plan shows {site.photoLimit.toLocaleString("en-US")} photos on the website.</b> You have {site.photos.length.toLocaleString("en-US")}: visitors see the first {site.photoLimit.toLocaleString("en-US")} in page order, the rest stay here, hidden. Remove some, or move to a bigger plan, and they all show again.
-            </p>
+            <Warn><b>Your plan shows {site.photoLimit.toLocaleString("en-US")} photos on the website.</b> You have {site.photos.length.toLocaleString("en-US")}: visitors see the first {site.photoLimit.toLocaleString("en-US")} in page order, the rest stay here, hidden. Remove some, or move to a bigger plan, and they all show again.</Warn>
           )}
-          {unusedList.length > 0 && (
-            <div className="mb-3 rounded-[14px] bg-[#FFF7E8] border border-[#F3E1B8] px-3.5 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p className="flex-1 basis-[240px] text-[13px] leading-snug text-[#5A4A22]">
-                <b>{unusedList.length} photo{unusedList.length > 1 ? "s are" : " is"} not used</b> anywhere on your website ({unusedMb}). Photos nobody uses are removed for good after {unusedDays} days, to save space.
-              </p>
-              <button type="button" disabled={busy} onClick={() => cleanup(unusedList.length, unusedMb)} className="h-10 px-4 rounded-full bg-white border border-[#E8D7AE] hover:bg-[#FFF1D6] disabled:opacity-50 text-[13px] font-semibold text-[#5A4A22] inline-flex items-center gap-1.5"><Trash2 className="w-3.5 h-3.5" />Remove them now</button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Pick2 label="Which photos" value={library} onPick={v => { setLibrary(v); setAllPhotos(false); }} className="!bg-[#E9E5F2]" options={[["all", `All (${site.photos.length})`], ["unused", `Not used (${unusedList.length})`]]} />
+            {library === "unused" && unusedList.length > 0 && <button type="button" disabled={busy} onClick={() => cleanup(unusedList.length, unusedMb)} className="we-btn red ml-auto"><Trash2 className="w-4 h-4" aria-hidden />Delete all {unusedList.length} ({unusedMb})</button>}
+          </div>
+          {library === "unused" && <p className="we-help">{unusedList.length ? `These are not used anywhere on your website. Photos nobody uses are removed for good after ${unusedDays} days, to save space.` : "Every photo here is used on your website."}</p>}
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => upload(e.target.files)} />
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            <button type="button" disabled={!!uploading} onClick={() => fileRef.current?.click()}
-              className="aspect-square rounded-[12px] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] bg-[#F5F3FA] text-[#4A4658] flex flex-col items-center justify-center gap-1 text-xs font-semibold">
-              {uploading ? <><Loader2 className="w-5 h-5 animate-spin" />{uploading.done} of {uploading.total}</> : <><ImagePlus className="w-5 h-5" />Add photos</>}
+          <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-4">
+            <button type="button" disabled={!!uploading} onClick={() => fileRef.current?.click()} className="aspect-square rounded-[14px] border-[1.5px] border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] bg-white text-[#5B3FD0] flex flex-col items-center justify-center gap-1.5 text-[13px] font-semibold">
+              {uploading ? <><Loader2 className="w-5 h-5 animate-spin" aria-hidden />{uploading.done} of {uploading.total}</> : <><ImagePlus className="w-5 h-5" aria-hidden />Add photos</>}
             </button>
             {shownPhotos.map(p => (
-              <div key={p.id} className="relative aspect-square rounded-[12px] overflow-hidden group bg-[#F5F3FA]">
+              <div key={p.id} className="relative aspect-square rounded-[14px] overflow-hidden group bg-[#F1EEF8]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={{ backgroundImage: `url(${p.blur})`, backgroundSize: "cover" }} />
-                {unusedIds.has(p.id) && <span className="absolute left-1 bottom-1 right-1 px-1.5 py-1 rounded-[8px] bg-black/65 text-white text-[10px] leading-tight font-semibold text-center">Not used<br />{daysLeft(p)}</span>}
-                <button type="button" onClick={() => removePhoto(p)} aria-label="Remove this photo"
-                  className="absolute top-1 right-1 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center sm:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"><Trash2 className="w-3.5 h-3.5" /></button>
+                {unusedIds.has(p.id) && <span className="absolute left-1.5 bottom-1.5 right-1.5 px-1.5 py-1 rounded-[8px] bg-black/70 text-white text-[12px] leading-tight font-semibold text-center">{library === "unused" ? daysLeft(p) : "Not used"}</span>}
+                <button type="button" onClick={() => removePhoto(p)} aria-label="Remove this photo" title="Remove this photo" className="absolute top-1.5 right-1.5 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center lg:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"><Trash2 className="w-4 h-4" aria-hidden /></button>
               </div>
             ))}
           </div>
-          {site.photos.length > 11 && (
-            <button type="button" onClick={() => setAllPhotos(v => !v)} aria-expanded={allPhotos} className="mt-3 w-full h-10 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center justify-center gap-1.5">
-              {allPhotos ? <><ChevronUp className="w-4 h-4" />Show fewer</> : <><ChevronDown className="w-4 h-4" />Show all {site.photos.length} photos</>}
-            </button>
-          )}
-        </div>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "home"}>
-      <TabIntro icon={Home} title="Home page" text="The first screen visitors see: your words and the main photos. Changes show in the phone preview at once." />
-      <Sec icon={Home} tone="violet" where="Home, first screen" title="Top of the page">
-        <Field label="Small handwritten line" action={<AutofillText field="home.script" value={c.script} onFill={v => set("script", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.script} maxLength={40} onChange={e => set("script", e.target.value)} />}</Field>
-        <Field label="Big headline" hint="Two or three words look best." action={<AutofillText field="home.headline" value={c.headline} onFill={v => set("headline", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.headline} maxLength={60} onChange={e => set("headline", e.target.value)} />}</Field>
-        <Field label="Line under the headline" hint="For example: Photography and films, your city" action={<AutofillText field="home.kicker" value={c.kicker} onFill={v => set("kicker", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.kicker} maxLength={80} onChange={e => set("kicker", e.target.value)} />}</Field>
-        <Field label="Short introduction" action={<AutofillText field="home.intro" value={c.intro} onFill={v => set("intro", v)} ctx={{ events: c.events }} />}>{id => <textarea id={id} className={areaCls} value={c.intro} maxLength={300} onChange={e => set("intro", e.target.value)} />}</Field>
-        <button type="button" onClick={() => { setTab("brand"); window.scrollTo({ top: 0 }); }} className="w-full min-h-[56px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[#F7F5FB]">
-          <Sparkles className="w-[18px] h-[18px] text-[#5B3FD0] flex-shrink-0" aria-hidden="true" />
-          <span className="flex-1 min-w-0"><span className="block text-[15px] font-medium text-[#17151F]">Logo and studio name</span><span className="block text-xs text-[#6B6680] mt-0.5">Moved to Design, Logo &amp; name</span></span>
-          <ArrowRight className="w-4 h-4 text-[#6B6680]" aria-hidden="true" />
-        </button>
-        <div className="px-4 py-3.5">
-          <div className="text-sm font-semibold text-[#1F1B2E]">First screen photos</div>
-          <p className="text-[13px] text-[#6B6680] mt-0.5">{slideshow ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos, because one frame is wide and the other is tall. With more than one photo they change by themselves, one after another."}</p>
-          <div className={cn("grid gap-3 mt-3", !slideshow && "lg:grid-cols-2")}>
-            <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={slideshow ? "Home screen photos" : "Computer"} shape={slideshow || heroKind === "full" ? "Wide photos, across the whole screen" : heroKind === "split" ? "Photos for half the screen, about square" : heroKind === "mid" ? "Very wide photos, 2:1 frame" : "Wide photos, 3:2 frame"} ratio={heroRatio}
-              photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => crops[`slide:${id}`] ?? (!mono && i === 0 ? crops.hero0 : undefined)} first={!mono}
-              empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
-              onChoose={() => choose(slideshow ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
-              onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
-              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow ? "Home screen" : "Computer"} photo ${i + 1}`, heroRatio)}
-              onOrder={ids => {
-                if (mono) return set("slides", ids);
-                // The old main photo's position was kept under "hero0": give it to that photo before it moves.
-                const next = { ...crops };
-                if (next.hero0 && deskIds[0] && !next[`slide:${deskIds[0]}`]) next[`slide:${deskIds[0]}`] = next.hero0;
-                delete next.hero0;
-                setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1), crop: next });
-              }} />
-            {!slideshow && (
-              <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape="Tall photos, 4:5 frame" ratio={4 / 5}
-                photos={phoneSlides.map(id => byId.get(id)!)} crop={id => crops[`mslide:${id}`]} first
-                empty="Nothing chosen yet, so phones show the computer photos cut to the tall frame."
-                onChoose={() => choose("Phone photos (tall)", phoneSlides, ids => set("mobileSlides", ids), true, 40)}
-                onClear={() => set("mobileSlides", [])}
-                onAdjust={(id, i) => adjust(`mslide:${id}`, id, `Phone photo ${i + 1}`, 4 / 5)}
-                onOrder={ids => set("mobileSlides", ids)} />
-            )}
-          </div>
-        </div>
-        <Field label="Moving words" hint="The events you cover, with a comma between them. Visitors also choose from these in the booking form."
-          action={<AutofillText field="home.events" value={c.events.join(", ")} onFill={v => set("events", v.split(",").map(s => s.trim()).filter(Boolean).slice(0, 50))} />}>
-          {id => <input id={id} key={c.events.join(",")} className={inputCls} defaultValue={c.events.join(", ")} onBlur={e => { const l = e.target.value.split(",").map(s => s.trim().slice(0, 24)).filter(Boolean).slice(0, 50); if (l.join() !== c.events.join()) set("events", l); }} />}
-        </Field>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "about"}>
-      <TabIntro icon={Users} title="About" text="Your studio's story, photo and team, shown on the About page." />
-      <Sec icon={Users} tone="amber" where="About page" title="About the studio">
-        <Field label="Title" hint="The first word is shown in handwriting." action={<AutofillText field="about.title" value={c.aboutTitle} onFill={v => set("aboutTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.aboutTitle} maxLength={40} onChange={e => set("aboutTitle", e.target.value)} />}</Field>
-        <Field label="Text" action={<AutofillText field="about.text" value={c.aboutText} onFill={v => set("aboutText", v)} ctx={{ events: c.events }} />}>{id => <textarea id={id} className={areaCls.replace("96px", "140px")} value={c.aboutText} maxLength={900} onChange={e => set("aboutText", e.target.value)} />}</Field>
-        <div className="px-4 py-3.5"><Slot p={ph(c.aboutPhoto)} crop={crops.about} onAdjust={() => adjust("about", c.aboutPhoto, "About photo", RATIO.about)} label="Photo" onPick={() => choose("About photo (tall)", c.aboutPhoto ? [c.aboutPhoto] : [], ids => set("aboutPhoto", ids[0] ?? null))} onClear={() => set("aboutPhoto", null)} /></div>
-      </Sec>
-      <Sec icon={Users} tone="amber" where="About page" title="Team" help="Members of your Team come with their own name, title and photo: show or hide them here or in their profile → Website. People who are not in your Team can be added by hand.">
-        <SwitchRow label="Open a member's page on click" hint="Off: the team only moves on the About page. On: clicking a member opens their page." on={!!c.teamClick} onChange={v => set("teamClick", v)} />
-        <SwitchRow label="QR code for ID cards" hint={<>Each member gets a QR code for their ID card (their profile → Website).<Hint text="Scanning it opens their page and shows if they still work here." /></>} on={!!c.teamQr} onChange={v => set("teamQr", v)} />
-        {teamRows.length === 0 && (
-          <p className="px-4 py-6 text-center text-[14px] text-[#6B6680]">Nobody is on the website yet. Choose people from your Team, or add someone by hand.</p>
-        )}
-        {teamRows.map((m, i) => {
-            const rows = teamRows;
-            const put = (patch: Partial<SiteTeamMember>) => setRows(rows.map((y, k) => (k === i ? { ...y, ...patch } : y)));
-            const move = (d: number) => { const next = [...rows]; const [x] = next.splice(i, 1); next.splice(i + d, 0, x); setRows(next); };
-            const tool = "w-10 h-10 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] disabled:opacity-30 text-[#6B6680] flex items-center justify-center flex-shrink-0";
-            const person = m.userId ? people.find(x => x.id === m.userId) : undefined;
-            if (m.userId && !person) return null;
-            const who = person?.name || m.name || "this person";
-            const p = ph(m.photo);
-            const k = crops[`team:${m.id}`];
-            return (
-              <div key={m.id} className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-3">
-                {person ? (
-                  <span className="w-14 h-14 rounded-full overflow-hidden bg-[#EEE8FD] text-[#5B3FD0] font-semibold flex items-center justify-center flex-shrink-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {person.photo ? <img src={person.photo} alt="" className="w-full h-full object-cover" style={cropStyle(person.crop ?? undefined)} /> : initialsOf(person.name)}
-                  </span>
-                ) : (
-                  <button type="button" onClick={() => (p ? adjust(`team:${m.id}`, m.photo, `${m.name || "Team member"}: photo`, 1, true) : choose("Team member photo", [], ids => put({ photo: ids[0] ?? null })))}
-                    aria-label={p ? `Adjust the photo of ${who}` : "Choose a photo"} title={p ? "Adjust the photo" : "Choose a photo"}
-                    className="relative w-14 h-14 rounded-full overflow-hidden bg-[#F1EEF8] shadow-[0_0_0_1px_#E4E0EC] text-[#7D5CEF] flex items-center justify-center flex-shrink-0">
-                    {p ? <>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={small(p)} alt="" className="w-full h-full object-cover" style={cropStyle(k)} />
-                      <span className="absolute inset-x-0 bottom-0 h-5 bg-black/55 text-white flex items-center justify-center"><Crop className="w-3 h-3" /></span>
-                    </> : <ImagePlus className="w-5 h-5" />}
-                  </button>
-                )}
-                <div className="flex-1 min-w-[200px]">
-                  {person ? <>
-                    <p className="text-[15px] font-semibold text-[#17151F] truncate">{person.name}</p>
-                    <p className="text-[13px] text-[#6B6680] truncate">{[person.title, person.memberId].filter(Boolean).join(" · ")}</p>
-                  </> : (
-                    <div className="grid sm:grid-cols-2 gap-2">
-                      <input aria-label="Name" className={inputCls} placeholder="Name" value={m.name} maxLength={80} onChange={e => put({ name: e.target.value })} />
-                      <input aria-label="What they do" list="team-roles" className={inputCls} placeholder="Photographer, Founder…" value={m.role} maxLength={60} onChange={e => put({ role: e.target.value })} />
-                    </div>
-                  )}
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <span className={cn("inline-flex h-6 px-2.5 rounded-full text-[12px] font-bold items-center", person ? "bg-[#E7F5EE] text-[#14613F]" : "bg-[#F1EFF6] text-[#4A4658]")}>{person ? "From Team" : "Added here"}</span>
-                    {!person && p && <button type="button" onClick={() => choose("Team member photo", m.photo ? [m.photo] : [], ids => put({ photo: ids[0] ?? null }))} className="text-[13px] font-semibold text-[#7D5CEF] h-7 px-1">Change photo</button>}
-                    {!person && !m.name.trim() && <span className="text-[12px] text-[#9C5A00]">Add a name to show them</span>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 ml-auto flex-shrink-0">
-                  {person && <button type="button" onClick={() => setMemberEdit(person.id)} className="h-10 px-3.5 mr-1 rounded-[12px] bg-[#EEE8FD] hover:bg-[#E4DBFB] text-[14px] font-semibold text-[#5B3FD0]">Edit</button>}
-                  <button type="button" disabled={i === 0} onClick={() => move(-1)} aria-label={`Move ${who} up`} title="Move up" className={tool}><ArrowUp className="w-4 h-4" /></button>
-                  <button type="button" disabled={i === rows.length - 1} onClick={() => move(1)} aria-label={`Move ${who} down`} title="Move down" className={tool}><ArrowDown className="w-4 h-4" /></button>
-                  {person
-                    ? <button type="button" disabled={!!showBusy} onClick={() => showMember(person.id, false)} aria-label={`Hide ${who} from the website`} title="Hide from the website" className={cn(tool, "hover:bg-[#FDECEF] hover:text-[#C2304F]")}>{showBusy === person.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <EyeOff className="w-4 h-4" />}</button>
-                    : <button type="button" onClick={() => setRows(rows.filter((_, x) => x !== i))} aria-label={`Remove ${who}`} title="Remove" className={cn(tool, "hover:bg-[#FDECEF] hover:text-[#C2304F]")}><Trash2 className="w-4 h-4" /></button>}
-                </div>
-              </div>
-            );
-          })}
-        <datalist id="team-roles">{["Founder", "Lead photographer", "Photographer", "Cinematographer", "Lead cinematographer", "Video editor", "Photo editor", "Drone pilot", "Studio manager"].map(r => <option key={r} value={r} />)}</datalist>
-        <div className="px-4 py-3.5 flex flex-wrap gap-2">
-          {(site.people ?? []).some(p => !p.show) && (
-            <button type="button" onClick={() => setTeamPick(true)} className="h-11 px-4 rounded-[12px] border border-[#E4E0EC] bg-white text-[14px] font-semibold text-[#3D3950] inline-flex items-center gap-1.5"><Users className="w-4 h-4" />Choose from your team</button>
-          )}
-          {(c.team ?? []).length < 200 && (
-            <button type="button" onClick={() => set("team", [...(c.team ?? []), { id: newId(), name: "", role: "", photo: null }])} className="h-11 px-4 rounded-[12px] bg-[#EEE8FD] text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Add someone not in your team</button>
-          )}
-          {c.teamQr && (site.people ?? []).length > 0 && (
-            <button type="button" onClick={async () => {
-              const list = (site.people ?? []).filter(p => p.memberId).map(p => ({ name: p.name, memberId: p.memberId!, link: `${url}/team/${p.memberId}?v=1` }));
-              try { const { qrSheet, saveFile } = await import("@/lib/member-qr"); saveFile(await qrSheet(list, site.studio.name), "team-qr-codes.pdf"); } catch { notify("Couldn't make the file", { error: true }); }
-            }} className="h-11 px-4 rounded-[12px] border border-[#E4E0EC] bg-white text-[14px] font-semibold text-[#3D3950] inline-flex items-center gap-1.5"><Download className="w-4 h-4" />Everyone&apos;s QR codes (PDF)</button>
-          )}
-        </div>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "albums"}>
-      <TabIntro icon={Images} title="Albums" text="Each album is a wedding you covered. Visitors open it and swipe through the photos." />
-      <Sec icon={Images} tone="rose" where="Home and Portfolio" title="Albums" help="Each album opens as its own gallery. Tap the cover to pick another photo for it. Six or more albums fill two moving rows.">
-        <FoldList list={c.albums} max={200} noun="album" addLabel="Add an album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] }}
-          set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} keyOf={a => a.id || "new"}
-          title={a => a.title.trim() || "New album"} words={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
-          done={a => !!a.title.trim() && a.photos.length > 0} filled={a => !!(a.title.trim() || a.photos.length)}
-          emptyText="No albums yet. Add a wedding you covered."
-          thumb={a => { const p = ph(a.cover) ?? ph(a.photos[0]); return (
-            <span className="w-11 h-14 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {p ? <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /> : <ImagePlus className="w-4 h-4" />}
-            </span>
-          ); }}
-          edit={(a, put, i) => {
-            const cover = ph(a.cover) ?? ph(a.photos[0]);
-            const name = a.title || "this album";
-            return (
-            <div className="flex gap-3.5">
-              <div className="flex-shrink-0 w-[84px]">
-                <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 500) : a.photos }), false, 1, a.photos)}
-                  aria-label={`Change the cover of ${name}`} className="block w-[84px] h-[112px] rounded-[12px] overflow-hidden bg-[#F5F3FA] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] text-[#6B6680]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /> : <ImagePlus className="w-6 h-6 mx-auto" />}
-                </button>
-                <p className="text-xs text-[#6B6680] mt-1 text-center">Cover</p>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex gap-2 items-start">
-                  <div className="flex-1 grid sm:grid-cols-[1fr_150px] gap-2">
-                    <input aria-label="Album name" className={inputCls} placeholder="Bride and groom’s names" value={a.title} maxLength={60} onChange={e => put({ title: e.target.value })} />
-                    <div className="relative">
-                      <input aria-label="Event" className={inputCls} placeholder="Wedding" value={a.tag} maxLength={30} list="album-tags"
-                        onFocus={() => setTagAt(i)} onBlur={() => { setTagAt(t => (t === i ? null : t)); const same = sameTag(a.tag, i); if (same && same !== a.tag.trim()) put({ tag: same }); }}
-                        onChange={e => put({ tag: e.target.value })} />
-                      {i === 0 && <datalist id="album-tags">{albumTags.map(t => <option key={t} value={t} />)}</datalist>}
-                    </div>
-                    {/* Categories the other albums already use: one tap, so "Wedding" and "wedding " don't become two tabs. */}
-                    {tagAt === i && tagsBut(i).length > 0 && (
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Use a category you already have">
-                        <span className="text-[12px] text-[#6B6680]">Already used:</span>
-                        {tagsBut(i).map(t => (
-                          <button key={t} type="button" onMouseDown={e => e.preventDefault()} onClick={() => put({ tag: t })}
-                            className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold border transition-colors", t.toLowerCase() === a.tag.trim().toLowerCase() ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#E3DFEC] text-[#4A4658] hover:border-[#7D5CEF] hover:text-[#5B3FD0]")}>
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="flex gap-1.5 mt-2.5 items-center">
-                  {a.photos.slice(0, 6).map(id => byId.get(id) && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img key={id} src={small(byId.get(id)!)} alt="" loading="lazy" className="w-10 h-10 rounded-[8px] object-cover flex-shrink-0" />
-                  ))}
-                  <span className="text-xs text-[#6B6680] px-1 whitespace-nowrap">{a.photos.length} photo{a.photos.length === 1 ? "" : "s"}</span>
-                </div>
-                <div className="flex gap-2 mt-2.5 flex-wrap">
-                  <button type="button" onClick={() => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 500)}
-                    className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />{a.photos.length ? "Change photos" : "Choose photos"}</button>
-                  {a.photos.length > 0 && <button type="button" onClick={() => choose(`Cover of ${name}`, a.cover ? [a.cover] : [], ids => put({ cover: ids[0] ?? null, photos: ids[0] && !a.photos.includes(ids[0]) ? [ids[0], ...a.photos].slice(0, 500) : a.photos }), false, 1, a.photos)}
-                    className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Images className="w-4 h-4" />Change cover</button>}
-                  {cover && <button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, RATIO.album)}
-                    className="h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Crop className="w-4 h-4" />Adjust cover</button>}
-                </div>
-              </div>
-            </div>
-            );
-          }} />
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "films"}>
-      <TabIntro icon={Clapperboard} title="Films" text="YouTube films. The first one is shown big on Home; all of them are on the Films page." />
-      <Sec icon={Clapperboard} tone="blue" where="Home and Films" title="Wedding film" help="Leave the link empty to hide this part.">
-        <Field label="YouTube link" hint={badFilm(c.filmUrl)}>{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={c.filmUrl} maxLength={200} onChange={e => set("filmUrl", e.target.value)} />}</Field>
-        <Field label="Film name" action={<AutofillText field="film.title" value={c.filmTitle} onFill={v => set("filmTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="The couple’s wedding film" value={c.filmTitle} maxLength={80} onChange={e => set("filmTitle", e.target.value)} />}</Field>
-        <div className="px-4 py-3.5"><Slot p={ph(c.filmPhoto)} crop={crops.film} onAdjust={() => adjust("film", c.filmPhoto, "Film cover", RATIO.film)} label="Cover photo" onPick={() => choose("Film cover (wide)", c.filmPhoto ? [c.filmPhoto] : [], ids => set("filmPhoto", ids[0] ?? null))} onClear={() => set("filmPhoto", null)} /></div>
-        {!c.filmPhoto && ytId(c.filmUrl) && <div className="px-4 pb-3.5"><FramePick vid={ytId(c.filmUrl)!} value={c.filmFrame ?? 0} onPick={n => { set("filmFrame", n); dropCrop("filmf"); }} name={c.filmTitle || "the film"} crop={crops.filmf} onAdjust={() => adjustYt("filmf", ytId(c.filmUrl)!, c.filmFrame ?? 0, `Picture of ${c.filmTitle || "the film"}`)} /></div>}
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "films"}>
-      <Sec icon={Clapperboard} tone="blue" where="Films page" title="More films" help="These show on the Films page under the film above, in this order, ten at a time. Without a cover photo of your own, a picture from the film is used.">
-        <FoldList list={c.films ?? []} max={200} noun="film" empty={{ url: "", title: "", id: "" }} set={l => set("films", l)}
-          title={f => f.title.trim() || (ytId(f.url) ? "Film without a name" : "New film")} words={f => f.url.trim()} done={f => !!ytId(f.url)} filled={f => !!(f.url.trim() || f.title.trim() || f.cover)}
-          emptyText="No more films yet. Add the YouTube links of your trailers and films."
-          thumb={f => { const p = ph(f.cover), vid = ytId(f.url); return (
-            <span className="w-16 h-9 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#6B6680]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {p || vid ? <img src={p ? small(p) : `https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`${p ? "filmc" : "filmf"}:${vid}`])} /> : <Clapperboard className="w-4 h-4" />}
-            </span>
-          ); }}
-          edit={(f, put, i) => {
-            const vid = ytId(f.url), name = f.title || `film ${i + 1}`;
-            return (
-              <div className="grid gap-2">
-                <input aria-label="YouTube link" className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={f.url} maxLength={200} onChange={e => put({ url: e.target.value })} />
-                {badFilm(f.url)}
-                <input aria-label="Film name" className={inputCls} placeholder="Film name" value={f.title} maxLength={80} onChange={e => put({ title: e.target.value })} />
-                <div className="mt-1 flex flex-wrap gap-x-5 gap-y-3 items-start">
-                  <Slot p={ph(f.cover)} crop={vid ? crops[`filmc:${vid}`] : undefined} label="Cover photo" onAdjust={vid ? () => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, RATIO.film) : undefined}
-                    onPick={() => choose(`Cover of ${name} (wide)`, f.cover ? [f.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
-                  {!ph(f.cover) && vid && <div className="flex-1 min-w-[230px]"><FramePick vid={vid} value={f.frame ?? 0} onPick={n => { put({ frame: n }); dropCrop(`filmf:${vid}`); }} name={name} crop={crops[`filmf:${vid}`]} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} /></div>}
-                </div>
-              </div>
-            );
-          }} />
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "packages"}>
-      <TabIntro icon={Package} title="Packages" text="What you sell, each with its own page. Visitors add extras, see the total and send it to you." />
-      <PackagesTab c={c} setMany={setMany} photo={ph} choose={choose} adjust={adjust} theme={site.theme} published={site.isPublished}
-        link={path => `${url}${path}`} openPicker={addPackage} openId={openPackage} />
-      </div>
-
-      <div hidden={tab !== "more"}>
-      <TabIntro icon={MessageSquareQuote} title="Reviews & FAQ" text="Words from your clients and answers to the questions people always ask." />
-      <Sec icon={MessageSquareQuote} tone="green" where="Home and Reviews" title="Reviews" help="Use real words from your clients, with their permission.">
-        <FoldList list={c.reviews} max={8} noun="review" empty={{ text: "", name: "" }} set={l => set("reviews", l)}
-          title={r => r.name.trim() || "New review"} words={r => r.text.trim()} done={r => !!r.text.trim() && !!r.name.trim()} filled={r => !!(r.text.trim() || r.name.trim())}
-          emptyText="No reviews yet. Add what a happy client said."
-          edit={(r, put) => (
-            <div className="grid gap-2">
-              <input aria-label="Client name" className={inputCls} placeholder="Client name" value={r.name} maxLength={60} onChange={e => put({ name: e.target.value })} />
-              <textarea aria-label="Review" className={areaCls.replace("96px", "76px")} placeholder="What the client said" value={r.text} maxLength={400} onChange={e => put({ text: e.target.value })} />
-            </div>
-          )} />
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "stories"}>
-      <TabIntro icon={BookOpen} title="Stories" text="Short posts about weddings you covered. They help people find you on Google." />
-      <Sec icon={BookOpen} tone="teal" where="Stories page and Home" title="Stories (blog)" help="Short posts about weddings you covered. The Stories page appears in the menu when there is at least one with a title and text.">
-        <FoldList list={c.stories ?? []} max={200} noun="story" plural="stories" addLabel="Add a story" empty={{ id: "", title: "", date: "", cover: null, text: "" }}
-          set={l => set("stories", l.map(x => (x.id ? x : { ...x, id: newId() })))} keyOf={x => x.id || "new"}
-          title={x => x.title.trim() || "New story"} words={x => [x.date, x.text.trim().slice(0, 120)].filter(Boolean).join(" · ")}
-          done={x => !!x.title.trim() && !!x.text.trim()} filled={x => !!(x.title.trim() || x.text.trim())}
-          emptyText="No stories yet. Write about a wedding you covered."
-          thumb={x => { const p = ph(x.cover); return (
-            <span className="w-14 h-10 rounded-[8px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {p ? <img src={small(p)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`story:${x.id}`])} /> : <BookOpen className="w-4 h-4" />}
-            </span>
-          ); }}
-          edit={(x, put) => (
-            <div>
-              <div className="flex gap-2 items-start">
-                <div className="flex-1 grid sm:grid-cols-[1fr_170px] gap-2">
-                  <input aria-label="Story title" className={inputCls} placeholder="A winter wedding story" value={x.title} maxLength={100} onChange={e => put({ title: e.target.value })} />
-                  <input aria-label="Date" type="date" className={inputCls} value={x.date} onChange={e => put({ date: e.target.value })} />
-                </div>
-              </div>
-              <textarea aria-label="Story text" className={cn(areaCls.replace("96px", "150px"), "mt-2")} placeholder="Write the story. An empty line starts a new paragraph." value={x.text} maxLength={4000} onChange={e => put({ text: e.target.value })} />
-              <div className="mt-2.5"><Slot p={ph(x.cover)} crop={crops[`story:${x.id}`]} onAdjust={() => adjust(`story:${x.id}`, x.cover, "Story cover", RATIO.story)} label="Cover photo" onPick={() => choose("Story cover (wide)", x.cover ? [x.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} /></div>
-            </div>
-          )} />
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "more"}>
-      <Sec icon={HelpCircle} tone="amber" where="FAQ page" title="Questions and answers (FAQ)" help="The FAQ page appears in the menu when there is at least one question with an answer.">
-        <FoldList list={c.faqs ?? []} max={200} noun="question" empty={{ q: "", a: "" }} set={l => set("faqs", l)}
-          title={f => f.q.trim() || "New question"} words={f => f.a.trim()} done={f => !!f.q.trim() && !!f.a.trim()} filled={f => !!(f.q.trim() || f.a.trim())}
-          emptyText="No questions yet. Add the ones people always ask."
-          extraAdd={(c.faqs ?? []).length < 200 ? <AutofillAdd field="faq" max={200} ctx={{ events: c.events }} have={(c.faqs ?? []).map(f => f.q)}
-            onAdd={v => set("faqs", [...(c.faqs ?? []).filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 200))} /> : undefined}
-          edit={(f, put) => (
-            <div className="grid gap-2">
-              <input aria-label="Question" className={inputCls} placeholder="How do we book a date?" value={f.q} maxLength={160} onChange={e => put({ q: e.target.value })} />
-              <textarea aria-label="Answer" className={areaCls.replace("96px", "76px")} placeholder="Answer" value={f.a} maxLength={800} onChange={e => put({ a: e.target.value })} />
-            </div>
-          )} />
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "layout"}>
-      <Sec icon={LayoutGrid} tone="violet" where="Home" title="Home page parts" help="The order visitors see on your Home page. Drag a part by its handle or use the arrows to move it. Switch a part off to leave it out of Home; its own page (Portfolio, Films, Packages, Reviews) stays.">
-        <HomeParts order={homeOrderOf(c.homeOrder)} hide={c.hide ?? []} onOrder={o => set("homeOrder", o)} onHide={h => set("hide", h)}
-          empty={{
-            ...(c.events.length ? {} : { marquee: "No event words yet" }), ...(c.albums.length ? {} : { albums: "No albums yet" }), ...(ytId(c.filmUrl) ? {} : { film: "No film yet" }),
-            ...((c.stories ?? []).length ? {} : { stories: "No stories yet" }), ...(c.reviews.length ? {} : { reviews: "No reviews yet" }),
-          }} />
-        {site.theme === "mono" && <p className="px-4 py-3 text-[13px] text-[#6B6680]">The Gallery White look shows only Albums and Stories on Home; their order follows this list.</p>}
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "contact"}>
-      <TabIntro icon={Phone} title="Contact" text="How visitors reach you: phone, WhatsApp, email, address and your social pages." />
-      <Sec icon={Phone} tone="green" where="Footer, Contact page, WhatsApp button" title="Contact" help="Empty boxes use the phone, email and address from your studio settings.">
-        <Field label="Phone">{id => <input id={id} placeholder={site.contact?.phone || undefined} className={inputCls} inputMode="tel" value={c.phone} maxLength={30} onChange={e => set("phone", e.target.value)} />}</Field>
-        <Field label="WhatsApp number" hint={!c.whatsapp.trim() && (c.phone || site.contact?.phone) ? `Empty: the WhatsApp button opens ${c.phone || site.contact?.phone}.` : undefined}>{id => <input id={id} className={inputCls} inputMode="tel" value={c.whatsapp} maxLength={30} onChange={e => set("whatsapp", e.target.value)} />}</Field>
-        <Field label="Email">{id => <input id={id} placeholder={site.contact?.email || undefined} className={inputCls} inputMode="email" value={c.email} maxLength={120} onChange={e => set("email", e.target.value)} />}</Field>
-        <Field label="Address">{id => <input id={id} placeholder={site.contact?.address || undefined} className={inputCls} value={c.address} maxLength={200} onChange={e => set("address", e.target.value)} />}</Field>
-        <Field label="Open hours" action={<AutofillText field="contact.hours" value={c.hours} onFill={v => set("hours", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="Sat to Thu, 10 am to 8 pm" value={c.hours} maxLength={80} onChange={e => set("hours", e.target.value)} />}</Field>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "contact"}>
-      <Sec icon={Share2} tone="slate" where="Footer" title="Social links and footer">
-        <Field label="Facebook page">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://facebook.com/…" value={c.facebook} maxLength={200} onChange={e => set("facebook", e.target.value)} />}</Field>
-        <Field label="Instagram">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://instagram.com/…" value={c.instagram} maxLength={200} onChange={e => set("instagram", e.target.value)} />}</Field>
-        <Field label="YouTube channel">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtube.com/…" value={c.youtube} maxLength={200} onChange={e => set("youtube", e.target.value)} />}</Field>
-        <Field label="One line about the studio (footer)" action={<AutofillText field="footer.line" value={c.footerLine} onFill={v => set("footerLine", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.footerLine} maxLength={160} onChange={e => set("footerLine", e.target.value)} />}</Field>
-      </Sec>
-      </div>
-
-      <div hidden={tab !== "legal"}>
-      <TabIntro icon={Scale} title="Terms & privacy" text="Your own Terms and Privacy pages, linked in the footer. Leave a box empty to show StuPanel's standard words." />
-      {(["terms", "privacy"] as const).map(kind => {
-        const key = kind === "terms" ? "termsText" : "privacyText";
-        const val = c[key] ?? "";
-        const label = kind === "terms" ? "Terms" : "Privacy";
-        return (
-          <Sec key={kind} icon={Scale} tone={kind === "terms" ? "slate" : "green"} where={`${label} page`} title={kind === "terms" ? "Terms and conditions" : "Privacy policy"}
-            help="Write it like a letter. A line that starts with ## becomes a heading, a line that starts with - becomes a point, and an empty line starts a new paragraph. The site sets it in its own fonts and colours.">
-            <div className="px-4 py-3.5 grid gap-2.5">
-              <textarea aria-label={`${label} page text`} className={areaCls.replace("min-h-[96px]", "min-h-[320px]")} value={val} maxLength={LEGAL_MAX}
-                placeholder={`## Bookings\nYour date is held once the advance is paid.\n\n## Payments\n- Advance: 50% to book the date\n- The rest: on the wedding day`}
-                onChange={e => set(key, e.target.value)} />
-              <AdvanceMismatch what={`Your ${label.toLowerCase()} page`} text={val} onFix={v => set(key, v)} />
-              <div className="flex flex-wrap items-center gap-2">
-                <AutofillText field={`legal.${kind}`} value={val} onFill={v => set(key, v)} ctx={{ events: c.events }} />
-                {!val.trim() && <button type="button" onClick={() => set(key, standardLegal(kind, site.studio.name))} className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold">Start from the standard words</button>}
-                {!!val.trim() && <button type="button" onClick={() => set(key, "")} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#4A4658] text-[13px] font-semibold">Use the standard words again</button>}
-                <a href={`/site/${site.slug}/${kind}?preview=1`} target="_blank" rel="noopener noreferrer" className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[#4A4658] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-3.5 h-3.5" />See the page</a>
-                <span className="ml-auto text-[12px] text-[#6B6680] tabular-nums">{val.length.toLocaleString("en-US")} / {LEGAL_MAX.toLocaleString("en-US")}</span>
-              </div>
-            </div>
-          </Sec>
-        );
-      })}
-      </div>
-
-      {((site.isPublished && site.hasChanges) || (undoable > 0 && !calm)) && (
-        // Phones: sits above the bottom menu, so it is never hidden behind it.
-        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+96px)] lg:bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-[#17151F] text-white shadow-[0_12px_30px_rgba(22,18,40,.3)] px-2.5 py-2.5 sm:px-4 sm:py-3" role="status">
-          <p className={cn("flex-1 basis-[220px] text-[13px] leading-snug", big ? "sr-only" : "sr-only sm:not-sr-only")}>{site.isPublished ? (site.hasChanges ? "Your changes are saved, but visitors do not see them yet." : "Draft saved.") : "Draft saved. Not published yet."}</p>
-          <div className={cn("flex items-center gap-1.5", big ? "w-full" : "w-full sm:w-auto sm:gap-2")}>
-            {undoable > 0 && <button type="button" disabled={busy} onClick={undo} className="h-10 px-3.5 rounded-full bg-white/12 hover:bg-white/20 disabled:opacity-50 text-sm font-semibold inline-flex items-center gap-1.5"><Undo2 className="w-4 h-4" />Undo</button>}
-            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={discard} className="h-10 px-3.5 rounded-full bg-white/12 hover:bg-white/20 disabled:opacity-50 text-[13px] sm:text-sm font-semibold whitespace-nowrap">Remove all</button>}
-            {site.isPublished && site.hasChanges && <button type="button" disabled={busy} onClick={() => publish(true)} className="h-10 px-4 ml-auto rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-[13px] sm:text-sm font-semibold whitespace-nowrap">Publish</button>}
-          </div>
+          {unusedShown.length > shownPhotos.length && <button type="button" onClick={() => setAllPhotos(true)} className="we-btn plain justify-self-center">Show all {unusedShown.length} photos</button>}
         </div>
       )}
+    </>
+  );
+
+  return (
+    <EditorCtx.Provider value={editorCtx}>
+    <div className="we we-app">
+      <SideMenu tab={tab} {...menu} />
+      <div className="we-main relative">
+        <TopBar p={pub} url={url} slug={site.slug} onCopy={() => void copyText(url, "Link")} undoable={undoable} onUndo={undo} open={pubOpen && !!wide} setOpen={setPubOpen} />
+        {clash && (
+          <Alert title="Your website was changed in another window" actions={<><button type="button" onClick={() => void newest()} className="we-btn plain sm">Show the newest</button><button type="button" onClick={() => void flush(true)} className="we-btn quiet sm">Keep what is on this screen</button></>}>
+            It may be your phone, another tab or another owner. Your last changes here are not saved yet. Which one should stay?
+          </Alert>
+        )}
+        {site.offline && (
+          <Alert red title="Visitors can't see your website right now">
+            {site.offline === "admin" ? <>StuPanel has taken it offline.{site.offlineNote ? ` Note: ${site.offlineNote}` : ""} Please contact StuPanel support.</>
+              : site.offline === "unpaid" ? <>Your StuPanel plan has ended. It comes back as soon as the plan is paid.</>
+              : site.offline === "plan" ? <>A studio website is not part of your plan. <PlanLink /></>
+              : <>Your studio is closed. It comes back if the studio is opened again.</>}
+          </Alert>
+        )}
+
+        {/* Phones: the website itself, then the list of its pages */}
+        <div className={cn("lg:hidden", !atMenu && "hidden")}>
+          <div className="flex items-center gap-3 mb-4 px-1"><h1 className="we-title !text-[24px] !leading-[30px] flex-1">Website</h1><button type="button" onClick={() => go("address")} aria-label={`${status.text}. Open Address & domain`}><StatusPill s={status} /></button></div>
+          <div className="we-box flex items-center pl-4 pr-1.5 py-1 mb-5">
+            <a href={site.isPublished ? url : `/site/${site.slug}?preview=1`} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0 py-3 font-semibold truncate">{host}</a>
+            <button type="button" className="we-ico" onClick={() => void copyText(url, "Link")} aria-label="Copy the link"><Copy className="w-[18px] h-[18px]" aria-hidden /></button>
+            {site.isPublished && <button type="button" className="we-ico" onClick={() => void share()} aria-label="Share the link"><Share2 className="w-[18px] h-[18px]" aria-hidden /></button>}
+          </div>
+          <PhoneMenu tab={null} {...menu} />
+        </div>
+
+        <div className={cn("we-body", atMenu && "max-lg:hidden")}>
+          {T.wide ? (
+            <div className="we-wide" key={tab}>
+              <div className="flex items-start gap-1 mb-5 lg:mb-7">
+                <button type="button" onClick={() => setAtMenu(true)} aria-label="Back to all pages" className="we-ico lg:hidden -ml-2 -mt-1.5"><ArrowLeft className="w-5 h-5" aria-hidden /></button>
+                <div className="min-w-0 flex-1"><h1 className="we-title lg:!text-[24px] lg:!leading-[30px]">{T.name}</h1><p className="we-help lg:!text-[14px] mt-1">{T.help}</p></div>
+              </div>
+              <div className={tab === "overview" || tab === "visitors" || tab === "photos" ? "max-w-[1060px]" : "we-widein"}>{body}</div>
+            </div>
+          ) : (
+            <div className="we-work relative flex-none max-lg:!w-full" style={{ width: beside ? `clamp(340px, ${view.work ?? 416}px, calc(100% - 340px))` : "100%" }}>
+              <div className="we-head">
+                {detail !== null ? (
+                  <div className="flex items-center gap-1.5 -ml-2.5"><button type="button" onClick={back} aria-label={`Back to ${T.name}`} className="we-ico"><ArrowLeft className="w-5 h-5" aria-hidden /></button><h1 className="we-title truncate">{detail}</h1></div>
+                ) : (
+                  <div className="flex items-start gap-3">
+                    <button type="button" onClick={() => setAtMenu(true)} aria-label="Back to all pages" className="we-ico lg:hidden -ml-2.5 -mr-2 -mt-2"><ArrowLeft className="w-5 h-5" aria-hidden /></button>
+                    <h1 className="we-title min-w-0 flex-1">{T.name}</h1>
+                    <span ref={setSlot} className="flex-none empty:hidden -my-1 max-lg:-my-2" />
+                    {view.hidden && <button type="button" onClick={() => putView({ hidden: false })} className="we-btn plain sm hidden lg:inline-flex"><Eye className="w-4 h-4" aria-hidden />Show the preview</button>}
+                  </div>
+                )}
+                {detail === null && <p className="we-help mt-1">{T.help}</p>}
+              </div>
+              <div ref={work} className="we-scroll @container" key={tab}>{body}</div>
+              {beside && (
+                <div role="separator" aria-orientation="vertical" aria-label="Width of the settings" aria-valuenow={view.work ?? 416} aria-valuemin={340} aria-valuemax={1200} tabIndex={0} title="Drag to make the settings wider or narrower. Press twice for the usual width."
+                  onPointerDown={e => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDragging({ x: e.clientX, w: e.currentTarget.parentElement!.offsetWidth }); }}
+                  onPointerMove={e => { if (dragging) putView({ work: Math.max(340, dragging.w + e.clientX - dragging.x) }, false); }}
+                  onPointerUp={e => { if (dragging) { setDragging(null); putView({ work: e.currentTarget.parentElement!.offsetWidth }); } }} onPointerCancel={() => setDragging(null)} onDoubleClick={() => putView({ work: null })}
+                  onKeyDown={e => { const by = e.key === "ArrowLeft" ? -32 : e.key === "ArrowRight" ? 32 : 0; if (by) { e.preventDefault(); putView({ work: Math.max(340, e.currentTarget.parentElement!.offsetWidth + by) }); } }}
+                  className="group absolute right-[-7px] top-0 bottom-0 w-[13px] z-10 cursor-col-resize touch-none !outline-none flex justify-center">
+                  <span className={cn("w-px h-full bg-[#E4E0EC] transition-all group-hover:w-[3px] group-hover:bg-[#7D5CEF] group-focus-visible:w-[3px] group-focus-visible:bg-[#7D5CEF]", dragging && "!w-[3px] !bg-[#7D5CEF]")} />
+                </div>
+              )}
+            </div>
+          )}
+          <Stage slug={site.slug} address={host} frameRef={frameRef} where={over ? "over" : beside ? "beside" : "away"} device={over ? overDevice ?? (wide ? view.device : "phone") : view.device} onDevice={d => (over ? setOverDevice(d) : putView({ device: d }))}
+            onBig={() => { setOverDevice(null); setOver(true); }} onClose={closeOver} onHide={() => putView({ hidden: true })} still={!!dragging}
+            hint={isPages ? "Press any part or text to change it" : tab === "words" ? "Press a text to change it" : undefined}
+            instead={tab === "seo" ? <SeoPreview content={c} studio={site.studio} url={url} photo={ph} /> : undefined} spot={spot} onSpot={typeText} onSpotClose={() => setSpot(null)} />
+        </div>
+
+        {/* Phones: always at hand, above the app's own bar */}
+        <div className="lg:hidden sticky z-30 mt-5 bottom-[calc(env(safe-area-inset-bottom)+88px)] flex gap-2 p-2 rounded-full bg-white border border-[#E4E0EC] shadow-[0_12px_30px_-8px_rgba(22,18,40,.35)]">
+          {undoable > 0 && <button type="button" disabled={busy} onClick={undo} aria-label="Undo the last change" className="we-btn plain !w-11 !h-11 !p-0"><Undo2 className="w-[18px] h-[18px]" aria-hidden /></button>}
+          <button type="button" onClick={() => { setOverDevice(null); setOver(true); }} className="we-btn plain !h-11 flex-1"><Eye className="w-4 h-4" aria-hidden />Preview</button>
+          <button type="button" disabled={mainOff(info)} onClick={() => (off ? void backOnline() : setPubOpen(true))} className="we-btn main !h-11 flex-[1.5]">{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{mainLabel(info)}</button>
+        </div>
+        {pubOpen && wide === false && <PublishSheet p={pub} onClose={() => setPubOpen(false)} />}
+
+        {toast && <div className="we-toast" role="status" key={toast.n}><span>{toast.text}</span>{toast.undo && undoable > 0 && <button type="button" onClick={undo} className="font-bold text-[#B9F0D9] hover:underline">Undo</button>}</div>}
       {domStep && dom?.domain && (
         <>
           <div className="fixed inset-0 z-[60] bg-[#17151F]/45" onClick={() => !domBusy && setDomStep(null)} aria-hidden="true" />
@@ -1293,7 +1257,7 @@ export default function WebsitePage() {
             </div>
             {domStep === "warn" ? (
               <>
-                <ul className="mt-4 space-y-2.5 text-[13.5px] leading-snug text-[#4A4658]">
+                <ul className="mt-4 space-y-2.5 text-[13px] leading-snug text-[#4A4658]">
                   <li className="flex gap-2"><span aria-hidden="true">•</span><span>People who open <b>{dom.domain}</b> won&apos;t see your website any more.</span></li>
                   <li className="flex gap-2"><span aria-hidden="true">•</span><span>Links, cards and QR codes with this domain stop working, and Google drops it after some days.</span></li>
                 </ul>
@@ -1304,7 +1268,7 @@ export default function WebsitePage() {
               </>
             ) : (
               <>
-                <p className="mt-4 text-[13.5px] text-[#4A4658]">We sent a 6-digit code to <b>{domTo}</b>. It works for 15 minutes.</p>
+                <p className="mt-4 text-[13px] text-[#4A4658]">We sent a 6-digit code to <b>{domTo}</b>. It works for 15 minutes.</p>
                 <label htmlFor="dom-code" className="sr-only">6-digit code</label>
                 <input id="dom-code" value={domCode} onChange={e => setDomCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus
                   className="mt-3 h-12 w-full rounded-[12px] border border-[#E1DCEC] px-4 text-center text-xl font-semibold tracking-[.4em] tabular-nums outline-none focus:border-[#7D5CEF]" />
@@ -1331,12 +1295,12 @@ export default function WebsitePage() {
             </div>
             {addrStep === "warn" ? (
               <>
-                <ul className="mt-4 space-y-2.5 text-[13.5px] leading-snug text-[#4A4658]">
+                <ul className="mt-4 space-y-2.5 text-[13px] leading-snug text-[#4A4658]">
                   <li className="flex gap-2"><span aria-hidden="true">•</span><span>Your old address sends visitors to the new one for <b>{site.renameHoldDays ?? 30} days</b>. After that it stops working, and <b>another studio can take it</b>.</span></li>
                   <li className="flex gap-2"><span aria-hidden="true">•</span><span>Links you already shared — Facebook posts, visiting cards, QR codes, WhatsApp — will need the new address.</span></li>
                   <li className="flex gap-2"><span aria-hidden="true">•</span><span>Google needs some days to show the new address.</span></li>
                 </ul>
-                <label className="mt-4 flex items-start gap-2.5 text-[13.5px] text-[#17151F] cursor-pointer">
+                <label className="mt-4 flex items-start gap-2.5 text-[13px] text-[#17151F] cursor-pointer">
                   <input type="checkbox" checked={addrOk} onChange={e => setAddrOk(e.target.checked)} className="w-4 h-4 mt-0.5 accent-[#7D5CEF]" />
                   <span>I understand. Send a code to the studio owner&apos;s email to confirm.</span>
                 </label>
@@ -1347,7 +1311,7 @@ export default function WebsitePage() {
               </>
             ) : (
               <>
-                <p className="mt-4 text-[13.5px] text-[#4A4658]">We sent a 6-digit code to <b>{addrTo}</b>. It works for 15 minutes.</p>
+                <p className="mt-4 text-[13px] text-[#4A4658]">We sent a 6-digit code to <b>{addrTo}</b>. It works for 15 minutes.</p>
                 <label htmlFor="addr-code" className="sr-only">6-digit code</label>
                 <input id="addr-code" value={addrCode} onChange={e => setAddrCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456"
                   className="mt-3 h-12 w-full rounded-[12px] border border-[#E1DCEC] px-4 text-center text-xl font-semibold tracking-[.4em] tabular-nums outline-none focus:border-[#7D5CEF]" autoFocus />
@@ -1388,210 +1352,37 @@ export default function WebsitePage() {
       )}
       {frame && <FrameModal {...frame} value={crops[frame.key]} onClose={() => setFrame(null)}
         onSave={v => { const next = { ...crops }; if (v) next[frame.key] = v; else delete next[frame.key]; set("crop", next); setFrame(null); }} />}
+      </div>
     </div>
-    {big && !beside.hidden && (beside.device === "computer" ? <SplitHandle split={split} /> : <div className="hidden lg:block w-6 flex-shrink-0" />)}
-    <SitePreviewPane slug={site.slug} frameRef={frameRef} big={big && !beside.hidden} peek={peek} onPeek={setPeek} show={big ? false : showPhone} onShow={togglePhone} device={beside.device} onDevice={device => putBeside({ device })} onHide={() => putBeside({ hidden: true })} width={split.phone} still={split.drag} away={big && beside.hidden} />
-    </div>
-    </div>
+    </EditorCtx.Provider>
   );
 }
 
-function Slot({ p, label, onPick, onClear, crop, onAdjust }: { p: Photo | undefined; label: string; onPick: () => void; onClear: () => void; crop?: SiteCrop; onAdjust?: () => void }) {
-  return (
-    <div className="relative w-[112px]">
-      <button type="button" onClick={onPick} aria-label={p ? `Change ${label}` : `Choose ${label}`}
-        className="w-[112px] h-[112px] rounded-[14px] overflow-hidden bg-[#F5F3FA] border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] flex items-center justify-center text-[#6B6680] transition-colors">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {p ? <img src={small(p)} alt="" className="w-full h-full object-cover" style={{ backgroundImage: `url(${p.blur})`, backgroundSize: "cover", ...cropStyle(crop) }} /> : <ImagePlus className="w-6 h-6" />}
-      </button>
-      {p && <button type="button" onClick={onClear} aria-label={`Remove ${label}`} className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-[#17151F] text-white flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
-      <p className="text-xs text-[#6B6680] mt-1.5 text-center">{label}</p>
-      {p && onAdjust && <button type="button" onClick={onAdjust} className="mt-1 w-full h-8 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-xs font-semibold text-[#4A4658] inline-flex items-center justify-center gap-1"><Crop className="w-3.5 h-3.5" />Adjust</button>}
-    </div>
-  );
-}
-
-/** Move and zoom a photo inside the shape it has on the website. Nothing is cut from the photo itself. */
-/** One device's photos for the first screen: small pictures in the frame's own shape, each opening its own Adjust. */
-function ScreenPhotos({ icon, title, shape, ratio, photos, crop, first, empty, onChoose, onClear, onAdjust, onOrder }: {
-  icon: React.ReactNode; title: string; shape: string; ratio: number; photos: Photo[]; crop: (id: string, i: number) => { x: number; y: number; z: number } | undefined;
-  /** Mark the first photo as the one shown first */ first?: boolean; empty: string; onChoose: () => void; onClear: () => void; onAdjust: (id: string, i: number) => void; /** The photos in their new order, after a drag */ onOrder: (ids: string[]) => void;
+/** Everyone shown on the About page: StuPanel team members and people added by hand, in the website's order. */
+function TeamRows({ rows, people, photo, crops, busy, onOrder, onMember, onPerson, onHide, onDelete }: {
+  rows: SiteTeamMember[]; people: NonNullable<Mine["people"]>; photo: (id: string | null | undefined) => Photo | undefined; crops: Record<string, SiteCrop>; busy: string | null;
+  onOrder: (l: SiteTeamMember[]) => void; onMember: (id: string) => void; onPerson: (i: number) => void; onHide: (id: string) => void; onDelete: (i: number) => void;
 }) {
-  // Drag to reorder: with a mouse, press and move; with a finger, hold a moment first (so the page can still be scrolled).
-  const box = useRef<HTMLDivElement>(null);
-  const [order, setOrder] = useState<string[] | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const st = useRef({ id: "", x: 0, y: 0, timer: 0, active: false, skipClick: false, order: [] as string[] });
-  const ids = photos.map(p => p.id);
-  const idsKey = ids.join();
-  const begin = () => {
-    const s = st.current;
-    s.active = true; s.order = idsKey ? idsKey.split(",") : [];
-    setOrder(s.order); setDragId(s.id);
-    try { navigator.vibrate?.(12); } catch { /* not allowed */ }
-  };
-  const over = (x: number, y: number) => {
-    const s = st.current;
-    const el = document.elementFromPoint(x, y)?.closest("[data-pid]");
-    const to = el?.getAttribute("data-pid");
-    if (!el || !to || to === s.id || !box.current?.contains(el)) return;
-    const next = [...s.order];
-    const from = next.indexOf(s.id), at = next.indexOf(to);
-    if (from < 0 || at < 0) return;
-    next.splice(from, 1); next.splice(at, 0, s.id);
-    s.order = next; setOrder(next);
-  };
-  const finish = () => {
-    const s = st.current;
-    window.clearTimeout(s.timer);
-    if (!s.active) return;
-    s.active = false; s.skipClick = true;
-    window.setTimeout(() => { s.skipClick = false; }, 350);
-    setOrder(null); setDragId(null);
-    if (s.order.join() !== idsKey) onOrder(s.order);
-  };
-  const finishRef = useRef(finish); const overRef = useRef(over); const beginRef = useRef(begin);
-  useEffect(() => { finishRef.current = finish; overRef.current = over; beginRef.current = begin; });
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // Not passive: once a drag has started the page must not scroll under the finger.
-    const move = (e: TouchEvent) => {
-      const s = st.current, t = e.touches[0];
-      if (!t) return;
-      if (s.active) { e.preventDefault(); overRef.current(t.clientX, t.clientY); }
-      else if (Math.hypot(t.clientX - s.x, t.clientY - s.y) > 10) window.clearTimeout(s.timer);
-    };
-    el.addEventListener("touchmove", move, { passive: false });
-    return () => el.removeEventListener("touchmove", move);
-  }, [idsKey]);
-  const mouseDown = (id: string, e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    const s = st.current; s.id = id; s.x = e.clientX; s.y = e.clientY;
-    const move = (ev: MouseEvent) => {
-      if (!s.active && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) > 6) beginRef.current();
-      if (s.active) { ev.preventDefault(); overRef.current(ev.clientX, ev.clientY); }
-    };
-    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); finishRef.current(); };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  };
-  const touchStart = (id: string, e: React.TouchEvent) => {
-    const s = st.current, t = e.touches[0];
-    s.id = id; s.x = t.clientX; s.y = t.clientY;
-    window.clearTimeout(s.timer);
-    s.timer = window.setTimeout(() => beginRef.current(), 260);
-  };
-  const shown = order ? order.map(id => photos.find(p => p.id === id)).filter((p): p is Photo => !!p) : photos;
+  const drag = useRowDrag(rows.length, (a, b) => onOrder(moved(rows, a, b)));
   return (
-    <div className="rounded-[16px] border border-[#E7E3F1] bg-[#FBFAFE] p-3.5">
-      <div className="flex items-center gap-2">
-        <span className="w-8 h-8 rounded-full bg-[#EEE9FB] text-[#6143CF] flex items-center justify-center">{icon}</span>
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-[#1F1B2E]">{title}</div>
-          <div className="text-xs text-[#6B6680]">{shape}{photos.length ? `, ${photos.length} chosen` : ""}</div>
-        </div>
-      </div>
-      {photos.length > 0 ? (
-        <>
-          <div ref={box} className="flex gap-2.5 mt-3.5 flex-wrap select-none">
-            {shown.map((p, i) => {
-              const k = crop(p.id, ids.indexOf(p.id));
-              return (
-                <div key={p.id} data-pid={p.id} className="relative" style={{ aspectRatio: String(ratio), height: 76 }}>
-                <button type="button" aria-label={`Photo ${i + 1}: tap to adjust, drag to change the order`}
-                  onClick={() => { if (st.current.skipClick) return; onAdjust(p.id, ids.indexOf(p.id)); }}
-                  onMouseDown={e => mouseDown(p.id, e)} onTouchStart={e => touchStart(p.id, e)} onTouchEnd={() => finishRef.current()} onTouchCancel={() => finishRef.current()}
-                  onContextMenu={e => e.preventDefault()} onDragStart={e => e.preventDefault()}
-                  className={cn("relative rounded-[10px] overflow-hidden bg-[#F1EEF8] outline-none transition-[transform,box-shadow,opacity] duration-200 hover:ring-2 hover:ring-[#7D5CEF] focus-visible:ring-2 focus-visible:ring-[#7D5CEF]", "w-full h-full", dragId === p.id ? "ring-2 ring-[#7D5CEF] scale-105 shadow-lg opacity-80 z-10 cursor-grabbing" : "cursor-grab")}
-                  style={{ WebkitTouchCallout: "none" }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={small(p)} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover pointer-events-none" style={k ? { objectPosition: `${k.x}% ${k.y}%`, transformOrigin: `${k.x}% ${k.y}%`, scale: k.z > 1 ? String(k.z) : undefined } : undefined} />
-                  <span className="absolute left-1 top-1 min-w-5 h-5 px-1 rounded-full bg-white/90 text-[10px] font-bold text-[#4A4658] flex items-center justify-center">{first && i === 0 ? "First" : i + 1}</span>
-                  <span className="absolute right-1 bottom-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><Crop className="w-3 h-3" /></span>
-                </button>
-                {!dragId && <button type="button" onClick={() => onOrder(ids.filter(id => id !== p.id))} aria-label={`Remove photo ${i + 1}`}
-                  className="group/rm absolute -right-3 -top-3 z-10 w-10 h-10 flex items-center justify-center"><span className="w-7 h-7 rounded-full bg-white border border-[#E4E0EC] shadow text-[#4A4658] group-hover/rm:bg-[#FDECEC] group-hover/rm:text-[#C0392B] flex items-center justify-center"><X className="w-3.5 h-3.5" /></span></button>}
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-xs text-[#6B6680] mt-2">Tap a photo to move or zoom it inside the frame.{photos.length > 1 ? " To change the order, hold a photo and drag it." : ""} The cross removes a photo from here.</p>
-        </>
-      ) : <p className="text-[13px] text-[#6B6680] mt-3">{empty}</p>}
-      <div className="flex gap-2 mt-3 flex-wrap">
-        <button type="button" onClick={onChoose} className="h-11 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><ImagePlus className="w-4 h-4" />{photos.length ? "Change photos" : "Choose photos"}</button>
-        {photos.length > 0 && <button type="button" onClick={onClear} className="h-11 px-4 rounded-full text-[13px] font-semibold text-[#6B6680] hover:bg-[#F1EEF8]">Clear</button>}
-      </div>
+    <div ref={drag.box} className="border-t border-[#EEEBF4]">
+      {rows.map((m, i) => {
+        const p = m.userId ? people.find(x => x.id === m.userId) : undefined, name = p?.name || m.name.trim() || "New person", own = photo(m.photo);
+        const src = p ? p.photo : own ? small(own) : null, open = () => (p ? onMember(p.id) : onPerson(i));
+        return (
+          <ListRow key={m.id} title={name} sub={p ? p.title || "From your team" : m.role || "Added by hand"} warn={!p && !m.name.trim() ? "Add a name to show them" : undefined} onOpen={open} menuLabel={`More for ${name}`}
+            grip={rows.length > 1 ? drag.grip(i, name) : undefined} style={drag.style(i)} lifted={drag.lifted === i}
+            thumb={<span className="w-11 h-11 rounded-full overflow-hidden bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold flex items-center justify-center flex-none">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {busy === p?.id && p ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : src ? <img src={src} alt="" className="w-full h-full object-cover" style={cropStyle((p ? p.crop : crops[`team:${m.id}`]) ?? undefined)} /> : initialsOf(name)}</span>}
+            menu={[
+              { label: "Edit", icon: PenLine, onClick: open },
+              i > 0 && { label: "Move up", icon: ArrowUp, onClick: () => onOrder(moved(rows, i, i - 1)) },
+              i < rows.length - 1 && { label: "Move down", icon: ArrowDown, onClick: () => onOrder(moved(rows, i, i + 1)) },
+              p ? { label: "Hide from the website", icon: EyeOff, off: !!busy, onClick: () => onHide(p.id) } : { label: "Delete", icon: Trash2, bad: true, onClick: () => onDelete(i) },
+            ]} />
+        );
+      })}
     </div>
-  );
-}
-
-function PhotoPicker({ photos, title, multi, max, value, done, onClose, onUpload, uploading, first }: {
-  /** Photos to list before the others (an album's own photos when choosing its cover) */ first?: string[];
-  photos: Photo[]; title: string; multi: boolean; max: number; value: string[]; done: (ids: string[]) => void; onClose: () => void;
-  /** Add photos from the computer or phone right here; they also land in All photos. */
-  onUpload: (files: FileList | null) => Promise<Photo[]>; uploading: { done: number; total: number } | null;
-}) {
-  const file = useRef<HTMLInputElement>(null);
-  // Photos already in this place come first (in their order), then the rest, newest first.
-  const lead = [...new Set([...value, ...(first ?? [])])];
-  const shown = [...lead.map(id => photos.find(p => p.id === id)).filter((p): p is Photo => !!p), ...photos.filter(p => !lead.includes(p.id))];
-  const add = async (files: FileList | null) => {
-    const added = await onUpload(files);
-    if (file.current) file.current.value = "";
-    if (!added.length) return;
-    if (!multi) { done([added[0].id]); onClose(); return; }
-    setSel(s => [...s, ...added.map(p => p.id)].slice(0, max));
-  };
-  const [sel, setSel] = useState<string[]>(value.filter(id => photos.some(p => p.id === id)));
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-  const tap = (id: string) => {
-    if (!multi) { done([id]); onClose(); return; }
-    setSel(s => (s.includes(id) ? s.filter(x => x !== id) : s.length >= max ? s : [...s, id]));
-  };
-  return (
-    <>
-      <div className="sp-backdrop z-40" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={title} className="fixed z-50 inset-x-0 bottom-0 sm:inset-0 sm:m-auto sm:max-w-[640px] sm:h-fit max-h-[86dvh] bg-white rounded-t-[24px] sm:rounded-[24px] flex flex-col shadow-2xl">
-        <div className="flex items-center gap-3 px-5 pt-5 pb-3">
-          <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] font-extrabold text-[#17151F] truncate">{title}</h2>
-            {multi && <p className="text-[13px] text-[#6B6680]">{sel.length} chosen (up to {max}). The order you tap is the order shown.</p>}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-full bg-[#F5F3FA] text-[#6B6680]"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-5 pb-4">
-          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" multiple={multi} hidden onChange={e => add(e.target.files)} />
-          {<div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              <button type="button" disabled={!!uploading} onClick={() => file.current?.click()}
-                className="aspect-square rounded-[12px] border border-dashed border-[#7D5CEF] bg-[#F5F3FA] text-[#7D5CEF] flex flex-col items-center justify-center gap-1 text-xs font-semibold text-center px-1">
-                {uploading ? <><Loader2 className="w-5 h-5 animate-spin" />{uploading.done} of {uploading.total}</> : <><Upload className="w-5 h-5" />Upload from this device</>}
-              </button>
-              {shown.map(p => {
-                const n = sel.indexOf(p.id);
-                return (
-                  <button key={p.id} type="button" onClick={() => tap(p.id)} aria-pressed={n >= 0} aria-label={n >= 0 ? "Chosen photo" : "Choose this photo"}
-                    className={cn("relative aspect-square rounded-[12px] overflow-hidden border-[3px] bg-[#F1EEF8] flex items-center justify-center p-1", n >= 0 ? "border-[#7D5CEF]" : "border-transparent")}>
-                    {/* The whole photo in its own shape, so wide and tall ones are easy to tell apart. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={small(p)} alt="" loading="lazy" className="max-w-full max-h-full rounded-[6px] object-contain" style={{ aspectRatio: `${p.width} / ${p.height}` }} />
-                    <span className="absolute left-1 bottom-1 px-1.5 h-5 rounded-full bg-white/90 text-[10px] font-bold text-[#4A4658] flex items-center">{p.width > p.height * 1.1 ? "Wide" : p.height > p.width * 1.1 ? "Tall" : "Square"}</span>
-                    {n >= 0 && <span className="absolute top-1 right-1 min-w-6 h-6 px-1 rounded-full bg-[#7D5CEF] text-white text-xs font-bold flex items-center justify-center">{multi ? n + 1 : <Check className="w-3.5 h-3.5" />}</span>}
-                  </button>
-                );
-              })}
-            </div>}
-        </div>
-        {multi && (
-          <div className="px-5 py-4 border-t border-[#EEEBF4]">
-            <button type="button" onClick={() => { done(sel); onClose(); }} className="w-full h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold">Use {sel.length} photo{sel.length === 1 ? "" : "s"}</button>
-          </div>
-        )}
-      </div>
-    </>
   );
 }

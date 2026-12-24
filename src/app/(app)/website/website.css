@@ -1,14 +1,159 @@
-/* Website editor: its cards sit on the app's coloured backdrop, so they are made more solid here
-   and the boxes inside get a clear edge. Scoped to this page only. */
-html:not([data-backdrop="plain"]) .site-ed .sp-card {
-  background: rgba(255, 255, 255, .94) !important;
-  outline: 1px solid rgba(125, 92, 239, .10);
-  box-shadow: 0 1px 2px rgba(22, 18, 40, .05), 0 14px 34px -16px rgba(40, 28, 96, .28) !important;
+/* Website editor (new arrangement, Faisal 24-DEC-2026). Scoped to this page: everything starts with .we.
+   Colours are written as the app's usual codes, so postcss-sp-theme.cjs gives them their Teal Glass twins. */
+@layer components {
+.we {
+  --we-base: #F5F3FA; --we-ink: #17151F; --we-ink2: #33303F; --we-ink3: #6B6680; --we-line: #E4E0EC; --we-line2: #EEEBF4; --we-fill: #F1EEF8;
+  --we-main: #7D5CEF; --we-main2: #5B3FD0; --we-soft: #EEE8FD; --we-grip: #8A8599; --we-rim: #C9C3DA;
+  --we-ok: #1C7A4A; --we-okbg: #E6F4EC; --we-warn: #8A5200; --we-warnbg: #FFF3E0; --we-bad: #B42335; --we-badbg: #FDECEF;
+  --we-card: 0 1px 2px rgba(22, 18, 40, .05), 0 8px 24px -14px rgba(22, 18, 40, .18); --we-pop: 0 2px 6px rgba(22, 18, 40, .06), 0 24px 48px -16px rgba(22, 18, 40, .3);
+  color: var(--we-ink); font-size: 14px; line-height: 20px; font-weight: 500;
 }
-.site-ed section > h3 { font-size: 15px; font-weight: 800; color: #17151F; letter-spacing: -.01em; margin-bottom: 10px; }
-.site-ed input:not([type="range"]):not([type="file"]):not([type="checkbox"]), .site-ed textarea {
-  background: #fff; border-color: #E1DCEC;
+.we :is(button, a, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--we-main); outline-offset: 2px; }
+.we svg { flex: none; }
+
+/* ── The three columns ── */
+.we-app { display: flex; background: var(--we-base); }
+.we-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.we-body { flex: 1; min-height: 0; display: flex; }
+.we-work { background: #fff; display: flex; flex-direction: column; min-width: 0; }
+.we-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--we-line2); flex: none; }
+.we-scroll { flex: 1; min-height: 0; }
+.we-stage { min-width: 0; display: flex; flex-direction: column; }
+.we-stagebar { height: 60px; flex: none; display: flex; align-items: center; gap: 8px; }
+
+/* ── Text: 20 title, 15 names, 14 text, 13 help, 12 labels ── */
+.we-title { font-size: 20px; line-height: 26px; font-weight: 700; letter-spacing: -.005em; }
+.we-name { font-size: 15px; line-height: 21px; font-weight: 600; color: var(--we-ink); }
+.we-help { font-size: 13px; line-height: 19px; font-weight: 500; color: var(--we-ink3); }
+.we-cap { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--we-ink3); }
+
+/* ── Buttons: one main button on a screen; the rest are plain or quiet ── */
+.we-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid transparent; font-size: 14px; line-height: 1; font-weight: 700; white-space: nowrap; color: var(--we-ink); transition: background-color .18s, transform .12s; }
+.we-btn:active { transform: scale(.97); }
+.we-btn:disabled { opacity: .55; cursor: default; transform: none; }
+.we-btn.main { background: var(--we-main); color: #fff; }
+.we-btn.main:hover:not(:disabled) { background: var(--we-main2); }
+.we-btn.main:disabled { background: var(--we-fill); color: var(--we-ink3); opacity: 1; }
+.we-btn.plain { background: #fff; border-color: var(--we-line); }
+.we-btn.plain:hover:not(:disabled) { background: var(--we-fill); }
+.we-btn.quiet { color: var(--we-main2); padding: 0 12px; }
+.we-btn.quiet:hover { background: var(--we-soft); }
+.we-btn.red { color: var(--we-bad); border-color: #F3CBD1; background: #fff; }
+.we-btn.red:hover:not(:disabled) { background: var(--we-badbg); }
+.we-btn.sm { height: 34px; font-size: 13px; padding: 0 12px; }
+.we-ico { width: 36px; height: 36px; border-radius: 10px; color: var(--we-ink3); display: inline-flex; align-items: center; justify-content: center; flex: none; transition: background-color .18s; }
+.we-ico:hover:not(:disabled) { background: var(--we-fill); color: var(--we-ink); }
+.we-ico:disabled { opacity: .4; cursor: default; }
+.we-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; line-height: 1; font-weight: 700; white-space: nowrap; flex: none; }
+.we-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.we-pill.ok { background: var(--we-okbg); color: var(--we-ok); }
+.we-pill.wait { background: var(--we-warnbg); color: var(--we-warn); }
+.we-pill.off { background: var(--we-fill); color: var(--we-ink3); }
+.we-pill.bad { background: var(--we-badbg); color: var(--we-bad); }
+
+/* ── Two or three choices beside each other ── */
+.we-seg { display: flex; padding: 3px; border-radius: 12px; background: var(--we-fill); gap: 2px; }
+.we-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; line-height: 1; font-weight: 600; color: var(--we-ink3); white-space: nowrap; }
+.we-seg button[aria-checked="true"], .we-seg button[aria-pressed="true"] { background: #fff; color: var(--we-ink); box-shadow: 0 1px 3px rgba(22, 18, 40, .14); }
+.we-sw { position: relative; width: 40px; height: 24px; flex: none; border-radius: 99px; background: var(--we-rim); transition: background-color .18s; }
+.we-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(22, 18, 40, .3); transition: transform .18s; }
+.we-sw[aria-checked="true"] { background: var(--we-main); }
+.we-sw[aria-checked="true"]::after { transform: translateX(16px); }
+.we-sw::before { content: ""; position: absolute; inset: -10px; }
+
+/* ── The website's own menu ── */
+.we-menu { display: flex; flex-direction: column; background: #FAF9FC; border-right: 1px solid var(--we-line); }
+.we-mlist { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 12px 8px; scrollbar-width: none; }
+.we-mg { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 34px; padding: 0 10px; margin-top: 8px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--we-ink3); }
+.we-mg:hover { background: var(--we-fill); color: var(--we-ink); }
+.we-mi { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--we-ink2); width: 100%; text-align: left; }
+.we-mi svg { color: var(--we-ink3); }
+.we-mi:hover { background: var(--we-fill); }
+.we-mi b { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--we-ink3); font-variant-numeric: tabular-nums; }
+.we-mi.on { background: var(--we-soft); color: var(--we-main2); }
+.we-mi.on :is(svg, b) { color: var(--we-main2); }
+.we-new { width: 7px; height: 7px; border-radius: 50%; background: #D98A1F; flex: none; }
+.we-meter { width: 100%; border-top: 1px solid var(--we-line2); padding: 12px 22px 16px; text-align: left; display: grid; gap: 8px; color: var(--we-ink2); font-size: 13px; font-weight: 600; }
+.we-meter:hover { background: var(--we-fill); }
+.we-meter.on { background: var(--we-soft); }
+
+/* ── The bar on top ── */
+.we-top { position: relative; z-index: 20; min-height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; background: #fff; border-bottom: 1px solid var(--we-line); }
+
+/* ── Rows of a list ── */
+.we-row { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 14px 8px 8px; border-bottom: 1px solid var(--we-line2); position: relative; background: #fff; }
+.we-row:hover { background: #FAF9FC; }
+.we-row.on { background: var(--we-soft); }
+.we-row.lift { z-index: 5; box-shadow: var(--we-pop); border-radius: 12px; }
+.we-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; align-self: stretch; text-align: left; }
+.we-grip { width: 28px; height: 40px; border-radius: 8px; color: var(--we-grip); display: inline-flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; flex: none; }
+.we-grip:hover { color: var(--we-ink); background: var(--we-fill); }
+.we-drop { position: absolute; right: 12px; top: calc(100% - 10px); z-index: 30; min-width: 200px; padding: 6px; border-radius: 14px; background: #fff; box-shadow: var(--we-pop), 0 0 0 1px var(--we-line2); display: grid; }
+.we-drop.up { top: auto; bottom: calc(100% - 10px); }
+.we-drop button { height: 40px; padding: 0 12px; border-radius: 9px; font-size: 14px; font-weight: 600; text-align: left; color: var(--we-ink2); display: flex; align-items: center; gap: 10px; }
+.we-drop button:hover, .we-drop button:focus-visible { background: var(--we-fill); }
+.we-drop button.bad { color: var(--we-bad); }
+.we-ghost { position: relative; width: 176px; height: 104px; display: block; }
+.we-ghost::before { content: ""; position: absolute; left: 22px; right: 22px; top: 0; height: 84px; border-radius: 14px; background: var(--we-line2); }
+.we-ghost > span { position: absolute; left: 0; right: 0; top: 14px; height: 90px; border-radius: 14px; background: #fff; box-shadow: var(--we-card), 0 0 0 1px var(--we-line); display: flex; align-items: center; justify-content: center; color: var(--we-main); }
+
+/* ── Parts of a settings screen (ed-kit Sec) ── */
+.we-sec { padding-bottom: 12px; }
+.we-sec + .we-sec, * + .we-sec { border-top: 1px solid var(--we-line2); }
+.we-sec > header { padding: 22px 24px 4px; display: flex; align-items: flex-start; gap: 12px; }
+.we-sec h3 { font-size: 15px; line-height: 21px; font-weight: 700; color: var(--we-ink); margin: 0; }
+/* The boxes inside bring 16px of their own; 8px more puts them in line with the title. */
+.we-secbody { padding: 0 8px; }
+.we-secbody.flush { padding: 0; }
+
+/* ── Pages without a preview: names on the left, controls in a box on the right ── */
+.we-wide { flex: 1; min-width: 0; overflow-y: auto; padding: 36px 48px 56px; }
+.we-widein { max-width: 940px; }
+.we-wide .we-sec { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; padding: 32px 0; border-top: 1px solid var(--we-line); }
+.we-wide .we-sec > header { padding: 0; }
+.we-wide .we-secbody { background: #fff; border: 1px solid var(--we-line2); border-radius: 18px; box-shadow: var(--we-card); padding: 8px; align-self: start; min-width: 0; }
+.we-box { background: #fff; border: 1px solid var(--we-line2); border-radius: 18px; box-shadow: var(--we-card); }
+
+/* ── Changes before Publish ── */
+.we-pop { position: absolute; right: 24px; top: calc(100% - 6px); z-index: 42; width: 400px; max-width: calc(100vw - 32px); background: #fff; border-radius: 18px; box-shadow: var(--we-pop), 0 0 0 1px var(--we-line2); overflow: hidden; }
+.we-chg { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 20px; border-top: 1px solid var(--we-line2); }
+.we-toast { position: fixed; left: 50%; bottom: 28px; translate: -50% 0; z-index: 90; display: flex; align-items: center; gap: 14px; padding: 13px 20px; border-radius: 16px; background: var(--we-ink); color: #fff; font-weight: 600; box-shadow: var(--we-pop); max-width: calc(100vw - 32px); }
+
+/* ── Phones and tablets: a menu, then the page, then the bar at the bottom ── */
+.we-phrow { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 16px; text-align: left; border-bottom: 1px solid var(--we-line2); }
+.we-phrow:last-child { border-bottom: 0; }
+
+@media (min-width: 1024px) {
+  .we-app { height: 100%; overflow: hidden; }
+  .we-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--we-line) transparent; padding-bottom: 28px; }
 }
-.site-ed input:not([type="range"]):hover, .site-ed textarea:hover { border-color: #C9C1DE; }
-.site-ed .ed-tabs { scrollbar-width: none; }
-.site-ed .ed-tabs::-webkit-scrollbar { display: none; }
+@media (max-width: 1023px) {
+  .we-app { display: block; background: none; }
+  .we-body { display: block; }
+  .we-main { min-height: calc(100dvh - 190px); }
+  .we-main > .sticky { margin-top: auto; }
+  .we-body, .we-main > div:not(.sticky, [class*="fixed"]) { margin-bottom: 20px; }
+  .we-work { border-radius: 20px; box-shadow: var(--we-card); overflow: clip; }
+  .we-head { padding: 14px 20px; }
+  .we-sec > header { padding: 20px 20px 4px; }
+  .we-secbody:not(.flush) { padding: 0 4px; }
+  .we-wide { padding: 0; overflow: visible; }
+  .we-wide .we-sec { display: block; padding: 0 0 22px; border: 0; }
+  .we-wide .we-sec > header { padding: 0 4px 10px; }
+  .we-ico { width: 44px; height: 44px; }
+  .we-btn.sm { height: 40px; }
+  .we-grip { width: 40px; height: 44px; }
+  .we-row { padding-left: 2px; padding-right: 6px; }
+  .we-toast { bottom: calc(env(safe-area-inset-bottom) + 170px); }
+  .we-drop button { height: 46px; }
+  .we-sheet { position: fixed; inset: auto 0 0 0; top: auto; width: 100%; max-width: none; border-radius: 22px 22px 0 0; z-index: 62; }
+}
+@media (prefers-reduced-motion: reduce) { .we * { transition: none !important; } }
+}
+
+/* ── Boxes to type in (over the shared form styles, so outside the layer) ── */
+.we :is(input:not([type="range"], [type="file"], [type="checkbox"], [type="color"], [type="radio"]), textarea, select) { background: #fff; border-color: #DAD5E4; }
+.we :is(input:not([type="range"]), textarea):hover:not(:focus) { border-color: #C9C1DE; }
+.we :is(input, textarea)::placeholder { color: #77718C; }
+.we input[readonly] { background: #F7F5FB; }
+

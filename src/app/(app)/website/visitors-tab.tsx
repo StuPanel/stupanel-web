@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Pick2 } from "./ed-kit";
 
 type Day = { day: string; views: number; visitors: number; contacts: number; leads: number };
 type Top = { key: string; count: number };
@@ -48,9 +49,9 @@ function change(now: number, was: number) {
 
 function Tile({ label, value, note, tone }: { label: string; value: string; note?: string | null; tone?: "good" }) {
   return (
-    <div className="rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
+    <div className="we-box px-5 py-4">
       <p className="text-[13px] text-[#6B6680]">{label}</p>
-      <p className={cn("text-[26px] font-bold tabular-nums leading-tight mt-0.5", tone === "good" ? "text-[#187A42]" : "text-[#17151F]")}>{value}</p>
+      <p className={cn("text-[28px] leading-[36px] font-extrabold tabular-nums leading-tight mt-0.5", tone === "good" ? "text-[#187A42]" : "text-[#17151F]")}>{value}</p>
       {note && <p className="text-[12px] text-[#6B6680] mt-0.5">{note}</p>}
     </div>
   );
@@ -75,13 +76,13 @@ function Bars({ series }: { series: Day[] }) {
           <div key={d.day} className="flex-1 min-w-0 h-full flex flex-col justify-end group relative">
             <div className="w-full rounded-t-[4px] bg-[#7D5CEF]/85 group-hover:bg-[#5B3FD0] transition-colors" style={{ height: `${Math.max(d.views ? 3 : 0, (d.views / top) * 100)}%` }} />
             {d.leads > 0 && <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#1F8A4C]" aria-hidden="true" />}
-            <span className="pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[8px] bg-[#17151F] text-white text-[11px] px-2 py-1 opacity-0 group-hover:opacity-100 z-10">
+            <span className="pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[8px] bg-[#17151F] text-white text-[12px] px-2 py-1 opacity-0 group-hover:opacity-100 z-10">
               {many ? `Week of ${label(d.day)}` : label(d.day)}: {fmt(d.views)} visits · {fmt(d.visitors)} visitors{d.leads ? ` · ${d.leads} booking form${d.leads > 1 ? "s" : ""}` : ""}
             </span>
           </div>
         ))}
       </div>
-      <div className="flex justify-between text-[11px] text-[#6B6680] mt-1.5"><span>{label(rows[0].day)}</span><span>{label(rows[rows.length - 1].day)}</span></div>
+      <div className="flex justify-between text-[12px] text-[#6B6680] mt-1.5"><span>{label(rows[0].day)}</span><span>{label(rows[rows.length - 1].day)}</span></div>
       <p className="text-[12px] text-[#6B6680] mt-1">Each bar is one {many ? "week" : "day"}. A green dot marks a day with a booking form.</p>
     </div>
   );
@@ -90,8 +91,8 @@ function Bars({ series }: { series: Day[] }) {
 function List({ title, rows, name, empty }: { title: string; rows: Top[]; name: (k: string) => string; empty: string }) {
   const total = rows.reduce((a, r) => a + r.count, 0) || 1;
   return (
-    <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
-      <h3 className="text-[14px] font-bold text-[#17151F] mb-2.5">{title}</h3>
+    <section className="we-box p-5">
+      <h3 className="text-[16px] font-semibold text-[#17151F] mb-2.5">{title}</h3>
       {!rows.length ? <p className="text-[13px] text-[#6B6680]">{empty}</p> : (
         <ul className="space-y-1.5">
           {rows.slice(0, 8).map(r => (
@@ -114,8 +115,8 @@ function List({ title, rows, name, empty }: { title: string; rows: Top[]; name: 
 function Packages({ rows, name }: { rows: { id: string; views: number; leads: number }[]; name: (id: string) => string | null }) {
   const max = Math.max(1, ...rows.map(r => r.views));
   return (
-    <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
-      <h3 className="text-[14px] font-bold text-[#17151F]">Packages</h3>
+    <section className="we-box p-5">
+      <h3 className="text-[16px] font-semibold text-[#17151F]">Packages</h3>
       <p className="text-[12px] text-[#6B6680] mt-0.5 mb-2.5">How often each package&apos;s page was opened, and the booking forms sent from it.</p>
       {!rows.length ? <p className="text-[13px] text-[#6B6680]">No one has opened a package yet in this time.</p> : (
         <table className="w-full text-[13px]">
@@ -185,36 +186,31 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
   const rate = t.visitors ? Math.round((t.leads / t.visitors) * 1000) / 10 : 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-center gap-2 flex-wrap">
-        <div className="inline-flex rounded-[12px] bg-white p-1 shadow-[0_1px_2px_rgba(22,18,40,.05)]" role="tablist" aria-label="Time range">
-          {RANGES.map(d => (
-            <button key={d} type="button" role="tab" aria-selected={days === d} onClick={() => setDays(d)}
-              className={cn("h-8 px-3 rounded-[9px] text-[13px] font-semibold", days === d ? "bg-[#17151F] text-white" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>{RANGE_NAME[d]}</button>
-          ))}
-        </div>
-        <button type="button" onClick={() => void load(days)} disabled={busy} aria-label="Refresh" className="ml-auto h-9 w-9 rounded-[11px] bg-white hover:bg-[#F5F3FA] inline-flex items-center justify-center text-[#4A4658] disabled:opacity-50">
+        <Pick2 label="Time range" value={String(days)} options={RANGES.map(d => [String(d), RANGE_NAME[d]] as const)} onPick={v => setDays(Number(v))} className="!bg-[#E9E5F2] max-sm:w-full max-sm:[&_button]:px-2" />
+        <button type="button" onClick={() => void load(days)} disabled={busy} aria-label="Refresh" className="we-ico ml-auto">
           <RefreshCw className={cn("w-4 h-4", busy && "animate-spin")} />
         </button>
       </div>
 
       {!published && <p className="rounded-[14px] bg-[#F5F3FA] px-4 py-3 text-[13px] text-[#4A4658]">Visits are counted once your website is published.</p>}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Tile label="Visitors" value={fmt(t.visitors)} note={change(t.visitors, b.visitors)} />
         <Tile label="Pages opened" value={fmt(t.views)} note={t.visitors ? `${(t.views / t.visitors).toFixed(1)} per visitor` : null} />
         <Tile label="Booking forms" value={fmt(t.leads)} note={t.visitors ? `${rate}% of visitors` : null} tone={t.leads ? "good" : undefined} />
         <Tile label="Tapped call / WhatsApp" value={fmt(t.contacts)} />
       </div>
 
-      <section className="rounded-[20px] bg-white p-4 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
-        <h3 className="text-[14px] font-bold text-[#17151F] mb-3">Visits</h3>
+      <section className="we-box p-5">
+        <h3 className="text-[16px] font-semibold text-[#17151F] mb-3">Visits</h3>
         {t.views === 0 ? <p className="text-[13px] text-[#6B6680]">No visits in this time yet.</p> : r.series && r.series.length > 0 && <Bars series={r.series} />}
       </section>
 
       {((offers ?? []).length > 0 || (r.packages ?? []).length > 0) && <Packages rows={r.packages ?? []} name={id => (offers ?? []).find(o => o.id === id)?.name ?? null} />}
 
-      <div className="grid md:grid-cols-2 gap-3">
+      <div className="grid md:grid-cols-2 gap-6">
         <List title="Pages people open" rows={top.page ?? []} name={pageName} empty="No visits yet." />
         <List title="Where they came from" rows={top.source ?? []} name={k => SOURCE[k] ?? k} empty="No visitors yet." />
         <List title="Phone or computer" rows={top.device ?? []} name={k => DEVICE[k] ?? k} empty="No visitors yet." />

@@ -1,11 +1,10 @@
 "use client";
 /** Website → Design → Colours (Faisal 23-DEC-2026): ready sets, each colour by itself with a check that it can be read, buttons and corners. */
 import { useState } from "react";
-import { AlertTriangle, Droplet, Paintbrush, RotateCcw, Shapes } from "lucide-react";
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BUTTONS, COLOUR_SETS, CORNERS, bestOn, coloursOf, contrast, isHex, mix, setOf, type SiteStyle } from "@/lib/site-style";
-import { Sec, TabIntro } from "./ed-kit";
-import { Cols } from "./split";
+import { Sec, Cols } from "./ed-kit";
 
 type Key = "bg" | "ink" | "accent" | "btn" | "dark";
 const KEYS: [Key, string, string][] = [
@@ -40,11 +39,10 @@ export function ColoursTab({ theme, style, styled, onChange }: { theme: string; 
 
   return (
     <div>
-      <TabIntro icon={Droplet} title="Colours" text="Start from a ready set, or choose each colour yourself." />
       {!styled && <p className="mb-5 rounded-[16px] px-4 py-3 text-[13px] text-[#7A5410] bg-[#FFF8EA]">Your own colours are not part of your plan. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a></p>}
       <fieldset disabled={!styled} className={cn("contents", !styled && "[&_button]:opacity-50")}>
         <Cols left={
-          <Sec icon={Droplet} tone="violet" where="Every page" title="Ready sets" help="Colours that go well together. They fit every look."
+          <Sec title="Ready sets" help="Colours that go well together. They fit every look."
             right={any ? <button type="button" onClick={() => put({ bg: undefined, ink: undefined, accent: undefined, btn: undefined, dark: undefined }, "off")} className="h-9 px-3 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F1EEF8] inline-flex items-center gap-1.5 flex-shrink-0"><RotateCcw className="w-3.5 h-3.5" aria-hidden />As the look</button> : undefined}>
             <div className="p-3 grid grid-cols-2 @[430px]:grid-cols-3 @[820px]:grid-cols-2 @[1100px]:grid-cols-3 gap-2" role="radiogroup" aria-label="Ready sets of colours">
               {COLOUR_SETS.map(x => {
@@ -52,21 +50,21 @@ export function ColoursTab({ theme, style, styled, onChange }: { theme: string; 
                 return (
                   <button key={x.name} type="button" role="radio" aria-checked={on} onClick={() => { const { name, ...colours } = x; if (!on) put(colours, `set.${name}`); }} className={cn(chip(on), "p-2")}>
                     <span className="flex h-12 rounded-[9px] overflow-hidden border border-[#E4E0EC]" aria-hidden="true"><span className="flex-[2.4] flex items-center justify-center text-[17px] font-semibold" style={{ background: x.bg, color: x.ink, fontFamily: "Georgia,serif" }}>Aa</span>{[...new Set([x.accent, x.btn, x.dark])].map(h => <span key={h} className="flex-1" style={{ background: h }} />)}</span>
-                    <span className="block text-[12.5px] font-semibold text-[#17151F] mt-1.5 leading-snug">{x.name}</span>
+                    <span className="block text-[13px] font-semibold text-[#17151F] mt-1.5 leading-snug">{x.name}</span>
                   </button>
                 );
               })}
             </div>
           </Sec>
         } right={<>
-          <Sec icon={Paintbrush} tone="amber" where="Every page" title="Each colour" help="Press a colour to change it, or type its code.">
+          <Sec title="Each colour" help="Press a colour to change it, or type its code.">
             {KEYS.map(([k, n, hint]) => (
               <div key={k} className="px-4 py-2.5">
                 <div className="flex items-center gap-3">
                   <label className="relative w-11 h-11 rounded-[12px] overflow-hidden border border-[#CFC8DE] cursor-pointer flex-shrink-0 focus-within:ring-2 focus-within:ring-[#7D5CEF] focus-within:ring-offset-2" style={{ background: now[k] }}>
                     <input type="color" value={now[k]} aria-label={`${n} colour`} onChange={e => put({ [k]: e.target.value.toUpperCase() }, k)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
                   </label>
-                  <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold text-[#17151F]">{n}</span><span className="block text-[12.5px] text-[#5F5A72] leading-snug">{k === "btn" && s.accent && !s.btn ? "Follow the accent until you choose one" : hint}</span></span>
+                  <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold text-[#17151F]">{n}</span><span className="block text-[13px] text-[#5F5A72] leading-snug">{k === "btn" && s.accent && !s.btn ? "Follow the accent until you choose one" : hint}</span></span>
                   <HexBox value={now[k]} label={n} onPick={v => put({ [k]: v }, k)} />
                   <button type="button" onClick={() => put({ [k]: undefined }, `${k}.off`)} disabled={!s[k]} aria-label={`${n}: back to the look's colour`} title="Back to the look's colour" className="w-10 h-10 -mx-1.5 rounded-full hover:bg-[#F1EEF8] text-[#5B3FD0] inline-flex items-center justify-center flex-shrink-0 disabled:invisible"><RotateCcw className="w-4 h-4" aria-hidden /></button>
                 </div>
@@ -74,7 +72,7 @@ export function ColoursTab({ theme, style, styled, onChange }: { theme: string; 
               </div>
             ))}
           </Sec>
-          <Sec icon={Shapes} tone="teal" where="Every page" title="Buttons and corners">
+          <Sec title="Buttons and corners">
             <div className="px-4 py-3.5">
               <p className="text-[14px] font-semibold text-[#17151F] mb-2">Main buttons</p>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Main buttons">

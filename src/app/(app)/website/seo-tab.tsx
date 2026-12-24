@@ -8,7 +8,8 @@ import { Hint } from "@/components/ui/hint";
 import { AutofillPair, AutofillText } from "@/lib/site-autofill";
 import { useState } from "react";
 import { ChevronDown, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
-import { Field, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
+import { Field, SwitchRow, inputCls } from "@/components/ui/form-kit";
+import { Sec, Warn } from "./ed-kit";
 import { copyText } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import type { SiteContent, SiteData } from "@/components/site/site-view";
@@ -40,7 +41,7 @@ function GoogleCard({ url, name, title, description }: { url: string; name: stri
           <p className="text-[12px] text-[#4D5156] truncate">{host}</p>
         </div>
       </div>
-      <p className="mt-2 text-[19px] leading-snug text-[#1A0DAB] line-clamp-1">{title}</p>
+      <p className="mt-2 text-[19px] leading-snug text-[#1A4FA3] line-clamp-1">{title}</p>
       <p className="mt-0.5 text-[14px] leading-[1.5] text-[#4D5156] line-clamp-2">{description}</p>
     </div>
   );
@@ -49,7 +50,7 @@ function GoogleCard({ url, name, title, description }: { url: string; name: stri
 /** Roughly how a shared link looks in WhatsApp / Facebook: picture, address, title, text. */
 function ShareCard({ photo, url, title, description }: { photo?: Photo; url: string; title: string; description: string }) {
   return (
-    <div className="rounded-[14px] border border-[#E6E2EF] bg-[#F7F5FB] overflow-hidden max-w-[420px]">
+    <div className="rounded-[14px] border border-[#E6E2EF] bg-[#F7F5FB] overflow-hidden max-w-[420px] lg:max-w-none">
       <div className="aspect-[1.91/1] bg-[#ECE9F3] flex items-center justify-center text-[#6B6680]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {photo ? <img src={photo.thumbUrl || photo.url} alt="" className="w-full h-full object-cover" style={{ backgroundImage: `url(${photo.blur})`, backgroundSize: "cover" }} /> : <span className="text-sm">No picture</span>}
@@ -59,6 +60,19 @@ function ShareCard({ photo, url, title, description }: { photo?: Photo; url: str
         <p className="text-[15px] font-semibold text-[#17151F] line-clamp-1">{title}</p>
         <p className="text-[13px] text-[#4A4658] line-clamp-2">{description}</p>
       </div>
+    </div>
+  );
+}
+
+/** Beside the settings: how the website looks in Google and as a shared link. */
+export function SeoPreview({ content, studio, url, photo }: { content: SiteContent; studio: SiteData["studio"]; url: string; photo: (id: string | null | undefined) => Photo | undefined }) {
+  const name = content.brand?.name?.text || studio.name, seo = { ...EMPTY_SEO, ...(content.seo ?? {}) };
+  const auto = autoSeo({ content, studio: { ...studio, name }, slug: "", photos: {}, packages: [] } as unknown as SiteData, "home");
+  const title = seo.title || auto.title, description = seo.description || auto.description;
+  return (
+    <div className="mx-auto max-w-[560px] grid gap-8 py-3 px-1">
+      <section><p className="we-help mb-2.5">In Google</p>{seo.hidden ? <Warn>Google is asked not to list your website, so it does not show up in search.</Warn> : <GoogleCard url={url} name={name} title={title} description={description} />}</section>
+      <section><p className="we-help mb-2.5">In a WhatsApp or Facebook message</p><ShareCard photo={photo(shareId(content, id => !!photo(id)))} url={url} title={title} description={description} /></section>
     </div>
   );
 }
@@ -88,22 +102,20 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
   return (
     <>
       {!allowed && (
-        <div className="mb-4 rounded-[14px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3 text-[13px] text-[#7A5410]">
-          Your own Google titles, share picture and Search Console code are not part of your plan. Google still gets good automatic titles.
-        </div>
+        <Warn className="mx-6 max-lg:mx-5 mt-5">Your own Google titles, share picture and Search Console code are not part of your plan. Google still gets good automatic titles. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a></Warn>
       )}
       <fieldset disabled={!allowed} className="contents">
-        <FormGroup title="How Google shows your website" note="Empty boxes are filled in for you from your Home page. Changes go live when you publish.">
-          <div className="px-4 py-3.5"><GoogleCard url={url} name={name} title={title} description={description} /></div>
+        <Sec title="How Google shows your website" help="Empty boxes are filled in for you from your Home page. Changes go live when you publish.">
+          <div className="px-4 py-3.5 lg:hidden"><GoogleCard url={url} name={name} title={title} description={description} /></div>
           <Field label="Title" hint={<Count n={title.length} fit={TITLE_FIT} />} action={<AutofillText field="seo.title" value={seo.title} onFill={v => put({ title: v })} ctx={{ events: content.events }} />}>
             {id => <input id={id} className={inputCls} value={seo.title} maxLength={70} placeholder={auto.title} onChange={e => put({ title: e.target.value })} />}
           </Field>
           <Field label="Description" action={<AutofillText field="seo.description" value={seo.description} onFill={v => put({ description: v })} ctx={{ events: content.events }} />} hint={<><Count n={description.length} fit={DESC_FIT} /> · Say what you shoot and where, e.g. &ldquo;Wedding photography and films in Feni and Chattogram.&rdquo;</>}>
             {id => <textarea id={id} rows={3} className={cn(inputCls, "h-auto py-2.5 resize-none")} value={seo.description} maxLength={170} placeholder={auto.description} onChange={e => put({ description: e.target.value })} />}
           </Field>
-        </FormGroup>
+        </Sec>
 
-        <FormGroup title="When someone shares your link" note={<>WhatsApp, Facebook and Messenger show this picture with the title.<Hint text="A wide photo works best." /></>}>
+        <Sec title="When someone shares your link" help={<>WhatsApp, Facebook and Messenger show this picture with the title.<Hint text="A wide photo works best." /></>}>
           <div className="px-4 py-3.5 flex flex-col sm:flex-row gap-4 sm:items-start">
             <div className="relative w-[112px] flex-shrink-0">
               <button type="button" onClick={onChoosePicture} aria-label={seo.image ? "Change share picture" : "Choose share picture"}
@@ -114,11 +126,11 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
               {seo.image && <button type="button" onClick={() => put({ image: null })} aria-label="Remove share picture" className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-[#17151F] text-white flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
               <p className="text-xs text-[#6B6680] mt-1.5 text-center">{seo.image ? "Share picture" : "Main photo is used"}</p>
             </div>
-            <div className="flex-1 min-w-0"><ShareCard photo={pic} url={url} title={title} description={description} /></div>
+            <div className="flex-1 min-w-0 lg:hidden"><ShareCard photo={pic} url={url} title={title} description={description} /></div>
           </div>
-        </FormGroup>
+        </Sec>
 
-        <FormGroup title="Each page (optional)" note={<>Every page already gets its own title.<Hint text="Write your own only where you want different words." /></>}>
+        <Sec title="Each page (optional)" help={<>Every page already gets its own title.<Hint text="Write your own only where you want different words." /></>}>
           {SEO_PAGES.map(([key, name]) => {
             const own = seo.pages[key] ?? { title: "", description: "" };
             const a = autoSeo(fake, key);
@@ -137,7 +149,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
                     <span className="block text-[15px] font-medium text-[#17151F]">{name}</span>
                     <span className="block text-[13px] text-[#6B6680] truncate">{own.title || a.title}</span>
                   </span>
-                  <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full", mine ? "bg-[#EAF7EF] text-[#187A42]" : "bg-[#F1EEF8] text-[#6B6680]")}>{mine ? "Your words" : "Automatic"}</span>
+                  <span className={cn("text-[12px] font-semibold px-2 py-0.5 rounded-full", mine ? "bg-[#EAF7EF] text-[#187A42]" : "bg-[#F1EEF8] text-[#6B6680]")}>{mine ? "Your words" : "Automatic"}</span>
                   <ChevronDown className={cn("w-4 h-4 text-[#6B6680] transition-transform", open === key && "rotate-180")} aria-hidden="true" />
                 </button>
                 {open === key && (
@@ -157,9 +169,9 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
               </div>
             );
           })}
-        </FormGroup>
+        </Sec>
 
-        <FormGroup title="Google Search Console" note={<>Free from Google: shows how many people find you in search.<Hint text="It tells Google about your website, so it shows up in search sooner, and shows which words people searched for." /></>}>
+        <Sec title="Google Search Console" help={<>Free from Google: shows how many people find you in search.<Hint text="It tells Google about your website, so it shows up in search sooner, and shows which words people searched for." /></>}>
           <ol className="px-4 py-3.5 space-y-2 text-[14px] text-[#2D2A38]">
             <li className="flex gap-2.5"><span className="w-6 h-6 rounded-full bg-[#F1EEF8] text-[#5B3FD0] text-xs font-bold flex items-center justify-center flex-shrink-0">1</span>
               <span>Open <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer" className="text-[#5B3FD0] font-semibold inline-flex items-center gap-0.5">Search Console<ExternalLink className="w-3.5 h-3.5" /></a> and sign in with Google.</span></li>
@@ -183,13 +195,13 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
             </div>
             <button type="button" onClick={() => copy(sitemap, "Sitemap link")} className="h-10 px-3.5 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-sm font-semibold inline-flex items-center gap-1.5"><Copy className="w-4 h-4" />Copy</button>
           </div>
-        </FormGroup>
+        </Sec>
       </fieldset>
 
-      <FormGroup title="Search engines">
+      <Sec title="Search engines">
         <SwitchRow label="Show my website in Google" hint={seo.hidden ? "Off: Google and other search engines are asked not to list it. People with the link can still open it." : "On: anyone can find it in search."}
           on={!seo.hidden} onChange={v => put({ hidden: !v })} />
-      </FormGroup>
+      </Sec>
     </>
   );
 }

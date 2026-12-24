@@ -199,7 +199,7 @@ export function AppSidebar({ onClose, isMobile, collapsed, onToggle, rail }: App
   return (
     <aside className={cn(
       "flex flex-col w-full h-full bg-white overflow-hidden",
-      isMobile ? "" : rail ? cn("border-r border-[#E4E0EC]", collapsed ? "[&_nav]:grayscale-[.75] [&_nav]:opacity-80 [&_nav]:transition [&_nav]:hover:grayscale-0 [&_nav]:hover:opacity-100" : "shadow-2xl") : "sp-glass rounded-2xl border border-[#E4E0EC]/80 shadow-[0_8px_30px_-12px_rgba(91,63,208,0.18)]"
+      isMobile ? "" : rail ? cn("border-r border-[#E4E0EC]", collapsed ? "[&_nav]:[scrollbar-width:none] [&_nav]:grayscale-[.75] [&_nav]:opacity-80 [&_nav]:transition [&_nav]:hover:grayscale-0 [&_nav]:hover:opacity-100" : "shadow-2xl") : "sp-glass rounded-2xl border border-[#E4E0EC]/80 shadow-[0_8px_30px_-12px_rgba(91,63,208,0.18)]"
     )}>
       {/* Brand */}
       <div className={cn("flex items-center flex-shrink-0 pt-4 pb-3", wide ? "px-4 justify-between" : "flex-col gap-2 px-2")}>

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { localPhone } from "@/lib/countries";
+import { rememberAfterLogin } from "@/lib/studio-session";
 
 const COUNTRIES = [
   { code: "BD", dial: "+880", flag: "🇧🇩", name: "Bangladesh" },
@@ -79,13 +80,15 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   /** The email already has an account: offer to sign in. */
   const [taken, setTaken] = useState(false);
+  /** They work in a studio's team with this email: sign in, then open their own studio. */
+  const [inTeam, setInTeam] = useState(false);
 
   const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(""); setTaken(false);
+    setError(""); setTaken(false); setInTeam(false);
     // The browser's saved-login fill can put the email into the first box (the studio name).
     if (form.companyName.includes("@") || form.companyName.trim().toLowerCase() === form.email.trim().toLowerCase()) {
       setError("The studio name looks like an email. Type your studio's name.");
@@ -104,7 +107,7 @@ export default function RegisterPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setTaken(res.status === 409);
+        setInTeam(data.code === "WORKS_IN_TEAM"); setTaken(res.status === 409 && data.code !== "WORKS_IN_TEAM");
         setError(res.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
         window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
         return;
@@ -129,7 +132,7 @@ export default function RegisterPage() {
 
       {error && (
         <div className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm" role="alert">
-          {error}{taken && <>. <Link href="/login" className="font-semibold underline underline-offset-2">Sign in</Link> or <Link href="/forgot-password" className="font-semibold underline underline-offset-2">set a new password</Link>.</>}
+          {error}{inTeam && <>. <Link href="/login?from=/own-studio" className="font-semibold underline underline-offset-2">Sign in to open your own studio</Link> with the same email.</>}{taken && <>. <Link href="/login" className="font-semibold underline underline-offset-2">Sign in</Link> or <Link href="/forgot-password" className="font-semibold underline underline-offset-2">set a new password</Link>.</>}
         </div>
       )}
 
@@ -259,7 +262,7 @@ export default function RegisterPage() {
 
       <button
         type="button"
-        onClick={() => { window.location.href = `${process.env.NEXT_PUBLIC_API_URL?.replace('/v1', '') || 'http://localhost:3001'}/v1/auth/google?for=signup`; }}
+        onClick={() => { rememberAfterLogin("/own-studio"); window.location.href = `${process.env.NEXT_PUBLIC_API_URL?.replace('/v1', '') || 'http://localhost:3001'}/v1/auth/google?for=signup`; }}
         className="w-full mt-4 h-11 flex items-center justify-center gap-3 rounded-lg border border-[#E4E0EC] bg-white hover:bg-[#F7F5FB] transition-colors text-[#33303F] text-sm font-medium shadow-sm">
         <svg className="w-4 h-4" viewBox="0 0 24 24">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>

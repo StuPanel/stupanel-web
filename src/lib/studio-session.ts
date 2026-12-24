@@ -52,6 +52,8 @@ export function homeFor(d: Session, redirectTo?: string | null) {
   if (redirectTo?.startsWith("/invite/")) return redirectTo;
   // Signing in for the StuPanel Live phone app: back to the hand-off page, whatever the role.
   if (redirectTo === "/app-login") return redirectTo;
+  // Someone in a studio's team, opening their own studio: whatever the role.
+  if (redirectTo === "/own-studio") return redirectTo;
   // A team member goes back to the member page they were opening (an email link), else their dashboard.
   if (d.user.role === "staff") return redirectTo?.startsWith("/member/") ? redirectTo : "/member/dashboard";
   // A manager opens the panel they used last (their own work, or the studio).

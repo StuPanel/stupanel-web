@@ -168,6 +168,8 @@ export interface Booking {
   updatedAt?: string;
   /** The studio opened delivery for the client although money is due. */
   deliveryUnlocked?: boolean;
+  /** Its newest agreement names a date the program is not on any more. */
+  oldAgreement?: { id: string; status: string } | null;
   bookingNumber: string;
   eventName?: string;
   /** Whose side is covered: bride | groom | both. */

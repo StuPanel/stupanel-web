@@ -265,7 +265,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   async function cancelProgram() {
     // Money was paid: ask what happens to it (kept by default, or some / all given back).
     if (paid > 0.009) { setRefundOpen("cancel"); return; }
-    if (await askConfirm({ title: "Cancel this program?", message: "The program will be marked as cancelled. You can reopen it later.", confirmLabel: "Mark cancelled", danger: true })) setStatus("cancelled");
+    if (await askConfirm({ title: "Cancel this program?", message: `The program will be marked as cancelled. You can reopen it later.${days.some(d => (!d.date || d.date >= today()) && peopleOf(d).length) ? " The team gets a message in 10 minutes that it is off." : ""}`, confirmLabel: "Mark cancelled", danger: true })) setStatus("cancelled");
   }
   async function makeInvoice() {
     setInvoicing(true);
@@ -288,6 +288,12 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     else if (undated > 0 && !done) todos.push({ tone: "amber", icon: CalendarDays, title: undated === 1 ? "One day has no date" : `${undated} days have no date`, sub: "Set the date so it shows on the calendar", run: () => setEditing(true) });
     if (empty.length > 0 && !done && b.status !== "editing" && b.status !== "ready_for_delivery")
       todos.push({ tone: "amber", icon: Users, title: empty.length === days.length ? "Nobody on the team yet" : `Nobody on ${[...new Set(empty.map(d => d.eventType || "a day"))].join(", ")} yet`, sub: "Put photographers and cinematographers on the shift", run: () => setEditing(true) });
+    // Someone on a coming day who was removed from the team (or switched off) will not come.
+    const gone = done || !team.length || team.length >= 100 ? [] : [...new Map(days.filter(d => !d.date || d.date >= today()).flatMap(d => peopleOf(d))
+      .filter(({ a }) => { const t = team.find(m => m.id === a.id); return !!a.id && a.id !== user?.id && (!t || t.isActive === false); }).map(({ a }) => [a.id, a.name])).values()];
+    if (gone.length) todos.push({ tone: "red", icon: Users, title: `${gone.join(", ")} ${gone.length > 1 ? "are" : "is"} not in your team any more`, sub: "Put someone else on the shift", run: () => setEditing(true) });
+    if (b.oldAgreement && !done)
+      todos.push({ tone: "amber", icon: FileText, title: "The agreement has the old date", sub: b.oldAgreement.status === "signed" ? "It is signed. Make a new one with the new date" : "Change it before the client signs", run: () => setTab("documents") });
     // Editors chosen after the program was made have no line on the team bill until someone writes it.
     for (const e of done ? [] : b.editorAssignments ?? []) if (team.length && editorPayMissing(b.costEntries, e.userId, e.role, team))
       todos.push({ tone: "amber", icon: Wallet, title: `Pay not set for ${`${e.user?.firstName ?? "an editor"} ${e.user?.lastName ?? ""}`.trim()}`, sub: `${e.role === "photo_editor" ? "Photo" : "Video"} editor, not on this program's team bill yet`, run: () => { setPayFor(e.userId); setEditing(true); } });

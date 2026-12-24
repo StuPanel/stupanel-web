@@ -105,7 +105,7 @@ export default function RegisterPage() {
       const data = await res.json();
       if (!res.ok) {
         setTaken(res.status === 409);
-        setError((Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
+        setError(res.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
         window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
         return;
       }

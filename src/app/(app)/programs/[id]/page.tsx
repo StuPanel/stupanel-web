@@ -265,7 +265,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   async function cancelProgram() {
     // Money was paid: ask what happens to it (kept by default, or some / all given back).
     if (paid > 0.009) { setRefundOpen("cancel"); return; }
-    if (await askConfirm({ title: "Cancel this program?", message: `The program will be marked as cancelled. You can reopen it later.${days.some(d => (!d.date || d.date >= today()) && peopleOf(d).length) ? " The team gets a message in 10 minutes that it is off." : ""}`, confirmLabel: "Mark cancelled", danger: true })) setStatus("cancelled");
+    if (await askConfirm({ title: "Cancel this program?", message: `The program will be marked as cancelled. You can reopen it later.${days.some(d => (!d.date || d.date >= today()) && peopleOf(d).length) ? " The team gets a message in 10 minutes that it is off." : ""}`, confirmLabel: "Mark cancelled", cancelLabel: "Keep it", danger: true })) setStatus("cancelled");
   }
   async function makeInvoice() {
     setInvoicing(true);

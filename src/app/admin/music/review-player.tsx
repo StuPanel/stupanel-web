@@ -23,7 +23,7 @@ export function saveChecked(s: Set<string>) {
 
 const clock = (n: number) => { const s = Math.max(0, Math.floor(n)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side, keepLabel = "Keep" }: {
+export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove, removeLabel, undo, onUndo, checked, side, keepLabel = "Keep", total, autoNext = true, hold = false, back }: {
   songs: ReviewSong[]; current: string; onPick: (id: string) => void; onClose: () => void;
   onKeep: (id: string) => void; onRemove?: (id: string) => Promise<void>; removeLabel: string;
   undo: string | null; onUndo: () => void; checked: Set<string>;
@@ -31,10 +31,18 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
   side?: React.ReactNode;
   /** The green button's name ("Keep"; the AI audit uses it to go to the next song). */
   keepLabel?: string;
+  /** Songs in the whole list, when only a part of it is loaded. */
+  total?: number;
+  /** "Next song by itself" at the start. The AI audit leaves it off: the song stays until the team goes on (Faisal 24-DEC-2026). */
+  autoNext?: boolean;
+  /** Something here is not saved yet: never go to the next song by itself. */
+  hold?: boolean;
+  /** Bring the song saved last back. */
+  back?: { label: string; title: string; busy?: boolean; onClick: () => void };
 }) {
   const i = Math.max(0, songs.findIndex(s => s.youtubeId === current));
   const song = songs[i] ?? null;
-  const [auto, setAuto] = useState(true);
+  const [auto, setAuto] = useState(autoNext);
   const [small, setSmall] = useState(false);
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -51,8 +59,8 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
   useEffect(() => { idRef.current = songId; });
 
   // YouTube tells the page when a song ends (enablejsapi); then the next one starts.
-  const state = useRef({ auto, next, onPick });
-  useEffect(() => { state.current = { auto, next, onPick }; });
+  const state = useRef({ auto, next, onPick, hold });
+  useEffect(() => { state.current = { auto, next, onPick, hold }; });
   useEffect(() => {
     function onMessage(e: MessageEvent) {
       if (!/youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return;
@@ -67,7 +75,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
       }
       const ended = (d?.event === "onStateChange" && d.info === 0) || (d?.event === "infoDelivery" && typeof d.info === "object" && d.info?.playerState === 0);
       const s = state.current;
-      if (ended && s.auto && s.next) s.onPick(s.next);
+      if (ended && s.auto && !s.hold && s.next) s.onPick(s.next);
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -114,7 +122,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-2.5">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-slate-400 tabular-nums">Song {i + 1} of {songs.length}{checked.has(song.youtubeId) && <span className="ml-2 text-emerald-300">· kept before</span>}</p>
+              <p className="text-xs text-slate-400 tabular-nums">Song {i + 1} of {Math.max(total ?? 0, songs.length)}{checked.has(song.youtubeId) && <span className="ml-2 text-emerald-300">· kept before</span>}</p>
               <p className="text-base lg:text-[15px] font-semibold text-white line-clamp-2 lg:truncate">{song.title}</p>
               <p className="text-xs text-slate-400 truncate">{song.channel}</p>
             </div>
@@ -150,7 +158,13 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
               <label className="inline-flex items-center gap-2 text-sm lg:text-xs text-slate-300 lg:ml-1 cursor-pointer select-none min-h-[40px] lg:min-h-0">
                 <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} className="accent-indigo-500 w-5 h-5 lg:w-4 lg:h-4" />Next song by itself
               </label>
-              <a href={song.url} target="_blank" rel="noreferrer" className="ml-auto text-xs text-slate-400 hover:text-white inline-flex items-center gap-1">YouTube<ExternalLink className="w-3 h-3" /></a>
+              {back && (
+                <button type="button" onClick={back.onClick} disabled={back.busy} title={back.title}
+                  className="ml-auto lg:ml-0 h-9 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50">
+                  {back.busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />}{back.label}
+                </button>
+              )}
+              <a href={song.url} target="_blank" rel="noreferrer" className={cn("ml-auto text-xs text-slate-400 hover:text-white items-center gap-1", back ? "hidden lg:inline-flex" : "inline-flex")}>YouTube<ExternalLink className="w-3 h-3" /></a>
             </div>
           </div>
           {undo && (
@@ -162,7 +176,7 @@ export function ReviewPlayer({ songs, current, onPick, onClose, onKeep, onRemove
           <p className="hidden lg:block text-[11px] text-slate-500">Keys: K {keepLabel.toLowerCase()}{onRemove ? ` · R ${removeLabel.toLowerCase()}` : ""} · N next · P previous</p>
         </div>
         </div>
-        {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[52%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 lg:pl-4 overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]"><div className="pt-3 lg:pt-0">{side}</div></div>}
+        {side && <div className="flex-1 min-h-0 lg:flex-none lg:w-[52%] xl:w-[50%] lg:border-l border-t lg:border-t-0 border-slate-700 lg:pl-4 overflow-x-hidden overflow-y-auto overscroll-contain lg:min-h-[260px] lg:max-h-[min(68vh,640px)]"><div className="pt-3 lg:pt-0 min-h-full flex flex-col">{side}</div></div>}
       </div>
     </div>
   );

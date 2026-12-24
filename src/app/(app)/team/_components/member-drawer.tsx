@@ -9,6 +9,7 @@ import { notify } from "@/components/feedback";
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { Plus, X, Loader2, AlertTriangle, Trash2, Eye, EyeOff, Camera, Video, Image, Film, KeyRound, CheckCircle2, XCircle, Navigation, Briefcase, Tag, Check, BadgeCheck, Zap, UserCog } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { RateEditor, SetupEditor, firstLine, gearHasRent, itemsToSetup, linesToRates, ratesToLines, setupToItems, type RateLine, type SavedGear, type SavedRate, type SetupItem } from "./rate-card";
-import { currencySymbol, currencyPad } from "@/lib/format";
+import { currencySymbol, currencyPad, fmtDate } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
 import { AREAS, FEATURE_GROUPS, RISKY, SAFE_AREAS } from "@/lib/access";
 import { jumpToField } from "@/lib/jump-to-field";
@@ -741,14 +742,34 @@ export function ResetPassDialog({ member, onClose, onDone }: { member: Member | 
   );
 }
 
+/** Coming programs and unfinished editing of someone, before removing them or switching them off. */
+export type LeaveCheck = { programs: { id: string; name: string; date: string }[]; editing: { id: string; name: string }[] };
+export const leaveCheck = (id: string): Promise<LeaveCheck | null> =>
+  apiFetch(`${API}/team/${id}/leave-check`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
 // ─── Delete Dialog ─────────────────────────────────────────────────────────────
 export function DeleteDialog({ member, onClose, onDeleted }: { member: Member | null; onClose: () => void; onDeleted: () => void }) {
   const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [work, setWork] = useState<LeaveCheck | null>(null);
+  const id = member?.id;
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    leaveCheck(id).then(w => { if (live) setWork(w); });
+    return () => { live = false; setWork(null); setErr(""); };
+  }, [id]);
   if (!member) return null;
   async function doDelete() {
-    setLoading(true);
-    await apiFetch(`${API}/team/${member!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => {});
-    onDeleted(); onClose(); setLoading(false);
+    setLoading(true); setErr("");
+    const r = await apiFetch(`${API}/team/${member!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => null);
+    setLoading(false);
+    if (!r?.ok) {
+      const d = await r?.json().catch(() => ({}));
+      setErr((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't remove them. Check your internet and try again.");
+      return;
+    }
+    onDeleted(); onClose();
   }
   return (
     <>
@@ -760,6 +781,18 @@ export function DeleteDialog({ member, onClose, onDeleted }: { member: Member | 
           </div>
           <h3 className="font-bold text-[#17151F] text-lg">Remove Member?</h3>
           <p className="text-[#6B6680] text-sm mt-2"><span className="font-semibold text-[#33303F]">{member.firstName}</span>{member.username ? ` (@${member.username})` : ""} will be removed{member.login?.shared ? " from your studio. Their own StuPanel login stays for their other studios" : ""}.</p>
+          {!!work?.programs.length && (
+            <div className="mt-4 rounded-[16px] bg-[#FFF9EF] px-4 py-3 text-left text-[13px] text-[#4A4658]">
+              <p className="font-bold text-[#8A5600]">Still on {work.programs.length} coming program{work.programs.length > 1 ? "s" : ""}</p>
+              <ul className="mt-1.5 space-y-1">
+                {work.programs.slice(0, 5).map(p => <li key={p.id} className="flex justify-between gap-3"><Link href={`/programs/${p.id}`} className="font-semibold text-[#5B3FD0] truncate">{p.name}</Link><span className="flex-shrink-0">{fmtDate(p.date)}</span></li>)}
+              </ul>
+              {work.programs.length > 5 && <p className="mt-1">and {work.programs.length - 5} more</p>}
+              <p className="mt-2">Put someone else on these. The program shows you the place that needs a new person.</p>
+            </div>
+          )}
+          {!!work?.editing.length && <p className="mt-3 text-[13px] text-[#8A5600] text-left">Editing work not finished: {work.editing.slice(0, 3).map(e => e.name).join(", ")}{work.editing.length > 3 ? ` and ${work.editing.length - 3} more` : ""}.</p>}
+          {err && <p role="alert" className="mt-3 text-[13px] font-semibold text-[#9C2340]">{err}</p>}
           <div className="flex gap-3 mt-6">
             <Button variant="outline" onClick={onClose} className="flex-1 h-11 border-[#E4E0EC]">Cancel</Button>
             <Button onClick={doDelete} disabled={loading} className="flex-1 h-11 bg-[#C2304F] hover:bg-[#C2304F] text-white gap-2">

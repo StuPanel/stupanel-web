@@ -65,6 +65,7 @@ const PUBLIC_PREFIXES = [
   "/auth/callback",
   "/complete-profile",
   "/choose-studio",
+  "/own-studio",
   "/invite/",
   "/portal",
   "/inv/",

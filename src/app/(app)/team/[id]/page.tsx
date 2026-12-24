@@ -26,7 +26,7 @@ import { useAuth } from "@/context/auth-context";
 import { mayPay } from "@/lib/team-money";
 import { STATUS_CFG } from "../../programs/_components/constants";
 import { MONTHS, PayDrawer, role, type MemberPayment, type ProfileData } from "../_components/pay-drawer";
-import { DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite } from "../_components/member-drawer";
+import { DeleteDialog, MemberDrawer, ResetPassDialog, leaveCheck, resendInvite } from "../_components/member-drawer";
 import { SETUP_CATS, gearRents, unitLabel } from "../_components/rate-card";
 import { DaysOffList, PastRateRequests, PayoutView, RateRequestCard, waitingRequest } from "../_components/member-prefs-view";
 import { dayRange, todayStr, type MemberPrefs } from "@/lib/member-prefs";
@@ -139,6 +139,19 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const roleNames = (s: string) => s.split(", ").filter(Boolean).map(r => role(r).label).join(", ");
 
   async function toggleActive() {
+    // Switching off someone who still has coming programs: say which ones first.
+    if (m.isActive) {
+      const w = await leaveCheck(id);
+      if (w && (w.programs.length || w.editing.length)) {
+        const list = [...w.programs.map(p => p.name), ...w.editing.map(e => `${e.name} (editing)`)];
+        const yes = await askConfirm({
+          title: `${m.firstName} still has work`,
+          message: `Still on: ${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}. Put someone else on ${list.length > 1 ? "them" : "it"} too. Make ${m.firstName} inactive?`,
+          confirmLabel: "Make inactive", danger: true,
+        });
+        if (!yes) return;
+      }
+    }
     const r = await apiFetch(`${API}/team/${id}/toggle-status`, { method: "PATCH", headers: { "Content-Type": "application/json" } }).catch(() => null);
     if (r?.ok) { notify(m.isActive ? `${m.firstName} is now inactive` : `${m.firstName} is active again`); load(); return; }
     // The plan's team limit (or another reason) comes from the server.

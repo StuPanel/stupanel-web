@@ -61,9 +61,10 @@ export const dayName = (v: string): string => (/^[a-z_]+$/.test(v) ? v.split("_"
 
 /** Old bookings stored member ids in shift.memberIds. */
 function normalizeDays(days: EventDay[] | undefined | null): EventDay[] {
-  return (days ?? []).map(d => {
-    const shifts = (d.shifts ?? []).map(s => ({ ...s, assignments: s.assignments ?? (s as unknown as { memberIds?: ShiftAssignment[] }).memberIds ?? [] }));
-    return { ...d, shifts };
+  // A day or shift saved without an id (older rows): give it one, or "Add person" on it did nothing at all.
+  return (days ?? []).map((d, i) => {
+    const shifts = (d.shifts ?? []).map((s, n) => ({ ...s, id: s.id || `shift-${i}-${n}`, assignments: s.assignments ?? (s as unknown as { memberIds?: ShiftAssignment[] }).memberIds ?? [] }));
+    return { ...d, id: d.id || `day-${i}`, shifts };
   });
 }
 

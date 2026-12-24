@@ -62,6 +62,7 @@ function LoginForm() {
     const token = localStorage.getItem("access_token");
     if (!token || searchParams.get("from")?.startsWith("/invite/")) return;
     if (searchParams.get("from") === "/app-login") { router.replace("/app-login"); return; }
+    if (searchParams.get("from") === "/own-studio") { setAccessTokenCookie(token); router.replace("/own-studio"); return; }
     // Still signed in here, but the cookie the pages check is gone (it lasts 7 days): put it back,
     // or going to the dashboard just bounces back to this form.
     setAccessTokenCookie(token);

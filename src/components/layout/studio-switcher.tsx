@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronsUpDown, X } from "lucide-react";
+import Link from "next/link";
+import { ChevronsUpDown, Plus, X } from "lucide-react";
 import { StudioLogo } from "@/components/studio-logo";
 import { InviteList, StudioList } from "@/components/studio-list";
 import { notify } from "@/components/feedback";
@@ -14,7 +15,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { enterSession, type Session, type StudioCard, type StudioInvite } from "@/lib/studio-session";
 import { cn } from "@/lib/utils";
 
-type Mine = { currentUserId: string; studios: StudioCard[]; invites: StudioInvite[] };
+type Mine = { currentUserId: string; studios: StudioCard[]; invites: StudioInvite[]; canOpenOwn?: boolean };
 
 let cached: Promise<Mine | null> | null = null;
 function loadMine(fresh = false) {
@@ -40,7 +41,8 @@ export function StudioSwitcher({ name, logo, sub, compact, onOpen }: {
   const current = mine?.studios.find(s => s.userId === mine.currentUserId);
   const others = (mine?.studios.length ?? 1) > 1;
   const invites = mine?.invites.length ?? 0;
-  const canOpen = others || invites > 0;
+  const own = !!mine?.canOpenOwn;
+  const canOpen = others || invites > 0 || own;
   const shownName = current?.name || name || "Your studio";
   const shownLogo = current?.logoUrl ?? logo;
 
@@ -107,6 +109,15 @@ export function StudioSwitcher({ name, logo, sub, compact, onOpen }: {
               </div>
               <StudioList studios={mine.studios} currentUserId={mine.currentUserId} busyId={busy} onPick={pick} />
               <InviteList invites={mine.invites} busyId={busy} onAnswer={answer} />
+              {own && (
+                <Link href="/own-studio" className="mt-3 w-full flex items-center gap-3 p-3 rounded-2xl border border-dashed border-[#CFC2F8] hover:bg-[#F7F4FE] transition-colors">
+                  <span className="w-10 h-10 rounded-xl bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center flex-shrink-0"><Plus className="w-5 h-5" /></span>
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-semibold text-[#17151F]">Open my own studio</span>
+                    <span className="block text-[13px] text-[#6B6680]">Same login. 30 days free.</span>
+                  </span>
+                </Link>
+              )}
             </div>
           </div>
         </>,

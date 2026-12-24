@@ -69,6 +69,12 @@ export function pushLayer(close: () => void): () => void {
   };
 }
 
+/** Changes the address of the step we are on; the step keeps belonging to its layer. */
+export function sameStep(url: string) {
+  const token = stepToken();
+  window.history.replaceState(token ? { spLayer: token } : null, "", url);
+}
+
 /** Back closes this (while `open`). */
 export function useBackClose(open: boolean, close: () => void) {
   const closeRef = useRef(close);

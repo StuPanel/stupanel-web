@@ -178,7 +178,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
       <StudioBackdrop adopt={user?.role === "owner"} />
       {/* Desktop floating sidebar */}
       <div className={cn(
-        "hidden lg:block fixed z-30 transition-[width] duration-300",
+        "sp-vt-still hidden lg:block fixed z-30 transition-[width] duration-300",
         editor ? cn("top-0 bottom-0 left-0", rail ? "lg:w-[248px]" : "lg:w-[64px]") : cn("top-3 bottom-3 left-3", collapsed ? SIDEBAR_W_COLLAPSED : SIDEBAR_W)
       )}>
         <AppSidebar rail={editor} collapsed={editor ? !rail : collapsed} onToggle={editor ? () => setRail(v => !v) : toggleCollapsed} />
@@ -201,7 +201,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 
       {/* Main */}
       <div className={cn(
-        "flex flex-col min-h-full transition-[margin] duration-300",
+        "sp-vt-still flex flex-col min-h-full transition-[margin] duration-300",
         editor ? "lg:ml-[64px] lg:h-dvh lg:min-h-0 lg:overflow-hidden" : cn("lg:mr-3", collapsed ? CONTENT_ML_COLLAPSED : CONTENT_ML)
       )}>
         <div className={editor ? "contents lg:hidden" : "contents"}><AppHeader onMenuClick={() => setMenuOpen(true)} /></div>

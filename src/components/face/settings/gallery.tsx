@@ -10,8 +10,8 @@ import { GALLERY_PAGES, problems, type PageId } from "./model";
 import { Basic, Cards, Close, Details, Down, Links, Mark, Overview, See, Shared, Tell, type Look } from "./pages";
 import { useSave } from "./use-save";
 
-export function GallerySettings({ g, page, onPage, slot, looks, onSaved, onCover, onAct, onRemoved }: {
-  g: FaceDetail; page: PageId | null; onPage: (p: PageId | null) => void; slot: HTMLElement | null; /** Before publishing: what is missing (photos, credits…) */ looks: Look[];
+export function GallerySettings({ g, page, onPage, onBack, slot, looks, onSaved, onCover, onAct, onRemoved }: {
+  g: FaceDetail; page: PageId | null; onPage: (p: PageId | null) => void; onBack: () => void; slot: HTMLElement | null; /** Before publishing: what is missing (photos, credits…) */ looks: Look[];
   onSaved: (g: FaceDetail) => void; onCover: () => void; onAct: (a: "unpublish" | "close" | "reopen") => Promise<void> | void; onRemoved: () => void;
 }) {
   const { companyName } = useAuth();
@@ -35,7 +35,7 @@ export function GallerySettings({ g, page, onPage, slot, looks, onSaved, onCover
   }, [page, photo, g.id]);
 
   return (
-    <SettingsFrame pages={GALLERY_PAGES} page={page} onPage={onPage} title={g.title} g={g} s={s} studio={companyName} view={view} slot={slot}>
+    <SettingsFrame pages={GALLERY_PAGES} page={page} onPage={onPage} onBack={onBack} title={g.title} g={g} s={s} studio={companyName} view={view} slot={slot}>
       {(p, go, see) => {
         const x = { g, s, save };
         switch (p) {

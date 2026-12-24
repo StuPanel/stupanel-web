@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Aperture, Loader2, Plus, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { jumpToField } from "@/lib/jump-to-field";
 import { askConfirm, notify } from "@/components/feedback";
 import { Tile, type TileColor } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, MoreDetails, inputCls } from "@/components/ui/form-kit";
@@ -86,9 +87,9 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
   }
 
   async function save() {
-    const fail = (msg: string, t: Tab) => { setErr(msg); setTab(t); };
+    const fail = (msg: string, t: Tab, field?: string) => { setErr(msg); setTab(t); jumpToField(field); };
     if (!me.firstName.trim()) return fail("Please write your name.", "who");
-    if (!roles.length) return fail("Choose at least one thing you do.", "who");
+    if (!roles.length) return fail("Choose at least one thing you do.", "who", "roles");
     if (lines.some(l => roles.includes(l.roleId) && l.unit === "custom" && !l.label.trim() && (l.rate || l.withSetup))) return fail("Please name each \"Other\" price.", "pay");
     if (gear.some(g => !g.name.trim() && gearHasRent(g))) return fail("Please write a name for each piece of gear.", "setup");
     setBusy("save"); setErr("");
@@ -104,7 +105,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
       roleRates: linesToRates(lines, roles), setup: itemsToSetup(gear), setupSeen: seen,
     }, on ? "PATCH" : "POST");
     setBusy("");
-    if ("error" in r) { setErr(r.error); return; }
+    if ("error" in r) { setErr(r.error); jumpToField(); return; }
     setMyWork(r.data as MyWorkStatus);
     notify(on ? "Saved" : "You are on the team. My work is now in the menu.");
     onSaved(); onClose();
@@ -136,7 +137,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
       <div role="tablist" aria-label="Sections" className="sticky top-0 z-10 -mx-1 px-1 pt-1 pb-3 bg-[#F5F3FA]">
         <div className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-[#E9E6F0]">
           {TABS.map(t => (
-            <button key={t.v} type="button" role="tab" aria-selected={tab === t.v} onClick={() => setTab(t.v)}
+            <button key={t.v} type="button" role="tab" aria-selected={tab === t.v} onClick={() => { setErr(""); setTab(t.v); }}
               className={cn("h-9 rounded-[11px] text-[13px] font-semibold whitespace-nowrap transition-all inline-flex items-center justify-center gap-1.5", tab === t.v ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>
               {t.l}{t.n ? <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#7D5CEF] text-white text-[11px] font-bold inline-flex items-center justify-center">{t.n}</span> : null}
             </button>
@@ -159,7 +160,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
         </FormGroup>
 
         <FormGroup title="What you do" note={roles.length ? <>Set a price for each in <button type="button" onClick={() => setTab("pay")} className="font-semibold text-[#5B3FD0]">Rates</button>.</> : "Pick every kind of work you do."}>
-          <div className="px-4 py-3.5">
+          <div data-field="roles" className="px-4 py-3.5 rounded-[20px]">
             <div className="flex flex-wrap gap-2">
               {all.map(r => {
                 const is = roles.includes(r.id);

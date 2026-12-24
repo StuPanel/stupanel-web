@@ -110,6 +110,19 @@ export async function askClientMail(mail: string, o: { to?: string | null; name?
   });
   return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
 }
+/**
+ * The program's date changed: email the client the new date with this save, or save only (Faisal 24-DEC-2026).
+ * Asked every time, whatever "Ask before emailing a client" says: this email never goes by itself.
+ */
+export async function askNewDateMail(o: { to?: string | null; name?: string | null; now: string }): Promise<"email" | "quiet" | null> {
+  if (!o.to) return "quiet";
+  return askMail({
+    title: "Email the client the new date?",
+    message: `${o.name ? `${o.name} (${o.to})` : o.to} will get an email that the program is now on ${o.now}.${await warn(o.to)}`,
+    both: "Save and email", only: "Save only",
+  });
+}
+
 /** Will askClientMail show its question? (So another "are you sure?" can be skipped.) */
 export async function clientMailAsks(to?: string | null) {
   if (to === null || to === "") return false;

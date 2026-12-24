@@ -22,6 +22,7 @@ import { IdleSignOut } from "@/components/idle-sign-out";
 import { StudioBackdrop } from "@/components/studio-backdrop";
 import { canOpen, homeFor } from "@/lib/access";
 import { useBackClose } from "@/lib/back-stack";
+import { useIsWholeWindow } from "@/lib/whole-window";
 
 // Mobile bottom tab bar — labels always visible; "More" opens the full menu.
 
@@ -109,6 +110,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   /** The StuPanel menu opened over the Website editor. */
   const [rail, setRail] = useState(false);
   const pathname = usePathname();
+  const whole = useIsWholeWindow();
 
   useEffect(() => {
     try { setCollapsed(localStorage.getItem("sidebar_collapsed") === "true"); } catch { /* ignore */ }
@@ -157,8 +159,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 
   if (!ready || (user?.role === "owner" && !user.impersonatedBy && user.company?.onboardingCompleted === false)) return <AppLayoutSkeleton collapsed={collapsed} />;
 
-  // The Website editor has its own menu and bar: on a computer it takes the whole window beside a narrow StuPanel menu.
-  const editor = pathname === "/website" && !lock.locked && canOpen(user, pathname) && !planLockedPage(pathname, features);
+  // The Website editor (and a page that asks for it, like the Face Search settings) has its own menu and bar: on a computer it takes the whole window beside a narrow StuPanel menu.
+  const editor = (pathname === "/website" || whole) && !lock.locked && canOpen(user, pathname) && !planLockedPage(pathname, features);
 
   // Phone bar: Home, the studio's 3 buttons (Settings → Menu), More.
   const mobileTabs = [

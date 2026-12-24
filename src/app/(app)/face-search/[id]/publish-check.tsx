@@ -10,9 +10,10 @@ import { cn } from "@/lib/utils";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer } from "@/components/ui/form-kit";
 import { num, type FaceDetail } from "@/lib/face";
+import { asksPin, problems, type PageId } from "@/components/face/settings/model";
 
-export type CheckGo = "add" | "retry" | "failed" | "credits" | "start" | "photos" | "share";
-export type Check = { tone: "stop" | "warn" | "info" | "ok"; title: string; text?: string; go?: { label: string; to: CheckGo } };
+export type CheckGo = "add" | "retry" | "failed" | "credits" | "share" | PageId;
+export type Check = { tone: "stop" | "warn" | "info" | "ok"; title: string; text?: string; go?: { label: string; to: CheckGo }; /** About the settings themselves (the settings' own Overview lists these already) */ set?: boolean };
 
 /** Today in Bangladesh as YYYY-MM-DD (the gallery's last day ends at midnight there). */
 const todayBD = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -28,7 +29,7 @@ export function publishChecks(g: FaceDetail): Check[] {
   if (!g.ready) out.push({ tone: "stop", title: "Face Search is still being set up", text: "Guests can't search yet. Photos you add wait and are read once it is ready." });
   if (!c.ready && c.waiting) out.push({ tone: "stop", title: `${pl(c.waiting, "photo")} still being read`, text: "Publish opens as soon as the first photo is ready. It takes a few seconds per photo." });
   else if (!c.ready) out.push({ tone: "stop", title: "No photos yet", text: "Add your photos first. Guests find themselves in these.", go: { label: "Add photos", to: "add" } });
-  if (s.expiresAt && s.expiresAt < todayBD()) out.push({ tone: "stop", title: "The last open day has passed", text: `It was set to close after ${s.expiresAt}. Guests would see “closed”. Change or clear the date.`, go: { label: "Change date", to: "start" } });
+  if (s.expiresAt && s.expiresAt < todayBD()) out.push({ tone: "stop", title: "The last open day has passed", text: `It was set to close after ${s.expiresAt}. Guests would see “closed”. Change or clear the date.`, go: { label: "Change date", to: "basic" } });
 
   // It works, but something is missing.
   if (c.ready && c.waiting) out.push({ tone: "warn", title: `${pl(c.waiting, "photo")} still being read`, text: "You can publish now. These join by themselves when ready, and guests who searched are looked at again." });
@@ -36,10 +37,12 @@ export function publishChecks(g: FaceDetail): Check[] {
   if (g.credits.total <= 0) out.push({ tone: "warn", title: "No credits left", text: "Photos you add from now on will wait until you buy credits.", go: { label: "Buy credits", to: "credits" } });
   else if (g.credits.total < 50) out.push({ tone: "warn", title: `Only ${pl(g.credits.total, "credit")} left`, text: "Each new photo uses 1 credit. Top up before the event if you will add more.", go: { label: "Buy credits", to: "credits" } });
 
+  for (const p of problems(s)) out.push({ tone: "warn", title: p.title, text: p.text, go: { label: "Change", to: p.page }, set: true });
+
   // Good to know.
   if (c.noFace && c.noFace >= Math.max(5, c.ready * 0.3)) out.push({ tone: "info", title: `${pl(c.noFace, "photo")} with no face`, text: "Decor, venue and detail shots. Guests see them only if you mark them as Highlights." });
-  if (s.pin) out.push({ tone: "info", title: `Guests need the code ${s.pin}`, text: "Put it on the QR poster or in your message, or guests can't get in.", go: { label: "Open Share", to: "share" } });
-  if (s.guestsSee === "all") out.push({ tone: "info", title: "Every guest sees every photo", text: "The selfie only puts their own photos first.", go: { label: "Change", to: "photos" } });
+  if (asksPin(s)) out.push({ tone: "info", title: `Guests need the code ${s.pin}`, text: "Put it on the QR poster or in your message, or guests can't get in.", go: { label: "Open Share", to: "share" } });
+  if (s.guestsSee === "all") out.push({ tone: "info", title: "Every guest sees every photo", text: "The selfie only puts their own photos first.", go: { label: "Change", to: "see" } });
 
   // What is fine (shown short, after the rest).
   if (c.ready) out.push({ tone: "ok", title: `${pl(c.ready, "photo")} ready`, text: c.faces ? `${num(c.faces)} faces found` : undefined });

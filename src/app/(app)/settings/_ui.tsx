@@ -171,7 +171,7 @@ export function useSynced<T>(value: T): [T, (v: T) => void] {
  * Saves typed text on its own: 1.2 s after typing stops, and if the field goes away
  * (page change, tab closed) before it lost focus. Leaving the field still saves at once.
  */
-function useAutoCommit(v: string, value: string, onCommit: (v: string) => void, clean: (v: string) => string = (x) => x) {
+export function useAutoCommit(v: string, value: string, onCommit: (v: string) => void, clean: (v: string) => string = (x) => x) {
   const sent = useRef(value);
   const latest = useRef({ v, value, onCommit, clean });
   useEffect(() => { latest.current = { v, value, onCommit, clean }; });

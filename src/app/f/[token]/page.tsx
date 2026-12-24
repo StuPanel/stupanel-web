@@ -18,6 +18,7 @@ import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
 import "./guest.css";
+import { MailScreen, MarkOver, OnePhoto, WaScreen, type PreviewMark } from "./preview-parts";
 import { browserLink, inAppBrowser, leaveInAppBrowser } from "@/lib/open-in-browser";
 
 type Ask = "hide" | "optional" | "required";
@@ -26,7 +27,7 @@ type Rules = { name: Ask; phone: Ask; email: Ask; oneOf: boolean };
 type DownloadSize = "original" | "medium" | "small";
 type BookWhen = "end" | "results" | "downloaded" | "afterFollow";
 type FollowWhen = "off" | "before" | "results" | "open" | "download" | "downloaded";
-type Open = { /** the studio's own button beside its name */ topButton?: { url: string; label?: string } | null; /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
+type Open = { /** Only in the settings' phone: the watermark drawn over sample photos */ mark?: PreviewMark | null; /** the studio's own button beside its name */ topButton?: { url: string; label?: string } | null; /** the studio's backdrop */ backdrop?: string | null; /** When the Book us card shows, and whether it is asked again / kept at the end */ bookWhen?: BookWhen; bookAgain?: boolean; bookKeepCard?: boolean; /** "Book us" card after the photos, and the review link */ bookButton?: boolean; bookWhatsApp?: string; bookText?: string; reviewUrl?: string; /** The file guests save (see the studio's settings) */ downloadSize?: DownloadSize; /** When the follow card shows, and its rules (see the studio's settings) */ followWhen?: FollowWhen; followSkip?: boolean; followAgain?: boolean; followTitle?: string; followText?: string; shareButton?: boolean; shareCaption?: string; /** Which share link this is: the guests' link, the all-photos link (no selfie needed) or the VIP link (no details asked) */ link?: "guest" | "full" | "vip"; /** Set when the cover carries the watermark: its version */ watermark?: string | null; askPhone?: Ask; askEmail?: Ask; askName?: Ask; contactOne?: boolean; title: string; status: "draft" | "published" | "closed"; eventDate: string | null; studio: { name: string; logoUrl: string | null }; cover: Cover; /** How the cover sits in its frame (the studio's "Adjust") */ coverFocus?: CoverFocus | null; needsPin: boolean; /** The gallery has a second code that opens every photo */ hasFullCode?: boolean; welcome: string; downloads: boolean; ready: boolean; register?: "off" | "optional" | "required"; follow?: { site: "facebook" | "instagram"; url: string }[] };
 type Result = { key: string; registered: boolean; /** This guest is never asked who they are */ noDetails?: boolean; /** false = came by the all-photos link and took no selfie */ selfie?: boolean; /** Set when the gallery has a watermark: its version, part of every photo link */ watermark?: string | null; /** Photos are held back until the guest gives their details */ needsRegister?: boolean; /** The photos are not out yet: the guest is on the list and will be told */ waiting?: boolean; count?: number; photos: FacePhoto[]; /** Near misses: "these might be you too" (the guest says yes) */ maybe?: FacePhoto[]; /** How many photos were looked through */ searched?: number; more: FacePhoto[]; moreKind: "all" | "highlights"; downloads: boolean; /** Many at once: Download all and Choose */ downloadAll?: boolean };
 type List = "mine" | "more" | "maybe";
 /** Near misses the guest said "Yes, it's me" to, on this phone. */
@@ -73,7 +74,7 @@ export default function GuestFacePage({ params }: { params: Promise<{ token: str
   return preview ? <PreviewHost /> : <GuestLive params={params} />;
 }
 
-type PreviewData = { open: Open; screen: "land" | "register" | "wait" | "results" | "follow" | "book"; photos: FacePhoto[] };
+type PreviewData = { open: Open; screen: "land" | "pin" | "register" | "wait" | "results" | "photo" | "mail" | "wa" | "follow" | "book" | "top"; photos: FacePhoto[]; more?: FacePhoto[]; moreKind?: "all" | "highlights"; downloadAll?: boolean; /** Guests may add photos */ add?: boolean; /** Guests are emailed */ mail?: boolean; /** The WhatsApp message */ message?: string };
 
 /** The guest page as the studio's settings make it, with sample answers. Nothing is sent anywhere. */
 function PreviewHost() {
@@ -92,27 +93,39 @@ function PreviewHost() {
   const n = d.photos.length;
   const early = g.status === "draft";
   const rules: Rules = { name: g.askName ?? "required", phone: g.askPhone ?? "optional", email: g.askEmail ?? "optional", oneOf: g.contactOne ?? true };
-  const res: Result = { key: "", registered: false, needsRegister: g.register === "required", waiting: early, count: n, photos: d.photos, more: [], moreKind: "highlights", downloads: g.downloads, downloadAll: true };
+  const res: Result = { key: "", registered: false, needsRegister: g.register === "required", waiting: early, count: n, photos: d.photos, more: d.more ?? [], moreKind: d.moreKind ?? "highlights", downloads: g.downloads, downloadAll: d.downloadAll !== false };
+  const seen = { ...res, waiting: false, needsRegister: false };
   const noForm = !g.register || g.register === "off";
   return (
     <Shell>
       {d.screen === "land" && <Landing g={g} base="" note="" onStart={() => undefined} onCode={() => undefined} />}
+      {d.screen === "pin" && (g.needsPin
+        ? <div inert style={{ display: "contents" }}><Pin base="" link="" value="" note="" onChange={() => undefined} onBack={() => undefined} onDone={() => undefined} /></div>
+        : <Said title={T("No code is asked")} text={T("Anyone with the guests' link can take a selfie.")} />)}
+      {d.screen === "photo" && <OnePhoto photo={d.photos[0]} mark={g.mark} download={g.downloads} share={g.shareButton !== false} />}
+      {d.screen === "mail" && <MailScreen on={!!d.mail} studio={g.studio.name} title={g.title} photo={d.photos[0]} />}
+      {d.screen === "wa" && <WaScreen text={d.message ?? ""} studio={g.studio.name} title={g.title} />}
       {d.screen === "register" && (noForm
-        ? <div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 22, fontWeight: 800 }}>{T("No details are asked")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 15 }}>{T("Guests go straight to their photos after the selfie.")}</p></div>
+        ? <Said title={T("No details are asked")} text={T("Guests go straight to their photos after the selfie.")} />
         : <Register key={JSON.stringify(rules) + g.register} base="" dry res={res} rules={rules} studio={g.studio.name} selfie="" must={g.register === "required" || early} onDone={() => undefined} onSkip={() => undefined} />)}
-      {d.screen === "wait" && <Waiting studio={g.studio.name} title={g.title} selfie="" sentTo={rules.email !== "hide" ? { email: "name@example.com" } : { phone: "01XXXXXXXXX" }} onRetake={() => undefined} />}
-      {(d.screen === "results" || d.screen === "follow") && <div inert style={{ display: "contents" }}><Results g={g} res={{ ...res, waiting: false, needsRegister: false }} selfie="" base="" onOpen={() => undefined} onRetake={() => undefined} /></div>}
+      {d.screen === "wait" && (noForm ? <Said title={T("No details are asked")} text={T("Guests cannot sign up before the photos are out.")} /> : <Waiting studio={g.studio.name} title={g.title} selfie="" sentTo={rules.email !== "hide" ? { email: "name@example.com" } : { phone: "01XXXXXXXXX" }} onRetake={() => undefined} />)}
+      {(d.screen === "results" || d.screen === "follow" || d.screen === "top") && <div inert style={{ display: "contents" }}><Results g={g} res={seen} addSample={d.add} selfie="" base="" onOpen={() => undefined} onRetake={() => undefined} /></div>}
       {d.screen === "book" && (g.bookButton || g.reviewUrl
-        ? <><div inert style={{ display: "contents" }}><Results g={g} res={{ ...res, waiting: false, needsRegister: false, photos: d.photos.slice(0, 2), count: Math.min(2, n) }} selfie="" base="" onOpen={() => undefined} onRetake={() => undefined} /></div>
-          {(g.bookWhen ?? "end") !== "end" && <BookSheet key={JSON.stringify([g.bookWhen, g.bookText, g.bookWhatsApp, g.reviewUrl])} g={g} onDone={() => undefined} onClose={() => undefined} />}</>
+        ? <><div inert style={{ display: "contents" }}><Results g={g} res={{ ...seen, more: [], photos: d.photos.slice(0, 2), count: Math.min(2, n) }} selfie="" base="" onOpen={() => undefined} onRetake={() => undefined} /></div>
+          {(g.bookWhen ?? "end") !== "end" && <div inert style={{ display: "contents" }}><BookSheet key={JSON.stringify([g.bookWhen, g.bookText, g.bookWhatsApp, g.reviewUrl])} g={g} onDone={() => undefined} onClose={() => undefined} /></div>}</>
         : <div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center" }}><b style={{ fontSize: 17 }}>{T("Add a WhatsApp number or a review link to show this card.")}</b></div>)}
       {d.screen === "follow" && (g.follow?.length
-        ? (g.followWhen === "before" ? <div style={{ position: "absolute", inset: 0, zIndex: 5, background: "var(--base)" }}><Follow g={g} count={n || 12} onFollowed={() => undefined} onSkip={() => undefined} /></div>
-          : <FollowSheet key={JSON.stringify([g.followTitle, g.followText, g.followSkip, g.followWhen, g.follow])} g={g} gate={g.followWhen === "download" ? () => undefined : undefined} onFollowed={() => undefined} onSkip={() => undefined} onClose={() => undefined} />)
+        ? <div inert style={{ display: "contents" }}>{(g.followWhen === "before" ? <div style={{ position: "absolute", inset: 0, zIndex: 5, background: "var(--base)" }}><Follow g={g} count={n || 12} onFollowed={() => undefined} onSkip={() => undefined} /></div>
+          : <FollowSheet key={JSON.stringify([g.followTitle, g.followText, g.followSkip, g.followWhen, g.follow])} g={g} gate={g.followWhen === "download" ? () => undefined : undefined} onFollowed={() => undefined} onSkip={() => undefined} onClose={() => undefined} />)}</div>
         : <div className="gf-sheet-wrap"><div className="gf-sheet" style={{ textAlign: "center" }}><b style={{ fontSize: 17 }}>{g.followWhen === "off" ? T("The follow card is off. Guests are not asked to follow.") : T("Add your Instagram or Facebook page to ask guests to follow.")}</b></div></div>)}
     </Shell>
   );
 }
+
+/** The settings' phone, when a screen has nothing to show. */
+const Said = ({ title, text }: { title: string; text: string }) => (
+  <div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 22, fontWeight: 800 }}>{title}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 15 }}>{text}</p></div>
+);
 
 function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -1380,7 +1393,7 @@ function JobBar({ job, onCancel, onSave, onRetry, onClose }: { job: Job; onCance
   );
 }
 
-function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded, fresh = 0, onCheck }: { /** Photos that came in since the page opened (shown as a note) */ fresh?: number; /** Look for new photos without a new selfie; resolves with how many came */ onCheck?: () => Promise<number | null>; g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
+function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded, fresh = 0, onCheck, addSample }: { /** The settings' phone: show "Add your photos" */ addSample?: boolean; /** Photos that came in since the page opened (shown as a note) */ fresh?: number; /** Look for new photos without a new selfie; resolves with how many came */ onCheck?: () => Promise<number | null>; g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
   const n = res.photos.length;
   /** The all-photos link, no selfie taken: one list of every photo. */
@@ -1507,11 +1520,12 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
     return (
       <button key={p.id} type="button" className={`gf-print${picking ? " gf-pick" : ""}${on ? " gf-picked" : ""}`} onClick={() => (picking ? toggle(p.id) : onOpen(list, i))}
         aria-label={picking ? `${on ? "Take out" : "Choose"} photo ${i + 1}` : `Open photo ${i + 1}`} aria-pressed={picking ? on : undefined}
-        style={{ ["--r" as string]: `${i % 2 ? 7 : -7}deg`, animationDelay: `${Math.min(i, 10) * 0.07}s`, padding: 5 }}>
+        style={{ ["--r" as string]: `${i % 2 ? 7 : -7}deg`, animationDelay: `${Math.min(i, 10) * 0.07}s`, padding: 5, ...(g.mark ? { position: "relative" as const } : {}) }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={facePhotoUrl(p, 480)} alt="" loading={i > 11 ? "lazy" : undefined} decoding="async" referrerPolicy="no-referrer" className="gf-wait"
           onLoad={e => e.currentTarget.classList.remove("gf-wait")}
           style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : "4 / 5", background: "var(--tx-F1EFF6, #F1EFF6)" }} />
+        {g.mark && <span style={{ position: "absolute", inset: 5, containerType: "inline-size", overflow: "hidden" }}><MarkOver m={g.mark} /></span>}
         {picking && <span className="gf-tick" aria-hidden="true">{on && <Ic size={16} w={3.2} d={<path d="M5 12.5l4.5 4.500L19 7.500" />} />}</span>}
       </button>
     );
@@ -1590,6 +1604,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}
         {!picking && !noSelfie && onCheck && <CheckNew onCheck={onCheck} />}
         {!picking && res.key && <AddCard base={base} guestKey={res.key} />}
+        {addSample && <div className="gf-glass" style={{ margin: "18px 0 0", borderRadius: 22, padding: 16, display: "grid", gap: 10 }}><b style={{ fontSize: 16.5 }}>{T("Have photos from this event?")}</b><span className="gf-cta" style={{ height: 52, fontSize: 16, borderRadius: 18 }}>{T("Add your photos")}</span></div>}
         {outAsk && (
           <div className="gf-sheet-wrap" onClick={e => { if (e.target === e.currentTarget) setOutAsk(null); }}>
             <div className="gf-sheet" role="dialog" aria-modal="true" aria-labelledby="gf-out-t" style={{ textAlign: "center" }}>

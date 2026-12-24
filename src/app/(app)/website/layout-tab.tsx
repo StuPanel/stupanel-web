@@ -1,11 +1,9 @@
 "use client";
 /** Website → Design → Layout (Faisal 23-DEC-2026): ready layouts for the first screen, the top, the albums and the bottom, and how much moves. */
-import { Images, LayoutTemplate, PanelBottom, PanelTop, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ALBUM_GRIDS, FOOTERS, HEADERS, HEROES, MOTIONS, layoutOf, lookLayout, type SiteStyle } from "@/lib/site-style";
 import { Seg } from "./brand-tab";
-import { Sec, TabIntro } from "./ed-kit";
-import { Cols } from "./split";
+import { Sec, Cols } from "./ed-kit";
 
 type Key = "hero" | "logo" | "albums" | "foot";
 const P = "photo", D = "var(--tx-17151F, #2B2740)", L = "#A9A6B4";
@@ -54,19 +52,18 @@ export function LayoutTab({ theme, style, styled, onChange }: { theme: string; s
   };
   return (
     <div>
-      <TabIntro icon={LayoutTemplate} title="Layout" text="Pick a layout for each part. All of them fit phones by themselves." />
       {!styled && <p className="mb-5 rounded-[16px] px-4 py-3 text-[13px] text-[#7A5410] bg-[#FFF8EA]">Your own layouts are not part of your plan. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a></p>}
       <fieldset disabled={!styled} className={cn("contents", !styled && "[&_button]:opacity-50")}>
         <Cols left={<>
-          <Sec icon={LayoutTemplate} tone="violet" where="Home" title="First screen" help="What a visitor sees first.">{pick("hero", "First screen", HEROES)}</Sec>
-          <Sec icon={Images} tone="teal" where="Home, Portfolio" title="Albums">{pick("albums", "Albums", ALBUM_GRIDS)}</Sec>
+          <Sec title="First screen" help="What a visitor sees first.">{pick("hero", "First screen", HEROES)}</Sec>
+          <Sec title="Albums">{pick("albums", "Albums", ALBUM_GRIDS)}</Sec>
         </>} right={<>
-          <Sec icon={PanelTop} tone="blue" where="Every page" title="Top of the website" help="On computers. Phones always show your name with a menu button.">{pick("logo", "Top of the website", HEADERS)}</Sec>
-          <Sec icon={PanelBottom} tone="slate" where="Every page" title="Bottom of the page">{pick("foot", "Bottom of the page", FOOTERS)}</Sec>
-          <Sec icon={Sparkles} tone="amber" where="Every page" title="Movement" help="How much moves by itself. Visitors who switched movement off on their phone or computer always see none.">
+          <Sec title="Top of the website" help="On computers. Phones always show your name with a menu button.">{pick("logo", "Top of the website", HEADERS)}</Sec>
+          <Sec title="Bottom of the page">{pick("foot", "Bottom of the page", FOOTERS)}</Sec>
+          <Sec title="Movement" help="How much moves by itself. Visitors who switched movement off on their phone or computer always see none.">
             <div className="px-4 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
               <Seg label="Movement" value={s.motion ?? ""} options={MOTIONS.map(([v, n]) => [v as string, n as string])} onPick={v => put("motion", v, "")} />
-              <p className="flex-1 basis-[190px] text-[12.5px] text-[#5F5A72]">{s.motion === "none" ? "Everything stands still. Photos change only when pressed." : s.motion === "soft" ? "Parts fade in calmly, and words and photos pass by slowly. Nothing turns or shines." : "The opening, sliding words and photos, as the look was made."}</p>
+              <p className="flex-1 basis-[190px] text-[13px] text-[#5F5A72]">{s.motion === "none" ? "Everything stands still. Photos change only when pressed." : s.motion === "soft" ? "Parts fade in calmly, and words and photos pass by slowly. Nothing turns or shines." : "The opening, sliding words and photos, as the look was made."}</p>
             </div>
           </Sec>
         </>} />

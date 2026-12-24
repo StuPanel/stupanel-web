@@ -5,9 +5,10 @@
  */
 import { Hint } from "@/components/ui/hint";
 import { useState } from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink } from "lucide-react";
 import { API_URL } from "@/lib/api";
-import { Field, FormGroup, inputCls } from "@/components/ui/form-kit";
+import { Field, inputCls } from "@/components/ui/form-kit";
+import { Sec, Warn } from "./ed-kit";
 import { cn } from "@/lib/utils";
 import type { SiteContent } from "@/components/site/site-view";
 
@@ -30,14 +31,17 @@ function State({ raw, id }: { raw: string; id: string }) {
     : <span className="text-[#C2304F]">No id found here. Check what you pasted.</span>;
 }
 
-function Steps({ items }: { items: React.ReactNode[] }) {
-  return (
-    <ol className="px-4 py-3.5 space-y-2 text-[14px] text-[#2D2A38]">
+function Steps({ items, label = "How to find it" }: { items: React.ReactNode[]; label?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <div className="px-2 pb-2"><button type="button" aria-expanded={false} onClick={() => setOpen(true)} className="we-btn quiet sm">{label}<ChevronDown className="w-4 h-4" aria-hidden /></button></div>;
+  return (<>
+    <div className="px-2 pb-1"><button type="button" aria-expanded onClick={() => setOpen(false)} className="we-btn quiet sm">{label}<ChevronDown className="w-4 h-4 rotate-180" aria-hidden /></button></div>
+    <ol className="px-4 pb-4 pt-1 space-y-2.5 text-[14px] text-[#2D2A38]">
       {items.map((it, i) => (
         <li key={i} className="flex gap-2.5"><span className="w-6 h-6 rounded-full bg-[#F1EEF8] text-[#5B3FD0] text-xs font-bold flex items-center justify-center flex-shrink-0">{i + 1}</span><span>{it}</span></li>
       ))}
     </ol>
-  );
+  </>);
 }
 
 const ext = (href: string, label: string) => <a href={href} target="_blank" rel="noopener noreferrer" className="text-[#5B3FD0] font-semibold inline-flex items-center gap-0.5">{label}<ExternalLink className="w-3.5 h-3.5" /></a>;
@@ -58,7 +62,7 @@ function Catalog({ content, slug, published }: { content: SiteContent; slug: str
   };
   const names = (l: { name: string }[]) => l.slice(0, 4).map(o => o.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "");
   return (
-    <FormGroup title="Facebook catalog (optional)" note={<>For catalog ads: Facebook shows each person the package they looked at, with its photo and price.<Hint text="Prices and offers update by themselves after you publish. It works together with your Pixel above." /></>}>
+    <Sec title="Facebook catalog (optional)" help={<>For catalog ads: Facebook shows each person the package they looked at, with its photo and price.<Hint text="Prices and offers update by themselves after you publish. It works together with your Pixel above." /></>}>
       <div className="px-4 py-3.5">
         <p className="text-[14px] text-[#2D2A38]">
           {!shown.length ? <>You have no packages on your website yet. Add them in <b>Pages → Packages</b> first.</>
@@ -75,13 +79,13 @@ function Catalog({ content, slug, published }: { content: SiteContent; slug: str
           </button>
         </div>
       </div>
-      <Steps items={[
+      <Steps label="How to add it in Facebook" items={[
         <>Open {ext("https://business.facebook.com/commerce", "Commerce Manager")} and choose <b>Add catalog</b> → <b>Online products</b> (or open your catalog).</>,
         <>Go to <b>Data sources</b> → <b>Data feed</b> → <b>Scheduled feed</b>.</>,
         <>Paste your catalog link, choose <b>Daily</b> (or Hourly), and save. The prices already carry your currency.</>,
         <>In the catalog&apos;s <b>Events</b> tab, connect the same Pixel you added above.</>,
       ]} />
-    </FormGroup>
+    </Sec>
   );
 }
 
@@ -94,48 +98,46 @@ export function TrackingTab({ content, allowed, onChange, slug, published }: { c
   return (
     <>
       {!allowed && (
-        <div className="mb-4 rounded-[14px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3 text-[13px] text-[#7A5410]">
-          Facebook Pixel and Google Analytics are not part of your plan.
-        </div>
+        <Warn className="mb-6">Facebook Pixel and Google Analytics are not part of your plan. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a></Warn>
       )}
-      <div className={cn("mb-5 rounded-[16px] px-4 py-3.5 text-[14px]", on.length ? "bg-[#EAF7EF] text-[#1E5E3A]" : "bg-[#F5F3FA] text-[#4A4658]")}>
+      <div className={cn("mb-8 text-[14px]", on.length ? "rounded-[16px] px-4 py-3.5 bg-[#EAF7EF] text-[#1E5E3A]" : "text-[#4A4658] max-w-[720px]")}>
         {on.length ? <>Working after you publish: <b>{on.join(", ")}</b>. Counted: every page visit, taps on phone / WhatsApp / email, and every booking form sent (as a <b>Lead</b>). For each package: a look at its page (<b>ViewContent</b>), “Book this package” (<b>InitiateCheckout</b>), and the package&apos;s name and total with the Lead.</>
           : <>Add your Facebook Pixel to see in Facebook which ads bring bookings, and to show ads again to people who visited your website. Add Google Analytics to see how many people visit and from where.</>}
       </div>
 
       <fieldset disabled={!allowed} className="contents">
-        <FormGroup title="Facebook Pixel" note={<>Your studio&apos;s own pixel from Meta.<Hint text="Booking forms sent on the website show in Facebook as Leads." /></>}>
+        <Sec title="Facebook Pixel" help={<>Your studio&apos;s own pixel from Meta.<Hint text="Booking forms sent on the website show in Facebook as Leads." /></>}>
+          <Field label="Pixel ID" hint={<State raw={t.fbPixel} id={ids.fb} />}>
+            {id => <input id={id} className={inputCls} inputMode="text" autoCapitalize="none" spellCheck={false} value={t.fbPixel} maxLength={5000} placeholder="e.g. 1234567890123456" onChange={e => put({ fbPixel: e.target.value })} />}
+          </Field>
           <Steps items={[
             <>Open {ext("https://business.facebook.com/events_manager2", "Events Manager")} with the Facebook account that runs your ads.</>,
             <>Choose your pixel (or <b>Connect data</b> → <b>Web</b> to make one).</>,
             <>Copy the <b>Pixel ID</b> (a long number) and paste it below. The whole pixel code works too. Then <b>Publish</b>.</>,
           ]} />
-          <Field label="Pixel ID" hint={<State raw={t.fbPixel} id={ids.fb} />}>
-            {id => <input id={id} className={inputCls} inputMode="text" autoCapitalize="none" spellCheck={false} value={t.fbPixel} maxLength={5000} placeholder="e.g. 1234567890123456" onChange={e => put({ fbPixel: e.target.value })} />}
-          </Field>
-        </FormGroup>
+        </Sec>
 
-        <FormGroup title="Google Analytics" note="Free from Google: visitors per day, which pages they open, which city and which link brought them.">
+        <Sec title="Google Analytics" help="Free from Google: visitors per day, which pages they open, which city and which link brought them.">
+          <Field label="Measurement ID" hint={<State raw={t.ga} id={ids.ga} />}>
+            {id => <input id={id} className={inputCls} autoCapitalize="characters" spellCheck={false} value={t.ga} maxLength={5000} placeholder="G-XXXXXXXXXX" onChange={e => put({ ga: e.target.value })} />}
+          </Field>
           <Steps items={[
             <>Open {ext("https://analytics.google.com", "Google Analytics")} and make an account (or open yours).</>,
             <>Go to <b>Admin</b> → <b>Data streams</b> → <b>Web</b>, and add your website link.</>,
             <>Copy the <b>Measurement ID</b> (starts with <b>G-</b>) and paste it below. Then <b>Publish</b>.</>,
           ]} />
-          <Field label="Measurement ID" hint={<State raw={t.ga} id={ids.ga} />}>
-            {id => <input id={id} className={inputCls} autoCapitalize="characters" spellCheck={false} value={t.ga} maxLength={5000} placeholder="G-XXXXXXXXXX" onChange={e => put({ ga: e.target.value })} />}
-          </Field>
-        </FormGroup>
+        </Sec>
 
-        <FormGroup title="Google Tag Manager (optional)" note="Only if you or your marketing person already use Tag Manager. Most studios don't need it.">
+        <Sec title="Google Tag Manager (optional)" help="Only if you or your marketing person already use Tag Manager. Most studios don't need it.">
           <Field label="Container ID" hint={<State raw={t.gtm} id={ids.gtm} />}>
             {id => <input id={id} className={inputCls} autoCapitalize="characters" spellCheck={false} value={t.gtm} maxLength={5000} placeholder="GTM-XXXXXXX" onChange={e => put({ gtm: e.target.value })} />}
           </Field>
-        </FormGroup>
+        </Sec>
 
         <Catalog content={content} slug={slug} published={published} />
       </fieldset>
 
-      <p className="px-1 -mt-2 mb-5 text-[13px] text-[#6B6680]">Your own visits from this editor&apos;s preview are not counted.</p>
+      <p className="px-1 text-[13px] text-[#6B6680]">Your own visits from this editor&apos;s preview are not counted.</p>
     </>
   );
 }

@@ -31,13 +31,13 @@ const plain = (r: Rec, d: string) =>
 function CopyField({ label, value, mono = true, hint }: { label: string; value: string; mono?: boolean; hint?: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#6B6680]">{label}</div>
+      <div className="text-[12px] font-semibold uppercase tracking-wide text-[#6B6680]">{label}</div>
       <div className="mt-1 flex items-stretch gap-1.5">
         <div className={cn("flex-1 min-w-0 rounded-[10px] bg-[#F7F5FB] border border-[#EEEBF4] px-3 py-2 text-[14px] text-[#17151F] break-all", mono && "font-mono")}>{value}</div>
         <button type="button" onClick={() => { void copyText(value, label); }} aria-label={`Copy ${label}`}
           className="flex-shrink-0 w-11 rounded-[10px] bg-[#F1EEF8] hover:bg-[#E6E0F6] text-[#5B3FD0] inline-flex items-center justify-center"><Copy className="w-4 h-4" /></button>
       </div>
-      {hint && <p className="text-[11.5px] text-[#6B6680] mt-1 leading-snug">{hint}</p>}
+      {hint && <p className="text-[12px] text-[#6B6680] mt-1 leading-snug">{hint}</p>}
     </div>
   );
 }
@@ -129,7 +129,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
           ))}
         </div>
         {P && (
-          <ol className="mt-3 rounded-[12px] bg-[#F7F5FB] px-4 py-3 space-y-1.5 text-[13.5px] text-[#4A4658] list-decimal pl-8">
+          <ol className="mt-3 rounded-[12px] bg-[#F7F5FB] px-4 py-3 space-y-1.5 text-[13px] text-[#4A4658] list-decimal pl-8">
             {P.steps.map((s, i) => <li key={i}>{s.replace("{d}", d)}</li>)}
             {P.note && <li className="font-semibold text-[#B45309]">{P.note}</li>}
           </ol>
@@ -139,7 +139,7 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
       {/* 2 — the records */}
       <section>
         <h4 className="text-[14px] font-bold text-[#17151F] flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-[#7D5CEF] text-white text-[12px] inline-flex items-center justify-center">2</span>Add {dom.records.length === 1 ? "this record" : `these ${dom.records.length} records`}</h4>
-        <p className="text-[12.5px] text-[#6B6680] mt-1">Copy each box into the same box on the domain company&apos;s page.</p>
+        <p className="text-[13px] text-[#6B6680] mt-1">Copy each box into the same box on the domain company&apos;s page.</p>
         <div className="mt-2 space-y-2.5">
           {dom.records.map((r, i) => {
             const ok = okFor(r);
@@ -147,19 +147,19 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
               <div key={i} className="rounded-[14px] border border-[#EEEBF4] bg-white p-3.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[13px] font-bold text-[#17151F]">Record {i + 1}</span>
-                  <span className="text-[12.5px] text-[#6B6680]">— {plain(r, d)}</span>
+                  <span className="text-[13px] text-[#6B6680]">— {plain(r, d)}</span>
                   {ok !== undefined && (ok
-                    ? <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#187A42]"><Check className="w-3.5 h-3.5" />Working</span>
-                    : <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]">Not seen yet</span>)}
+                    ? <span className="ml-auto inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#187A42]"><Check className="w-3.5 h-3.5" />Working</span>
+                    : <span className="ml-auto inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]">Not seen yet</span>)}
                 </div>
                 <div className="mt-2.5 grid gap-2.5 sm:grid-cols-[150px_1fr_2fr]">
                   <CopyField label="Type" value={r.type} />
                   <CopyField label={P?.host ?? "Name / Host"} value={r.name} hint={r.name === "@" ? "@ means the domain itself. If the box won't take @, leave it empty." : undefined} />
                   <CopyField label={P?.value ?? "Value"} value={r.value} />
                 </div>
-                <p className="text-[11.5px] text-[#6B6680] mt-2">TTL (if asked): Automatic, or the smallest choice.</p>
-                {r.type === "A" && <p className="mt-2 text-[12.5px] text-[#B45309] bg-[#FFF8EC] rounded-[10px] px-3 py-2">Already an <b>A</b> record with name <b>@</b> (often a “parking page”)? Delete it or change it to the value above. Two A records stop the website from opening.</p>}
-                {r.type === "CNAME" && <p className="mt-2 text-[12.5px] text-[#6B6680]">Already a record named <b>{r.name}</b>? Edit it instead of adding a new one.</p>}
+                <p className="text-[12px] text-[#6B6680] mt-2">TTL (if asked): Automatic, or the smallest choice.</p>
+                {r.type === "A" && <p className="mt-2 text-[13px] text-[#B45309] bg-[#FFF8EC] rounded-[10px] px-3 py-2">Already an <b>A</b> record with name <b>@</b> (often a “parking page”)? Delete it or change it to the value above. Two A records stop the website from opening.</p>}
+                {r.type === "CNAME" && <p className="mt-2 text-[13px] text-[#6B6680]">Already a record named <b>{r.name}</b>? Edit it instead of adding a new one.</p>}
               </div>
             );
           })}
@@ -170,16 +170,16 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
       <section>
         <h4 className="text-[14px] font-bold text-[#17151F] flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-[#7D5CEF] text-white text-[12px] inline-flex items-center justify-center">3</span>Save, then check</h4>
         <p className="text-[13px] text-[#4A4658] mt-1">It usually works in 5–30 minutes, sometimes up to a day. We keep checking by ourselves and switch your website on as soon as it works.</p>
-        {dom.error && <p className="mt-1.5 text-[12.5px] text-[#B45309]">{dom.error}</p>}
+        {dom.error && <p className="mt-1.5 text-[13px] text-[#B45309]">{dom.error}</p>}
         <button type="button" disabled={busy} onClick={onCheck} className="mt-2.5 h-11 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[14px] font-semibold inline-flex items-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Check now</button>
       </section>
 
       {/* StuPanel support */}
       <section className="rounded-[14px] border border-[#DCD3F7] bg-[#F7F4FF] p-3.5">
-        <h4 className="text-[13.5px] font-bold text-[#17151F] flex items-center gap-1.5"><LifeBuoy className="w-4 h-4 text-[#7D5CEF]" />Let StuPanel help</h4>
+        <h4 className="text-[13px] font-bold text-[#17151F] flex items-center gap-1.5"><LifeBuoy className="w-4 h-4 text-[#7D5CEF]" />Let StuPanel help</h4>
         {sent ? (
           <>
-            <p className="text-[12.5px] text-[#4A4658] mt-1">Sent to StuPanel support as <b>{sent.number}</b>. Our team will reply there — you also get an email.</p>
+            <p className="text-[13px] text-[#4A4658] mt-1">Sent to StuPanel support as <b>{sent.number}</b>. Our team will reply there — you also get an email.</p>
             <div className="mt-2.5 flex gap-2 flex-wrap">
               <Link href={`/support?ticket=${sent.id}`} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[13px] font-semibold inline-flex items-center">Open the ticket</Link>
               <button type="button" onClick={() => { setSent(null); try { localStorage.removeItem(tKey); } catch { /* storage off */ } }} className="h-10 px-4 rounded-full text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#EDE8FB]">Send again</button>
@@ -187,11 +187,11 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
           </>
         ) : (
           <>
-            <p className="text-[12.5px] text-[#4A4658] mt-1">Stuck? Send this to StuPanel support in one press — your domain, where you bought it and the records go with it.</p>
+            <p className="text-[13px] text-[#4A4658] mt-1">Stuck? Send this to StuPanel support in one press — your domain, where you bought it and the records go with it.</p>
             <label htmlFor="dom-note" className="sr-only">A note for StuPanel support (optional)</label>
             <textarea id="dom-note" value={note} onChange={e => setNote(e.target.value.slice(0, 1000))} rows={2} placeholder="Anything we should know? (optional)"
-              className="mt-2.5 w-full rounded-[12px] border border-[#E1DCEC] bg-white px-3 py-2 text-[13.5px] outline-none focus:border-[#7D5CEF] resize-y" />
-            <p className="text-[11.5px] text-[#6B6680] mt-1">Never write a password here. If we need to sign in to your domain company, we&apos;ll tell you the safe way.</p>
+              className="mt-2.5 w-full rounded-[12px] border border-[#E1DCEC] bg-white px-3 py-2 text-[13px] outline-none focus:border-[#7D5CEF] resize-y" />
+            <p className="text-[12px] text-[#6B6680] mt-1">Never write a password here. If we need to sign in to your domain company, we&apos;ll tell you the safe way.</p>
             <button type="button" disabled={sending} onClick={askSupport} className="mt-2.5 h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13px] font-semibold inline-flex items-center gap-2">{sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <LifeBuoy className="w-4 h-4" />}Send to StuPanel support</button>
           </>
         )}
@@ -199,8 +199,8 @@ export function DomainGuide({ dom, studioName, address, busy, onCheck }: { dom: 
 
       {/* someone else can do it */}
       <section className="rounded-[14px] bg-[#F7F5FB] p-3.5">
-        <h4 className="text-[13.5px] font-bold text-[#17151F]">Ask someone to do it</h4>
-        <p className="text-[12.5px] text-[#6B6680] mt-0.5">Send this message to the company you bought the domain from, or to anyone who manages it for you.</p>
+        <h4 className="text-[13px] font-bold text-[#17151F]">Ask someone to do it</h4>
+        <p className="text-[13px] text-[#6B6680] mt-0.5">Send this message to the company you bought the domain from, or to anyone who manages it for you.</p>
         <div className="mt-2.5 flex gap-2 flex-wrap">
           <button type="button" onClick={() => { void copyText(message, "Message"); }} className="h-10 px-4 rounded-full bg-white border border-[#E1DCEC] hover:border-[#C9C1DE] text-[13px] font-semibold inline-flex items-center gap-1.5"><Copy className="w-4 h-4" />Copy message</button>
           <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-[#1FA855] hover:bg-[#178A45] text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><MessageCircle className="w-4 h-4" />Send on WhatsApp</a>

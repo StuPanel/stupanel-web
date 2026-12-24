@@ -200,7 +200,7 @@ export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: stri
 export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
   const { w, t, s, k } = useWords();
   return (
-    <button type="button" className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
+    <button type="button" data-album={a.id} className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
       // Touch screens have no hover: the card under the finger gets the same look, and keeps it for a moment.
       onTouchStart={e => { document.querySelectorAll(".sg .alc.tch").forEach(x => x.classList.remove("tch")); e.currentTarget.classList.add("tch"); }}
       onTouchEnd={e => { const el = e.currentTarget; setTimeout(() => el.classList.remove("tch"), 1600); }}
@@ -288,7 +288,7 @@ function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boole
 /** Gallery look: albums in groups of five, one large and four small, the large one changing sides; names sit under the photos. */
 export function MonoAlbums({ albums, photos, crops, onOpen, rows }: { albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; /** Portfolio page: three in a row, all the same size */ rows?: boolean }) {
   const card = (a: SiteAlbum, big: boolean, eager?: boolean) => (
-    <button type="button" key={a.id} className={`mal${big ? " big" : ""}`} onClick={() => onOpen(a)} aria-label={`Open the album ${a.title}`}>
+    <button type="button" key={a.id} data-album={a.id} className={`mal${big ? " big" : ""}`} onClick={() => onOpen(a)} aria-label={`Open the album ${a.title}`}>
       <span className="mim"><Ph p={photos[a.cover ?? a.photos[0] ?? ""]} alt="" eager={eager} sizes={big ? "(max-width: 860px) 92vw, 620px" : rows ? "(max-width: 860px) 92vw, 400px" : "(max-width: 860px) 46vw, 300px"} crop={crops?.[`album:${a.id}`]} /></span>
       <span className="mnm">{a.title}</span>
     </button>

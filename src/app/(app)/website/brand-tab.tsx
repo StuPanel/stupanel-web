@@ -4,7 +4,7 @@
  * written, and the browser tab icon. Set once, used on every page (Faisal 23-DEC-2026).
  */
 import { useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, AppWindow, Check, ImagePlus, Loader2, MapPin, RotateCcw, Search, Sparkles, Trash2, Type } from "lucide-react";
+import { AlertTriangle, Check, ImagePlus, Loader2, RotateCcw, Search, Trash2 } from "lucide-react";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { notify } from "@/components/feedback";
 import { Field, inputCls } from "@/components/ui/form-kit";
@@ -12,8 +12,7 @@ import { cn } from "@/lib/utils";
 import { TURN, lettersIcon, logoFor, nameVars, shownLogo, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
 import { SITE_FONT_LIST, banglaPartner, fontByName, fontsHref, hasBangla, nearWeight, ownFont, type FontGroup, type OwnFont, type SiteFont } from "@/lib/site-fonts";
 import { coloursOf, contrast, textOn, type SiteStyle } from "@/lib/site-style";
-import { Sec, TabIntro } from "./ed-kit";
-import { Cols } from "./split";
+import { Sec, Cols } from "./ed-kit";
 
 type Props = {
   brand: SiteBrand | undefined; logos: SiteLogo[]; studio: { name: string; logoUrl: string | null }; theme: string; style?: SiteStyle; showLogo?: boolean; styled: boolean; /** Uploaded fonts (Design → Fonts) */ fonts?: OwnFont[];
@@ -120,7 +119,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
             : <><ImagePlus className="w-5 h-5" />Add your logo</>}
         </button>
         <p className="mt-1.5 text-[13px] font-semibold text-[#17151F]">{isDark ? "On dark places" : "On light places"}</p>
-        <p className="text-[12.5px] text-[#5F5A72] leading-snug">{own ? "Your logo" : pick ? (pick.turn ? `Made ${pick.turn} from your other logo` : "Your other logo is used") : studio.logoUrl ? "From your studio settings" : "PNG without background is best"}</p>
+        <p className="text-[13px] text-[#5F5A72] leading-snug">{own ? "Your logo" : pick ? (pick.turn ? `Made ${pick.turn} from your other logo` : "Your other logo is used") : studio.logoUrl ? "From your studio settings" : "PNG without background is best"}</p>
         <div className="flex flex-wrap gap-1.5 mt-2">
           <button type="button" disabled={!!busy} onClick={() => choose(where)} className="h-10 px-3.5 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658]">{own ? "Change" : "Upload"}</button>
           {own && <button type="button" onClick={() => save({ ...b, [where]: undefined }, `brand.${where}.off`)} aria-label={`Remove the logo for ${where} places`} className="h-10 w-10 rounded-full hover:bg-[#FBE7EC] text-[#B4294A] inline-flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>}
@@ -132,8 +131,8 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
             Take off its background
           </label>
         )}
-        {own?.solid && !raw?.cut && <p className="mt-2 text-[12.5px] text-[#8A5200] flex gap-1.5"><AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden />This picture has a background, so it shows as a box. A PNG without background looks cleaner.</p>}
-        {own && !own.solid && Math.max(own.w, own.h) < 180 && <p className="mt-2 text-[12.5px] text-[#8A5200] flex gap-1.5"><AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden />This logo is small and may look soft. Upload a bigger one if you have it.</p>}
+        {own?.solid && !raw?.cut && <p className="mt-2 text-[13px] text-[#8A5200] flex gap-1.5"><AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden />This picture has a background, so it shows as a box. A PNG without background looks cleaner.</p>}
+        {own && !own.solid && Math.max(own.w, own.h) < 180 && <p className="mt-2 text-[13px] text-[#8A5200] flex gap-1.5"><AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden />This logo is small and may look soft. Upload a bigger one if you have it.</p>}
       </div>
     );
   };
@@ -161,22 +160,21 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
     <div>
       {presetHref && <link rel="stylesheet" href={presetHref} />}
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={e => { const x = e.target.files?.[0]; if (x) void upload(x, target.current); }} />
-      <TabIntro icon={Sparkles} title="Logo & name" text="Your logo and your name, set once and used on every page." />
 
       <Cols left={<>
-      <Sec icon={ImagePlus} tone="violet" where="Every page" title="Logo" help="One logo is enough: a one-colour logo is turned white by itself on dark places. Upload a second one if yours needs it.">
+      <Sec title="Logo" help="One logo is enough: a one-colour logo is turned white by itself on dark places. Upload a second one if yours needs it.">
         <div className="p-4 grid grid-cols-2 gap-3.5">{tile("light")}{tile("dark")}</div>
         {!b.light && !b.dark && studio.logoUrl && (
           <div className="px-4 py-3 flex flex-wrap items-center gap-3">
             <p className="flex-1 basis-[180px] text-[13px] text-[#4A4658]">Your studio already has a logo in Settings.</p>
-            <button type="button" disabled={!!busy} onClick={() => upload(null, "light")} className="h-11 px-4 rounded-[12px] bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13.5px] font-semibold inline-flex items-center gap-2">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Use that logo</button>
+            <button type="button" disabled={!!busy} onClick={() => upload(null, "light")} className="h-11 px-4 rounded-[12px] bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13px] font-semibold inline-flex items-center gap-2">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Use that logo</button>
           </div>
         )}
         {anyLogo && <Slide label="Logo size" value={b.size ?? 100} min={50} max={200} step={5} onChange={v => save({ ...b, size: v === 100 ? undefined : v }, "brand.size")} onReset={b.size ? () => save({ ...b, size: undefined }, "brand.size.off") : undefined} />}
         {logos.length > 1 && (
           <div className="px-4 py-3.5">
             <p className="text-[13px] font-semibold text-[#17151F]">Logos you uploaded</p>
-            <p className="text-[12.5px] text-[#5F5A72]">Press one to use it on light places.</p>
+            <p className="text-[13px] text-[#5F5A72]">Press one to use it on light places.</p>
             <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
               {logos.map(l => (
                 <button key={l.id} type="button" onClick={() => save({ ...b, light: l.id }, `brand.light.${l.id}`)} aria-label="Use this logo" aria-pressed={b.light === l.id}
@@ -190,7 +188,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
         )}
       </Sec>
 
-      <Sec icon={MapPin} tone="teal" where="Every page" title="What shows where" help="Choose the logo, the name, or both for each place.">
+      <Sec title="What shows where" help="Choose the logo, the name, or both for each place.">
         {([["header", "Top of the page"], ["bar", "Bar while scrolling"], ["footer", "Bottom of the page"]] as const).map(([p, label]) => (
           <div key={p} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <span className="text-[14px] font-semibold text-[#17151F]">{label}</span>
@@ -210,7 +208,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
       </Sec>
 
       </>} right={<>
-      <Sec icon={Type} tone="amber" where="Where the name shows" title="Your name" help="Write it the way your visitors know you. Your studio's name in StuPanel stays the same.">
+      <Sec title="Your name" help="Write it the way your visitors know you. Your studio's name in StuPanel stays the same.">
         <Field label="Name on the website">{id => <input id={id} className={inputCls} value={b.name?.text ?? ""} placeholder={studio.name} maxLength={60} onChange={e => setName({ text: e.target.value }, "text")} />}</Field>
         <Field label="Small line under it" hint="Leave empty for none. For example: Wedding photography, Feni">{id => <input id={id} className={inputCls} value={b.name?.line ?? ""} maxLength={60} onChange={e => setName({ line: e.target.value }, "line")} />}</Field>
  {hiddenName && (
@@ -266,12 +264,12 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
               </div>
             </div>
             {lowContrast && <p className="mt-2 text-[13px] text-[#8A5200] flex gap-1.5" role="status"><AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden />This colour is hard to read on your page. Pick a {contrast("#000000", page) > 8 ? "darker" : "lighter"} one.</p>}
-            {n.color && <p className="mt-1.5 text-[12.5px] text-[#5F5A72]">On dark places the name keeps its light colour, so it can always be read.</p>}
+            {n.color && <p className="mt-1.5 text-[13px] text-[#5F5A72]">On dark places the name keeps its light colour, so it can always be read.</p>}
           </div>
         </fieldset>
       </Sec>
 
-      <Sec icon={AppWindow} tone="blue" where="Browser tab, bookmarks" title="Tab icon" help="The small picture beside your website's title in the browser.">
+      <Sec title="Tab icon" help="The small picture beside your website's title in the browser.">
         <div className="p-4 flex flex-wrap items-center gap-4">
           <div className="h-10 pl-2.5 pr-4 rounded-t-[12px] bg-[#EEEBF4] inline-flex items-center gap-2 max-w-[230px]" aria-hidden="true">
             {tab === "letters" || !iconLogo
@@ -331,7 +329,7 @@ export function FontPicker({ value, sample, onPick, own = [], back = "Back to th
             {value === f.name && <Check className="w-4 h-4 text-[#5B3FD0] flex-shrink-0" aria-hidden />}
           </button>
         ))}
-        {!list.length && <p className="px-3.5 py-6 text-center text-[13.5px] text-[#5F5A72]">No font with this name. Try another word.</p>}
+        {!list.length && <p className="px-3.5 py-6 text-center text-[13px] text-[#5F5A72]">No font with this name. Try another word.</p>}
       </div>
     </div>
   );

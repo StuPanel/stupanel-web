@@ -106,6 +106,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   // Phone Back closes the menu
   useBackClose(menuOpen, () => setMenuOpen(false));
   const [collapsed, setCollapsed] = useState(false);
+  /** The StuPanel menu opened over the Website editor. */
+  const [rail, setRail] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -113,7 +115,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Close the mobile menu whenever the route changes
-  useEffect(() => { setMenuOpen(false); }, [pathname]);
+  useEffect(() => { setMenuOpen(false); setRail(false); }, [pathname]);
 
   // Lock page scroll while the mobile menu is open
   useEffect(() => {
@@ -153,6 +155,9 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 
   if (!ready) return <AppLayoutSkeleton collapsed={collapsed} />;
 
+  // The Website editor has its own menu and bar: on a computer it takes the whole window beside a narrow StuPanel menu.
+  const editor = pathname === "/website" && !lock.locked && canOpen(user, pathname) && !planLockedPage(pathname, features);
+
   // Phone bar: Home, the studio's 3 buttons (Settings → Menu), More.
   const mobileTabs = [
     { name: "Home", href: "/dashboard", icon: LayoutDashboard },
@@ -169,11 +174,12 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
       <StudioBackdrop adopt={user?.role === "owner"} />
       {/* Desktop floating sidebar */}
       <div className={cn(
-        "hidden lg:block fixed top-3 bottom-3 left-3 z-30 transition-[width] duration-300",
-        collapsed ? SIDEBAR_W_COLLAPSED : SIDEBAR_W
+        "hidden lg:block fixed z-30 transition-[width] duration-300",
+        editor ? cn("top-0 bottom-0 left-0", rail ? "lg:w-[248px]" : "lg:w-[64px]") : cn("top-3 bottom-3 left-3", collapsed ? SIDEBAR_W_COLLAPSED : SIDEBAR_W)
       )}>
-        <AppSidebar collapsed={collapsed} onToggle={toggleCollapsed} />
+        <AppSidebar rail={editor} collapsed={editor ? !rail : collapsed} onToggle={editor ? () => setRail(v => !v) : toggleCollapsed} />
       </div>
+      {editor && rail && <div className="hidden lg:block fixed inset-0 z-[29]" onClick={() => setRail(false)} aria-hidden="true" />}
 
       {/* Mobile menu drawer */}
       <div className={cn("lg:hidden fixed inset-0 z-50", menuOpen ? "pointer-events-auto" : "pointer-events-none")} aria-hidden={!menuOpen}>
@@ -191,10 +197,10 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 
       {/* Main */}
       <div className={cn(
-        "flex flex-col min-h-full transition-[margin] duration-300 lg:mr-3",
-        collapsed ? CONTENT_ML_COLLAPSED : CONTENT_ML
+        "flex flex-col min-h-full transition-[margin] duration-300",
+        editor ? "lg:ml-[64px] lg:h-dvh lg:min-h-0 lg:overflow-hidden" : cn("lg:mr-3", collapsed ? CONTENT_ML_COLLAPSED : CONTENT_ML)
       )}>
-        <AppHeader onMenuClick={() => setMenuOpen(true)} />
+        <div className={editor ? "contents lg:hidden" : "contents"}><AppHeader onMenuClick={() => setMenuOpen(true)} /></div>
 
         {!emailVerified && <VerificationBanner email={user?.email ?? ""} />}
 
@@ -206,8 +212,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
           <AnnouncementBanner />
         </div>
 
-        <main className="flex-1 min-w-0 overflow-x-clip px-3 sm:px-4 lg:px-0 pt-1 pb-28 lg:pb-8">
-          <div key={pathname} className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+        <main className={cn("flex-1 min-w-0 overflow-x-clip px-3 sm:px-4 lg:px-0 pt-1 pb-28", editor ? "lg:pt-0 lg:pb-0 lg:min-h-0" : "lg:pb-8")}>
+          <div key={pathname} className={cn("animate-in fade-in duration-300", editor ? "lg:h-full" : "slide-in-from-bottom-1")}>
             <ErrorBoundary>{lock.locked && !pathname.startsWith("/billing") && !pathname.startsWith("/support")
               ? (user?.role !== "owner" ? <LockedForTeam /> : lock.status ? <LockedStudio status={lock.status} /> : null)
               : !canOpen(user, pathname) ? null

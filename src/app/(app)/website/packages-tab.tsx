@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/refs -- useRowDrag hands out event handlers; they read its ref on a press, never while drawing */
 
 /**
  * Website → Packages: packages made for the website. Each one gets its own page and link (for Facebook ads):
@@ -8,10 +9,13 @@
 import { AutofillAdd, AutofillText } from "@/lib/site-autofill";
 import { useEffect, useMemo, useState } from "react";
 import { AdvanceMismatch } from "@/components/advance-mismatch";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronUp, Copy, Crop, ExternalLink, Eye, EyeOff, ImagePlus, Loader2, Package, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronUp, Copy, Crop, ExternalLink, Eye, EyeOff, ImagePlus, Loader2, Package, PenLine, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { SwitchRow, inputCls } from "@/components/ui/form-kit";
-import { Sec } from "./ed-kit";
-import { askConfirm, notify } from "@/components/feedback";
+import { createPortal } from "react-dom";
+import { moved, useRowDrag } from "./ed-kit";
+import { useEditor } from "./editor-ctx";
+import { EmptyList, FindBox, ListRow, Thumb } from "./list-editor";
+import { notify } from "@/components/feedback";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { HOME_PACKAGES, cropStyle, type SiteContent, type SiteCrop } from "@/components/site/site-view";
@@ -164,31 +168,26 @@ function missing(o: SiteOffer): string[] {
   return out;
 }
 
-const Need = ({ on }: { on: boolean }) => (on ? <span className="ml-2 inline-flex items-center h-5 px-2 rounded-full bg-[#FFF4D6] text-[#8A5A00] text-[11px] font-bold align-middle">Fill this</span> : null);
+const Need = ({ on }: { on: boolean }) => (on ? <span className="ml-2 inline-flex items-center h-5 px-2 rounded-full bg-[#FFF4D6] text-[#8A5A00] text-[12px] font-bold align-middle">Fill this</span> : null);
 const iconBtn = "w-10 h-10 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] disabled:opacity-30 text-[#6B6680] flex items-center justify-center flex-shrink-0";
 const delBtn = "w-10 h-10 rounded-[12px] bg-[#F5F3FA] hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#6B6680] flex items-center justify-center flex-shrink-0";
 const addBtn = "w-full px-4 py-3 text-left text-[14px] font-semibold text-[#7D5CEF] inline-flex items-center gap-2";
 const pill = "h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5";
 const money = (n: number | null) => (n === null ? "Ask for the price" : `৳ ${n.toLocaleString("en-IN")}`);
 
-export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker, openId }: {
+export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker, open, onOpen }: {
   c: SiteContent; setMany: (patch: Partial<SiteContent>) => void;
   photo: (id: string | null | undefined) => Photo | undefined;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
   adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
   theme: string; /** The website address of a page */ link: (path: string) => string; published: boolean;
   /** Open "Make from my package" at once (the link from a package's own form). */ openPicker?: boolean;
-  /** Open this website package at once. */ openId?: string | null;
+  /** The package that is open (its address part) */ open: string | null; onOpen: (id: string | null) => void;
 }) {
+  const { slot, say } = useEditor();
   const offers = c.offers ?? [];
   const crops: Record<string, SiteCrop> = c.crop ?? {};
-  const [open, setOpen] = useState<string | null>(openId ?? null);
-  // Coming from a package's own form: bring that package into view.
-  useEffect(() => {
-    if (!openId) return;
-    const t = setTimeout(() => document.getElementById(`offer-${openId}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
-    return () => clearTimeout(t);
-  }, [openId]);
+  const [q, setQ] = useState("");
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [importing, setImporting] = useState(!!openPicker);
   const [loadErr, setLoadErr] = useState(false);
@@ -216,22 +215,22 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
     const crop = { ...crops };
     if (crop[`offer:${o.id}`]) { crop[`offer:${id}`] = crop[`offer:${o.id}`]; delete crop[`offer:${o.id}`]; }
     save(offers.map(x => (x === o ? { ...x, id } : x)), crop);
-    if (open === o.id) setOpen(id);
+    if (open === o.id) onOpen(id);
   };
   const add = (o: SiteOffer) => {
-    save([...offers, o]); setOpen(o.id);
-    // It is at the bottom of the list: bring it into view.
-    setTimeout(() => document.getElementById(`offer-${o.id}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+    save([...offers, o]); onOpen(o.id);
   };
-  const remove = async (o: SiteOffer) => {
-    if (!(await askConfirm({ title: `Remove ${o.name || "this package"} from the website?`, message: published ? "Its page and link stop working after you publish. Your studio package is not touched." : "Your studio package is not touched.", confirmLabel: "Remove", danger: true }))) return;
+  const remove = (o: SiteOffer) => {
     const crop = { ...crops }; delete crop[`offer:${o.id}`];
+    if (open === o.id) onOpen(null);
     save(offers.filter(x => x !== o), crop);
+    say(published ? "Package deleted. Its page closes when you publish" : "Package deleted", true);
   };
   // The packages the Home page shows: the first ones that are live (not hidden), in this order
   const homeIds = liveOffers({ content: c } as never).slice(0, HOME_PACKAGES).map(o => o.id);
   const homeOn = !(c.hide ?? []).includes("packages");
-  const move = (i: number, by: number) => { const list = [...offers]; const [x] = list.splice(i, 1); list.splice(i + by, 0, x); save(list); };
+  const place = (i: number, to: number) => save(moved(offers, i, to));
+  const drag = useRowDrag(offers.length, place);
   const makeFrom = (p: Program) => {
     const o = fromProgram(p);
     let id = slug(o.name) || "package";
@@ -249,88 +248,84 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
     if (t && !groups.some(x => x.toLowerCase() === t.toLowerCase())) groups.push(t);
   }
 
+  const at = open ? offers.findIndex(o => o.id === open) : -1, now = offers[at];
+  const full = offers.length >= MAX;
+  const changedSrc = (o: SiteOffer) => { const src = o.src ? byId.get(o.src) : undefined; return src && !!o.srcAt && new Date(src.updatedAt).getTime() > new Date(o.srcAt).getTime() + 1000 ? src : undefined; };
+  const find = q.trim().toLowerCase();
+  const rows = offers.map((o, i) => ({ o, i })).filter(({ o }) => !find || `${o.name} ${o.group}`.toLowerCase().includes(find));
+  const tag = (t: string, on?: boolean) => <span key={t} className={cn("we-pill ml-2 !h-5 !px-2 align-[1px]", on ? "ok" : "off")}>{t}</span>;
+
   return (
     <>
-      <Sec icon={Package} tone="violet" title="Your packages" where="Packages page and Home"
-        help={`Tap a package to edit it. Each one has its own page and link for Facebook, WhatsApp or an ad. Use the arrows to change the order: the top ${HOME_PACKAGES} show on the Home page (when Packages is on in Home parts), all of them on the Packages page.`}>
-        {/* The count and the two ways to add stay at the top; a new package goes to the bottom of the list and opens. */}
-        <div className="px-4 py-3 flex items-center gap-2 flex-wrap border-b border-[#F1EEF8]">
-          <p className="text-[13px] font-semibold text-[#4A4658] flex-1 min-w-[140px]" aria-live="polite">{offers.length} package{offers.length === 1 ? "" : "s"}{offers.some(o => o.hidden) ? ` · ${offers.filter(o => o.hidden).length} hidden` : ""}</p>
-          <button type="button" disabled={offers.length >= MAX} onClick={() => add(emptyOffer())} className="h-10 px-4 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] disabled:opacity-40 text-sm font-semibold text-[#4A4658] inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Start empty</button>
-          <button type="button" disabled={offers.length >= MAX} onClick={() => setImporting(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-1.5"><Package className="w-4 h-4" />Make from my package</button>
-        </div>
-        {offers.length === 0 && (
-          <div className="px-4 py-6 text-center">
-            <Package className="w-8 h-8 mx-auto text-[#A29DB3]" aria-hidden="true" />
-            <p className="text-[15px] font-semibold text-[#17151F] mt-2">No website packages yet</p>
-            <p className="text-[13px] text-[#6B6680] mt-1 max-w-[380px] mx-auto">Start from one of your packages — the price, days, team and photos count come in by themselves.</p>
-          </div>
-        )}
-        {offers.map((o, i) => {
-          const cover = photo(o.cover) ?? photo(o.photos[0]);
-          const need = missing(o);
-          const src = o.src ? byId.get(o.src) : undefined;
-          const changed = !!src && !!o.srcAt && new Date(src.updatedAt).getTime() > new Date(o.srcAt).getTime() + 1000;
-          const isOpen = open === o.id;
-          const onHome = homeIds.includes(o.id);
-          return (
-            <div key={o.id} id={`offer-${o.id}`} className="px-4 py-3.5 scroll-mt-24">
-              <div className="flex gap-3 items-center">
-                <button type="button" onClick={() => setOpen(isOpen ? null : o.id)} className="flex gap-3 items-center flex-1 min-w-0 text-left" aria-expanded={isOpen}>
-                  <span className="w-[64px] h-[64px] rounded-[12px] overflow-hidden bg-[#F5F3FA] flex-shrink-0 flex items-center justify-center text-[#A29DB3]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`offer:${o.id}`])} /> : <ImagePlus className="w-5 h-5" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-semibold text-[#17151F] truncate">{o.name || "New package"}{o.hidden && <span className="ml-2 text-[11px] font-bold text-[#6B6680] bg-[#F1EEF8] rounded-full px-2 py-0.5 align-middle">Hidden</span>}{onHome && <span className={cn("ml-2 text-[11px] font-bold rounded-full px-2 py-0.5 align-middle", homeOn ? "text-[#5B3FD0] bg-[#EEE8FD]" : "text-[#6B6680] bg-[#F1EEF8]")} title={homeOn ? "Shown on the Home page" : "Would show on the Home page — Packages is off in Home parts"}>{homeOn ? "On Home page" : "Home (off)"}</span>}</span>
-                    <span className="block text-[13px] text-[#6B6680] truncate">{[o.group, money(o.price)].filter(Boolean).join(" · ")}</span>
-                    {need.length > 0 && <span className="block text-[12px] text-[#8A5A00] truncate">Add: {need.join(", ")}</span>}
-                  </span>
-                  {isOpen ? <ChevronUp className="w-5 h-5 text-[#6B6680] flex-shrink-0" /> : <ChevronDown className="w-5 h-5 text-[#6B6680] flex-shrink-0" />}
-                </button>
-                {offers.length > 1 && (
-                  <span className="flex flex-col gap-1 flex-shrink-0">
-                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${o.name || "package"} up`} className="w-8 h-8 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] disabled:opacity-30 flex items-center justify-center text-[#4A4658]"><ArrowUp className="w-4 h-4" /></button>
-                    <button type="button" disabled={i === offers.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${o.name || "package"} down`} className="w-8 h-8 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] disabled:opacity-30 flex items-center justify-center text-[#4A4658]"><ArrowDown className="w-4 h-4" /></button>
-                  </span>
-                )}
-              </div>
-              {changed && src && (
-                <div className="mt-2.5 rounded-[12px] bg-[#EEF4FF] text-[#1E3A8A] px-3 py-2.5 text-[13px] flex items-center gap-2 flex-wrap">
-                  <span className="flex-1 min-w-[180px]">Your package <b>{src.name}</b> changed (now {money(num(src.basePrice) || null)}).</span>
-                  <button type="button" onClick={() => refresh(o, src)} className="h-8 px-3 rounded-full bg-white text-[13px] font-semibold inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" />Update price and details</button>
-                  <button type="button" onClick={() => put(o.id, { srcAt: src.updatedAt })} className="h-8 px-3 rounded-full text-[13px] font-semibold">Keep mine</button>
-                </div>
-              )}
-              {isOpen && (
-                <OfferEditor o={o} i={i} count={offers.length} put={p => put(o.id, p)} settle={() => settleId(o)} rename={id => renameId(o, id)} taken={id => offers.some(x => x.id === id && x !== o)}
-                  photo={photo} crops={crops} choose={choose} adjust={adjust} theme={theme} groups={groups} link={link} copy={copy} published={published}
-                  move={by => move(i, by)} remove={() => remove(o)} />
-              )}
+      {now ? (
+        <div key={now.src ?? at}>
+          {changedSrc(now) && (
+            <div className="mx-4 mt-4 rounded-[12px] bg-[#EEF4FF] text-[#1E3A8A] px-3.5 py-3 text-[13px] flex items-center gap-2 flex-wrap">
+              <span className="flex-1 min-w-[180px]">Your package <b>{changedSrc(now)!.name}</b> changed (now {money(num(changedSrc(now)!.basePrice) || null)}).</span>
+              <button type="button" onClick={() => refresh(now, changedSrc(now)!)} className="h-9 px-3 rounded-full bg-white text-[13px] font-semibold inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" aria-hidden />Update price and details</button>
+              <button type="button" onClick={() => put(now.id, { srcAt: changedSrc(now)!.updatedAt })} className="h-9 px-3 rounded-full text-[13px] font-semibold">Keep mine</button>
             </div>
-          );
-        })}
-      </Sec>
+          )}
+          <OfferEditor o={now} i={at} put={p => put(now.id, p)} settle={() => settleId(now)} rename={id => renameId(now, id)} taken={id => offers.some(x => x.id === id && x !== now)}
+            photo={photo} crops={crops} choose={choose} adjust={adjust} theme={theme} groups={groups} link={link} copy={copy} published={published} remove={() => remove(now)} />
+        </div>
+      ) : offers.length === 0 ? (
+        <EmptyList icon={Package} title="Show what you sell" text="Start from one of your packages: the price, days, team and photo count come in by themselves.">
+          <button type="button" onClick={() => setImporting(true)} className="we-btn main">Make from my package</button>
+          <button type="button" onClick={() => add(emptyOffer())} className="we-btn plain">Start empty</button>
+        </EmptyList>
+      ) : (
+        <>
+          {slot && createPortal(<button type="button" disabled={full} onClick={() => setImporting(true)} className="we-btn plain sm"><Plus className="w-4 h-4" aria-hidden />Add a package</button>, slot)}
+          {offers.length > 5 && <FindBox value={q} onChange={setQ} label={`Find by name in ${offers.length} packages`} />}
+          <div ref={drag.box}>
+            {rows.map(({ o, i }) => {
+              const cover = photo(o.cover) ?? photo(o.photos[0]), need = missing(o), name = o.name || "New package";
+              return (
+                <ListRow key={o.id} title={name} sub={[o.group, money(o.price)].filter(Boolean).join(", ")} warn={changedSrc(o) ? "Your package changed. Open to update" : need.length ? `Add: ${need.join(", ")}` : undefined}
+                  tags={[o.hidden && tag("Hidden"), homeIds.includes(o.id) && homeOn && tag("On Home", true)]} onOpen={() => onOpen(o.id)} menuLabel={`More for ${name}`}
+                  grip={!find && offers.length > 1 ? drag.grip(i, name) : undefined} style={find ? undefined : drag.style(i)} lifted={drag.lifted === i}
+                  // eslint-disable-next-line @next/next/no-img-element
+                  thumb={<Thumb>{cover ? <img src={small(cover)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`offer:${o.id}`])} /> : <ImagePlus className="w-5 h-5" aria-hidden />}</Thumb>}
+                  menu={[
+                    { label: "Edit", icon: PenLine, onClick: () => onOpen(o.id) },
+                    { label: "Copy its link", icon: Copy, onClick: () => void copy(`/packages/${o.id}`) },
+                    { label: o.hidden ? "Show on the website" : "Hide from the website", icon: o.hidden ? Eye : EyeOff, onClick: () => put(o.id, { hidden: !o.hidden }) },
+                    i > 1 && { label: "Move to the top", icon: ArrowUpToLine, onClick: () => place(i, 0) },
+                    i > 0 && { label: "Move up", icon: ArrowUp, onClick: () => place(i, i - 1) },
+                    i < offers.length - 1 && { label: "Move down", icon: ArrowDown, onClick: () => place(i, i + 1) },
+                    { label: "Delete", icon: Trash2, bad: true, onClick: () => remove(o) },
+                  ]} />
+              );
+            })}
+          </div>
+          {!rows.length && <p className="we-help px-6 py-8 text-center">Nothing has that name.</p>}
+          {!homeOn && <p className="we-help px-6 pt-4">Packages is switched off on your Home page, so none of them show there.</p>}
+        </>
+      )}
 
       {importing && (
         <>
           <div className="fixed inset-0 z-[60] bg-[#17151F]/45" onClick={() => setImporting(false)} aria-hidden="true" />
           <div role="dialog" aria-modal="true" aria-labelledby="imp-title" className="fixed z-[70] inset-x-0 bottom-0 sm:inset-0 sm:m-auto sm:max-w-[520px] sm:h-fit max-h-[86dvh] overflow-y-auto bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl p-5">
             <div className="flex items-center gap-3 mb-3">
-              <h2 id="imp-title" className="text-[17px] font-bold text-[#17151F] flex-1">Make from my package</h2>
+              <h2 id="imp-title" className="text-[17px] font-bold text-[#17151F] flex-1">Add a package</h2>
               <button type="button" onClick={() => setImporting(false)} aria-label="Close" className="w-9 h-9 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
-            <p className="text-[13px] text-[#6B6680] mb-3">The name, price, days, team, photos and films come in by themselves. You add the photos, one line about it and the extras.</p>
+            <p className="text-[13px] text-[#6B6680] mb-3">Choose one of yours: the name, price, days, team, photos and films come in by themselves. You add the photos, one line about it and the extras.</p>
             {programs === null && !loadErr && <p className="py-6 text-center text-[#6B6680]"><Loader2 className="w-5 h-5 animate-spin inline" /></p>}
             {loadErr && <p className="py-4 text-[13px] text-[#C2304F]">Your packages could not load. Check your internet and open this again.</p>}
             {programs?.length === 0 && <p className="py-4 text-[13px] text-[#6B6680]">You have no packages yet. Add them on the Packages page, or start empty.</p>}
+            <button type="button" onClick={() => { setImporting(false); add(emptyOffer()); }} className="w-full text-left py-3 px-1 flex items-center gap-3 rounded-[10px] hover:bg-[#FAF9FD] border-b border-[#EEEBF4]">
+              <span className="flex-1 min-w-0"><span className="block text-[15px] font-semibold text-[#17151F]">Start empty</span><span className="block text-[13px] text-[#6B6680]">Write everything yourself</span></span><Plus className="w-4 h-4 text-[#7D5CEF]" aria-hidden />
+            </button>
             <div className="divide-y divide-[#EEEBF4]">
               {(programs ?? []).map(p => {
                 const used = offers.some(o => o.src === p.id);
                 return (
                   <button key={p.id} type="button" onClick={() => makeFrom(p)} className="w-full text-left py-3 flex items-center gap-3 hover:bg-[#FAF9FD] px-1 rounded-[10px]">
                     <span className="flex-1 min-w-0">
-                      <span className="block text-[15px] font-semibold text-[#17151F] truncate">{p.name}{p.isActive === false && <span className="ml-2 text-[11px] text-[#6B6680]">(off)</span>}</span>
+                      <span className="block text-[15px] font-semibold text-[#17151F] truncate">{p.name}{p.isActive === false && <span className="ml-2 text-[12px] text-[#6B6680]">(off)</span>}</span>
                       <span className="block text-[13px] text-[#6B6680] truncate">{[p.category, money(num(p.basePrice) || null), teamLine(p)].filter(Boolean).join(" · ")}</span>
                     </span>
                     {used ? <span className="text-[12px] text-[#187A42] font-semibold inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />On the website</span> : <Plus className="w-4 h-4 text-[#7D5CEF]" />}
@@ -361,7 +356,7 @@ function Step({ n, title, help, done, optional, children, open = true, onToggle,
         <button type="button" onClick={onToggle} aria-expanded={false} className="w-full flex items-center gap-3 px-3.5 sm:px-4 py-2.5 min-h-14 text-left rounded-[16px] hover:bg-[#FBFAFE]">
           {dot}
           <span className="min-w-0 flex-1">
-            <span className="block text-[14.5px] font-bold text-[#17151F] leading-tight">{title}{optional && !done && <span className="ml-2 text-[11px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</span>
+            <span className="block text-[15px] font-bold text-[#17151F] leading-tight">{title}{optional && !done && <span className="ml-2 text-[12px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</span>
             <span className={cn("block text-[13px] truncate mt-0.5", done || optional ? "text-[#6B6680]" : "text-[#8A5A00]")}>{summary || (optional ? "Nothing added" : "Fill this")}</span>
           </span>
           <ChevronDown className="w-5 h-5 text-[#6B6680] flex-shrink-0" aria-hidden="true" />
@@ -377,8 +372,8 @@ function Step({ n, title, help, done, optional, children, open = true, onToggle,
       <header className="flex items-start gap-3 mb-3">
         {dot}
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14.5px] font-bold text-[#17151F] leading-tight">{title}{!done && !optional && <Need on />}{optional && !done && <span className="ml-2 text-[11px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</h4>
-          <p className="text-[12.5px] text-[#6B6680] mt-1 leading-relaxed">{help}</p>
+          <h4 className="text-[15px] font-bold text-[#17151F] leading-tight">{title}{!done && !optional && <Need on />}{optional && !done && <span className="ml-2 text-[12px] font-semibold text-[#8B86A0] align-middle">Optional</span>}</h4>
+          <p className="text-[13px] text-[#6B6680] mt-1 leading-relaxed">{help}</p>
         </div>
       </header>
       {children}
@@ -398,13 +393,13 @@ function CardPreview({ o, cover, crop }: { o: SiteOffer; cover?: Photo; crop?: S
             <span className="absolute inset-[6px] border border-[#F1E3B8]/40 rounded-[6px]" />{(o.name.trim()[0] ?? "★").toUpperCase()}
           </span>
         )}
-        {(o.badge || o.was) && <span className="absolute left-1 top-1 rounded-[4px] bg-[#17151F]/80 text-white text-[9px] font-bold px-1.5 py-0.5">{o.badge || "Offer"}</span>}
+        {(o.badge || o.was) && <span className="absolute left-1 top-1 rounded-[4px] bg-[#17151F]/80 text-white text-[12px] font-bold px-1.5 py-0.5">{o.badge || "Offer"}</span>}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] font-bold tracking-wide text-[#8B86A0] uppercase">On the website</span>
+        <span className="block text-[12px] font-bold text-[#6B6680]">On the website</span>
         <span className="block text-[15px] font-bold text-[#17151F] truncate">{o.name || "Package name"}</span>
-        <span className="block text-[12.5px] text-[#6B6680] truncate">{o.tagline || "One line about it"}</span>
-        <span className="block text-[12.5px] text-[#4A4658] truncate">{facts.join(" · ") || "Short facts"}{" · "}<b className="font-semibold text-[#17151F]">{o.price === null ? "Ask for the price" : `${o.from ? "from " : ""}${money(o.price)}`}</b>{o.was !== null && <s className="ml-1 text-[#A29DB3]">{money(o.was)}</s>}</span>
+        <span className="block text-[13px] text-[#6B6680] truncate">{o.tagline || "One line about it"}</span>
+        <span className="block text-[13px] text-[#4A4658] truncate">{facts.join(" · ") || "Short facts"}{" · "}<b className="font-semibold text-[#17151F]">{o.price === null ? "Ask for the price" : `${o.from ? "from " : ""}${money(o.price)}`}</b>{o.was !== null && <s className="ml-1 text-[#A29DB3]">{money(o.was)}</s>}</span>
       </span>
     </div>
   );
@@ -428,13 +423,13 @@ function Rows<T>({ list, max, empty, set, row, add, label }: {
   );
 }
 
-function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, choose, adjust, theme, groups, link, copy, published, move, remove }: {
-  o: SiteOffer; i: number; count: number; put: (p: Partial<SiteOffer>) => void; settle: () => void; rename: (id: string) => void; taken: (id: string) => boolean;
+function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, adjust, theme, groups, link, copy, published, remove }: {
+  o: SiteOffer; i: number; put: (p: Partial<SiteOffer>) => void; settle: () => void; rename: (id: string) => void; taken: (id: string) => boolean;
   photo: (id: string | null | undefined) => Photo | undefined; crops: Record<string, SiteCrop>;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
   adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
   theme: string; groups: string[]; link: (path: string) => string; copy: (path: string) => void; published: boolean;
-  move: (by: number) => void; remove: () => void;
+  remove: () => void;
 }) {
   const [addr, setAddr] = useState<string | null>(null);
   const cover = photo(o.cover) ?? photo(o.photos[0]);
@@ -460,7 +455,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
   };
   const fold = (n: number) => ({ open: at === n, onToggle: () => setAt(at === n ? 0 : n), summary: sum[n] });
   return (
-    <div className="mt-3 rounded-[18px] bg-[#F7F5FB] p-2.5 sm:p-3.5 space-y-2.5">
+    <div className="p-4 space-y-2.5">
       <CardPreview o={o} cover={cover} crop={crops[`offer:${o.id}`]} />
       <Step n={1} {...fold(1)} title="Name and one line" done={!!o.name && !!o.tagline} help="Shown big on the card and at the top of the package page. The category puts it under a tab (Wedding, Holud…).">
       <div className="grid sm:grid-cols-2 gap-2.5">
@@ -475,7 +470,7 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
                 const on = g.toLowerCase() === o.group.trim().toLowerCase();
                 return (
                   <button key={g} type="button" aria-pressed={on} onClick={() => put({ group: on ? "" : g })}
-                    className={`h-8 px-3 rounded-full text-[12.5px] font-semibold border transition-colors ${on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#E3DFEC] text-[#4A4658] hover:border-[#7D5CEF] hover:text-[#5B3FD0]"}`}>
+                    className={`h-8 px-3 rounded-full text-[13px] font-semibold border transition-colors ${on ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#E3DFEC] text-[#4A4658] hover:border-[#7D5CEF] hover:text-[#5B3FD0]"}`}>
                     {g}
                   </button>
                 );
@@ -599,13 +594,8 @@ function OfferEditor({ o, i, count, put, settle, rename, taken, photo, crops, ch
       <div className="mt-3 rounded-[14px] bg-[#F7F5FB]">
         <SwitchRow label="Show on the website" hint={o.hidden ? "Hidden: visitors don't see it; it stays here." : undefined} on={!o.hidden} onChange={v => put({ hidden: !v })} />
       </div>
-      <div className="flex gap-2 mt-3 flex-wrap items-center">
-        <button type="button" disabled={i === 0} onClick={() => move(-1)} aria-label="Move up" className={iconBtn}><ArrowUp className="w-4 h-4" /></button>
-        <button type="button" disabled={i === count - 1} onClick={() => move(1)} aria-label="Move down" className={iconBtn}><ArrowDown className="w-4 h-4" /></button>
-        <span className="text-xs text-[#6B6680]">{o.hidden ? <EyeOff className="w-3.5 h-3.5 inline" /> : <Eye className="w-3.5 h-3.5 inline" />} Order on the website</span>
-        <button type="button" onClick={remove} className="ml-auto h-10 px-3.5 rounded-full bg-[#FDECEF] hover:bg-[#F9D9E0] text-[#C2304F] text-sm font-semibold inline-flex items-center gap-1.5"><Trash2 className="w-4 h-4" />Remove</button>
-      </div>
       </Step>
+      <div className="pt-4"><button type="button" onClick={remove} className="we-btn red sm"><Trash2 className="w-4 h-4" aria-hidden />Delete this package</button></div>
     </div>
   );
 }

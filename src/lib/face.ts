@@ -115,7 +115,7 @@ export type FaceGuest = {
   /** The ready WhatsApp message with the guest's own link (guests with a number) */ text?: string;
 };
 /** What the Guests tab gets: the guests and how messages are set for this gallery. */
-export type FaceGuestList = { guests: FaceGuest[]; status?: FaceStatus; message?: string; notifyEmail?: boolean; notifyWhen?: "auto" | "manual" };
+export type FaceGuestList = { guests: FaceGuest[]; status?: FaceStatus; message?: string; notifyEmail?: boolean; notifyWhen?: "auto" | "manual"; mailNow?: boolean };
 /** The message guests get when the studio writes none of its own (the same words as on the server). */
 export const DEFAULT_GUEST_MESSAGE = "Hi {name}, your photos from {event} are ready. We found {count} of you. See them here: {link}";
 

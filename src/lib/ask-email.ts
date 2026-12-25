@@ -12,6 +12,7 @@
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { askConfirm, askMail } from "@/components/feedback";
 import { loadEmailProblems, problemOf } from "@/lib/email-problems";
+import type { WhoRow } from "@/components/who-gets-email";
 
 export type ClientEmail = "sendBookingConfirmation" | "sendQuoteEmail" | "sendInvoiceEmail" | "sendPaymentReceipt" | "sendDeliveryReady";
 
@@ -111,22 +112,28 @@ export async function askClientMail(mail: string, o: { to?: string | null; name?
   return pick === "email" ? "" : pick === "quiet" ? "?notify=0" : null;
 }
 /**
- * The program's date changed: email the client the new date with this save, or save only (Faisal 24-DEC-2026).
- * Asked every time, whatever "Ask before emailing a client" says: this email never goes by itself.
+ * The program's date changed: the client's line in the "Who gets an email?" window (Faisal 24-DEC-2026). Shown every
+ * time, whatever "Ask before emailing a client" says: this email never goes by itself.
  */
-export async function askNewDateMail(o: { to?: string | null; name?: string | null; now: string }): Promise<"email" | "quiet" | null> {
-  if (!o.to) return "quiet";
-  return askMail({
-    title: "Email the client the new date?",
-    message: `${o.name ? `${o.name} (${o.to})` : o.to} will get an email that the program is now on ${o.now}.${await warn(o.to)}`,
-    both: "Save and email", only: "Save only",
-  });
+export async function newDateRow(o: { to?: string | null; name?: string | null; now: string }): Promise<WhoRow | null> {
+  if (!o.to) return null;
+  return { id: "client", name: o.name || o.to, tag: "Client", tone: "violet", line: `The program is now on ${o.now}`, email: o.to, note: (await warn(o.to)).trim() || undefined };
 }
 
 /** Will askClientMail show its question? (So another "are you sure?" can be skipped.) */
 export async function clientMailAsks(to?: string | null) {
   if (to === null || to === "") return false;
   return on(await prefs(), "askFirst");
+}
+
+/** The client's line in the "Who gets an email?" window; null = nothing to ask (no address, that email is off, or never asked). */
+export async function clientRow(key: ClientEmail | ClientEmail[], o: { to?: string | null; name?: string | null }): Promise<WhoRow | null> {
+  if (!o.to) return null;
+  const p = await prefs();
+  const keys = (Array.isArray(key) ? key : [key]).filter((k) => on(p, k));
+  if (!on(p, "askFirst") || !keys.length) return null;
+  const line = keys.map((k) => EMAIL_NAME[k]).join(" and ");
+  return { id: "client", name: o.name || o.to, tag: "Client", tone: "violet", line: line.charAt(0).toUpperCase() + line.slice(1), email: o.to, note: (await warn(o.to)).trim() || undefined };
 }
 
 /** Will askEmail show its question for this email? (So another "are you sure?" can be skipped.) */

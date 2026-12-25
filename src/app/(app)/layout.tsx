@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { FloatingUploadPanel } from "@/components/floating-upload-panel";
+import { TellGuests } from "@/components/face/tell-guests";
 import { BillingBanner, useStudioLock } from "@/components/billing/billing-banner";
 import { LockedForTeam, LockedStudio } from "@/components/billing/locked-studio";
 import { AnnouncementBanner } from "@/components/announcements/announcement-banner";
@@ -229,6 +230,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         </main>
 
         <FloatingUploadPanel />
+        <TellGuests />
 
         {/* Mobile bottom tab bar */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[max(env(safe-area-inset-bottom),10px)] pt-2 pointer-events-none">

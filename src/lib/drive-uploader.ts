@@ -13,6 +13,7 @@
  * Pause all / Resume / Cancel all work on every Drive upload in this tab. A paused upload
  * keeps its place; nothing is lost if the page is closed while paused.
  */
+import { faceOfPath, watchFace } from "@/lib/face-tell";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { uploadStore } from "@/lib/upload-store";
 
@@ -259,7 +260,7 @@ function syncSoon(path: string) {
       const now = Date.now();
       if (!first) first = now;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { timer = undefined; first = 0; void apiFetch(`${API}${path}`, { method: "POST" }).catch(() => null); }, now - first > 20000 ? 0 : 3000);
+      timer = setTimeout(() => { timer = undefined; first = 0; void apiFetch(`${API}${path}`, { method: "POST" }).catch(() => null).then(() => { const f = faceOfPath(path); if (f) watchFace(f); }); }, now - first > 20000 ? 0 : 3000);
     };
     syncers.set(path, fn);
   }
@@ -540,6 +541,8 @@ async function runJob(job: Job) {
   }
 }
 
+/** Photos of this gallery still going up (or waiting in line). Paused or failed ones do not count. */
+export const faceUploadsRunning = (id: string) => !paused && [...runningJobs, ...queue].some(j => faceOfPath(j.syncPath) === id);
 export function hasRunningDriveUploads() {
   return running > 0 || queue.length > 0;
 }

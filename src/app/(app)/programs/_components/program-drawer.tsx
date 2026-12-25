@@ -9,11 +9,13 @@
  * Saves the same booking fields as before; the team bill is written to costEntries
  * (with itemised lines), so profile / salary / reports / profit all stay in sync.
  */
-import { askEmail, askNewDateMail, askTeamMail } from "@/lib/ask-email";
+import { clientRow, newDateRow, teamMailAsks } from "@/lib/ask-email";
+import { CLIENT, teamQuery, teamRows } from "@/lib/who-gets-email";
+import { askWho, type WhoRow } from "@/components/who-gets-email";
 import { todayStr } from "@/lib/member-prefs";
 import { TypePicker } from "@/components/ui/type-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { confirmEditorChanges, editorChanges } from "./editor-confirm";
+import { confirmLostWork, editorChanges, editorRows, mergeRows } from "./editor-confirm";
 import {
   AlertTriangle, ArrowRight, Clock, Lock, Calendar, Camera, Check, ChevronDown, Loader2, MapPin, Minus, Plus,
   Search, Store, Trash2, UserPlus, Users, Wallet, X, Zap, CalendarOff, Info, Columns2, Star, MailWarning, Send,
@@ -1192,63 +1194,41 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         if (!go) { jumpToField(`pay-${zero[0].id}`); return; }
       }
     }
-    // A new program is Confirmed: the client gets the confirmation (and the advance receipt).
-    // Settings → Notifications → "Ask before emailing a client".
-    let quiet: "" | "?notify=0" = "";
-    if (!isEdit) {
-      const to = client ? client.email : newClient.email.trim() || null;
-      const name = client ? [client.firstName, client.lastName].filter(Boolean).join(" ") : [newClient.firstName, newClient.lastName].filter(Boolean).join(" ");
-      const q = await askEmail(advance > 0 ? ["sendBookingConfirmation", "sendPaymentReceipt"] : "sendBookingConfirmation", { to, name: name || null, what: "Save" });
-      if (q === null) return;
-      quiet = q;
-    }
-    // The date of a booked program changed: the studio chooses whether the client is emailed (Faisal 24-DEC-2026).
-    let clientQ = "";
-    if (isEdit) {
-      const dates = (ds: EventDay[]) => ds.map(d => (d.date || "").slice(0, 10)).filter(Boolean).sort();
-      const was = dates(daysBefore.current), now = dates(days);
-      const booked = !["inquiry", "quote_sent", "cancelled", "refunded"].includes(initialBooking?.status ?? "");
-      const same = client && initialBooking?.client?.id === client.id;
-      if (booked && same && now.length && was.join() !== now.join() && now[now.length - 1] >= todayStr()) {
-        const t = await askNewDateMail({ to: client.email, name: [client.firstName, client.lastName].filter(Boolean).join(" ") || null, now: [...new Set(now)].map(d => fmtDate(d)).join(", ") });
-        if (t === null) return;
-        if (t === "email") clientQ = "client=1";
-      }
-    }
-    // Editors added or taken off are told: say who first (Faisal 12-DEC-2026).
+    // Who is told by this save: the client, the team and the editors in one list, all ticked (Faisal 25-DEC-2026).
+    // Nobody's tick, no email. Everything goes at once with the save.
+    let quiet = "", clientQ = "", teamQ = "";
     const before = editorsBefore.current;
-    if (before) {
-      const name = (id: string) => { const m = team.find(x => x.id === id); return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : ""; };
-      const ok = await confirmEditorChanges(before, editors, {
-        nameOf: name, sentBy: e => before.find(x => x.userId === e.userId && x.role === e.role)?.sent ?? 0,
-        also: isEdit ? "The program is saved too." : undefined, me: me?.id,
-      });
-      if (!ok) return;
-    }
-    // Team members whose shifts this save changes get an email (about 10 minutes later): say who first (Faisal 12-DEC-2026).
-    let teamQ = "";
+    if (before && !(await confirmLostWork(before, editors, {
+      nameOf: id => fullName(team.find(x => x.id === id)), sentBy: e => before.find(x => x.userId === e.userId && x.role === e.role)?.sent ?? 0,
+    }))) return;
     {
-      const slots = (ds: EventDay[]) => {
-        const m = new Map<string, Set<string>>();
-        for (const d of ds) for (const sh of d.shifts ?? []) for (const a of sh.assignments ?? []) {
-          if (!a.id || a.id.startsWith("fl_")) continue;
-          if (!m.has(a.id)) m.set(a.id, new Set());
-          m.get(a.id)!.add(`${d.date}|${sh.start ?? ""}|${sh.end ?? ""}|${a.role}|${d.location ?? ""}`);
+      let forClient: WhoRow | null = null, newDate = false;
+      if (!isEdit) {
+        // A new program is Confirmed: the client gets the confirmation (and the advance receipt).
+        const to = client ? client.email : newClient.email.trim() || null;
+        forClient = await clientRow(advance > 0 ? ["sendBookingConfirmation", "sendPaymentReceipt"] : "sendBookingConfirmation", { to, name: clientName });
+      } else {
+        // The date of a booked program changed: the client can be told the new one (Faisal 24-DEC-2026).
+        const dates = (ds: EventDay[]) => ds.map(d => (d.date || "").slice(0, 10)).filter(Boolean).sort();
+        const was = dates(daysBefore.current), now = dates(days);
+        const booked = !["inquiry", "quote_sent", "cancelled", "refunded"].includes(initialBooking?.status ?? "");
+        if (client && booked && initialBooking?.client?.id === client.id && now.length && was.join() !== now.join() && now[now.length - 1] >= todayStr()) {
+          forClient = await newDateRow({ to: client.email, name: clientName, now: [...new Set(now)].map(d => fmtDate(d)).join(", ") });
+          newDate = !!forClient;
         }
-        return m;
-      };
-      const was = slots(daysBefore.current), now = slots(days);
-      // The owner is not emailed about shifts they give themselves.
-      const told = [...new Set([...was.keys(), ...now.keys()])].filter(id => {
-        if (me?.role === "owner" && id === me.id) return false;
-        const x = was.get(id), y = now.get(id);
-        return !x || !y || x.size !== y.size || [...x].some(k => !y.has(k));
-      });
-      if (told.length) {
-        const nameOf = (id: string) => { const m = team.find(t => t.id === id); return m ? `${m.firstName} ${m.lastName ?? ""}`.trim() : ""; };
-        const t = await askTeamMail("an email about their shifts on this program", { names: told.map(nameOf), both: isEdit ? "Save and email" : "Create and email", only: isEdit ? "Save only" : "Create only" });
-        if (t === null) return;
-        if (t === "quiet") teamQ = "team=0";
+      }
+      setSaving(true);
+      const crew = (await teamMailAsks()) ? await teamRows({ bookingId: initialBooking?.id, eventDays: typedDays, coverageSide: side ?? "" }) : [];
+      setSaving(false);
+      if (!crew) return;
+      const people = mergeRows(crew, before ? await editorRows(before, editors, { people: team, me: me?.id }) : []);
+      const rows = [...(forClient ? [forClient] : []), ...people];
+      if (rows.length) {
+        const ticked = await askWho({ rows, save: isEdit ? "Save" : "Create" });
+        if (!ticked) return;
+        teamQ = teamQuery(rows, ticked);
+        if (newDate && ticked.includes(CLIENT)) clientQ = "client=1";
+        if (!isEdit && forClient && !ticked.includes(CLIENT)) quiet = "notify=0";
       }
     }
     setSaving(true);
@@ -1275,7 +1255,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         ...(billLocked ? {} : { costEntries: bill.entries.filter(e => e.memberName || e.totalBill), ...(unlocked ? { unlockBill: true } : {}) }),
         ...(isEdit ? {} : { status: "confirmed" }),
       };
-      const qs = [quiet.replace(/^\?/, ""), teamQ].filter(Boolean).join("&");
+      const qs = [quiet, teamQ].filter(Boolean).join("&");
       const editQs = [teamQ, clientQ].filter(Boolean).join("&");
       const url = isEdit ? `${API}/bookings/${initialBooking!.id}${editQs ? `?${editQs}` : ""}` : `${API}/bookings${qs ? `?${qs}` : ""}`;
       const r = await apiFetch(url, { method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1284,7 +1264,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       const id = isEdit ? initialBooking!.id : d.id;
       // Only when the editors loaded and changed: an unloaded list would take every editor off (and delete their work).
       const ch = before ? editorChanges(before, editors) : null;
-      if (id && ch && (ch.added.length || ch.removed.length)) await apiFetch(`${API}/bookings/${id}/editors`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
+      if (id && ch && (ch.added.length || ch.removed.length)) await apiFetch(`${API}/bookings/${id}/editors${teamQ ? `?${teamQ}` : ""}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editors }) }).catch(() => {});
       notify(!isEdit ? "Program created" : d.clientEmailed ? "Saved, new date emailed" : "Program saved");
       if (!isEdit) await dropDraft(); // it is a real program now
       onSaved(); onClose();

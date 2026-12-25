@@ -21,7 +21,9 @@ import { VideoNamesCard, hasNames } from "./video-names";
 import { editorPay, editorPayMissing } from "./editor-pay";
 import { formatCurrency } from "@/lib/format";
 import { WatchWork } from "./watch-work";
-import { confirmEditorChanges, editorChanges } from "./editor-confirm";
+import { confirmLostWork, editorChanges, editorRows } from "./editor-confirm";
+import { askWho } from "@/components/who-gets-email";
+import { teamQuery } from "@/lib/who-gets-email";
 import { dayTitles } from "@/lib/coverage-side";
 
 export function DeliveryOverview({ booking }: { booking: Booking }) {
@@ -549,16 +551,19 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
   });
 
   async function save() {
-    // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026).
-    const ok = await confirmEditorChanges(base, draft, {
-      nameOf, more, me: me?.id,
-      sentBy: e => savedOne(e.userId, e.role)?.submissions?.length ?? 0,
-      also: !hasNames(booking.videoNames) && [...added, ...more].some(e => e.role === "video_editor") ? "The bride's and groom's names are not written yet. You can add them above, before or after this." : undefined,
-    });
-    if (!ok) return;
+    // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026); no tick, no email (25-DEC-2026).
+    if (!(await confirmLostWork(base, draft, { nameOf, sentBy: e => savedOne(e.userId, e.role)?.submissions?.length ?? 0 }))) return;
+    const rows = await editorRows(base, draft, { people: teamMembers, more, me: me?.id });
+    let q = "";
+    if (rows.length) {
+      const noNames = !hasNames(booking.videoNames) && [...added, ...more].some(e => e.role === "video_editor");
+      const ticked = await askWho({ rows, save: "Save", message: noNames ? "The bride's and groom's names are not written yet. You can add them above, before or after this. Take the tick off anyone who should not be told." : undefined });
+      if (!ticked) return;
+      q = teamQuery(rows, ticked);
+    }
     setSaving(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${booking.id}/editors`, {
+      const r = await apiFetch(`${API}/bookings/${booking.id}/editors${q ? `?${q}` : ""}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         // Empty dates and notes are sent too, so clearing one is saved.
         body: JSON.stringify({ editors: draft }),

@@ -68,7 +68,7 @@ const DEF: Prefs = {
   team: { onAssigned: true, onEditorAssigned: true, askFirst: true },
 };
 const TEAM_ROWS = [
-  { key: "onAssigned", label: "Added, moved or removed from a program", hint: "Their days, shift and role. Sent 10 minutes after your last team change (see below)" },
+  { key: "onAssigned", label: "Added, moved or removed from a program", hint: "Their days, shift and role. You see who gets it before you save, and it goes at once" },
   { key: "onEditorAssigned", label: "New editing work", hint: "What to deliver and the deadline, when you give them editing" },
 ];
 const STUDIO_ROWS = [
@@ -111,7 +111,7 @@ export function NotificationsPane() {
         ))}
       </Group>
       <Group title="Emails to your team" note="Sent to team members who have an email address.">
-        <Row id="n-teamAskFirst" label="Ask before emailing the team" hint="When a save or a click would email a team member, you choose: with the email, or without">
+        <Row id="n-teamAskFirst" label="Ask before emailing the team" hint="Before a save you see who gets an email, all ticked. Take a tick off and that person is not told">
           <Switch label="Ask before emailing the team" on={prefs.team.askFirst} onChange={v => toggle("team", "askFirst", v)} />
         </Row>
         {TEAM_ROWS.map(r => (
@@ -119,7 +119,6 @@ export function NotificationsPane() {
             <Switch label={r.label} on={prefs.team[r.key]} onChange={v => toggle("team", r.key, v)} />
           </Row>
         ))}
-        <TeamWaitNote />
       </Group>
       <Group title="Emails to clients" note="Sent automatically to the client's email address, if they have one.">
         <Row id="n-askFirst" label="Ask before emailing a client" hint="When a change would email the client, you choose: Change only, or Change and email">
@@ -154,22 +153,17 @@ function PaymentRemindersGroup() {
   const set = (p: Partial<typeof r>) => patchStudio("paymentReminders", { ...r, ...p });
   const plan = !r.enabled
     ? "Off — no reminder emails go to clients. You can still send a WhatsApp reminder from the Notifications page."
-    : `If money is still due, the client gets an email ${r.daysBefore} day${r.daysBefore > 1 ? "s" : ""} before the program`
-      + (r.maxAfter > 0 ? `, then every ${r.afterEveryDays} day${r.afterEveryDays > 1 ? "s" : ""} after it (up to ${r.maxAfter} time${r.maxAfter > 1 ? "s" : ""}).` : ".")
-      + " Sent at 10 AM, only to clients who have an email address.";
+    : `If money is still due after the program, the client gets an email every ${r.afterEveryDays === 1 ? "day" : `${r.afterEveryDays} days`} from its last day, up to ${r.maxAfter} time${r.maxAfter === 1 ? "" : "s"}. Nothing is sent before the program. Sent at 10 AM, only to clients who have an email address.`;
   return (
     <Group title="Payment reminders" note={plan}>
-      <Row id="pr-enabled" label="Remind clients about due payments" hint="Automatic email when a program still has money due">
+      <Row id="pr-enabled" label="Remind clients about due payments" hint="Automatic email when the work is done and money is still due">
         <Switch label="Remind clients about due payments" on={r.enabled} onChange={v => set({ enabled: v })} />
       </Row>
-      <Row id="pr-daysBefore" label="Before the program" disabled={!r.enabled}>
-        <fieldset disabled={!r.enabled} className="contents"><NumberField label="Days before the program" value={r.daysBefore} min={1} max={30} suffix="days" onCommit={v => set({ daysBefore: v })} /></fieldset>
+      <Row id="pr-afterEveryDays" label="After the program, every" disabled={!r.enabled}>
+        <fieldset disabled={!r.enabled} className="contents"><NumberField label="Days between reminders after the program" value={r.afterEveryDays} min={1} max={30} suffix="days" onCommit={v => set({ afterEveryDays: v })} /></fieldset>
       </Row>
-      <Row id="pr-afterEveryDays" label="After the program, every" disabled={!r.enabled || r.maxAfter === 0}>
-        <fieldset disabled={!r.enabled || r.maxAfter === 0} className="contents"><NumberField label="Days between reminders after the program" value={r.afterEveryDays} min={1} max={30} suffix="days" onCommit={v => set({ afterEveryDays: v })} /></fieldset>
-      </Row>
-      <Row id="pr-maxAfter" label="Reminders after the program" hint="0 = none" disabled={!r.enabled}>
-        <fieldset disabled={!r.enabled} className="contents"><NumberField label="Reminders after the program" value={r.maxAfter} min={0} max={5} suffix="times" onCommit={v => set({ maxAfter: v })} /></fieldset>
+      <Row id="pr-maxAfter" label="How many times" hint="After this many, no more emails go" disabled={!r.enabled}>
+        <fieldset disabled={!r.enabled} className="contents"><NumberField label="Reminders after the program" value={Math.max(1, r.maxAfter)} min={1} max={5} suffix="times" onCommit={v => set({ maxAfter: v })} /></fieldset>
       </Row>
     </Group>
   );
@@ -191,7 +185,7 @@ function EventRemindersGroup() {
       <Row id="er-team" label="Remind the team" hint="Each member gets their date, place, work and the client's phone">
         <Switch label="Remind the team" on={e.team} onChange={v => patchStudio("eventReminders", { ...e, team: v })} />
       </Row>
-      <Row id="er-client" label="Remind the client" hint="The client gets the date and place of their program">
+      <Row id="er-client" label="Remind the client" hint="Off unless you turn it on. The client gets the date and place of their program">
         <Switch label="Remind the client" on={e.client} onChange={v => patchStudio("eventReminders", { ...e, client: v })} />
       </Row>
       <Row id="er-days" label="How early" disabled={!on}>
@@ -202,30 +196,3 @@ function EventRemindersGroup() {
   );
 }
 
-/** Why team emails wait 10 minutes (Faisal 2-DEC-2026): one line under the team switches; tap to read why. */
-function TeamWaitNote() {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="mx-4 my-3 rounded-[16px] bg-[#F6F3FF] border border-[#E6DFFF] overflow-hidden">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="team-wait-note"
-        className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-[#EFEAFF] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7D5CEF]/40">
-        <span className="w-8 h-8 rounded-full bg-white flex items-center justify-center flex-shrink-0 text-[#5B3FD0]"><Clock3 className="w-4 h-4" /></span>
-        <span className="flex-1 text-[13.5px] font-semibold text-[#17151F]">Why team emails wait 10 minutes</span>
-        <span className="text-[12.5px] font-semibold text-[#5B3FD0] hidden sm:inline">{open ? "Hide" : "Read"}</span>
-        <ChevronDown className={`w-4 h-4 text-[#5B3FD0] flex-shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-      </button>
-      <div id="team-wait-note" className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
-        <div className="overflow-hidden" inert={!open}>
-          <div className="px-4 pb-3.5 pl-[60px] text-[13px] leading-relaxed text-[#4A4658]">
-            <p>On a busy day you may move people between programs a few times. StuPanel waits until you stop changing the team for 10 minutes, then sends each person <b>one</b> email with their final plan, not one email for every click.</p>
-            <ul className="mt-2 space-y-1">
-              <li>• Moved to another program the same day: one email, &ldquo;Your program on 4 Dec changed&rdquo;, showing the old one and the new one.</li>
-              <li>• Removed from a program: they are told they are no longer on it.</li>
-              <li>• Changed it and changed it back within 10 minutes: no email at all.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}

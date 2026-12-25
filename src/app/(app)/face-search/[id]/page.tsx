@@ -28,6 +28,7 @@ import { isPage, type PageId } from "@/components/face/settings/model";
 import { useWholeWindow } from "@/lib/whole-window";
 import { PublishCheck, PublishStrip, publishChecks, toFix, type CheckGo } from "./publish-check";
 import { GuestsTab } from "./guests-tab";
+import { watchFace } from "@/lib/face-tell";
 import { ClientTab } from "./client-tab";
 import { LiveTab } from "./live-tab";
 import { PhotoViewer } from "@/components/photo-viewer";
@@ -92,6 +93,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     setFailed(!r?.ok);
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  // Out already: ask about guests with new photos (now, and when photos being read are done).
+  const published = g?.status === "published";
+  useEffect(() => { if (published) watchFace(id, 8_000); }, [published, id, tick]);
 
   // While photos are being read, look again every few seconds.
   const waiting = g?.counts.waiting ?? 0;

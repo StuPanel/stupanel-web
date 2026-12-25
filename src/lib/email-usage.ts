@@ -26,6 +26,7 @@ const KINDS: Record<string, string> = {
   payment_reminder: "Payment reminder",
   booking_confirmed: "Booking confirmed",
   dates_changed: "New program date",
+  program_cancelled: "Program cancelled",
   agreement: "Agreement to sign",
   agreement_reminder: "Agreement reminder",
   delivery_ready: "Photos & videos ready",

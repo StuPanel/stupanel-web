@@ -56,7 +56,7 @@ export function RefundDrawer({ booking, cancel, onClose, onDone }: {
     // Who in the team is told that it is off (all ticked), before anything is saved.
     let q = "";
     if (cancel) {
-      const a = await askStatusChange(booking, "cancelled", { label: "Cancel program", title: "Tell the team it is off?", message: "Sent as soon as you cancel." });
+      const a = await askStatusChange(booking, "cancelled", { label: "Cancel program", title: "Who is told that it is off?", message: "Sent as soon as you cancel." });
       if (a === null) return;
       q = a;
     }

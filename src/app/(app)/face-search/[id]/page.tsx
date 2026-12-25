@@ -183,10 +183,13 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
             <h1 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight line-clamp-2">{g.title}</h1>
             <p className="text-xs text-[#6B6680] mt-0.5 truncate">{(g.program ? [g.program.client, g.program.number, day(g.program.eventDate)] : [g.client?.name, "Client only"]).filter(Boolean).join(" · ")}</p>
           </div>
-          <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 max-lg:ml-auto", st.badge)}>{st.label}</span>
+          {/* One above the other while Live is on: the name keeps its room. */}
+          <div className="flex flex-col items-start max-lg:items-end gap-1 flex-shrink-0 max-lg:ml-auto">
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap", st.badge)}>{st.label}</span>
           {live && (tab === "live"
             ? <span className={LIVE_PILL}><LiveDot />Live now</span>
-            : <button type="button" onClick={() => setTab("live")} title="Photos are coming in. Open Live" className={cn(LIVE_PILL, "relative before:absolute before:-inset-2.5 hover:bg-[#FADCE2] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40")}><LiveDot />Live now</button>)}
+            : <button type="button" onClick={() => setTab("live")} title="Photos are coming in. Open Live" className={cn(LIVE_PILL, "relative before:absolute before:-inset-x-2 before:-bottom-3 before:top-0 hover:bg-[#FADCE2] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40")}><LiveDot />Live now</button>)}
+          </div>
         </div>
         <Sections value={tab} onChange={t => (t === "settings" ? toSettings() : setTab(t))} tabs={TABS.map(t => ({ id: t, ...names[t] }))} />
         <div className="flex items-center gap-2 flex-wrap @min-[1080px]:order-3">

@@ -28,6 +28,8 @@ export type SenderState = {
   /** The newest sent files, newest first */
   recent: { name: string; at: number }[];
   error: string | null;
+  /** Photos in the chosen folder that were never sent to this event (counted before Start) */
+  notSent: number | null;
   /** Last time the folder was looked at */
   checkedAt: number | null;
 };
@@ -58,13 +60,16 @@ function deviceName() {
 }
 
 class Sender {
-  state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, recent: [], error: null, checkedAt: null };
+  state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, recent: [], error: null, notSent: null, checkedAt: null };
   private listeners = new Set<(s: SenderState) => void>();
   private dir: DirHandle | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private seen = new Set<string>();
   /** Files seen once: sent only when their size is the same on the next look (the camera finished writing). */
   private settling = new Map<string, number>();
+  /** How many times a photo did not go: after 5 it is left until the next Start (one bad file must not go round for ever). */
+  private tries = new Map<string, number>();
+  private round = 0;
   private queue: { key: string; file: File }[] = [];
   /** Files being sent right now (not in the queue any more, not yet seen). */
   private inflight = new Set<string>();
@@ -95,8 +100,11 @@ class Sender {
     try {
       const h = await (window as unknown as { showDirectoryPicker(o?: object): Promise<DirHandle> }).showDirectoryPicker({ id: "stupanel-live", mode: "read" });
       this.dir = h;
+      this.queue = [];
       this.loadSeen();
-      this.set({ folder: h.name, error: null, status: this.state.status === "running" ? "running" : "idle" });
+      this.set({ folder: h.name, error: null, notSent: null, status: this.state.status === "running" ? "running" : "idle" });
+      const n = (await this.list().catch(() => [])).filter(f => !this.seen.has(f.key)).length;
+      this.set({ notSent: n });
       return true;
     } catch { return false; }
   }
@@ -118,10 +126,14 @@ class Sender {
       for (const f of await this.list()) this.seen.add(f.key);
       this.saveSeen();
     }
-    this.set({ status: "running", error: null });
+    this.tries.clear();
+    this.set({ status: "running", error: null, notSent: null });
     void this.keepAwake();
     this.tick();
   }
+
+  /** This folder was used for this event before (the page was closed or loaded again since). */
+  get usedBefore() { return this.seen.size > 0; }
 
   pause() { this.stopTimer(); this.set({ status: "paused" }); void this.wake?.release().catch(() => undefined); this.wake = null; }
   resume() { if (!this.dir) return; this.set({ status: "running", error: null }); void this.keepAwake(); this.tick(); }
@@ -165,16 +177,18 @@ class Sender {
   private tick() {
     this.stopTimer();
     if (this.state.status !== "running") return;
+    const mine = ++this.round; // Pause and Go on quickly: only the newest loop goes on
     void (async () => {
       try {
         const now = Date.now();
         const queued = new Set(this.queue.map(q => q.key));
         for (const f of await this.list()) {
-          if (this.seen.has(f.key) || queued.has(f.key) || this.inflight.has(f.key)) continue;
+          if (this.seen.has(f.key) || queued.has(f.key) || this.inflight.has(f.key) || (this.tries.get(f.key) ?? 0) >= 5) continue;
           // Wait until the file stops changing (a camera or Lightroom may still be writing it).
           if (now - f.file.lastModified < 2000) continue;
           const first = this.settling.get(f.key);
           if (first === undefined) { this.settling.set(f.key, now); continue; }
+          if (mine !== this.round) return;
           this.settling.delete(f.key);
           this.queue.push(f);
         }
@@ -185,7 +199,7 @@ class Sender {
         this.pause();
         return;
       }
-      this.timer = setTimeout(() => this.tick(), POLL_MS);
+      if (mine === this.round) this.timer = setTimeout(() => this.tick(), POLL_MS);
     })();
   }
 
@@ -225,7 +239,10 @@ class Sender {
       if (this.sinceSync >= SYNC_EVERY) void this.sync();
     } catch {
       // No internet or a hiccup: it goes again on a later look (the folder still has it).
-      this.set({ failed: this.state.failed + 1, error: navigator.onLine ? "A photo could not be sent; it will be tried again." : "No internet. Photos wait and go when it is back." });
+      if (!navigator.onLine) { this.set({ error: "No internet. Photos wait and go when it is back." }); return; }
+      const n = (this.tries.get(job.key) ?? 0) + 1;
+      this.tries.set(job.key, n);
+      this.set({ failed: this.state.failed + 1, error: n >= 5 ? `${job.file.name} did not go after 5 tries. Press Stop, then Start, to try it again.` : "A photo could not be sent; it will be tried again." });
     }
   }
 

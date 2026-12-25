@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Laptop, Loader2, Pause, Play, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { num } from "@/lib/face";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { anySending, computerLiveSupported, computerSender, type SenderState } from "@/lib/computer-live";
 
@@ -14,7 +15,7 @@ const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) /
 export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSent?: () => void }) {
   const [ok, setOk] = useState<boolean | null>(null);
   const [st, setSt] = useState<SenderState | null>(null);
-  const [old, setOld] = useState(false);
+  const [oldBy, setOldBy] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [, setNow] = useState(0);
   const s = computerSender(galleryId);
@@ -35,6 +36,8 @@ export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSen
 
   if (ok === null || !st) return null;
   const running = st.status === "running";
+  // The page was closed or loaded again while sending: photos that came meanwhile are offered, already ticked.
+  const old = oldBy ?? (s.usedBefore && !!st.notSent);
 
   return (
     <section className={cn("bg-white rounded-[20px] p-4 sm:p-5", CARD_SHADOW)}>
@@ -55,17 +58,17 @@ export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSen
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy || running} onClick={async () => { setBusy(true); await s.choose(); setBusy(false); }}
+            <button type="button" disabled={busy || running} onClick={async () => { setBusy(true); setOldBy(null); await s.choose(); setBusy(false); }}
               className="h-11 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2 disabled:opacity-50">
               <FolderOpen className="w-4 h-4" />{st.folder ? "Change folder" : "Choose folder"}
             </button>
             {st.folder && <span className="text-[14px] text-[#4A4658]">Folder: <b className="text-[#17151F]">{st.folder}</b></span>}
           </div>
 
-          {st.folder && st.status !== "running" && st.status !== "paused" && (
+          {st.folder && st.status !== "running" && st.status !== "paused" && st.notSent !== 0 && (
             <label className="mt-3 flex items-center gap-2.5 text-[14px] text-[#33303F] cursor-pointer w-fit">
-              <input type="checkbox" checked={old} onChange={e => setOld(e.target.checked)} className="w-4 h-4 accent-[#7D5CEF]" />
-              Also send the photos already in this folder
+              <input type="checkbox" checked={old} onChange={e => setOldBy(e.target.checked)} className="w-4 h-4 accent-[#7D5CEF]" />
+              {st.notSent ? `Also send the ${num(st.notSent)} photo${st.notSent === 1 ? "" : "s"} already in this folder${s.usedBefore ? " (not sent yet)" : ""}, 1 credit each` : "Also send the photos already in this folder"}
             </label>
           )}
 

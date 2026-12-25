@@ -523,7 +523,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   );
 
   return (
-    <div className={cn("fixed inset-0 z-[60] bg-[#F7F6FA] flex flex-col", onClose && "sp-fade-in")} role="dialog" aria-modal="true" aria-label={t.card}>
+    // A page of its own (the direct link): no opening movement, or the light page shows for a moment under the dark album
+    <div style={onClose ? undefined : { animation: "none" }} className={cn("fixed inset-0 z-[60] bg-[#F7F6FA] flex flex-col", onClose && "sp-fade-in")} role="dialog" aria-modal="true" aria-label={t.card}>
       {/* Top bar */}
       <header className="flex-shrink-0 bg-white/85 backdrop-blur-xl border-b border-[#F1EFF6]">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">

@@ -600,7 +600,7 @@ html:not([data-backdrop="plain"]) .sp-shell main :where([class~="bg-white"]):whe
 @keyframes sp-frame-in { from { opacity: 0; transform: translateY(22px) scale(.95); filter: blur(6px) } to { opacity: 1; transform: none; filter: none } }
 .sp-frame-in { animation: sp-frame-in 1s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes sp-breathe { from { scale: 1 } to { scale: 1.06 } }
-.sp-breathe { animation: sp-cover 1.6s cubic-bezier(.2, .7, .2, 1) both, sp-breathe 14s ease-in-out 1.6s infinite alternate; }
+.sp-breathe { animation: sp-breathe 14s ease-in-out 1.6s infinite alternate; }
 @keyframes sp-fill { from { transform: scaleX(0) } to { transform: none } }
 .sp-fill { transform-origin: left; animation: sp-fill 1s cubic-bezier(.2, .8, .2, 1) both; }
 .sp-welcome-out { transition: opacity .42s ease, transform .42s cubic-bezier(.4, 0, .2, 1); opacity: 0; transform: scale(1.04); }

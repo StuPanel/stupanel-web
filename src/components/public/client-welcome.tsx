@@ -5,10 +5,11 @@
  * program's photo as album prints, what to do, two chips, one line of hello and one big button. Nothing else.
  * Used by photo choosing and music choosing, so both look the same.
  */
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { coverPos, coverZoom } from "@/lib/cover-focus";
+import { continueWelcome } from "@/lib/opening-to-welcome";
 
 export function studioNameSize(name: string) {
   const n = (name ?? "").trim().length;
@@ -49,8 +50,10 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
   showBrand?: boolean;
 }) {
   const small = picSmall || pic || "";
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (root.current) continueWelcome(root.current); }, []);
   return (
-    <div className={cn("sp-welcome inset-0 z-[70] bg-[#0D0908] text-white overflow-hidden", fixed ? "fixed" : "absolute", leaving && "sp-welcome-out pointer-events-none")}>
+    <div ref={root} className={cn("sp-welcome inset-0 z-[70] bg-[#0D0908] text-white overflow-hidden", fixed ? "fixed" : "absolute", leaving && "sp-welcome-out pointer-events-none")}>
       {/* The photo's own colours, blurred, as a soft light behind everything */}
       {small && (
         // eslint-disable-next-line @next/next/no-img-element
@@ -72,17 +75,17 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
         {/* The photo as album prints: two behind fan out, the photo itself on top */}
         {pic || small ? (
           <div className="relative flex-1 min-h-[220px] flex items-center justify-center px-14 pt-7 pb-9">
-            <div className="relative h-full max-h-[330px] aspect-[292/392]">
+            <div data-w="stack" className="relative h-full max-h-[330px] aspect-[292/392]">
               {[0, 1].map(i => (
-                <span key={i} aria-hidden="true" className={cn("absolute inset-0 rounded-[20px] overflow-hidden border-[5px] border-[#efe8e2] bg-[#2c211d] shadow-[0_20px_40px_-20px_rgba(0,0,0,.8)]", i ? "sp-print-r" : "sp-print-l")}>
+                <span key={i} data-w={i ? "r" : "l"} aria-hidden="true" className={cn("absolute inset-0 rounded-[20px] overflow-hidden border-[5px] border-[#efe8e2] bg-[#2c211d] shadow-[0_20px_40px_-20px_rgba(0,0,0,.8)]", i ? "sp-print-r" : "sp-print-l")}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={small} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover opacity-55 blur-[1px]" style={coverPos(focus)} />
                 </span>
               ))}
-              <div className="sp-print-in absolute inset-0 rounded-[20px] overflow-hidden border-[6px] border-white bg-[#2c211d] shadow-[0_28px_50px_-20px_rgba(0,0,0,.9)]">
+              <div data-w="f" className="sp-print-in absolute inset-0 rounded-[20px] overflow-hidden border-[6px] border-white bg-[#2c211d] shadow-[0_28px_50px_-20px_rgba(0,0,0,.9)]">
                 <div className="absolute inset-0" style={coverZoom(focus)}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={small} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false} className="absolute inset-0 w-full h-full object-cover blur-[2px] scale-105" style={coverPos(focus)} />
+                  <img data-w="small" src={small} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false} className="absolute inset-0 w-full h-full object-cover" style={coverPos(focus)} />
                   {pic && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={pic} alt="" referrerPolicy="no-referrer" draggable={false} fetchPriority="high" decoding="async" onContextMenu={e => e.preventDefault()}

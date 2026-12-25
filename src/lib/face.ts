@@ -68,7 +68,7 @@ export type LiveDevice = {
   id: string; userName: string | null; deviceName: string | null; appVersion: string | null; photos: number;
   startedAt: string; lastSeenAt: string; lastPhotoAt: string | null; blocked: boolean; state: "sending" | "idle" | "ended" | "stopped";
 };
-export type LivePanel = { review: boolean; max: number | null; totals: { sent: number; waitingReview: number; guestsWithPhotos: number; creditsUsed: number }; devices: LiveDevice[] };
+export type LivePanel = { review: boolean; max: number | null; totals: { sent: number; waitingReview: number; guestsWithPhotos: number; creditsUsed: number; onTheWay?: number }; /** Credits are used up: Live photos wait on Drive */ noCredits?: boolean; devices: LiveDevice[] };
 
 /** Where the StuPanel Live Android app is downloaded from until it is on Google Play (public, any studio). */
 export const LIVE_APP_PAGE = "/live-app";

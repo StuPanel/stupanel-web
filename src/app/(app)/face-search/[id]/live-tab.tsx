@@ -27,7 +27,7 @@ const ago = (iso: string | null) => {
 };
 
 const STATE: Record<LiveDevice["state"], { label: string; cls: string }> = {
-  sending: { label: "Sending now", cls: "bg-[#E7F5EE] text-[#176B47]" },
+  sending: { label: "Live now", cls: "bg-[#E7F5EE] text-[#176B47]" },
   idle: { label: "Quiet", cls: "bg-[#F1EFF6] text-[#4A4658]" },
   ended: { label: "Stopped Live", cls: "bg-[#F1EFF6] text-[#6B6680]" },
   stopped: { label: "Stopped by you", cls: "bg-[#FDECEF] text-[#A82743]" },
@@ -38,6 +38,7 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
   const [queue, setQueue] = useState<(FacePhoto & { hidden?: boolean })[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [guide, setGuide] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([
@@ -45,6 +46,7 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
       apiFetch(`${API}/face-search/${g.id}/photos?filter=review&take=120`).then(r => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     if (a) setP(a);
+    setFailed(!a);
     if (b) setQueue(b.photos ?? []);
   }, [g.id]);
 
@@ -117,10 +119,20 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
       {/* From a folder on this computer */}
       <ComputerSender galleryId={g.id} onSent={load} />
 
+      {p?.noCredits && (
+        <div role="status" className="rounded-[20px] bg-[#FFF4DC] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-[15px] font-bold text-[#5E3E06]">{p.totals.onTheWay ? `${num(p.totals.onTheWay)} Live photo${p.totals.onTheWay === 1 ? "" : "s"} waiting: no credits left` : "No credits left"}</p>
+            <p className="text-[13.5px] text-[#7A5410] mt-0.5">New photos stay safe on your Drive. They go into the gallery by themselves when you add credits.</p>
+          </div>
+          <Link href="/face-search/credits" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-[13.5px] font-semibold inline-flex items-center justify-center flex-shrink-0">Get credits</Link>
+        </div>
+      )}
+
       {/* Numbers */}
       <div className={cn("bg-white rounded-[20px] grid grid-cols-2 lg:grid-cols-4 overflow-hidden", CARD_SHADOW)}>
-        <Num label="Phones sending now" value={p ? num(sending) : "…"} sub={p ? `${num(p.devices.length)} phone${p.devices.length === 1 ? "" : "s"} used for this event` : ""} good={sending > 0} />
-        <Num label="Photos from the app" value={p ? num(p.totals.sent) : "…"} sub={p?.max ? `Limit ${num(p.max)}` : "No limit"} />
+        <Num label="Phones live now" value={p ? num(sending) : "…"} sub={p ? `${num(p.devices.length)} phone${p.devices.length === 1 ? "" : "s"} used for this event` : ""} good={sending > 0} />
+        <Num label="Photos from the app" value={p ? num(p.totals.sent) : "…"} sub={p?.totals.onTheWay ? `${num(p.totals.onTheWay)} more on the way` : p?.max ? `Limit ${num(p.max)}` : "No limit"} />
         <Num label="Waiting for you" value={p ? num(p.totals.waitingReview) : "…"} sub={p?.review ? "Check before guests see them" : "Guests see them at once"} />
         <Num label="Guests who got photos" value={p ? num(p.totals.guestsWithPhotos) : "…"} sub={`${num(p?.totals.creditsUsed ?? 0)} credits for app photos`} />
       </div>
@@ -132,7 +144,8 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
           <button type="button" onClick={onSettings} className="text-[13px] font-semibold text-[#5B3FD0]">Live settings</button>
         </div>
         <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}>
-          {!p ? <div className="p-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#8A8599]" /></div>
+          {!p && failed ? <p role="status" className="p-6 text-[14px] text-[#6B6680] text-center">Could not load. It is tried again every few seconds.</p>
+            : !p ? <div className="p-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#8A8599]" /></div>
             : !p.devices.length ? (
               <p className="p-6 text-[14px] text-[#6B6680] text-center">No phone has sent photos to this event yet. Open StuPanel Live on a phone, sign in and choose <b className="text-[#17151F]">{g.title}</b>.</p>
             ) : p.devices.map((d, i) => (
@@ -154,11 +167,11 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
       {(p?.review || queue.length > 0) && (
         <section>
           <div className="flex flex-wrap items-end justify-between gap-3 px-1 mb-2">
-            <h2 className="text-[13px] font-bold text-[#4A4658] inline-flex items-center gap-1.5"><EyeOff className="w-4 h-4" />Waiting for you{queue.length ? ` (${num(queue.length)})` : ""}</h2>
+            <h2 className="text-[13px] font-bold text-[#4A4658] inline-flex items-center gap-1.5"><EyeOff className="w-4 h-4" />Waiting for you{queue.length ? ` (${num(Math.max(queue.length, p?.totals.waitingReview ?? 0))})` : ""}</h2>
             {queue.length > 0 && (
               <button type="button" disabled={busy === "approve"} onClick={() => approve(queue.map(x => x.id))}
                 className="h-10 px-4 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
-                {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}Approve all
+                {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}{(p?.totals.waitingReview ?? 0) > queue.length ? `Approve these ${num(queue.length)}` : "Approve all"}
               </button>
             )}
           </div>

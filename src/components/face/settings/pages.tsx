@@ -42,7 +42,7 @@ export function Overview({ g, s, save, go, looks }: G & { go: (p: PageId, row?: 
     { on: asks, name: "Says who they are", text: `${form}${s.register === "optional" && !draft ? ", can skip" : ", must answer"}`, page: "details" },
     { on: true, name: s.guestsSee === "all" ? "Gets every photo" : "Gets their own photos", text: !s.downloads ? "Can look, cannot save" : s.downloadAll === false ? "Can save one by one" : "Can save all at once", page: "down" },
     { on: !!cards, name: "Sees your cards", text: cards, page: "cards" },
-    { on: asksContact(s) && s.askEmail !== "hide" && s.notifyEmail !== false, name: draft ? "Gets an email when you publish" : "Gets an email when new photos come", text: s.notifyWhen === "manual" ? "When you press the button in Guests" : "By itself", page: "tell" },
+    { on: asksContact(s) && s.askEmail !== "hide" && s.notifyEmail !== false, name: "Gets an email with their photos", text: s.notifyWhen === "manual" ? "When you press the button in Guests" : "By itself when you publish. New photos later: we ask you first", page: "tell" },
   ];
   return (
     <>
@@ -219,11 +219,11 @@ export function Tell({ s, save, onView }: P & { onView: (v: View) => void }) {
       <Card title="Email">
         {ask && mail && <Warn fix="Ask for it" onFix={() => void save({ askEmail: "optional", ...((s.register ?? "off") === "off" ? { register: "optional" } : {}) })}>Guests are not asked for an email, so nobody can be emailed.</Warn>}
         <Row set="mail" label="Email guests their photos" hint={mail ? "One button opens their own photos. No selfie, no code." : "Off. No guest is emailed."}><Sw label="Email guests their photos" on={mail} onChange={v => { onView("mail"); void save({ notifyEmail: v }); }} /></Row>
-        {mail && <Row set="when" sub wide label="When it goes" hint={auto ? "When you publish, and when new photos of them come in." : "Only when you press “Check for new photos” in Guests."}>
-          <Seg<"auto" | "manual"> label="When it goes" value={auto ? "auto" : "manual"} options={[{ value: "auto", label: "By itself" }, { value: "manual", label: "When I press" }]} onChange={v => void save({ notifyWhen: v })} />
+        {mail && <Row set="when" sub wide label="When it goes" hint={auto ? "When you publish, it goes by itself. Photos you add later: a window asks you first, when the upload is done." : "Never by itself. You press the button in Guests, or in the window that opens after an upload."}>
+          <Seg<"auto" | "manual"> label="When it goes" value={auto ? "auto" : "manual"} options={[{ value: "auto", label: "When I publish" }, { value: "manual", label: "When I press" }]} onChange={v => void save({ notifyWhen: v })} />
         </Row>}
-        {mail && auto && <Row set="gap" sub wide label="While photos keep coming" hint="So a guest is not emailed for every photo.">
-          <Sel label="While photos keep coming" value={String(gap)} options={GAPS.some(x => x.value === String(gap)) ? GAPS : [...GAPS, { value: String(gap), label: `Every ${gap} minutes at most` }]} onChange={v => void save({ liveNotifyMin: Number(v) })} />
+        {mail && auto && <Row set="gap" sub wide label="StuPanel Live photos" hint="Photos from the Live app go to guests by themselves during the event, but not an email for every photo.">
+          <Sel label="StuPanel Live photos" value={String(gap)} options={GAPS.some(x => x.value === String(gap)) ? GAPS : [...GAPS, { value: String(gap), label: `Every ${gap} minutes at most` }]} onChange={v => void save({ liveNotifyMin: Number(v) })} />
         </Row>}
       </Card>
       <Card title="WhatsApp">

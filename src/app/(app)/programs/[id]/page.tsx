@@ -8,7 +8,8 @@
 import { EmailProblemNote } from "@/components/email-problem-note";
 import { Hint } from "@/components/ui/hint";
 import { DocSheet } from "@/components/invoice-doc/doc-sheet";
-import { askStatusEmail, emailAsks } from "@/lib/ask-email";
+import { emailAsks } from "@/lib/ask-email";
+import { askStatusChange } from "@/lib/who-gets-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -230,7 +231,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     finally { setUnlockBusy(false); }
   }
 
-  async function setStatus(s: string) {
+  async function setStatus(s: string, asked?: string) {
     if (s === b!.status || statusBusy) return;
     const label = STATUS_CFG[s]?.label ?? s;
     // Settings → Programs → "Ask before confirming".
@@ -247,7 +248,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
       title: "Money is still due", message: `${b!.client ? `${b!.client.firstName} still owes` : "The client still owes"} ${formatCurrency(due, b!.currency)}. Mark it Completed anyway? The due stays on the program and in Payments → Due.`, confirmLabel: "Mark Completed",
     }))) return;
     // Settings → Notifications → "Ask before emailing a client".
-    const q = await askStatusEmail(b!.status, s, b!.client, `Mark ${label}`);
+    const q = s === "cancelled" ? asked ?? null : await askStatusChange(b!, s, cancelled ? { label: "Open again", title: "Open this program again?" } : { label: `Mark ${label}` });
     if (q === null) return;
     setStatusBusy(true);
     try {
@@ -267,7 +268,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   async function cancelProgram() {
     // Money was paid: ask what happens to it (kept by default, or some / all given back).
     if (paid > 0.009) { setRefundOpen("cancel"); return; }
-    if (await askConfirm({ title: "Cancel this program?", message: `The program will be marked as cancelled. You can reopen it later.${days.some(d => (!d.date || d.date >= today()) && peopleOf(d).length) ? " The team gets a message in 10 minutes that it is off." : ""}`, confirmLabel: "Mark cancelled", cancelLabel: "Keep it", danger: true })) setStatus("cancelled");
+    const q = await askStatusChange(b!, "cancelled", { label: "Mark cancelled", title: "Cancel this program?", message: "It will be marked as cancelled. You can reopen it later.", back: "Keep it", sure: true });
+    if (q !== null) setStatus("cancelled", q);
   }
   async function makeInvoice() {
     setInvoicing(true);

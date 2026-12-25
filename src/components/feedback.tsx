@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Check, Mail, X } from "lucide-react";
 import { jumpToField } from "@/lib/jump-to-field";
 import { EMAIL_PROBLEM_EVENT } from "@/lib/api";
+import { WhoHost } from "@/components/who-gets-email";
 
 type Toast = { id: number; text: string; error: boolean };
 type Ask = {
@@ -197,6 +198,7 @@ export function FeedbackHost() {
 
   return (
     <>
+      <WhoHost />
       {toast && (
         <div key={toast.id} role="status" className={`sp-toast ${toast.error ? "sp-toast--err" : ""}`}>
           {toast.error ? <X /> : <Check />}

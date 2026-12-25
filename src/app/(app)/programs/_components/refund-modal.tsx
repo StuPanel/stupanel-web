@@ -13,6 +13,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { currencyPad, currencySymbol, formatCurrency, localDateStr } from "@/lib/format";
 import { AccountPicker } from "@/components/account-picker";
 import { notify } from "@/components/feedback";
+import { askStatusChange } from "@/lib/who-gets-email";
 import { PAYMENT_METHODS } from "./constants";
 import type { Booking } from "./types";
 
@@ -52,6 +53,13 @@ export function RefundDrawer({ booking, cancel, onClose, onDone }: {
       if (back > paid + 0.009) { setError(`Only ${fmt(paid)} was paid, so no more than that can be given back.`); return; }
       if (!walletId) { setError("Pick the account the money left from."); return; }
     }
+    // Who in the team is told that it is off (all ticked), before anything is saved.
+    let q = "";
+    if (cancel) {
+      const a = await askStatusChange(booking, "cancelled", { label: "Cancel program", title: "Tell the team it is off?", message: "Sent as soon as you cancel." });
+      if (a === null) return;
+      q = a;
+    }
     setBusy(true);
     try {
       if (giving) {
@@ -62,7 +70,7 @@ export function RefundDrawer({ booking, cancel, onClose, onDone }: {
         if (!r.ok) { setError(await errText(r, "Couldn't save the refund. Please try again.")); return; }
       }
       if (cancel) {
-        const r = await apiFetch(`${API}/bookings/${booking.id}/status`, {
+        const r = await apiFetch(`${API}/bookings/${booking.id}/status${q}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "cancelled" }),
         });
         if (!r.ok) { setError(await errText(r, "Couldn't cancel the program. Please try again.")); onDone(); return; }

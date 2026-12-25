@@ -36,7 +36,7 @@ export type StudioSettings = {
   delivery: { lockWhenDue: boolean; managerCanUnlock: boolean; clientCorrections?: boolean; correctionLimit?: number };
   /** Referral pay: off by default; the studio's default rate (percent of profit or fixed amount). */
   referrals?: { pay: boolean; rateType: "percent" | "fixed"; rateValue: number; payAnytime?: boolean };
-  paymentReminders: { enabled: boolean; daysBefore: number; afterEveryDays: number; maxAfter: number };
+  paymentReminders: { enabled: boolean; afterEveryDays: number; maxAfter: number };
   eventReminders: { team: boolean; client: boolean };
   studioRates: { roleId: string; rateType: string; rate: number; withSetup?: number; workType?: string; label?: string }[];
   /** Music library: which outside lists the studio and its clients see (older servers: missing). */

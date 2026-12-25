@@ -54,7 +54,7 @@ export function nowOf(id: PageId, s: FaceSettings, g: FaceDetail | null, begin =
     case "see": return s.guestsSee === "all" ? "Every photo" : s.highlightsForAll ? "Their own and Highlights" : "Only their own";
     case "down": return !s.downloads ? "Off" : s.watermark ? "On, with watermark" : `On, ${s.downloadSize ?? "original"} size`;
     case "in": return ["Live app", s.clientUpload ? "client" : "", s.guestUpload && s.guestUpload !== "off" ? "guests" : ""].filter(Boolean).join(", ");
-    case "tell": return !asksContact(s) ? "Nobody to send to" : s.notifyEmail === false || s.askEmail === "hide" ? "WhatsApp by hand" : s.notifyWhen === "manual" ? "Email when you press" : "Email by itself";
+    case "tell": return !asksContact(s) ? "Nobody to send to" : s.notifyEmail === false || s.askEmail === "hide" ? "WhatsApp by hand" : s.notifyWhen === "manual" ? "Email when you press" : "Email when you publish";
     case "mark": return s.watermark ? "On" : "Off";
     case "cards": return cardsNow(s);
     case "new": return BEGIN_NAME[begin] ?? "Selfie only";

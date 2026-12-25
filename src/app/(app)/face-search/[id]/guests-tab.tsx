@@ -22,12 +22,12 @@ import { dayTime, errText, num, type FaceGuest, type FaceGuestList, type FaceSta
 type Filter = "all" | "send" | "sent" | "opened" | "waiting" | "none";
 
 /** What stage a guest is at, in one word the studio can act on. */
-function stageOf(u: FaceGuest, autoMail = false): { id: Exclude<Filter, "all">; label: string; cls: string; icon: React.ElementType } {
+function stageOf(u: FaceGuest, autoMail = false, mailNow = false): { id: Exclude<Filter, "all">; label: string; cls: string; icon: React.ElementType } {
   // Opened the all-photos or family link and took no selfie: there is nothing to find or send.
   if (!u.registeredAt && familyOnly(u)) return { id: "none", label: "Saw all photos", cls: "bg-[#F1EFF6] text-[#4A4658]", icon: Images };
   if (!u.registeredAt) return { id: "none", label: "No details", cls: "bg-[#F1EFF6] text-[#4A4658]", icon: ScanFace };
   // With an email (and emails going by themselves) the guest is told by email: nothing for the studio to send.
-  if (u.due && u.email && (autoMail || !u.phone)) return { id: "send", label: autoMail ? "Email on its way" : "Email when you press", cls: "bg-[#E6EEF8] text-[#1F5C99]", icon: Mail };
+  if (u.due && u.email && (autoMail || !u.phone)) return { id: "send", label: mailNow ? "Email on its way" : "Email when you press", cls: "bg-[#E6EEF8] text-[#1F5C99]", icon: Mail };
   if (u.due) return { id: "send", label: u.linkSentAt ? "New photos to send" : "Send on WhatsApp", cls: "bg-[#FFF0D6] text-[#7A4A00]", icon: Send };
   if (u.opened) return { id: "opened", label: "Opened", cls: "bg-[#E2F4EA] text-[#176B47]", icon: CheckCheck };
   if (u.linkSentAt) return { id: "sent", label: u.email ? "Emailed" : "Sent", cls: "bg-[#E6EEF8] text-[#1F5C99]", icon: u.email ? MailCheck : Check };
@@ -54,19 +54,22 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
   }, [id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load, status]);
+  useEffect(() => { const f = () => void load(); window.addEventListener("stupanel:face-told", f); return () => window.removeEventListener("stupanel:face-told", f); }, [load]);
 
   const list = useMemo(() => data?.guests ?? [], [data]);
   const registered = list.filter(u => u.registeredAt);
   /** Emails go by themselves in this gallery: a guest with an email needs no WhatsApp message from the studio. */
   const autoMail = data?.notifyEmail !== false && data?.notifyWhen !== "manual";
+  /** Just published (or Live photos): emails are going out now. Later photos wait for the button. */
+  const mailNow = autoMail && !!data?.mailNow;
   const byMail = (u: FaceGuest) => !!u.email && (autoMail || !u.phone);
   const queue = registered.filter(u => u.due && u.phone && !byMail(u));
   const emailDue = registered.filter(u => u.due && byMail(u));
   const told = registered.filter(u => u.linkSentAt);
   const next = queue.find(u => !skipped.includes(u.id)) ?? queue[0];
   const counts: Record<Filter, number> = { all: list.length, send: 0, sent: 0, opened: 0, waiting: 0, none: 0 };
-  for (const u of list) counts[stageOf(u, autoMail).id]++;
-  const shown = only === "all" ? list : list.filter(u => stageOf(u, autoMail).id === only);
+  for (const u of list) counts[stageOf(u, autoMail, mailNow).id]++;
+  const shown = only === "all" ? list : list.filter(u => stageOf(u, autoMail, mailNow).id === only);
 
   /** Open WhatsApp with the ready message, and take the guest out of the queue. */
   async function send(u: FaceGuest) {
@@ -92,7 +95,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
   function download() {
     const esc = (v: string | number | null | undefined) => { const t = csvSafe(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const rows = [["Name", "WhatsApp", "Email", "Photos found", "Status", "Message sent", "Downloads", "Last seen"],
-      ...registered.map(u => [u.name, u.phone, u.email, u.matchCount, stageOf(u, autoMail).label, dayTime(u.linkSentAt), u.downloads, dayTime(u.lastSearchAt ?? u.createdAt)])];
+      ...registered.map(u => [u.name, u.phone, u.email, u.matchCount, stageOf(u, autoMail, mailNow).label, dayTime(u.linkSentAt), u.downloads, dayTime(u.lastSearchAt ?? u.createdAt)])];
     const url = URL.createObjectURL(new Blob(["﻿" + rows.map(r => r.map(esc).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `${title.replace(/[^\w\- ]+/g, "").trim() || "gallery"} guests.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -162,7 +165,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         {[
           { label: "Left their details", n: registered.length, sub: `${num(registered.filter(u => u.phone).length)} WhatsApp · ${num(registered.filter(u => u.email).length)} email` },
-          { label: "To send on WhatsApp", n: queue.length, sub: emailDue.length ? `${num(emailDue.length)} more go by email` : "Guests who gave no email", warn: queue.length > 0 },
+          { label: "To send on WhatsApp", n: queue.length, sub: emailDue.length ? `${num(emailDue.length)} more by email` : "Guests who gave no email", warn: queue.length > 0 },
           { label: "Told", n: told.length, sub: "Message or email sent" },
           { label: "Opened the message", n: told.filter(u => u.opened).length, sub: told.length ? `${Math.round((told.filter(u => u.opened).length / told.length) * 100)}% of those told` : "After the message" },
         ].map(x => (
@@ -189,7 +192,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
         <div className="flex gap-2 flex-wrap">
           {status === "published" && registered.length > 0 && (
             <button type="button" onClick={check} disabled={checking} title="Count everyone's photos again and email the guests who have new ones" className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[13px] font-semibold text-[#4B32B8] inline-flex items-center gap-1.5 disabled:opacity-60">
-              {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}{checking ? "Checking…" : "Check for new photos"}
+              {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}{checking ? "Checking…" : emailDue.length && !mailNow ? `Email ${num(emailDue.length)} guest${emailDue.length === 1 ? "" : "s"}` : "Check for new photos"}
             </button>
           )}
           {registered.some(u => u.phone) && <button type="button" onClick={copyNumbers} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5"><Copy className="w-4 h-4" />Copy numbers</button>}
@@ -207,7 +210,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
       {shown.length === 0 ? <p className="text-center text-sm text-[#6B6680] py-10">No guest here.</p> : (
         <Group>
           {shown.map(u => {
-            const st = stageOf(u, autoMail);
+            const st = stageOf(u, autoMail, mailNow);
             return (
               <div key={u.id} className="px-4 sm:px-5 py-3 flex items-center gap-3 min-h-[68px]">
                 <span className="w-10 h-10 rounded-full bg-[#EEE8FD] text-[#4B32B8] flex items-center justify-center flex-shrink-0 text-[13px] font-bold">

@@ -15,6 +15,7 @@ import { STATUS_CFG, STATUS_PIPELINE, moneyState } from "./constants";
 import { formatCurrency } from "@/lib/format";
 import type { Booking } from "./types";
 import { askConfirm } from "@/components/feedback";
+import { askStatusChange } from "@/lib/who-gets-email";
 
 /** One program as a row (Apple style). Tap opens it; on a computer "…" has Edit / Delete.
  *  On a phone the row stays plain: no side tag, no colour dot, no "…" (tap opens the program). */
@@ -107,9 +108,12 @@ export function DeleteDialog({ booking, onClose, onDeleted }: {
   }, [id]);
   if (!booking) return null;
   async function doDelete() {
+    // Who in the team is told that it is off (all ticked).
+    const q = await askStatusChange(booking!, "deleted", { label: "Delete program", title: "Tell the team it is off?", message: "Sent as soon as you delete it." });
+    if (q === null) return;
     setLoading(true); setErr("");
     try {
-      const r = await apiFetch(`${API}/bookings/${booking!.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      const r = await apiFetch(`${API}/bookings/${booking!.id}${q}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
       if (!r.ok) { const d = await r.json().catch(() => ({})); setErr((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't delete it. Try again."); return; }
       onDeleted(); onClose();
     } catch { setErr("Couldn't delete it. Check your internet and try again."); }

@@ -116,7 +116,7 @@ class Sender {
   }
 
   private keep() {
-    if (!this.dir || !who) return;
+    if (!this.dir || !who || (this.state.status !== "running" && this.state.status !== "paused")) return;
     this.keptAt = Date.now();
     void keepLive({ galleryId: this.galleryId, title: this.title, folder: this.dir.name, dir: this.dir, who, paused: this.state.status === "paused", sent: this.state.sent, alive: this.keptAt });
   }
@@ -322,6 +322,7 @@ class Sender {
       this.seen.add(job.key); this.saveSeen();
       this.sinceSync++;
       this.set({ sent: this.state.sent + 1, recent: [{ name: f.name, at: Date.now() }, ...this.state.recent].slice(0, 6), error: null });
+      this.keep();
       if (this.sinceSync >= SYNC_EVERY) void this.sync();
     } catch {
       // No internet or a hiccup: it goes again on a later look (the folder still has it).

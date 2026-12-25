@@ -22,9 +22,9 @@ export function AlbumOpening({ text = "Opening your album", pic, solid }: {
     <div ref={root} style={solid ? { animation: "none" } : undefined} className="sp-ld fixed inset-0 z-[70] bg-[#0D0908] text-white flex flex-col items-center justify-center overflow-hidden" role="status" aria-live="polite">
       <div aria-hidden="true" className="sp-ld-glow absolute left-1/2 top-[44%] w-[520px] h-[520px] rounded-full bg-[radial-gradient(closest-side,rgba(125,206,189,.16),rgba(194,120,90,.08)_55%,transparent)]" />
       <div aria-hidden="true" data-o="stack" className="relative w-[118px] aspect-[292/392]">
-        <span data-o="l" className="sp-ld-l absolute inset-0 rounded-[11px] bg-[#2c211d] border-[3px] border-[#f3ece6]/85 shadow-[0_16px_30px_-16px_rgba(0,0,0,.9)]" />
-        <span data-o="r" className="sp-ld-r absolute inset-0 rounded-[11px] bg-[#3b2c26] border-[3px] border-[#f3ece6]/85 shadow-[0_16px_30px_-16px_rgba(0,0,0,.9)]" />
-        <span data-o="f" className="sp-ld-f absolute inset-0 rounded-[11px] overflow-hidden border-[3px] border-white bg-[linear-gradient(160deg,#3a2a24,#1c1412)] shadow-[0_22px_40px_-18px_rgba(0,0,0,.95)]">
+        <span data-o="l" className="sp-ld-l absolute inset-0 rounded-[10px] bg-[#2c211d] border-[2.5px] border-[#f3ece6]/85 shadow-[0_16px_30px_-16px_rgba(0,0,0,.9)]" />
+        <span data-o="r" className="sp-ld-r absolute inset-0 rounded-[10px] bg-[#2c211d] border-[2.5px] border-[#f3ece6]/85 shadow-[0_16px_30px_-16px_rgba(0,0,0,.9)]" />
+        <span data-o="f" className="sp-ld-f absolute inset-0 rounded-[10px] overflow-hidden border-[3px] border-white bg-[linear-gradient(160deg,#3a2a24,#1c1412)] shadow-[0_22px_40px_-18px_rgba(0,0,0,.95)]">
           {pic && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={pic} alt="" referrerPolicy="no-referrer" fetchPriority="high" draggable={false} ref={showWhenIn} onLoad={e => showWhenIn(e.currentTarget)}

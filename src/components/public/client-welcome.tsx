@@ -5,11 +5,11 @@
  * program's photo as album prints, what to do, two chips, one line of hello and one big button. Nothing else.
  * Used by photo choosing and music choosing, so both look the same.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { coverPos, coverZoom } from "@/lib/cover-focus";
-import { continueWelcome } from "@/lib/opening-to-welcome";
+import { continueWelcome, OPENING_MOVE } from "@/lib/opening-to-welcome";
 
 export function studioNameSize(name: string) {
   const n = (name ?? "").trim().length;
@@ -25,6 +25,39 @@ export function StudioMark({ name, logo, size, ring }: { name: string; logo?: st
   }
   return <span aria-hidden style={box} className={cn("flex-shrink-0 rounded-full flex items-center justify-center font-bold text-white bg-gradient-to-br from-[#0B7F60] to-[#14A37C]", size >= 40 ? "text-[16px]" : "text-[14px]")}>{(name.trim()[0] ?? "S").toUpperCase()}</span>;
 }
+
+/**
+ * The cover as a soft light behind the welcome: drawn once, very small, and simply stretched. (A live blur over the whole
+ * screen had to be worked out again for every frame, which made phones stutter.)
+ */
+function SoftLight({ src }: { src: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const i = new Image();
+    i.referrerPolicy = "no-referrer"; i.src = src;
+    i.decode().then(() => {
+      const c = ref.current, x = c?.getContext("2d");
+      if (!c || !x) return;
+      const k = Math.max(c.width / i.naturalWidth, c.height / i.naturalHeight), w = i.naturalWidth * k, h = i.naturalHeight * k;
+      // Down to a few dots and up again: soft on every phone, also where a canvas has no blur of its own
+      const t = document.createElement("canvas"); t.width = 9; t.height = 12;
+      const y = t.getContext("2d");
+      if (!y) return;
+      y.drawImage(i, (9 - (w * 9) / c.width) / 2, (12 - (h * 12) / c.height) / 2, (w * 9) / c.width, (h * 12) / c.height);
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+      x.drawImage(t, 0, 0, c.width, c.height);
+      c.dataset.on = "1";
+    }).catch(() => undefined);
+  }, [src]);
+  return <canvas ref={ref} width={72} height={96} aria-hidden="true" className="absolute inset-0 w-full h-full saturate-[1.2] opacity-0 transition-opacity duration-[1200ms] ease-out data-[on]:opacity-60" />;
+}
+
+/** The big picture comes over the small one once the prints lie still, and only when it is unpacked. */
+const sharpLater = (el: HTMLImageElement | null) => {
+  if (!el?.complete || !el.naturalWidth || el.dataset.soon) return;
+  el.dataset.soon = "1";
+  setTimeout(() => el.decode().catch(() => undefined).then(() => { el.dataset.on = "1"; }), OPENING_MOVE + 100);
+};
 
 type Focus = Parameters<typeof coverPos>[0];
 
@@ -55,21 +88,17 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
   return (
     <div ref={root} className={cn("sp-welcome inset-0 z-[70] bg-[#0D0908] text-white overflow-hidden", fixed ? "fixed" : "absolute", leaving && "sp-welcome-out pointer-events-none")}>
       {/* The photo's own colours, blurred, as a soft light behind everything */}
-      {small && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={small} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false}
-          className="sp-cover-glow absolute inset-[-60px] w-[calc(100%+120px)] h-[calc(100%+120px)] object-cover blur-[40px] saturate-[1.2]" />
-      )}
+      {small && <SoftLight src={small} />}
       <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(13,9,8,.2),rgba(13,9,8,.5)_42%,rgba(13,9,8,.96)_64%)]" />
 
       <div className="relative h-full max-w-md mx-auto flex flex-col pt-[max(18px,calc(env(safe-area-inset-top)+10px))] pb-[max(26px,calc(env(safe-area-inset-bottom)+14px))]">
         {/* The studio: a glass pill that hugs its logo and name */}
         <div className="sp-drop relative px-3 flex-shrink-0 flex justify-center">
-          <div className={cn("inline-flex items-center gap-3 max-w-full py-1.5 pl-1.5 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))] ring-1 ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,.14),0_10px_24px_-14px_rgba(0,0,0,.7)] backdrop-blur-xl", onClose && "max-w-[calc(100%-96px)]")}>
+          <div className={cn("inline-flex items-center gap-3 max-w-full py-1.5 pl-1.5 pr-5 rounded-full bg-[linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))] ring-1 ring-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,.14),0_10px_24px_-14px_rgba(0,0,0,.7)]", onClose && "max-w-[calc(100%-96px)]")}>
             <span className="sp-glow rounded-full flex-shrink-0"><StudioMark name={studio} logo={logo} size={48} /></span>
             <span className="min-w-0 font-extrabold tracking-[-0.02em] truncate" style={{ fontSize: studioNameSize(studio) }}>{studio}</span>
           </div>
-          {onClose && <button type="button" onClick={onClose} aria-label={closeLabel} className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/12 ring-1 ring-white/15 backdrop-blur-xl hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
+          {onClose && <button type="button" onClick={onClose} aria-label={closeLabel} className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/12 ring-1 ring-white/15 hover:bg-white/20 flex items-center justify-center transition-colors"><X className="w-[18px] h-[18px]" /></button>}
         </div>
 
         {/* The photo as album prints: two behind fan out, the photo itself on top */}
@@ -85,11 +114,11 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
               <div data-w="f" className="sp-print-in absolute inset-0 rounded-[20px] overflow-hidden border-[6px] border-white bg-[#2c211d] shadow-[0_28px_50px_-20px_rgba(0,0,0,.9)]">
                 <div className="absolute inset-0" style={coverZoom(focus)}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img data-w="small" src={small} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false} className="absolute inset-0 w-full h-full object-cover" style={coverPos(focus)} />
+                  <img data-w="small" decoding="sync" src={small} alt="" aria-hidden="true" referrerPolicy="no-referrer" draggable={false} className="absolute inset-0 w-full h-full object-cover" style={coverPos(focus)} />
                   {pic && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={pic} alt="" referrerPolicy="no-referrer" draggable={false} fetchPriority="high" decoding="async" onContextMenu={e => e.preventDefault()}
-                      ref={el => { if (el?.complete) el.dataset.on = "1"; }} onLoad={e => { e.currentTarget.dataset.on = "1"; }}
+                      ref={sharpLater} onLoad={e => sharpLater(e.currentTarget)}
                       className="sp-sharp sp-breathe absolute inset-0 w-full h-full object-cover" style={coverPos(focus)} />
                   )}
                 </div>
@@ -104,7 +133,7 @@ export function ClientWelcome({ studio, logo, pic, picSmall, focus, art, label, 
           {chips.length > 0 && (
             <div className="sp-rise mt-3 flex flex-wrap justify-center gap-2" style={{ animationDelay: "480ms" }}>
               {chips.map(c => (
-                <span key={c.text} className={cn("h-[30px] px-3 rounded-full ring-1 backdrop-blur text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap", c.strong ? "bg-[#F5A623]/[.18] ring-[#F5A623]/45 text-[#FFD48A]" : "bg-white/[.10] ring-white/20")}>
+                <span key={c.text} className={cn("h-[30px] px-3 rounded-full ring-1 text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap", c.strong ? "bg-[#F5A623]/[.18] ring-[#F5A623]/45 text-[#FFD48A]" : "bg-white/[.10] ring-white/20")}>
                   <c.icon className="w-3.5 h-3.5" />{c.text}
                 </span>
               ))}

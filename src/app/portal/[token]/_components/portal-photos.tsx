@@ -152,6 +152,31 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [hintSeen, setHintSeen] = useState(false);
   /** The welcome screen: shown when the page opens, gone after "Start". */
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
+  /** The cover first, everything else after it: the photos behind the welcome screen asked for the line at the same time,
+   *  so the cover came last. "small" = the welcome can open with its picture in place; "all" = the grid may load too. */
+  const [cover, setCover] = useState<"wait" | "small" | "all">("wait");
+  const pics = useMemo(() => {
+    if (!g) return null;
+    const c = (g.coverId ? g.photos.find(p => p.id === g.coverId) : undefined) ?? (g.cover ? { d: g.cover } : undefined) ?? g.photos.find(p => p.hl) ?? g.photos[0];
+    const big = g.coverUrl || (c ? viewOf(c) : "");
+    return { big, small: big ? api.cover || g.coverUrl || (c ? thumbOf(c) : "") : "" };
+  }, [g, api]);
+  const picBig = pics?.big, picSmall = pics?.small;
+  useEffect(() => {
+    if (picBig === undefined || picSmall === undefined) return;
+    let on = true;
+    const get = (src: string, most: number) => new Promise<void>(done => {
+      if (!src) { done(); return; }
+      const i = new Image();
+      i.referrerPolicy = "no-referrer"; i.onload = i.onerror = () => done(); i.src = src;
+      // A slow line never keeps the client waiting for a picture
+      setTimeout(done, most);
+    });
+    void get(picSmall, 3000).then(() => { if (on) setCover(x => (x === "wait" ? "small" : x)); return get(picBig, 5000); }).then(() => { if (on) setCover("all"); });
+    return () => { on = false; };
+  }, [picBig, picSmall]);
+  /** The photos themselves: once the cover is in, or as soon as they press Start. */
+  const grid = cover === "all" || intro !== "show";
   // The phone's Back from the photos comes back to the welcome screen instead of leaving the page
   useBackClose(intro === "gone", () => setIntro("show"));
   /** The album is full: "blocked" = they tried one more, "done" = they just chose the last one that fits. */
@@ -312,7 +337,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   // Photos that come into view count as seen; the top one on screen is where they are.
   useEffect(() => {
     const root = mainRef.current;
-    if (!root || !g || !current) return;
+    // Behind the welcome screen nothing has been looked at yet
+    if (!root || !g || !current || !grid || intro === "show") return;
     const visible = new Set<string>();
     let t: ReturnType<typeof setTimeout> | null = null;
     const io = new IntersectionObserver(entries => {
@@ -332,7 +358,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     }, { root, threshold: 0.6 });
     root.querySelectorAll<HTMLElement>("[data-pid]").forEach(el => io.observe(el));
     return () => { io.disconnect(); if (t) clearTimeout(t); };
-  }, [g, current, shown, filter, markSeen, setLast]);
+  }, [g, current, shown, filter, markSeen, setLast, grid, intro]);
 
   function goResume() {
     if (!resumeAt) return;
@@ -497,7 +523,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   );
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#F7F6FA] flex flex-col sp-fade-in" role="dialog" aria-modal="true" aria-label={t.card}>
+    <div className={cn("fixed inset-0 z-[60] bg-[#F7F6FA] flex flex-col", onClose && "sp-fade-in")} role="dialog" aria-modal="true" aria-label={t.card}>
       {/* Top bar */}
       <header className="flex-shrink-0 bg-white/85 backdrop-blur-xl border-b border-[#F1EFF6]">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">
@@ -532,8 +558,8 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               <button type="button" onClick={() => void load()} className="mt-5 h-11 px-6 rounded-full text-white text-[14px] font-semibold" style={{ backgroundColor: brand }}>Try again</button>
             </div>
           ) : failed ? <p className="text-center text-[#6B6680] py-20 px-6">{failText ?? "Could not open — please try again."}</p>
-            : <AlbumOpening />
-        ) : (
+            : null
+        ) : !grid ? null : (
           <div className="max-w-6xl xl:max-w-[1360px] mx-auto px-3 sm:px-5 pt-4 pb-32 xl:flex xl:items-start xl:gap-6">
           <div className="flex-1 min-w-0">
             {/* Messages */}
@@ -824,15 +850,13 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       )}
 
       {/* Welcome screen — Faisal's plain mock-up (6-DEC-2026), shared with the music link */}
-      {g && intro !== "gone" && !thanks && (() => {
-        const cover = (g.coverId ? g.photos.find(p => p.id === g.coverId) : undefined) ?? (g.cover ? { d: g.cover } : undefined) ?? g.photos.find(p => p.hl) ?? g.photos[0];
+      {/* The album is opening — until the cover is there, so the welcome never opens with an empty frame */}
+      {!failed && !offline && (!g || (intro === "show" && cover === "wait")) && <AlbumOpening pic={api.cover} solid={!onClose} />}
+      {g && intro !== "gone" && cover !== "wait" && !thanks && (() => {
         const one = albums.length === 1 ? albums[0] : null;
-        const pic = g.coverUrl || (cover ? viewOf(cover) : "");
-        // A small copy first (fast), the big one fades in over it once it has loaded
-        const picSmall = g.coverUrl || (cover ? thumbOf(cover) : "");
-        const go = () => { setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
+        const go = () => { setCover("all"); setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
         return (
-          <ClientWelcome studio={g.studio} logo={g.studioLogo} pic={pic} picSmall={picSmall} focus={g.coverFocus}
+          <ClientWelcome studio={g.studio} logo={g.studioLogo} pic={picBig} picSmall={picSmall} focus={g.coverFocus}
             onClose={onClose ? close : undefined} closeLabel={t.close}
             label={locked ? t.coverLabelDone : t.coverLabel} title={g.program?.name || g.title}
             chips={[

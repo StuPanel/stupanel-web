@@ -1,10 +1,11 @@
 "use client";
 
 /** Settings of one photo selection: name, time to choose, albums and limits, notes, a message for the client. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Plus, Settings2, Trash2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { localDateStr } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
 import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import type { GalleryDetail } from "@/lib/photos";
@@ -12,7 +13,7 @@ import { WatermarkEditor, type Mark as MarkFields } from "@/components/watermark
 import { drivePhoto } from "@/lib/photos";
 import { useAuth } from "@/context/auth-context";
 
-type Row = { id?: string; name: string; min: string; max: string; allowExtra: boolean; total?: number; gone?: boolean };
+type Row = { id?: string; name: string; min: string; max: string; allowExtra: boolean; total?: number; picked?: number; gone?: boolean };
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
 
 export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onClose: () => void; onSaved: () => void }) {
@@ -25,24 +26,30 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
   const [allowDownload, setAllowDownload] = useState(!!g.allowDownload);
   /** The mark's look is saved as it is changed (like in AI Face Search). */
   const [mark, setMark] = useState<MarkFields>((g.markStyle ?? {}) as MarkFields);
+  const markTouched = useRef(false);
+  /** Closing without Save: a mark already saved still has to reach the page behind. */
+  const close = () => { if (markTouched.current) onSaved(); onClose(); };
   const { companyName } = useAuth();
   const sample = g.photos.find(p => p.id === g.coverPhotoId && p.d) ?? g.photos.find(p => p.t && p.d);
   async function saveMark(patch: Partial<MarkFields>) {
     setMark(m => ({ ...m, ...patch }));
+    markTouched.current = true;
     const r = await apiFetch(`${API}/photo-selection/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markStyle: patch }) }).catch(() => null);
     if (!r?.ok) { const d = r ? await r.json().catch(() => ({})) : {}; notify(d.message || "Couldn't save the watermark", { error: true }); }
   }
   /** Reminder email: days before the last day; 0 = off (the default). */
   const [remind, setRemind] = useState<number>(g.remindBefore ?? 0);
-  const [rows, setRows] = useState<Row[]>(g.albums.map(a => ({ id: a.id, name: a.name, min: a.minPicks?.toString() ?? "", max: a.maxPicks?.toString() ?? "", allowExtra: !!a.allowExtra, total: a.total })));
+  const [rows, setRows] = useState<Row[]>(g.albums.map(a => ({ id: a.id, name: a.name, min: a.minPicks?.toString() ?? "", max: a.maxPicks?.toString() ?? "", allowExtra: !!a.allowExtra, total: a.total, picked: a.picked })));
   const [saving, setSaving] = useState(false);
 
   const live = rows.filter(r => !r.gone);
+  const late = !!deadline && deadline !== toLocal(g.deadline) && deadline < localDateStr();
+  const twice = live.find((r, i) => live.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase()) !== i);
   const bad = live.find(r => !r.name.trim() || (r.min && r.max && Number(r.min) > Number(r.max)));
-  const missing = !title.trim() ? "Give it a name" : !live.length ? "Keep at least one album" : bad ? (!bad.name.trim() ? "Give every album a name" : `${bad.name}: fewest can't be more than most`) : "";
+  const missing = !title.trim() ? "Give it a name" : !live.length ? "Keep at least one album" : bad ? (!bad.name.trim() ? "Give every album a name" : `${bad.name}: fewest can't be more than most`) : twice ? `“${twice.name.trim()}” is listed twice` : late ? "The last day can't be in the past" : "";
 
   async function remove(r: Row) {
-    if (r.id && (r.total ?? 0) > 0 && !(await askConfirm({ title: `Remove "${r.name}"?`, message: `Its ${r.total} photos and the client's choices in it are removed too.`, confirmLabel: "Remove", danger: true }))) return;
+    if (r.id && (r.total ?? 0) > 0 && !(await askConfirm({ title: `Remove "${r.name}"?`, message: `Its ${r.total} photos leave this selection when you save${r.picked ? `, with the ${r.picked} the client has chosen` : ""}.`, confirmLabel: "Remove", danger: true }))) return;
     setRows(list => list.map(x => (x === r ? { ...x, gone: true } : x)).filter(x => x.id || !x.gone));
   }
 
@@ -50,23 +57,26 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
     if (missing) return;
     setSaving(true);
     try {
-      const j = (u: string, method: string, body?: unknown) => apiFetch(`${API}/photo-selection/${g.id}${u}`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-      const fail = async (r: Response) => { const d = await r.json().catch(() => ({})); throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save"); };
-      const r = await j("", "PATCH", {
-        title: title.trim(), deadline: deadline ? new Date(`${deadline}T23:59:00`).toISOString() : null,
-        allowNotes, allowLove, welcome: welcome.trim() || null, remindBefore: deadline && remind ? remind : null, watermark, allowDownload,
-      });
-      if (!r.ok) await fail(r);
-      let order = 0;
-      for (const row of rows) {
-        const lim = { minPicks: row.min ? Number(row.min) : null, maxPicks: row.max ? Number(row.max) : null, allowExtra: row.allowExtra };
-        if (row.gone && row.id) { const x = await j(`/albums/${row.id}`, "DELETE"); if (!x.ok) await fail(x); continue; }
-        if (row.gone) continue;
-        const x = row.id
-          ? await j(`/albums/${row.id}`, "PATCH", { name: row.name.trim(), ...lim, sortOrder: order })
-          : await j(`/albums`, "POST", { name: row.name.trim(), ...lim });
-        if (!x.ok) await fail(x);
-        order++;
+      // Only what changed is sent (someone else may have the page open too), and all of it is saved together.
+      const changed: Record<string, unknown> = {};
+      const put = (k: string, now: unknown, was: unknown) => { if (now !== was) changed[k] = now; };
+      put("title", title.trim(), g.title);
+      if (deadline !== toLocal(g.deadline)) changed.deadline = deadline ? new Date(`${deadline}T23:59:00`).toISOString() : null;
+      put("allowNotes", allowNotes, g.allowNotes);
+      put("allowLove", allowLove, g.allowLove !== false);
+      put("welcome", welcome.trim() || null, g.welcome || null);
+      put("remindBefore", deadline && remind ? remind : null, g.remindBefore ?? null);
+      put("watermark", watermark, !!g.watermark);
+      put("allowDownload", allowDownload, !!g.allowDownload);
+      const list = live.map(r => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), minPicks: r.min ? Number(r.min) : null, maxPicks: r.max ? Number(r.max) : null, allowExtra: r.allowExtra }));
+      const was = g.albums.map(a => ({ id: a.id, name: a.name, minPicks: a.minPicks, maxPicks: a.maxPicks, allowExtra: !!a.allowExtra }));
+      if (JSON.stringify(list) !== JSON.stringify(was)) changed.albums = list;
+      const gone = rows.filter(r => r.gone && r.id).map(r => r.id as string);
+      if (gone.length) changed.removeAlbums = gone;
+      if (Object.keys(changed).length) {
+        const r = await apiFetch(`${API}/photo-selection/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changed) }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : {};
+        if (!r?.ok) throw new Error((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't save. Check your internet and try again.");
       }
       notify("Saved");
       onSaved(); onClose();
@@ -79,7 +89,7 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
   const set = (r: Row, p: Partial<Row>) => setRows(list => list.map(x => (x === r ? { ...x, ...p } : x)));
 
   return (
-    <FormDrawer open onClose={onClose} icon={Settings2} color="ink" title="Selection settings" sub={g.title}
+    <FormDrawer open onClose={close} icon={Settings2} color="ink" title="Selection settings" sub={g.title}
       footer={
         <>
           <p className="flex-1 self-center text-[13px] text-[#6B6680]">{missing}</p>
@@ -94,7 +104,7 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
         <Field label="Last day to choose" hint={deadline ? "The client sees a countdown. After this day they can't change their choice." : "No time limit."}>
           {id => (
             <div className="flex gap-2">
-              <input id={id} type="date" value={deadline} onChange={e => setDeadline(e.target.value)} className={inputCls} />
+              <input id={id} type="date" value={deadline} min={localDateStr()} onChange={e => setDeadline(e.target.value)} className={inputCls} />
               {deadline && <button type="button" onClick={() => setDeadline("")} className="h-11 px-4 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#4A4658] flex-shrink-0">No limit</button>}
             </div>
           )}
@@ -135,7 +145,8 @@ export function GallerySettings({ g, onClose, onSaved }: { g: GalleryDetail; onC
                     className="w-8 h-8 rounded-full text-[#C2304F] hover:bg-[#FDECEF] flex items-center justify-center disabled:opacity-25"><Trash2 className="w-4 h-4" /></button>
                 </div>
                 <div className="flex items-center gap-3 mt-1 ml-1 text-[12.5px] text-[#6B6680]">
-                  {r.total !== undefined && <span>{r.total} photos</span>}
+                  {r.total !== undefined && <span>{r.total} photos{r.picked ? ` · ${r.picked} chosen` : ""}</span>}
+                  {!!r.picked && !!r.max && r.picked > Number(r.max) && <span className="text-[#C2304F] font-semibold">{r.picked - Number(r.max)} more than “Most”</span>}
                   {r.max && (
                     <label className="flex items-center gap-1.5 cursor-pointer text-[#4A4658]">
                       <input type="checkbox" checked={r.allowExtra} onChange={e => set(r, { allowExtra: e.target.checked })} className="w-4 h-4 accent-[#7D5CEF]" />

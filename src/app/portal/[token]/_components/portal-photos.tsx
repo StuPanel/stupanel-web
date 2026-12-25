@@ -28,6 +28,7 @@ const T = {
     all: "All", fresh: "New", freshNote: (n: number) => `The studio added ${n} new photo${n > 1 ? "s" : ""} — they are marked “New”.`, unseen: "Not decided", picked: "Chosen", important: "Love most", rejected: "Don't want", highlights: "Highlights",
     choose: "Choose", love: "Love most", dont: "Don't want", note: "Note for the studio (optional)", notePh: "e.g. make it brighter, crop closer…",
     full: (a: string, n: number) => `${a} is full (${n}). Remove one to choose another.`, extra: (a: string, n: number) => `More than ${n} in ${a} — the studio may charge for extra photos.`,
+    notSent: "Not sent — check your internet and try again.", notAsked: "Your request was not sent. Please try again.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", review: "Review & send", reviewTitle: "Check before sending", reviewSub: "This is what the studio gets.",
     fewer: (n: number) => `${n} fewer than asked`, more: (n: number) => `${n} more than asked`, ok: "Good", noLimit: "No limit",
     anyNote: "Anything else for the studio? (optional)", send: "Send to the studio", sending: "Sending…", sendHint: "After sending, your choice is locked. If you need a change later, tap “Ask to change”.",
@@ -84,7 +85,8 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
             <div className="p-3.5 flex items-center gap-3">
               <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: brand }}><Images className="w-5 h-5" /></span>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-[#17151F] truncate">{t.card}</p>
+                {/* More than one: each by its own name, or they all look the same */}
+                <p className="text-sm font-bold text-[#17151F] truncate">{galleries.length > 1 ? g.title : t.card}</p>
                 <p className="text-xs text-[#4A4658] truncate">
                   {g.status === "taken" ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><Lock className="w-3 h-3" />{t.started}</span>
                     : g.status === "submitted" ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent} · {t.chosen(g.picked)}</span>
@@ -120,6 +122,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const t = T;
   const [g, setG] = useState<ClientGallery | null>(null);
   const [failed, setFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [album, setAlbum] = useState<string>("");
   /** Folder inside the album (Holud, Wedding…): null = all of them, "" = photos without a folder */
   const [folderPick, setFolder] = useState<string | null>(null);
@@ -163,14 +166,20 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [cmpOpen, setCmpOpen] = useState(false);
 
   const load = useCallback(async () => {
+    setFailed(false); setOffline(false);
+    // No internet or a busy server is not a dead link: "Try again", never "ask for a new link".
+    const r = await (api.fetch ?? fetch)(api.url(""), { headers: api.headers() }).catch(() => null);
+    if (!r || r.status >= 500 || r.status === 429) { setOffline(true); return; }
     try {
-      const r = await (api.fetch ?? fetch)(api.url(""), { headers: api.headers() });
       if (!r.ok) throw new Error();
       const d: ClientGallery = await r.json();
-      setG(withProtected(d, API)); onLoaded?.(d); setNote(d.clientNote ?? ""); setAsked(!!d.reopenRequestedAt);
+      setG(withProtected(d, API)); onLoaded?.(d); if (!noteDirty.current) setNote(d.clientNote ?? ""); setAsked(!!d.reopenRequestedAt);
       setAlbum(a => a || d.albums[0]?.id || "");
     } catch { setFailed(true); onFailed?.(); }
   }, [api, onLoaded, onFailed]);
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     document.documentElement.classList.add("sp-locked");
@@ -183,42 +192,81 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     toastTimer.current = setTimeout(() => setToast(""), 3200);
   };
 
-  const flush = useCallback(async () => {
+  /** The note as typed now (a save that starts later must not send an older one). */
+  const noteNow = useRef("");
+  useEffect(() => { noteNow.current = note; }, [note]);
+  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
+  const pushOnce = useCallback(async () => {
     if (!queue.current.size && !noteDirty.current) return true;
     // The studio's preview: the marks stay on this screen only.
     if (api.preview) { queue.current.clear(); noteDirty.current = false; setSave("saved"); return true; }
-    const changes = [...queue.current.values()];
-    queue.current.clear();
-    const body: Record<string, unknown> = { changes };
-    if (noteDirty.current) { body.clientNote = note; noteDirty.current = false; }
+    const changes = [...queue.current.values()].slice(0, 400);
+    for (const c of changes) queue.current.delete(c.id);
+    const withNote = noteDirty.current;
+    noteDirty.current = false;
+    const body = JSON.stringify({ changes, ...(withNote ? { clientNote: noteNow.current } : {}) });
     setSave("saving");
+    let r: Response | null = null;
     try {
-      const r = await fetch(api.url("/marks"), {
-        method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify(body),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.message || "");
-      if (d.refused?.length) {
-        const ids = new Set(d.refused.map((x: { id: string }) => x.id));
-        setG(x => (x ? { ...x, photos: x.photos.map(p => (ids.has(p.id) ? { ...p, m: null } : p)) } : x));
-        setFull({ album: d.refused[0].album, max: d.refused[0].max, why: "blocked" });
+      // keepalive: a choice made just before the page is closed still arrives (browsers allow it up to 64 KB)
+      r = await fetch(api.url("/marks"), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body, keepalive: body.length < 60_000 });
+    } catch { /* no internet */ }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) {
+      if (r && r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 408) {
+        // StuPanel said no (sent from another phone, the time is over…): show how it really is now.
+        queue.current.clear();
+        setSave("idle");
+        say(typeof d.message === "string" ? d.message : t.notSaved);
+        void loadRef.current();
+        return false;
       }
-      if (Array.isArray(d.albums)) setG(x => (x ? { ...x, albums: x.albums.map(a => ({ ...a, picked: d.albums.find((y: { id: string; picked: number }) => y.id === a.id)?.picked ?? a.picked })) } : x));
-      setSave("saved");
-      return true;
-    } catch (e) {
-      for (const c of changes) if (!queue.current.has(c.id)) queue.current.set(c.id, c);
+      // Nothing is lost: kept here and tried again by itself.
+      for (const c of changes) queue.current.set(c.id, { ...c, ...(queue.current.get(c.id) ?? {}) });
+      if (withNote) noteDirty.current = true;
       setSave("error");
-      if (e instanceof Error && e.message) say(e.message);
       return false;
     }
-  }, [api, note, t]);
+    if (d.refused?.length) {
+      const ids = new Set(d.refused.map((x: { id: string }) => x.id));
+      setG(x => (x ? { ...x, photos: x.photos.map(p => (ids.has(p.id) ? { ...p, m: null } : p)) } : x));
+      setFull({ album: d.refused[0].album, max: d.refused[0].max, why: "blocked" });
+    }
+    if (Array.isArray(d.albums)) setG(x => (x ? { ...x, albums: x.albums.map(a => ({ ...a, picked: d.albums.find((y: { id: string; picked: number }) => y.id === a.id)?.picked ?? a.picked })) } : x));
+    setSave("saved");
+    return true;
+  }, [api, t]);
+  /** One save at a time: "Send" waits for a save that is still on its way, so no choice arrives after it is locked. */
+  const flush = useCallback(() => {
+    const next = saving.current.then(async () => {
+      let ok = await pushOnce();
+      while (ok && queue.current.size) ok = await pushOnce();
+      return ok;
+    });
+    saving.current = next.catch(() => false);
+    return saving.current;
+  }, [pushOnce]);
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void flush(); }, 600);
   }, [flush]);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  // Not saved (no internet): tried again every few seconds and as soon as the phone is back online.
+  useEffect(() => {
+    if (save !== "error") return;
+    const again = setInterval(() => void flush(), 6000);
+    const now = () => void flush();
+    window.addEventListener("online", now);
+    return () => { clearInterval(again); window.removeEventListener("online", now); };
+  }, [save, flush]);
+  // Leaving the page (another app, closing the tab): what was tapped in the last moment goes out at once.
+  useEffect(() => {
+    const go = () => { if (document.visibilityState === "hidden") void flush(); };
+    document.addEventListener("visibilitychange", go);
+    window.addEventListener("pagehide", go);
+    return () => { document.removeEventListener("visibilitychange", go); window.removeEventListener("pagehide", go); };
+  }, [flush]);
 
   const albums = useMemo(() => g?.albums ?? [], [g?.albums]);
   const current = albums.find(a => a.id === album) ?? albums[0];
@@ -367,16 +415,20 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     schedule();
   }
 
+  function typeNote(text: string) { setNote(text); noteDirty.current = true; schedule(); }
+
   async function send() {
-    if (!(await flush())) return;
-    if (api.preview) { setReviewing(false); setThanks(true); return; }
+    if (sending) return;
     setSending(true);
     try {
-      const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { say(d.message || t.notSaved); return; }
-      setReviewing(false); setThanks(true);
-      setG(x => (x ? { ...x, status: "submitted", submittedAt: new Date().toISOString() } : x));
+      if (!(await flush())) { say(t.notSent); return; }
+      if (api.preview) { setReviewing(false); setThanks(true); return; }
+      const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r?.ok) { say(r && typeof d.message === "string" ? d.message : t.notSent); if (r?.status === 400) void load(); return; }
+      setReviewing(false); setThanks(true); setAsked(false);
+      // Sent = locked at once on this screen too (the buttons stayed until the page was opened again)
+      setG(x => (x ? { ...x, status: "submitted", submittedAt: new Date().toISOString(), canChange: false } : x));
     } finally { setSending(false); }
   }
   async function askChange() {
@@ -384,7 +436,11 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     const r = await fetch(api.url("/reopen"), {
       method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ reason: why }),
     }).catch(() => null);
-    if (r?.ok) { setAsked(true); setAsking(false); say(t.asked); }
+    if (r?.ok) { setAsked(true); setAsking(false); say(t.asked); return; }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    say(r && r.status !== 429 && typeof d.message === "string" ? d.message : t.notAsked);
+    // The studio opened it again meanwhile: show it open
+    if (r?.status === 400) { setAsking(false); void load(); }
   }
   async function close() { await flush(); onClose?.(); }
 
@@ -469,7 +525,13 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
 
       <main ref={mainRef} onScroll={() => { moved.current = true; }} className="flex-1 overflow-y-auto">
         {!g ? (
-          failed ? <p className="text-center text-[#6B6680] py-20 px-6">{failText ?? "Could not open — please try again."}</p>
+          offline ? (
+            <div className="text-center py-24 px-6">
+              <p className="text-[17px] font-bold text-[#17151F]">The photos did not load</p>
+              <p className="mt-1.5 text-[14px] text-[#6B6680]">Check your internet, then try again.</p>
+              <button type="button" onClick={() => void load()} className="mt-5 h-11 px-6 rounded-full text-white text-[14px] font-semibold" style={{ backgroundColor: brand }}>Try again</button>
+            </div>
+          ) : failed ? <p className="text-center text-[#6B6680] py-20 px-6">{failText ?? "Could not open — please try again."}</p>
             : <AlbumOpening />
         ) : (
           <div className="max-w-6xl xl:max-w-[1360px] mx-auto px-3 sm:px-5 pt-4 pb-32 xl:flex xl:items-start xl:gap-6">
@@ -531,7 +593,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             )}
 
             {/* Highlights */}
-            {highlights.length > 0 && filter === "all" && (
+            {highlights.length > 0 && filter === "all" && !query && (
               <div className="mt-2 mb-3">
                 <p className="text-[13px] font-bold text-[#33303F] mb-2 flex items-center gap-1.5"><Sparkles className="w-4 h-4" style={{ color: brand }} />{t.highlights}</p>
                 <div className="flex gap-2 overflow-x-auto -mx-3 px-3 [scrollbar-width:none]">
@@ -950,7 +1012,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               })}
               <div className="bg-white rounded-2xl p-4 shadow-sm">
                 <label htmlFor="ps-note" className="text-[13px] font-semibold text-[#33303F]">{t.anyNote}</label>
-                <textarea id="ps-note" value={note} maxLength={2000} rows={3} onChange={e => { setNote(e.target.value); noteDirty.current = true; }}
+                <textarea id="ps-note" value={note} maxLength={2000} rows={3} onChange={e => typeNote(e.target.value)}
                   className="mt-2 w-full px-3.5 py-2.5 rounded-xl bg-[#F7F5FB] text-[14px] outline-none border border-transparent focus:bg-white focus:border-[#B5B0C4] resize-none" />
               </div>
             </div>

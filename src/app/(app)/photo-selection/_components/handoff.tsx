@@ -114,7 +114,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {/* Drive */}
         <Card icon={CloudUpload} color="green" title="Copy to Google Drive" dim={none || onDrive === 0}
-          sub={`Into "Album selection → Selected" in the program's Drive folder: the album, then Holud, Wedding… with a text list of the file names. Originals stay as they are.`}>
+          sub={`Into "Album selection → Selected" in ${g.program ? "the program's" : `${g.client.firstName}'s`} Drive folder: the album, then Holud, Wedding… with a text list of the file names. Originals stay as they are.`}>
           {d?.state === "running" ? (
             <>
               <div className="flex justify-between text-[12.5px] text-[#4A4658]"><span className="inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Copying {d.done} / {d.total}</span><span className="text-[#6B6680]">You can leave</span></div>
@@ -240,12 +240,12 @@ function DesignerDrawer({ g, current, pickedCount, onClose, onSaved }: {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    apiFetch(`${API}/team`).then(r => (r.ok ? r.json() : [])).then((d: Member[]) => {
+    apiFetch(`${API}/team`).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then((d: Member[]) => {
       const list = (Array.isArray(d) ? d : []).filter(m => m.isActive !== false);
       // Photo editors first
       list.sort((a, b) => Number((b.memberRoles ?? []).includes("photo_editor")) - Number((a.memberRoles ?? []).includes("photo_editor")));
       setMembers(list);
-    }).catch(() => setMembers([]));
+    }).catch(() => { setMembers([]); setError("The team did not load. Close this and open it again."); });
   }, []);
 
   async function save() {

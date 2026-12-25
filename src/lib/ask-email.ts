@@ -120,6 +120,12 @@ export async function newDateRow(o: { to?: string | null; name?: string | null; 
   return { id: "client", name: o.name || o.to, tag: "Client", tone: "violet", line: `The program is now on ${o.now}`, email: o.to, note: (await warn(o.to)).trim() || undefined };
 }
 
+/** The program is cancelled: the client's line starts without a tick, so nobody hears it by mistake (Faisal 25-DEC-2026). */
+export async function cancelledRow(o: { to?: string | null; name?: string | null }): Promise<WhoRow | null> {
+  if (!o.to) return null;
+  return { id: "client", name: o.name || o.to, tag: "Client", tone: "violet", line: "Your booking is cancelled", email: o.to, off: true, note: (await warn(o.to)).trim() || "Tick to email the client too" };
+}
+
 /** Will askClientMail show its question? (So another "are you sure?" can be skipped.) */
 export async function clientMailAsks(to?: string | null) {
   if (to === null || to === "") return false;

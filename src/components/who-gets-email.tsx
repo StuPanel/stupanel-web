@@ -19,6 +19,8 @@ export type WhoRow = {
   email: string | null;
   /** Said under the name in amber: no email address, not joined yet, the last email bounced */
   note?: string;
+  /** Starts without a tick (the client of a cancelled program) */
+  off?: boolean;
 };
 export type WhoAsk = {
   title?: string; message?: string; rows: WhoRow[];
@@ -31,7 +33,7 @@ let push: ((a: Open) => void) | null = null;
 export function askWho(a: WhoAsk): Promise<string[] | null> {
   return new Promise(resolve => {
     if (push) push({ ...a, resolve });
-    else resolve(typeof window !== "undefined" && window.confirm(`${a.title ?? "Who gets an email?"}\n\n${a.rows.map(r => `${r.name}: ${r.tag}`).join("\n")}`) ? a.rows.map(r => r.id) : null);
+    else resolve(typeof window !== "undefined" && window.confirm(`${a.title ?? "Who gets an email?"}\n\n${a.rows.map(r => `${r.name}: ${r.tag}`).join("\n")}`) ? a.rows.filter(r => !r.off).map(r => r.id) : null);
   });
 }
 
@@ -45,7 +47,7 @@ export function WhoHost() {
   const [off, setOff] = useState<string[]>([]);
   const t = useId(), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    push = a => { setOff([]); setAsk(old => { old?.resolve(null); return a; }); };
+    push = a => { setOff(a.rows.filter(r => r.off).map(r => r.id)); setAsk(old => { old?.resolve(null); return a; }); };
     return () => { push = null; };
   }, []);
   useEffect(() => {

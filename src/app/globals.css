@@ -236,6 +236,8 @@ body {
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
+/* The website shown as a phone in the Website editor: a phone has no scrollbar taking room (set by the preview, only inside the editor). */
+@media (max-width: 500px) { html.sg-framed { scrollbar-width: none; } html.sg-framed::-webkit-scrollbar { display: none; } }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--muted-foreground)); }

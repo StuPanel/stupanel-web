@@ -36,6 +36,7 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
     }).catch(() => on && setBad(true));
     return () => { on = false; };
   }, []);
+  useEffect(() => { if (inside()) document.documentElement.classList.add("sg-framed"); }, []);
   useEffect(() => { if (data && inside()) kept = { data, base: base.current }; }, [data]);
   /** The editor's Words tab is open: a press on a text opens its box there instead of following a link. */
   const [edit, setEdit] = useState(false);

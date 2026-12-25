@@ -12,6 +12,8 @@ export type SelectApi = {
   headers: (extra?: Record<string, string>) => HeadersInit;
   /** How the selection is read (default: the browser's fetch). */
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** The small cover, there before the selection itself is read (a direct link only). */
+  cover?: string;
   /** The studio's preview: the client's screen, but nothing is saved and nothing is counted. */
   preview?: boolean;
 };
@@ -21,8 +23,11 @@ export const portalPhotoApi = (token: string, galleryId: string): SelectApi => (
   headers: extra => portalHeaders(token, extra),
 });
 
+export const linkPhotoCover = (link: string) => `${API}/public/select/photos/${encodeURIComponent(link)}/cover.jpg`;
+
 export const linkPhotoApi = (link: string): SelectApi => ({
   url: p => `${API}/public/select/photos/${encodeURIComponent(link)}${p}`,
+  cover: linkPhotoCover(link),
   headers: extra => ({ ...(extra ?? {}) }),
 });
 

@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
 
-export type LinkKind = "quote" | "invoice" | "receipt" | "track" | "portal" | "selection" | "family" | "music" | "contract";
+export type LinkKind = "quote" | "invoice" | "receipt" | "track" | "portal" | "selection" | "family" | "music" | "contract" | "face";
 
 export async function linkMeta(kind: LinkKind, token: string, what: string, line: string): Promise<Metadata> {
   const card = await fetch(`${API}/public/link-card?kind=${kind}&token=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 600 } })

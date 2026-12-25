@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, Group } from "@/components/ui/apple";
 import type { PageId } from "@/components/face/settings/model";
+import { CouldNotLoad } from "@/components/ui/could-not-load";
+import { csvSafe } from "@/lib/csv-safe";
 import { GrowNumbers } from "@/components/face/grow-numbers";
 import { dayTime, errText, num, type FaceGuest, type FaceGuestList, type FaceStatus } from "@/lib/face";
 
@@ -40,6 +42,7 @@ const waLink = (u: FaceGuest) => `https://wa.me/${(u.phone ?? "").replace(/\D/g,
 
 export function GuestsTab({ id, title, status, onSettings }: { id: string; title: string; status: FaceStatus; onSettings: (p: PageId) => void }) {
   const [data, setData] = useState<FaceGuestList | null>(null);
+  const [failed, setFailed] = useState(false);
   const [only, setOnly] = useState<Filter>("all");
   const [checking, setChecking] = useState(false);
   /** Guests passed over in the queue for now (they stay "To send" in the list). */
@@ -47,7 +50,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/face-search/${id}/guests`).catch(() => null);
-    setData(r?.ok ? await r.json() : { guests: [] });
+    if (r?.ok) { setData(await r.json()); setFailed(false); } else setFailed(true);
   }, [id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load, status]);
@@ -87,7 +90,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
     try { await navigator.clipboard.writeText(phones.join("\n")); notify(`${num(phones.length)} number${phones.length === 1 ? "" : "s"} copied`); } catch { notify("Could not copy. Use Download list.", { error: true }); }
   }
   function download() {
-    const esc = (v: string | number | null | undefined) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const esc = (v: string | number | null | undefined) => { const t = csvSafe(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
     const rows = [["Name", "WhatsApp", "Email", "Photos found", "Status", "Message sent", "Downloads", "Last seen"],
       ...registered.map(u => [u.name, u.phone, u.email, u.matchCount, stageOf(u, autoMail).label, dayTime(u.linkSentAt), u.downloads, dayTime(u.lastSearchAt ?? u.createdAt)])];
     const url = URL.createObjectURL(new Blob(["﻿" + rows.map(r => r.map(esc).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
@@ -95,6 +98,7 @@ export function GuestsTab({ id, title, status, onSettings }: { id: string; title
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
+  if (data === null && failed) return <CouldNotLoad what="the guests" onRetry={() => { setFailed(false); void load(); }} />;
   if (data === null) return <div className="py-16 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
   if (!list.length) return <EmptyState icon={ScanFace} title="No guests yet" text="Everyone who takes a selfie on the guest page shows up here. When you ask for a number or email in Settings, you can send them their photos from here." />;
 

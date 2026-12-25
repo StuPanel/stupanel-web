@@ -21,6 +21,7 @@ import { sameStep, useBackClose } from "@/lib/back-stack";
 import { smooth } from "@/lib/smooth";
 import { SettingsSkeleton } from "@/components/face/settings/frame";
 import { samePage } from "@/components/face/settings/use-back";
+import { CouldNotLoad } from "@/components/ui/could-not-load";
 import { ShareTab } from "./share-tab";
 import { GallerySettings } from "@/components/face/settings/gallery";
 import { isPage, type PageId } from "@/components/face/settings/model";
@@ -50,6 +51,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const router = useRouter();
   const [g, setG] = useState<FaceDetail | null>(null);
   const [missing, setMissing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [tab, showTab] = useState<Tab>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return TABS.includes(v as Tab) ? (v as Tab) : "photos"; });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,6 +89,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     const r = await apiFetch(`${API}/face-search/${id}`).catch(() => null);
     if (r?.status === 404) return setMissing(true);
     if (r?.ok) setG(await r.json());
+    setFailed(!r?.ok);
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
@@ -112,6 +115,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   }
 
   if (missing) return <EmptyState icon={ScanFace} title="Gallery not found" text="It may have been removed." action={<Link href="/face-search" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center">Back to AI Face Search</Link>} />;
+  if (!g && failed) return <CouldNotLoad what="this gallery" onRetry={() => { setFailed(false); void load(); }} />;
   if (!g && inSettings) return <SettingsSkeleton />;
   if (!g) return <div className="py-24 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
 
@@ -126,7 +130,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   async function goFix(to: CheckGo) {
     if (to === "retry") {
       const r = await apiFetch(`${API}/face-search/${id}/retry`, json({})).catch(() => null);
-      if (r?.ok) { notify("Trying again"); load(); setTick(n => n + 1); } else notify("Could not try again. Please try later.", { error: true });
+      if (r?.ok) { notify("Trying again"); load(); setTick(n => n + 1); } else notify(errText(r ? await r.json().catch(() => ({})) : {}, "Could not try again. Please try later."), { error: true });
       return;
     }
     setChecking(false);
@@ -260,6 +264,9 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
+  /** The list could not be read; `again` goes up with Try again. */
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0);
   /** The photo opened big (its place in the list). */
   const [openAt, setOpenAt] = useState<number | null>(null);
 
@@ -270,14 +277,28 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
     return apiFetch(`${API}/face-search/${g.id}/photos?${p}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
   }, [g.id, filter, folder]);
 
-  useEffect(() => { let on = true; query(0).then(d => { if (on && d) setList(d); }); return () => { on = false; }; }, [query, tick]);
+  const shownFor = useRef<typeof query | null>(null);
+  useEffect(() => {
+    let on = true;
+    // Looked at again while photos are read: what "Show more" brought stays on the page.
+    const same = shownFor.current === query;
+    query(0).then(d => {
+      if (!on) return;
+      setFailed(!d);
+      if (!d) return;
+      shownFor.current = query;
+      setList(l => { if (!same || !l || l.photos.length <= d.photos.length || d.photos.length < 200) return d; const ids = new Set(d.photos.map((p: FacePhoto) => p.id)); return { total: d.total, photos: [...d.photos, ...l.photos.slice(200).filter(p => !ids.has(p.id))].slice(0, d.total) }; });
+    });
+    return () => { on = false; };
+  }, [query, tick, again]);
 
   async function loadMore() {
     if (!list || more) return;
     setMore(true);
     const d = await query(list.photos.length);
     setMore(false);
-    if (d) setList({ total: d.total, photos: [...list.photos, ...d.photos] });
+    if (!d) return notify("Could not load more photos. Please try again.", { error: true });
+    setList(l => { const ids = new Set((l?.photos ?? []).map(p => p.id)); return { total: d.total, photos: [...(l?.photos ?? []), ...d.photos.filter((p: FacePhoto) => !ids.has(p.id))] }; });
   }
 
   function toggle(id: string) { setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
@@ -333,6 +354,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   async function retry() {
     const r = await apiFetch(`${API}/face-search/${g.id}/retry`, json({})).catch(() => null);
     if (r?.ok) { notify("Trying again"); onChanged(); }
+    else notify(errText(r ? await r.json().catch(() => ({})) : {}, "Could not try again. Please try later."), { error: true });
   }
 
   const c = g.counts;
@@ -389,7 +411,8 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
         <button type="button" onClick={retry} className={cn("mb-4 h-10 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5", CARD_SHADOW)}><RefreshCw className="w-4 h-4" />Try these again</button>
       )}
 
-      {list === null ? <div className="py-16 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>
+      {list === null && failed ? <CouldNotLoad what="the photos" onRetry={() => { setFailed(false); setAgain(n => n + 1); }} />
+        : list === null ? <div className="py-16 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>
         : list.photos.length === 0 ? <p className="text-center text-sm text-[#6B6680] py-12">Nothing here.</p>
         : (
           <>
@@ -516,8 +539,8 @@ type Way = "upload" | "raw" | "delivery";
 const cleanFolder = (s: string) => s.replace(/[\\/]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 120);
 
 /** Bring in the photos that reached the program's Drive upload folder but are not in the gallery yet. */
-async function syncFaceUploads(id: string): Promise<{ added: number; short: number }> {
-  const r = await apiFetch(`${API}/face-search/${id}/uploads/sync`, { method: "POST" }).catch(() => null);
+async function syncFaceUploads(id: string, ask: { all?: boolean; ids?: string[] } = {}): Promise<{ added: number; short: number }> {
+  const r = await apiFetch(`${API}/face-search/${id}/uploads/sync`, json(ask)).catch(() => null);
   const d = r?.ok ? await r.json().catch(() => ({})) : {};
   return { added: Number(d.added) || 0, short: Number(d.short) || 0 };
 }
@@ -534,6 +557,9 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
   const [raw, setRaw] = useState<{ folders: Folder[]; uploaded: Folder[] } | null>(null);
   const [delivery, setDelivery] = useState<Folder[] | null>(null);
   const [driveOk, setDriveOk] = useState<boolean | null>(null);
+  /** Drive lists that could not be read; `look` goes up with Try again. */
+  const [lost, setLost] = useState({ raw: false, delivery: false });
+  const [look, setLook] = useState(0);
   const [credits, setCredits] = useState<Credits | null>(g.credits ?? null);
   const [way, setWay] = useState<Way>("upload");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -548,16 +574,18 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     const ask = (only: "raw" | "delivery") => apiFetch(`${API}/face-search/${id}/sources?only=${only}`).then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<Sources | null>;
     void ask("raw").then(d => {
       if (!on) return;
+      setLost(l => ({ ...l, raw: !d }));
       setRaw({ folders: d?.raw ?? [], uploaded: d?.uploaded ?? [] });
       if (d) { setDriveOk(d.driveConnected); setCredits(d.credits); } else setDriveOk(v => v ?? true);
     });
     void ask("delivery").then(d => {
       if (!on) return;
+      setLost(l => ({ ...l, delivery: !d }));
       setDelivery(d?.delivery ?? []);
       if (d) setDriveOk(d.driveConnected);
     });
     return () => { on = false; };
-  }, [id]);
+  }, [id, look]);
 
   const have = credits?.total ?? 0;
   const list = way === "raw" ? raw?.folders ?? null : way === "delivery" ? delivery : [];
@@ -598,8 +626,8 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     onAdded();
   }
 
-  async function catchUp(quiet = false) {
-    const d = await syncFaceUploads(id);
+  async function catchUp(quiet = false, ask: { all?: boolean; ids?: string[] } = {}) {
+    const d = await syncFaceUploads(id, ask);
     if (d.added) onRefresh();
     if (d.short) notify(`${num(d.short)} uploaded photo${d.short === 1 ? " is" : "s are"} waiting: not enough credits.`, { error: true });
     else if (d.added && !quiet) notify(`${num(d.added)} photo${d.added === 1 ? "" : "s"} added. They are being read now.`);
@@ -626,13 +654,16 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
       }
     }
     // The folder check (same names) for every folder first: nothing is sent when it can't be done.
+    const there: string[] = [];
     const plans: { path: string; files: File[]; plans?: ReturnType<typeof applyDuplicateChoice>["plans"] }[] = [];
     try {
       for (const [name, list] of groups) {
         const folder = cleanFolder(name || folderName);
         const path = folder ? `${FACE_UPLOAD_PATH}/${folder}` : FACE_UPLOAD_PATH;
         // A photo that is already in the Drive folder is not sent again; the catch-up adds it.
-        const plan = applyDuplicateChoice(await checkDuplicates({ files: list, bookingId: where.id, folderFor: () => path, kind: where.kind }), "skip");
+        const check = await checkDuplicates({ files: list, bookingId: where.id, folderFor: () => path, kind: where.kind });
+        const plan = applyDuplicateChoice(check, "skip");
+        there.push(...[...check.same.values()].map(x => x.id));
         plans.push({ path, files: plan.files, plans: plan.plans });
       }
     } catch {
@@ -659,15 +690,15 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
       });
     }
     setSaving(false);
-    if (started) { notify(`Uploading ${num(started)} photo${started === 1 ? "" : "s"}. They join the gallery as they arrive.`); soon(); }
-    else { const d = await catchUp(true); notify(d.added ? `${num(d.added)} photos were already on Drive and are added now.` : "These photos are already in the gallery."); }
+    if (started) { notify(`Uploading ${num(started)} photo${started === 1 ? "" : "s"}. They join the gallery as they arrive.`); soon(); if (there.length) void catchUp(true, { ids: there }); }
+    else { const d = await catchUp(true, { ids: there }); notify(d.added ? `${num(d.added)} photos were already on Drive and are added now.` : "These photos are already in the gallery."); }
     onAdded();
   }
 
   async function addWaiting() {
     if (saving) return;
     setSaving(true);
-    const d = await catchUp();
+    const d = await catchUp(false, { all: true });
     setSaving(false);
     if (d.added) onAdded();
   }
@@ -777,6 +808,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
             <p className="text-[13px]">Looking in this program&apos;s {way === "raw" ? "raw files" : "delivery files"} on Drive…</p>
           </div>
         )
+        : lost[way] ? <CouldNotLoad what="the folders on Google Drive" onRetry={() => { setRaw(null); setDelivery(null); setLook(n => n + 1); }} />
         : folders.length === 0 ? <p className={cn("bg-white rounded-[20px] p-4 text-sm text-[#4A4658]", CARD_SHADOW)}>No photos in this program&apos;s {way === "raw" ? "raw files" : "delivery files"} yet. Use Upload, or add them from the program page first.</p>
         : (
           <Group title={`${g.program?.number ? `${g.program.number}: ` : ""}${way === "raw" ? "raw files" : "delivery files"}`} note="RAW camera files (CR3, ARW, NEF) and videos are left out and cost nothing.">

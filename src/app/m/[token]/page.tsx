@@ -7,7 +7,7 @@
  */
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Check, LayoutGrid, Link2Off, Music2, Phone } from "lucide-react";
+import { CalendarDays, Check, LayoutGrid, Link2Off, WifiOff, Music2, Phone } from "lucide-react";
 import { ClientWelcome, RecordArt } from "@/components/public/client-welcome";
 import { useBackClose } from "@/lib/back-stack";
 import { API_URL } from "@/lib/api";
@@ -37,13 +37,14 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   // Phone Back from the songs goes back to the welcome screen (like photo choosing)
   useBackClose(intro === "gone", () => setIntro("show"));
   const [failed, setFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [first, setFirst] = useState(true);
 
   const load = useCallback(() => {
     fetch(api.url(""))
-      .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(setData)
-      .catch(() => setFailed(true));
+      // Only "not found" is a dead link. No internet or a busy server: try again.
+      .then(async r => { if (r.ok) { setData(await r.json()); setOffline(false); } else if (r.status === 404 || r.status === 403 || r.status === 410) setFailed(true); else setOffline(true); })
+      .catch(() => setOffline(true));
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
@@ -54,6 +55,11 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const [stage] = useCoverFirst(small, big);
 
   if (failed) return <LinkFailed kind="music" token={token}><PublicMessage icon={Link2Off} tone="red" title="This link is not working" text="Please ask the studio for a new one." /></LinkFailed>;
+  if (offline && !data) return (
+    <PublicMessage icon={WifiOff} title="Could not open your music" text="Check your internet, then try again.">
+      <button type="button" onClick={() => { setOffline(false); load(); }} className="mt-5 h-12 px-6 rounded-full bg-[#17151F] text-white text-[15px] font-semibold">Try again</button>
+    </PublicMessage>
+  );
   if (!data || (intro === "show" && stage === "wait")) return <AlbumOpening solid text="Opening your music" pic={linkMusicCover(token)} />;
   const { music, brand } = data;
   // One number for every video: say it; different numbers: each video shows its own

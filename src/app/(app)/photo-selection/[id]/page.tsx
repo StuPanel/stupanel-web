@@ -386,13 +386,13 @@ export default function GalleryPage() {
   return (
     <div className="pb-24">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-5">
+      <div className="flex flex-col xl:flex-row xl:items-center gap-4 mb-5">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <Link href="/photo-selection" aria-label="Back" className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#4A4658] hover:bg-[#F5F3FA] flex-shrink-0 shadow-[0_1px_2px_rgba(22,18,40,.06)]"><ArrowLeft className="w-5 h-5" /></Link>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-[21px] sm:text-[24px] font-extrabold tracking-[-0.02em] text-[#17151F] leading-tight truncate">{g.title}</h1>
-              <span className={cn("h-7 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center", STATUS_STYLE[g.status])}>{STATUS_LABEL[g.status]}</span>
+              <span className={cn("h-7 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center whitespace-nowrap", STATUS_STYLE[g.status])}>{STATUS_LABEL[g.status]}</span>
             </div>
             <p className="text-[13px] text-[#6B6680] truncate">
               <Link href={`/clients/${g.client.id}`} className="hover:text-[#5B3FD0]">{g.client.name}</Link> · {g.program ? <Link href={`/programs?view=${g.program.id}`} className="hover:text-[#5B3FD0]">{g.program.number} {g.program.name !== g.program.number ? `· ${g.program.name}` : ""}</Link> : <span>Client only</span>}

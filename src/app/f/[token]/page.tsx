@@ -11,7 +11,8 @@ import { StudioLogo } from "@/components/studio-logo";
 import { ClientWelcome } from "@/components/public/client-welcome";
 import { AlbumOpening } from "@/components/public/album-opening";
 import { useCoverFirst } from "@/lib/cover-first";
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LinkFailed } from "@/components/public/link-failed";
+import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { aborted, getPhoto, mb, pause } from "./download";
@@ -36,7 +37,7 @@ type List = "mine" | "more" | "maybe";
 function readYes(store: string) {
   try { return new Set<string>(JSON.parse(localStorage.getItem(`${store}:yes`) || "[]")); } catch { return new Set<string>(); }
 }
-type Step = "load" | "bad" | "land" | "pin" | "selfie" | "search" | "register" | "wait" | "follow" | "results";
+type Step = "load" | "bad" | "offline" | "land" | "pin" | "selfie" | "search" | "register" | "wait" | "follow" | "results";
 
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join("") || "S";
 const longDate = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "");
@@ -69,10 +70,12 @@ async function shrink(src: CanvasImageSource, w: number, h: number, max = 1280) 
 /** Where the guest's link goes: shown on "You are on the list" (kept in this browser). */
 type SentTo = { email?: string; phone?: string };
 
+const neverChanges = () => () => undefined;
+
 export default function GuestFacePage({ params }: { params: Promise<{ token: string }> }) {
   // ?preview=host: the studio's Settings shows this page in a phone frame and sends what to show.
   // (?preview=1 is the real guest page as a guest sees it, with nothing counted — the "Guest preview" button.)
-  const [preview] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "host" && window.parent !== window);
+  const preview = useSyncExternalStore(neverChanges, () => new URLSearchParams(window.location.search).get("preview") === "host" && window.parent !== window, () => false);
   return preview ? <PreviewHost /> : <GuestLive params={params} />;
 }
 
@@ -136,6 +139,8 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   const [g, setG] = useState<Open | null>(null);
   useStudioLook(g ? g.backdrop ?? null : undefined);
   const [step, setStep] = useState<Step>("load");
+  /** Goes up with "Try again" when the page could not be reached. */
+  const [tries, setTries] = useState(0);
   /** Nothing has been shown yet: the dark opening stays until the first screen is known (and its cover is in) */
   const [opened, setOpened] = useState(false);
   if (!opened && step !== "load") setOpened(true);
@@ -261,7 +266,9 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
       const r = await fetch(via.current ? `${base}?a=${via.current}` : base).catch(() => null);
       if (!on) return;
       setLinkKey(via.current);
-      if (!r?.ok) { setErr(T("This link is not working. Please ask the studio for a new one.")); return setStep("bad"); }
+      // No internet or a busy server is not a dead link: the guest tries again.
+      if (!r || r.status === 429 || r.status >= 500) return setStep("offline");
+      if (!r.ok) { setErr(T("This link is not working. Please ask the studio for a new one.")); return setStep("bad"); }
       const d: Open = await r.json();
       // The studio's preview: the first screen as guests will see it (also before Publish), never the studio's own saved search.
       const preview = new URLSearchParams(window.location.search).get("preview") === "1";
@@ -277,13 +284,14 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
       if (own && /^[\w-]{16,64}$/.test(own)) {
         if (own !== saved.key) saved = { key: own };
         try { localStorage.setItem(store, JSON.stringify(saved)); } catch { /* private window */ }
-        window.history.replaceState(null, "", window.location.pathname);
+        window.history.replaceState(null, "", window.location.pathname + (via.current ? `?a=${via.current}` : ""));
       }
       // The all-photos link: every photo at once, no selfie (a code or a closed gallery goes by the first screen).
       if (d.link === "full" && d.status === "published" && !d.needsPin) { if (on && !(await openAll(d))) setStep("land"); return; }
       if (saved.key && d.status !== "closed") {
         // The link this visit came by decides what it may see (all-photos link: every photo; guests' link: own photos).
         const m = await fetch(`${base}/mine${via.current ? `?a=${via.current}` : ""}`, { headers: { "x-guest-key": saved.key } }).catch(() => null);
+        if (on && (!m || m.status === 429 || m.status >= 500)) return setStep("offline");
         if (on && m?.ok) { const out = stamp(await m.json()); warm(out); setSelfie(saved.selfie || ""); setRes(out);
           if (out.waiting) return setStep(out.registered ? "wait" : "register");
           let followed = false; try { followed = localStorage.getItem(`${store}:followed`) === "1"; } catch { /* private window */ }
@@ -292,7 +300,7 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
       if (on) setStep("land");
     })();
     return () => { on = false; };
-  }, [base, store, stamp, openAll]);
+  }, [base, store, stamp, openAll, tries]);
 
   // ── search ──
   const search = useCallback(async (image: string, code?: string) => {
@@ -414,7 +422,14 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, nPhotos]);
 
-  if (step === "bad") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Photos not found")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 16 }}>{err}</p></div></Shell>;
+  if (step === "bad") return <LinkFailed kind="face" token={token}><Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Photos not found")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 16 }}>{err}</p></div></Shell></LinkFailed>;
+  if (step === "offline") return (
+    <Shell><div className="gf-step" role="alert" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}>
+      <h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Could not open the photos")}</h1>
+      <p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 16 }}>{T("Check your internet, then try again.")}</p>
+      <button type="button" className="gf-cta" style={{ marginTop: 14, maxWidth: 260 }} onClick={() => { setStep("load"); setTries(n => n + 1); }}>{T("Try again")}</button>
+    </div></Shell>
+  );
   if (!opened || !g || (step === "land" && stage === "wait")) return <AlbumOpening solid text={T("Opening your photos")} pic={pics?.small || undefined} />;
   if (step === "load") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /></span></div></Shell>;
 
@@ -1401,6 +1416,29 @@ function JobBar({ job, onCancel, onSave, onRetry, onClose }: { job: Job; onCance
   );
 }
 
+/**
+ * A long list (every photo of the event), put on the page a part at a time as the guest scrolls. Each part keeps its own
+ * columns, so photos already on screen never jump when the next part comes.
+ */
+const PART = 120;
+function InParts({ n, children }: { n: number; children: (from: number, to: number) => React.ReactNode }) {
+  const [parts, setParts] = useState(1);
+  const end = useRef<HTMLDivElement>(null);
+  const all = Math.ceil(n / PART);
+  useEffect(() => {
+    const el = end.current;
+    if (!el || parts >= all) return;
+    if (typeof IntersectionObserver === "undefined") { const t = setTimeout(() => setParts(all), 0); return () => clearTimeout(t); }
+    const o = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) setParts(p => p + 1); }, { rootMargin: "1600px" });
+    o.observe(el);
+    return () => o.disconnect();
+  }, [parts, all]);
+  return <>
+    {Array.from({ length: Math.min(parts, all) }, (_, k) => <div key={k} className="gf-cols">{children(k * PART, (k + 1) * PART)}</div>)}
+    {parts < all && <div ref={end} style={{ height: 1 }} aria-hidden="true" />}
+  </>;
+}
+
 function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate = run => run(), onDownloaded, fresh = 0, onCheck, addSample }: { /** The settings' phone: show "Add your photos" */ addSample?: boolean; /** Photos that came in since the page opened (shown as a note) */ fresh?: number; /** Look for new photos without a new selfie; resolves with how many came */ onCheck?: () => Promise<number | null>; g: Open; res: Result; selfie: string; base: string; /** Seconds the search took (fresh search only) */ took?: number | null; onItsMe?: (id: string) => void; onOpen: (list: List, i: number) => void; onRetake: () => void;
   /** "When Download is pressed": the studio's card first, then `run` */ gate?: (run: () => void) => void; /** After photos were saved */ onDownloaded?: () => void }) {
   const n = res.photos.length;
@@ -1606,7 +1644,7 @@ function Results({ g, res, selfie, base, took, onItsMe, onOpen, onRetake, gate =
         {res.more.length > 0 && (
           <>
             {!noSelfie && <h2 style={{ fontSize: 17, fontWeight: 800, margin: "18px 4px 10px" }}>{moreTitle}</h2>}
-            <div className="gf-cols">{res.more.map((p, i) => tile(p, i, "more"))}</div>
+            <InParts key={noSelfie ? "all" : "more"} n={res.more.length}>{(from, to) => res.more.slice(from, to).map((p, i) => tile(p, from + i, "more"))}</InParts>
           </>
         )}
         {/* In the list after the photos: always with "end"; with a slide-up moment only if the studio keeps it there too */}

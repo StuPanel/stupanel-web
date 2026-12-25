@@ -13,6 +13,7 @@ import { blankClientForm, type ClientFormData } from "@/components/client-form-f
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, Group, MainButton, PageHeader, RowsSkeleton, SearchField } from "@/components/ui/apple";
+import { CouldNotLoad } from "@/components/ui/could-not-load";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { FACE_STATUS, day, errText, facePhotoUrl, num, type Credits, type FaceGallery } from "@/lib/face";
 
@@ -21,12 +22,13 @@ type List = { ready: boolean; off?: string | null; credits: Credits; galleries: 
 export default function FaceSearchPage() {
   const router = useRouter();
   const [data, setData] = useState<List | null>(null);
+  const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/face-search`).catch(() => null);
-    setData(r?.ok ? await r.json() : { ready: true, credits: { plan: 0, purchased: 0, total: 0, planResetAt: null }, galleries: [] });
+    if (r?.ok) { setData(await r.json()); setFailed(false); } else setFailed(true);
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -57,7 +59,7 @@ export default function FaceSearchPage() {
       )}
 
       {data === null ? (
-        <RowsSkeleton n={4} />
+        failed ? <CouldNotLoad what="your galleries" onRetry={() => { setFailed(false); void load(); }} /> : <RowsSkeleton n={4} />
       ) : data.galleries.length === 0 ? (
         <EmptyState icon={ScanFace} title="No face galleries yet"
           text="Make one for a program, add its photos from Google Drive, and put the QR on the tables. Each guest gets only the photos they are in."
@@ -115,6 +117,9 @@ function NewGallery({ onClose, onCreated }: { onClose: () => void; onCreated: (i
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const seq = useRef(0);
+  /** The programs could not be read; `again` goes up with Try again. */
+  const [lost, setLost] = useState(false);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     const n = ++seq.current;
@@ -123,10 +128,12 @@ function NewGallery({ onClose, onCreated }: { onClose: () => void; onCreated: (i
       if (q.trim()) p.set("search", q.trim());
       const r = await apiFetch(`${API}/bookings?${p}`).catch(() => null);
       const d = r?.ok ? await r.json() : { data: [] };
-      if (n === seq.current) setPrograms((d.data ?? []).filter((b: Program) => !["cancelled", "refunded"].includes(b.status)));
+      if (n !== seq.current) return;
+      setLost(!r?.ok);
+      setPrograms((d.data ?? []).filter((b: Program) => !["cancelled", "refunded"].includes(b.status)));
     }, q ? 250 : 0);
     return () => clearTimeout(id);
-  }, [q]);
+  }, [q, again]);
 
   const client = (b: Program) => (b.client ? `${b.client.firstName} ${b.client.lastName ?? ""}`.trim() : "");
 
@@ -178,6 +185,7 @@ function NewGallery({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         </div>
         <div className="max-h-[46vh] overflow-y-auto -mx-1">
           {programs === null ? <p className="p-4 text-sm text-[#6B6680]">Loading…</p>
+            : lost ? <p role="alert" className="p-4 text-sm text-[#A82743]">Could not load your programs. <button type="button" onClick={() => { setPrograms(null); setAgain(n => n + 1); }} className="font-semibold underline">Try again</button></p>
             : programs.length === 0 ? <p className="p-4 text-sm text-[#6B6680]">No program found.</p>
             : programs.map(b => {
               const on = program?.id === b.id;

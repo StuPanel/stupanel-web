@@ -10,6 +10,7 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { CARD_SHADOW, Group, PageHeader } from "@/components/ui/apple";
 import { day, num, type Credits } from "@/lib/face";
+import { CouldNotLoad } from "@/components/ui/could-not-load";
 import { BuyCredits } from "./buy-credits";
 
 type Page = {
@@ -22,8 +23,10 @@ const KIND: Record<string, string> = { grant: "Plan credits", use: "Photos added
 
 export default function FaceCreditsPage() {
   const [d, setD] = useState<Page | null>(null);
-  const load = useCallback(() => { apiFetch(`${API}/face-search/credits`).then(r => (r.ok ? r.json() : null)).then(v => { if (v) setD(v); }).catch(() => null); }, []);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => { apiFetch(`${API}/face-search/credits`).then(r => (r.ok ? r.json() : null)).then(v => { if (v) setD(v); setFailed(!v); }).catch(() => setFailed(true)); }, []);
   useEffect(() => { load(); }, [load]);
+  if (!d && failed) return <CouldNotLoad what="your credits" onRetry={() => { setFailed(false); load(); }} />;
   if (!d) return <div className="py-24 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
   const b = d.balance;
   const top = Math.max(1, ...d.usedThisMonth.map(u => u.used));

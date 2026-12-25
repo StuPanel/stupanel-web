@@ -12,6 +12,7 @@
  * Files go straight from the folder to Google (our server only opens the upload), two at a time.
  */
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { forgetLive, keepLive, keptLive, type Kept } from "@/lib/live-keep";
 
 type DirHandle = FileSystemDirectoryHandle & {
   values(): AsyncIterable<FileSystemHandle>;
@@ -59,6 +60,23 @@ function deviceName() {
   return `Computer · ${br} on ${os}`;
 }
 
+/** Who is signed in here (studio:person); null = nothing is remembered (a support visit). Set by the app's frame. */
+let who: string | null = null;
+/** An hour of rest (a lunch, a drive to the venue) still counts as the same event; after this it is not offered any more. */
+const KEEP_MS = 12 * 3600_000;
+/** After a refresh it goes on by itself; after a longer break the person says so. */
+const SELF_MS = 30 * 60_000;
+
+/** Closing or refreshing the page stops sending: the browser asks first, on whatever StuPanel page the person is. */
+let warning = false;
+function warnOnLeave() {
+  if (warning) return;
+  warning = true;
+  window.addEventListener("beforeunload", e => { if (anySending()) { e.preventDefault(); e.returnValue = ""; } });
+  // The browser lets the screen sleep again once the tab was hidden: ask anew when it is back.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") senders.forEach(s => s.awakeAgain()); });
+}
+
 class Sender {
   state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, recent: [], error: null, notSent: null, checkedAt: null };
   private listeners = new Set<(s: SenderState) => void>();
@@ -78,7 +96,65 @@ class Sender {
   private wake: { release(): Promise<void> } | null = null;
   private readonly dev = typeof window === "undefined" ? "" : deviceId();
 
+  /** The event's name, for the line shown after a refresh. */
+  private title = "";
+  private keptAt = 0;
+  /** Lets go of "this tab is sending to this event". */
+  private free: (() => void) | null = null;
+
   constructor(private galleryId: string) {}
+
+  /** One tab at a time sends to an event, or every photo would go twice. */
+  private async claim(): Promise<boolean> {
+    if (this.free || !navigator.locks) return true;
+    return new Promise(ok => {
+      navigator.locks.request(`sp-live:${this.galleryId}`, { ifAvailable: true }, lock => {
+        if (!lock) { ok(false); return; }
+        return new Promise<void>(done => { this.free = () => { this.free = null; done(); }; ok(true); });
+      }).catch(() => ok(true));
+    });
+  }
+
+  private keep() {
+    if (!this.dir || !who || (this.state.status !== "running" && this.state.status !== "paused")) return;
+    this.keptAt = Date.now();
+    void keepLive({ galleryId: this.galleryId, title: this.title, folder: this.dir.name, dir: this.dir, who, paused: this.state.status === "paused", sent: this.state.sent, alive: this.keptAt });
+  }
+  private forget() { this.free?.(); void forgetLive(this.galleryId); dropWaiting(this.galleryId); }
+
+  /** After a refresh: go on where it was. "ask" = the browser wants a click from the person first (or it was long ago). */
+  async goOn(k: Kept): Promise<"on" | "paused" | "ask" | "no"> {
+    if (this.state.status !== "idle" || this.dir) return "no";
+    // The page before this one lets go a moment later.
+    let mine = false;
+    for (let i = 0; i < 4 && !(mine = await this.claim()); i++) await new Promise(ok => setTimeout(ok, 600));
+    if (!mine) return "no"; // another tab is sending
+    const dir = k.dir as DirHandle;
+    const may = dir.queryPermission ? await dir.queryPermission({ mode: "read" }).catch(() => "prompt") : "granted";
+    if (this.state.status !== "idle" || this.dir) return "no"; // chosen anew meanwhile
+    if (may !== "granted" || (!k.paused && Date.now() - k.alive > SELF_MS)) { this.free?.(); return "ask"; }
+    this.take(k);
+    if (k.paused) { this.set({ status: "paused" }); return "paused"; }
+    this.set({ status: "running" });
+    warnOnLeave();
+    void this.keepAwake();
+    this.tick();
+    return "on";
+  }
+  /** The person pressed "Go on". */
+  async goOnAsked(k: Kept): Promise<boolean> {
+    if (this.state.status === "running") return true;
+    this.take(k);
+    await this.start(true);
+    // (a message is shown by the caller; the folder stays chosen in the Live tab)
+    return (this.state as SenderState).status === "running";
+  }
+  private take(k: Kept) {
+    this.dir = k.dir as DirHandle;
+    this.title = k.title;
+    this.loadSeen();
+    this.set({ folder: k.folder, sent: k.sent, error: null, notSent: null });
+  }
 
   subscribe(fn: (s: SenderState) => void) { this.listeners.add(fn); fn(this.state); return () => { this.listeners.delete(fn); }; }
   private set(p: Partial<SenderState>) { this.state = { ...this.state, ...p }; this.listeners.forEach(f => f(this.state)); }
@@ -99,6 +175,7 @@ class Sender {
   async choose(): Promise<boolean> {
     try {
       const h = await (window as unknown as { showDirectoryPicker(o?: object): Promise<DirHandle> }).showDirectoryPicker({ id: "stupanel-live", mode: "read" });
+      if (this.state.status !== "running") this.forget();
       this.dir = h;
       this.queue = [];
       this.loadSeen();
@@ -110,14 +187,17 @@ class Sender {
   }
 
   /** Start sending. `old`: also the photos already in the folder. */
-  async start(old: boolean) {
+  async start(old: boolean, title?: string) {
     if (!this.dir) return;
+    if (title) this.title = title;
     if (this.dir.queryPermission && (await this.dir.queryPermission({ mode: "read" })) !== "granted") {
       if ((await this.dir.requestPermission?.({ mode: "read" })) !== "granted") { this.set({ error: "The browser did not allow reading the folder." }); return; }
     }
+    if (!(await this.claim())) { this.set({ error: "Another tab of this browser is already sending to this event." }); return; }
     const r = await apiFetch(`${API}/live/${this.galleryId}/start`, { method: "POST", headers: this.headers(), body: JSON.stringify({ deviceId: this.dev, deviceName: deviceName(), appVersion: "web" }) }).catch(() => null);
     if (!r?.ok) {
       const j = await r?.json().catch(() => null);
+      this.free?.();
       this.set({ error: (j as { message?: string } | null)?.message ?? "Could not start. Check the internet and try again." });
       return;
     }
@@ -128,6 +208,9 @@ class Sender {
     }
     this.tries.clear();
     this.set({ status: "running", error: null, notSent: null });
+    this.keep();
+    dropWaiting(this.galleryId);
+    warnOnLeave();
     void this.keepAwake();
     this.tick();
   }
@@ -135,8 +218,9 @@ class Sender {
   /** This folder was used for this event before (the page was closed or loaded again since). */
   get usedBefore() { return this.seen.size > 0; }
 
-  pause() { this.stopTimer(); this.set({ status: "paused" }); void this.wake?.release().catch(() => undefined); this.wake = null; }
-  resume() { if (!this.dir) return; this.set({ status: "running", error: null }); void this.keepAwake(); this.tick(); }
+  pause() { this.stopTimer(); this.set({ status: "paused" }); this.keep(); void this.wake?.release().catch(() => undefined); this.wake = null; }
+  resume() { if (!this.dir) return; this.set({ status: "running", error: null }); this.keep(); warnOnLeave(); void this.keepAwake(); this.tick(); }
+  awakeAgain() { if (this.state.status === "running") { this.wake = null; void this.keepAwake(); } }
 
   async stop() {
     this.stopTimer();
@@ -145,6 +229,7 @@ class Sender {
     await this.sync();
     await apiFetch(`${API}/live/${this.galleryId}/stop`, { method: "POST", headers: this.headers() }).catch(() => null);
     this.set({ status: "stopped", waiting: 0 });
+    this.forget();
   }
 
   /** The screen stays on while sending (a sleeping laptop stops sending). */
@@ -193,6 +278,7 @@ class Sender {
           this.queue.push(f);
         }
         this.set({ waiting: this.queue.length + this.busy, checkedAt: Date.now() });
+        if (Date.now() - this.keptAt > 12_000) this.keep();
         this.pump();
       } catch {
         this.set({ error: "The folder could not be read. Choose it again." });
@@ -236,6 +322,7 @@ class Sender {
       this.seen.add(job.key); this.saveSeen();
       this.sinceSync++;
       this.set({ sent: this.state.sent + 1, recent: [{ name: f.name, at: Date.now() }, ...this.state.recent].slice(0, 6), error: null });
+      this.keep();
       if (this.sinceSync >= SYNC_EVERY) void this.sync();
     } catch {
       // No internet or a hiccup: it goes again on a later look (the folder still has it).
@@ -261,3 +348,33 @@ export function computerSender(galleryId: string) {
 }
 /** A gallery whose computer sender is running (to warn before the page is closed). */
 export const anySending = () => [...senders.values()].some(s => s.state.status === "running");
+
+/** Folders that were sending before the page was refreshed or closed and need the person's click to go on. */
+let waiting: Kept[] = [];
+const waitingFns = new Set<(w: Kept[]) => void>();
+const setWaiting = (w: Kept[]) => { waiting = w; waitingFns.forEach(f => f(w)); };
+const dropWaiting = (galleryId: string) => { if (waiting.some(k => k.galleryId === galleryId)) setWaiting(waiting.filter(k => k.galleryId !== galleryId)); };
+export function onLiveWaiting(fn: (w: Kept[]) => void) { waitingFns.add(fn); fn(waiting); return () => { waitingFns.delete(fn); }; }
+/** "Stop" on that line: this event is not offered again. */
+export async function endKept(k: Kept) {
+  dropWaiting(k.galleryId);
+  const s = computerSender(k.galleryId);
+  if (s.state.status !== "running") await s.stop();
+}
+
+let looked = false;
+/** Once per page load: go on with what was sending. Tells which events go on by themselves. */
+export async function goOnAfterRefresh(me: string | null): Promise<Kept[]> {
+  who = me;
+  if (looked || !me || !computerLiveSupported()) return [];
+  looked = true;
+  const on: Kept[] = [];
+  for (const k of await keptLive()) {
+    if (Date.now() - k.alive > KEEP_MS) { void forgetLive(k.galleryId); continue; }
+    if (k.who !== me) continue;
+    const r = await computerSender(k.galleryId).goOn(k);
+    if (r === "on") on.push(k);
+    if (r === "ask") setWaiting([...waiting, k]);
+  }
+  return on;
+}

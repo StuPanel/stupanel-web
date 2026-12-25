@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
+  CalendarClock,
   ArrowLeft, BellRing, Check, CheckCircle2, ChevronDown, ClipboardCopy, Copy, Download, Eye, FolderOpen, Heart, Image as ImageIcon, ImagePlus, Images, Link2, Loader2,
   MessageSquareText, Pencil, RefreshCw, RotateCcw, Search, Send, Settings2, Sparkles, Star, StickyNote, ThumbsUp, Trash2, TriangleAlert, X, XCircle,
 } from "lucide-react";
@@ -28,10 +29,14 @@ import {
 } from "@/lib/photos";
 import { AddPhotos, syncUploadsInfo } from "../_components/add-photos";
 import { uploadStore } from "@/lib/upload-store";
+import { NewLastDay } from "../_components/new-last-day";
 import { GallerySettings } from "../_components/gallery-settings";
 import { HandoffPanel } from "../_components/handoff";
 import { ClientPreview } from "@/components/client-preview";
 import { CoverPicker, sendCover } from "@/components/cover-picker";
+
+/** What an action answers: the selection, and what became of the client's email. */
+type Done = GalleryDetail & { mail?: "sent" | "no_email" | "no_link" | "no_client" | "cancelled" | "failed" | null };
 
 type Filter = "all" | "picked" | "important" | "rejected" | "none" | "notes" | "highlight" | "problems";
 const FILTERS: { id: Filter; label: string }[] = [
@@ -73,10 +78,15 @@ export default function GalleryPage() {
   const [portal, setPortal] = useState(false);
   const [sharing, setSharing] = useState(false);
   /** Why the share window is open: first send, opened again, new photos — picks the WhatsApp message. */
-  const [shareWhy, setShareWhy] = useState<"send" | "reopen" | "new">("send");
+  const [shareWhy, setShareWhy] = useState<"send" | "reopen" | "clear" | "new">("send");
   const [link, setLink] = useState<{ url: string } | null | undefined>(undefined);
   const [menu, setMenu] = useState<"copy" | "more" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** Asking for a new last day (undefined = cancelled, null = no limit) */
+  const [askDay, setAskDay] = useState<{ done: (day: string | null | undefined) => void } | null>(null);
+  /** How many new photos the client was just told about (for the WhatsApp message) */
+  const [newCount, setNewCount] = useState(0);
   /** Find by the photo's number (the client sees the same one) or by file name. */
   const [q, setQ] = useState("");
   const lastReady = useRef(0);
@@ -84,6 +94,7 @@ export default function GalleryPage() {
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/photo-selection/${id}`).catch(() => null);
     if (r?.status === 404) { setMissing(true); return; }
+    setFailed(!r?.ok);
     if (r?.ok) { const d: GalleryDetail = await r.json(); setG(d); lastReady.current = d.counts.ready; }
   }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -136,34 +147,59 @@ export default function GalleryPage() {
     (filter === "all" ? true : filter === "picked" ? isPicked(p.m) : filter === "important" ? p.m === "important" : filter === "rejected" ? p.m === "rejected"
       : filter === "none" ? !p.m : filter === "notes" ? !!p.no : filter === "highlight" ? p.hl : p.st === "failed")), [g?.photos, album, folder, filter, q, nums]);
 
-  const act = async (action: "send" | "take" | "reopen" | "close" | "tell-new" | "remind", clear?: boolean, q: "" | "?notify=0" = "") => {
+  /** The last day is over and the client should choose (again): ask for a new one first, or they stay locked out. */
+  async function newDay(): Promise<{ day?: string | null } | null> {
+    if (!g?.deadline || new Date(g.deadline).getTime() > Date.now()) return {};
+    const day = await new Promise<string | null | undefined>(done => setAskDay({ done }));
+    setAskDay(null);
+    return day === undefined ? null : { day };
+  }
+  async function giveTime() {
+    const d = await newDay();
+    if (!d || d.day === undefined) return;
+    const r = await apiFetch(`${API}/photo-selection/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deadline: d.day }) }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't save", { error: true }); return; }
+    setG(await r.json());
+    notify(d.day ? `${g?.client.firstName ?? "The client"} can choose until ${fmtDate(d.day)}` : "No limit now — the client can choose again");
+  }
+  const act = async (action: "send" | "take" | "reopen" | "close" | "tell-new" | "remind", clear?: boolean, q: "" | "?notify=0" = "", day?: string | null): Promise<Done | null> => {
     setBusy(true);
     try {
-      const r = await apiFetch(`${API}/photo-selection/${id}/action${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clear }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't do that", { error: true }); return false; }
+      const r = await apiFetch(`${API}/photo-selection/${id}/action${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clear, ...(day !== undefined ? { deadline: day } : {}) }) }).catch(() => null);
+      const d = r ? await r.json().catch(() => ({})) : {};
+      if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || (r ? "Couldn't do that" : "No internet — nothing was changed. Try again."), { error: true }); return null; }
       setG(d);
-      return true;
+      return d as Done;
     } finally { setBusy(false); }
   };
 
+  /** What to say after an action that emails the client: only "got an email" when it really went out. */
+  function told(d: Done, mailed: string, done: string) {
+    if (d.mail === "sent") notify(mailed);
+    else if (d.mail === "failed") notify("Done, but the email couldn't be sent — share the link yourself", { error: true });
+    else notify(done);
+  }
+
   async function send() {
     if (!g) return;
+    const d = await newDay();
+    if (!d) return;
     if (g.counts.working && !(await askConfirm({ title: "Some photos are still getting ready", message: `${g.counts.working} photos are not ready yet. The client sees them as soon as they are. Send now?`, confirmLabel: "Send now" }))) return;
     // "Ask before emailing a client": send it with the email, or only open it and share the link yourself.
     const q = await askClientMail("the “choose your photos” email", { to: g.client.email ?? null, name: g.client.name, both: "Send and email", only: "Send, no email" });
     if (q === null) return;
-    if (await act("send", undefined, q)) { notify(g.client.email && !q ? `Sent — ${g.client.firstName} got an email. Send it on WhatsApp too:` : "Sent — share it with the client"); openShare("send"); }
+    const ok = await act("send", undefined, q, d.day);
+    if (ok) { told(ok, `Sent — ${g.client.firstName} got an email. Send it on WhatsApp too:`, "Sent — share it with the client"); openShare("send"); }
   }
   // The direct link (no code) for this selection lives with the handoff state.
-  function openShare(why: "send" | "reopen" | "new" = "send") {
+  function openShare(why: "send" | "reopen" | "clear" | "new" = "send") {
     setShareWhy(why); setSharing(true); setLink(undefined);
     apiFetch(`${API}/photo-selection/${id}/handoff`).then(r => (r.ok ? r.json() : null)).then(d => setLink(d?.link ?? null)).catch(() => setLink(null));
   }
   async function setShareLink(on: boolean, reset?: boolean) {
-    const r = await apiFetch(`${API}/photo-selection/${id}/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset: !!reset }) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't do that", { error: true }); return false; }
+    const r = await apiFetch(`${API}/photo-selection/${id}/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset: !!reset }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't do that", { error: true }); return false; }
     setLink(d.link ?? null);
     return true;
   }
@@ -213,19 +249,25 @@ export default function GalleryPage() {
     if (ok && (await act("take"))) notify("Locked — the album can start");
   }
   async function reopen() {
+    const d = await newDay();
+    if (!d) return;
     // When the email question will be asked, it is the "are you sure?" too (it can be cancelled).
     const asks = await clientMailAsks(g?.client.email ?? null);
     if (!asks && !(await askConfirm({ title: "Open it again for the client?", message: "Their choices stay — they can change them and send again.", confirmLabel: "Open again" }))) return;
     const q = await askClientMail("the “you can change your photos again” email. Their choices stay", { to: g?.client.email ?? null, name: g?.client.name, both: "Open again and email", only: "Open again, no email" });
     if (q === null) return;
-    if (await act("reopen", undefined, q)) { notify(g?.client.email && !q ? `Open again — ${g.client.firstName} got an email` : "Open again for the client"); openShare("reopen"); }
+    const ok = await act("reopen", undefined, q, d.day);
+    if (ok) { told(ok, `Open again — ${g?.client.firstName} got an email`, "Open again for the client"); openShare("reopen"); }
   }
   async function clearAll() {
     setMenu(null);
+    const d = await newDay();
+    if (!d) return;
     if (!(await askConfirm({ title: "Clear every choice and start over?", message: "All marks and notes of the client are removed. This can't be undone.", confirmLabel: "Clear and open", danger: true }))) return;
     const q = await askClientMail("the “please choose your photos again” email", { to: g?.client.email ?? null, name: g?.client.name, both: "Clear and email", only: "Clear, no email" });
     if (q === null) return;
-    if (await act("reopen", true, q)) { notify("Cleared — the client starts again"); openShare("reopen"); }
+    const ok = await act("reopen", true, q, d.day);
+    if (ok) { told(ok, `Cleared — ${g?.client.firstName} got an email to choose again`, "Cleared — the client starts again"); openShare("clear"); }
   }
   async function closeIt() {
     setMenu(null);
@@ -256,13 +298,15 @@ export default function GalleryPage() {
     return true;
   }
   async function removePhotos(ids: string[]) {
-    if (!(await askConfirm({ title: `Remove ${ids.length} photo${ids.length > 1 ? "s" : ""}?`, message: "They leave this selection only — your photos on Google Drive are not touched.", confirmLabel: "Remove", danger: true }))) return;
+    const chosen = (g?.photos ?? []).filter(p => ids.includes(p.id) && isPicked(p.m)).length;
+    if (!(await askConfirm({ title: `Remove ${ids.length} photo${ids.length > 1 ? "s" : ""}?`, message: `${ids.length > 1 ? "They leave" : "It leaves"} this selection only — your photos on Google Drive are not touched.${chosen ? ` ${g?.client.firstName ?? "The client"} has chosen ${ids.length === 1 ? "it" : `${chosen} of them`} — ${chosen === 1 ? "that choice goes" : "those choices go"} too.` : ""}`, confirmLabel: chosen ? `Remove with ${chosen} chosen` : "Remove", danger: true }))) return;
     const r = await apiFetch(`${API}/photo-selection/${id}/photos/remove`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => null);
     if (!r?.ok) { notify("Couldn't remove", { error: true }); return; }
     setSel(new Set()); setView(null); notify("Removed"); load();
   }
   async function retry() {
-    await apiFetch(`${API}/photo-selection/${id}/retry`, { method: "POST" }).catch(() => null);
+    const r = await apiFetch(`${API}/photo-selection/${id}/retry`, { method: "POST" }).catch(() => null);
+    if (!r?.ok) { notify("Couldn't do that. Try again.", { error: true }); return; }
     notify("Trying again"); load();
   }
 
@@ -288,6 +332,13 @@ export default function GalleryPage() {
       <Link href="/photo-selection" className="mt-4 inline-flex h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold items-center">Back to photo selection</Link>
     </div>
   );
+  if (!g && failed) return (
+    <div className="max-w-md mx-auto text-center py-20">
+      <p className="text-[17px] font-bold text-[#17151F]">This selection did not load</p>
+      <p className="mt-1.5 text-[14px] text-[#6B6680]">Check your internet, then try again.</p>
+      <button type="button" onClick={() => void load()} className="mt-4 h-10 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold">Try again</button>
+    </div>
+  );
   if (!g) return (
     <div>
       <div className="sp-skel h-10 w-64 rounded-full mb-6" />
@@ -309,6 +360,8 @@ export default function GalleryPage() {
   // The cover as the client sees it now: uploaded from the studio's device, chosen, else the first highlight, else the first photo.
   const coverThumb = g.coverImage?.sm ?? (coverPhoto ? thumbOf(coverPhoto) : "");
   const coverNow = g.coverImage?.url ?? (coverPhoto ? viewOf(coverPhoto) : "");
+  /** Every ticked photo is a highlight: the button takes it off again */
+  const allStar = sel.size > 0 && g.photos.every(p => !sel.has(p.id) || p.hl);
   const tick = (pid: string) => setSel(s => { const n = new Set(s); if (n.has(pid)) n.delete(pid); else n.add(pid); return n; });
 
   // One main button for where the selection is now (Faisal 5-DEC-2026: fewer buttons, the right one in front).
@@ -358,7 +411,7 @@ export default function GalleryPage() {
             {menu === "more" && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
-                <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-[290px] bg-white rounded-[18px] p-1.5 shadow-[0_16px_48px_rgba(22,18,40,.20)] border border-[#EEEBF4] sp-pop-in">
+                <div role="menu" className="fixed inset-x-3 bottom-24 z-50 max-h-[70dvh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-[calc(100%+6px)] sm:z-40 sm:w-[290px] sm:max-h-none bg-white rounded-[18px] p-1.5 shadow-[0_16px_48px_rgba(22,18,40,.20)] border border-[#EEEBF4] sp-pop-in">
                   {item(coverThumb
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={coverThumb} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
@@ -440,8 +493,17 @@ export default function GalleryPage() {
             <p className="font-semibold">{g.newPhotos} new photo{g.newPhotos === 1 ? "" : "s"} since {g.client.firstName} last saw it</p>
             <p className="text-[12.5px] text-[#4A3F7A]">{g.client.firstName} sees them on the same link. Tell them, and the new ones are marked “New”{g.status === "submitted" ? " — their earlier choices stay" : ""}.</p>
           </div>
-          <button type="button" disabled={busy} onClick={async () => { const q = await askClientMail("an email about the new photos", { to: g.client.email ?? null, name: g.client.name, both: "Mark new and email", only: "Mark new only" }); if (q === null) return; if (await act("tell-new", undefined, q)) { notify(g.client.email && !q ? `${g.client.firstName} got an email about the new photos` : `Marked as new — send it on WhatsApp`); openShare("new"); } }}
+          <button type="button" disabled={busy} onClick={async () => { const d = await newDay(); if (!d) return; const q = await askClientMail("an email about the new photos", { to: g.client.email ?? null, name: g.client.name, both: "Mark new and email", only: "Mark new only" }); if (q === null) return; const n = g.newPhotos ?? 0; const ok = await act("tell-new", undefined, q, d.day); if (ok) { setNewCount(n); told(ok, `${g.client.firstName} got an email about the new photos`, "Marked as new — send it on WhatsApp"); openShare("new"); } }}
             className="h-10 px-4 rounded-full bg-[#5B3FD0] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60"><Send className="w-3.5 h-3.5" />Tell {g.client.firstName}</button>
+        </div>
+      )}
+
+      {/* The last day is over: the client can't choose any more until they get more time */}
+      {g.status === "open" && left?.over && (
+        <div className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 flex items-center gap-3 flex-wrap sp-fade-in">
+          <CalendarClock className="w-5 h-5 text-[#C2304F] flex-shrink-0" />
+          <p className="min-w-[200px] flex-1 text-[14px] text-[#6E1C2D]"><b>The last day was {fmtDate(g.deadline)}.</b> {g.client.firstName} can&apos;t choose any more.</p>
+          <button type="button" onClick={giveTime} className="h-10 px-4 rounded-full bg-[#C2304F] text-white text-[13px] font-semibold flex-shrink-0">Give more time</button>
         </div>
       )}
 
@@ -461,7 +523,7 @@ export default function GalleryPage() {
                 : g.activity.opens ? "Nothing chosen yet" : "You see here when they open the link and how many they have chosen."}
             </p>
           </div>
-          {g.status === "open" && g.client.email && (
+          {g.status === "open" && g.client.email && !left?.over && (
             <button type="button" disabled={busy} title={g.remindedAt ? `Last reminder: ${fmt(g.remindedAt)}` : `Email ${g.client.firstName} a reminder to finish choosing`}
               onClick={async () => { if (await askConfirm({ title: `Send ${g.client.firstName} a reminder?`, message: `An email goes to ${g.client.email} with how many photos they have chosen${g.deadline ? " and the last day" : ""}.`, confirmLabel: "Send reminder" }) && await act("remind")) notify(`Reminder sent to ${g.client.firstName}`); }}
               className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60"><BellRing className="w-3.5 h-3.5" />Remind</button>
@@ -574,7 +636,7 @@ export default function GalleryPage() {
             className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold", selecting ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] hover:bg-[#F5F3FA]")}>{selecting ? "Done" : "Select"}</button>
           <div className="relative ml-auto sm:ml-0">
             <button type="button" onClick={() => setMenu(m => (m === "copy" ? null : "copy"))} aria-expanded={menu === "copy"}
-              className="h-9 px-3.5 rounded-full bg-white text-[#4A4658] text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA]"><ClipboardCopy className="w-4 h-4" />Get list<ChevronDown className="w-3.5 h-3.5" /></button>
+              className="h-9 px-3 sm:px-3.5 rounded-full bg-white text-[#4A4658] text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 hover:bg-[#F5F3FA]"><ClipboardCopy className="w-4 h-4 hidden sm:block" />Get list<ChevronDown className="w-3.5 h-3.5" /></button>
             {menu === "copy" && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
@@ -643,25 +705,25 @@ export default function GalleryPage() {
 
       {/* Selection bar */}
       {selecting && sel.size > 0 && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-24 lg:bottom-6 z-40 flex items-center gap-2 p-2 pl-4 rounded-full bg-[#17151F] text-white shadow-[0_18px_40px_-12px_rgba(22,18,40,.6)] sp-pop-in">
-          <span className="text-[13px] font-semibold mr-1">{sel.size} selected</span>
-          <button type="button" onClick={() => patchPhotos([...sel], { highlight: true })} className="h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 text-[13px] font-semibold inline-flex items-center gap-1.5"><Star className="w-4 h-4" />Highlight</button>
+        <div className="fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 bottom-24 lg:bottom-6 z-40 flex items-center gap-1.5 sm:gap-2 p-2 pl-4 rounded-full bg-[#17151F] text-white shadow-[0_18px_40px_-12px_rgba(22,18,40,.6)] sp-pop-in">
+          <span className="text-[13px] font-semibold mr-auto sm:mr-1 whitespace-nowrap tabular-nums">{sel.size}<span className="hidden sm:inline"> selected</span></span>
+          <button type="button" onClick={() => patchPhotos([...sel], { highlight: !allStar })} aria-label="Highlight" aria-pressed={allStar} title={allStar ? "Take the highlight off" : "The client sees highlights first"} className={cn("h-9 px-3 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5", allStar ? "bg-white text-[#9E3A8C]" : "bg-white/10 hover:bg-white/20")}><Star className="w-4 h-4" fill={allStar ? "currentColor" : "none"} /><span className="hidden sm:inline">Highlight</span></button>
           {g.albums.length > 1 && (
             <select defaultValue="" onChange={e => { if (e.target.value) patchPhotos([...sel], { albumId: e.target.value }); e.target.value = ""; }} aria-label="Move to album"
-              className="h-9 px-3 rounded-full bg-white/10 text-[13px] font-semibold outline-none">
+              className="h-9 px-2 sm:px-3 rounded-full bg-white/10 text-[13px] font-semibold outline-none min-w-0 max-w-[96px] sm:max-w-none">
               <option value="" disabled>Album…</option>
               {g.albums.map(a => <option key={a.id} value={a.id} className="text-[#17151F]">{a.name}</option>)}
             </select>
           )}
           {folders.length > 0 && (
             <select defaultValue="" onChange={e => { if (e.target.value) patchPhotos([...sel], { folder: e.target.value === "-" ? "" : e.target.value }); e.target.value = ""; }} aria-label="Move to folder"
-              className="h-9 px-3 rounded-full bg-white/10 text-[13px] font-semibold outline-none max-w-[130px]">
+              className="h-9 px-2 sm:px-3 rounded-full bg-white/10 text-[13px] font-semibold outline-none min-w-0 max-w-[96px] sm:max-w-[130px]">
               <option value="" disabled>Folder…</option>
               {folders.filter(Boolean).map(f => <option key={f} value={f} className="text-[#17151F]">{f}</option>)}
               <option value="-" className="text-[#17151F]">No folder</option>
             </select>
           )}
-          <button type="button" onClick={() => removePhotos([...sel])} className="h-9 px-3 rounded-full bg-[#C2304F] text-[13px] font-semibold inline-flex items-center gap-1.5"><Trash2 className="w-4 h-4" />Remove</button>
+          <button type="button" onClick={() => removePhotos([...sel])} aria-label="Remove" className="h-9 px-3 rounded-full bg-[#C2304F] text-[13px] font-semibold inline-flex items-center gap-1.5"><Trash2 className="w-4 h-4" /><span className="hidden sm:inline">Remove</span></button>
         </div>
       )}
 
@@ -713,20 +775,23 @@ export default function GalleryPage() {
           return true;
         }} />}
       {adding && <AddPhotos galleryId={g.id} programId={g.program?.id ?? null} programName={g.program?.name ?? g.client.name} albums={g.albums} initialFiles={picked} onClose={() => { setAdding(false); setPicked(undefined); }} onAdded={load} />}
+      {askDay && <NewLastDay who={g.client.firstName} was={fmtDate(g.deadline)} onDone={askDay.done} />}
       {settings && <GallerySettings g={g} onClose={() => setSettings(false)} onSaved={load} />}
       {sharing && (
-        <SelectLinkModal title={shareWhy === "reopen" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link}
+        <SelectLinkModal title={shareWhy === "reopen" || shareWhy === "clear" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link}
           onSet={setShareLink}
-          message={url => (shareWhy === "reopen"
+          message={url => (shareWhy === "clear"
+            ? `Hi ${g.client.firstName}, please choose the photos for your album again — your earlier choices were cleared:\n${url}`
+            : shareWhy === "reopen"
             ? `Hi ${g.client.firstName}, your photo selection is open again — change what you need and send it again:\n${url}`
             : shareWhy === "new"
-              ? `Hi ${g.client.firstName}, we added ${g.newPhotos || "some"} new photos to your selection — they are marked "New". Choose from them too and send again:\n${url}`
+              ? `Hi ${g.client.firstName}, we added ${newCount || "some"} new photo${newCount === 1 ? "" : "s"} to your selection — they are marked "New". Choose from them too and send again:\n${url}`
               : `Hi ${g.client.firstName}, please choose the photos for your album here — no code needed:\n${url}`)
             + (g.deadline ? `\nPlease choose by ${fmtDate(g.deadline)}.` : "")}
           onPortal={() => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
       )}
       {portal && <PortalAccessModal client={{ id: g.client.id, firstName: g.client.firstName, lastName: g.client.lastName, phone: g.client.phone }} onClose={() => setPortal(false)} />}
-      {left && (
+      {left && !left.over && (
         <div className={cn("fixed right-4 bottom-24 lg:bottom-6 z-30 h-10 px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-[0_10px_30px_-12px_rgba(22,18,40,.4)]",
           left.over ? "bg-[#C2304F] text-white" : "bg-white text-[#17151F]")}>{left.text}</div>
       )}

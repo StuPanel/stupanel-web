@@ -23,11 +23,13 @@ export default function PhotoSelectionPage() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [creating, setCreating] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/photo-selection`).catch(() => null);
-    setList(r?.ok ? await r.json() : []);
+    setFailed(!r?.ok);
+    if (r?.ok) setList(await r.json());
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -86,7 +88,10 @@ export default function PhotoSelectionPage() {
         ))}
       </div>
 
-      {list === null ? (
+      {list === null && failed ? (
+        <EmptyState icon={AlertCircle} title="Your photo selections did not load" text="Nothing is lost. Check your internet, then try again."
+          action={<MainButton onClick={() => { setFailed(false); void load(); }}>Try again</MainButton>} />
+      ) : list === null ? (
         <RowsSkeleton n={5} />
       ) : list.length === 0 ? (
         <EmptyState icon={Images} title="No photo selections yet"

@@ -64,6 +64,8 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const seq = useRef(0);
+  const [listFailed, setListFailed] = useState(false);
+  const [again, setAgain] = useState(0);
 
   // Programs: recent first; search by name, number or client
   useEffect(() => {
@@ -72,15 +74,18 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
       const p = new URLSearchParams({ limit: "20" });
       if (q.trim()) p.set("search", q.trim());
       const r = await apiFetch(`${API}/bookings?${p}`).catch(() => null);
-      const d = r?.ok ? await r.json() : { data: [] };
       if (n !== seq.current) return;
+      if (!r?.ok) { setPrograms(null); setListFailed(true); return; }
+      const d = await r.json().catch(() => ({ data: [] }));
+      if (n !== seq.current) return;
+      setListFailed(false);
       const list: Program[] = (d.data ?? []).filter((b: Program) => !["cancelled", "refunded"].includes(b.status));
       setPrograms(list);
       if (programId && !program) { const f = list.find(b => b.id === programId); if (f) pick(f); }
     }, q ? 250 : 0);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [q, again]);
 
   function pick(b: Program) {
     setProgram(b);
@@ -112,6 +117,8 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
         const made = await saveNewClient(newClient);
         if ("error" in made) { notify(made.error, { error: true }); return; }
         clientId = made.id;
+        // Saved: if the selection itself fails, pressing Create again must not save the client twice
+        setClient({ id: made.id, firstName: newClient.firstName.trim(), lastName: newClient.lastName.trim() || null });
       }
       const r = await apiFetch(`${API}/photo-selection`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -124,7 +131,7 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
       if (!r.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't create", { error: true }); return; }
       notify("Created — now add the photos");
       onCreated(d.id);
-    } finally { setSaving(false); }
+    } catch { notify("No internet — it was not created. Try again.", { error: true }); } finally { setSaving(false); }
   }
 
   const setAlbum = (k: string, p: Partial<AlbumRow>) => setAlbums(list => list.map(a => (a.key === k ? { ...a, ...p } : a)));
@@ -167,7 +174,8 @@ export function NewSelection({ onClose, onCreated, programId }: { onClose: () =>
           <>
             <SearchInline boxClassName="mb-2" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search program, number or client" aria-label="Search programs" />
             <div className="max-h-[260px] overflow-y-auto -mx-1">
-              {programs === null ? <div className="space-y-2 p-1">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-12 rounded-[12px]" />)}</div>
+              {listFailed ? <p className="text-[13px] text-[#6B6680] p-3">The programs did not load. <button type="button" onClick={() => { setListFailed(false); setAgain(x => x + 1); }} className="font-semibold text-[#5B3FD0]">Try again</button></p>
+                : programs === null ? <div className="space-y-2 p-1">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-12 rounded-[12px]" />)}</div>
                 : programs.length === 0 ? <p className="text-[13px] text-[#6B6680] p-3">No program found.</p>
                 : programs.map(b => (
                   <button key={b.id} type="button" onClick={() => pick(b)}

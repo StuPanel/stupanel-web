@@ -15,6 +15,8 @@ import { notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, Group, MainButton, PageHeader, RowsSkeleton, SearchField } from "@/components/ui/apple";
 import { CouldNotLoad } from "@/components/ui/could-not-load";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
+import { LIVE_PILL, LiveDot } from "@/components/face/live-badge";
+import { useLiveNow } from "@/lib/live-now";
 import { FACE_STATUS, day, errText, facePhotoUrl, num, type Credits, type FaceGallery } from "@/lib/face";
 
 type List = { ready: boolean; off?: string | null; credits: Credits; galleries: FaceGallery[] };
@@ -25,6 +27,7 @@ export default function FaceSearchPage() {
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
+  const live = useLiveNow();
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/face-search`).catch(() => null);
@@ -67,7 +70,7 @@ export default function FaceSearchPage() {
       ) : shown.length === 0 ? (
         <p className="text-center text-sm text-[#6B6680] py-12">Nothing here.</p>
       ) : (
-        <Group>{shown.map(g => <Row key={g.id} g={g} />)}</Group>
+        <Group>{shown.map(g => <Row key={g.id} g={g} live={live.has(g.id)} />)}</Group>
       )}
 
       {creating && <NewGallery onClose={() => setCreating(false)} onCreated={id => router.push(`/face-search/${id}`)} />}
@@ -75,7 +78,7 @@ export default function FaceSearchPage() {
   );
 }
 
-function Row({ g }: { g: FaceGallery }) {
+function Row({ g, live }: { g: FaceGallery; live: boolean }) {
   const st = FACE_STATUS[g.status];
   const c = g.counts;
   const photos = c.photos ? `${num(c.ready)}${c.ready !== c.photos ? ` / ${num(c.photos)}` : ""} photos` : "No photos yet";
@@ -88,7 +91,7 @@ function Row({ g }: { g: FaceGallery }) {
           : c.waiting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Images className="w-5 h-5" />}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-[#17151F] truncate">{g.title}</p>
+        <p className="flex items-center gap-2 min-w-0"><span className="text-sm font-semibold text-[#17151F] truncate">{g.title}</span>{live && <span className={LIVE_PILL}><LiveDot />Live now</span>}</p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5">{(g.program ? [g.program.client, g.program.number, photos] : [g.client?.name, "Client only", photos]).filter(Boolean).join(" · ")}</p>
         <p className="text-xs text-[#6B6680] truncate mt-0.5 md:hidden">{num(c.guests)} guest{c.guests === 1 ? "" : "s"} · {num(c.found)} found their photos</p>
       </div>

@@ -47,10 +47,11 @@ export function Stage({ slug, address, frameRef, where, device, onDevice, onBig,
     return () => { window.removeEventListener("keydown", key); document.body.style.overflow = ""; };
   }, [over, onClose]);
   const phone = device === "phone";
-  // A computer is drawn at least 1280 wide and made smaller; a phone as tall as the room allows.
+  // A computer is drawn at least 1280 wide and made smaller; a phone keeps the shape of a phone (390 × 844),
+  // a little bigger when there is room. Only in a very low window it is cut shorter.
   const w = phone ? 390 : Math.max(1280, size.w), rim = phone ? 16 : 2;
-  const scale = !size.w ? 0.5 : phone ? Math.min(1, (size.w - rim) / 390, Math.max(0.55, (size.h - rim) / 844)) : (size.w - rim) / w;
-  const h = size.h ? (size.h - rim) / scale : 844;
+  const scale = !size.w ? 0.5 : phone ? Math.min(1.25, (size.w - rim) / 390, Math.max(0.55, (size.h - rim) / 844)) : (size.w - rim) / w;
+  const h = !size.h ? 844 : phone ? Math.min(844, (size.h - rim) / scale) : (size.h - rim) / scale;
   return (
     <aside aria-label="Your website" role={over ? "dialog" : undefined} aria-modal={over || undefined}
       className={cn("we-stage", over ? "fixed inset-0 z-[60] bg-[#F5F3FA]" : where === "beside" ? "hidden lg:flex flex-1 px-5 xl:px-6 pb-5" : "hidden")}>
@@ -66,12 +67,12 @@ export function Stage({ slug, address, frameRef, where, device, onDevice, onBig,
         </>}
       </div>
       {instead && !over && <div className="flex-1 min-h-0 overflow-y-auto">{instead}</div>}
-      <div ref={setBox} className={cn("flex-1 min-h-0 flex justify-center overflow-hidden relative", over && "m-3 sm:m-5", instead && !over && "hidden")}>
+      <div ref={setBox} className={cn("flex-1 min-h-0 flex justify-center items-center overflow-hidden relative", over && "m-3 sm:m-5", instead && !over && "hidden")}>
         {made && (
           <div className={cn("relative overflow-hidden bg-white flex-none", phone ? "rounded-[30px] border-[8px] border-[#17151F]" : "rounded-[16px] border border-[#DAD5E4]")}
-            style={{ width: phone ? 390 * scale + rim : "100%", height: "100%", boxShadow: "0 20px 50px -24px rgba(22,18,40,.4)" }}>
+            style={{ width: phone ? 390 * scale + rim : "100%", height: phone ? h * scale + rim : "100%", boxShadow: "0 20px 50px -24px rgba(22,18,40,.4)" }}>
             <iframe ref={frameRef} src={`/site/${slug}?preview=1`} title="Preview of your website" className={cn("border-0 absolute left-0 top-0 origin-top-left", still && "pointer-events-none")} style={{ width: w, height: h, transform: `scale(${scale})` }} />
-            {spot && !over && <SpotBox key={spot.key} spot={spot} scale={scale} room={{ w: phone ? 390 * scale : size.w, h: size.h }} onChange={onSpot} onClose={onSpotClose} />}
+            {spot && !over && <SpotBox key={spot.key} spot={spot} scale={scale} room={{ w: phone ? 390 * scale : size.w, h: h * scale }} onChange={onSpot} onClose={onSpotClose} />}
           </div>
         )}
       </div>

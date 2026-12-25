@@ -77,11 +77,30 @@ function warnOnLeave() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") senders.forEach(s => s.awakeAgain()); });
 }
 
+/** The next look, on time also while another tab is in front (public/live-tick.js); the page's own clock when there is no worker. */
+let clock: Worker | null | undefined, ticket = 0;
+const due = new Map<number, () => void>();
+function later(fn: () => void, ms: number): () => void {
+  if (clock === undefined) {
+    try {
+      clock = new Worker("/live-tick.js");
+      clock.onmessage = e => { const f = due.get(e.data as number); due.delete(e.data as number); f?.(); };
+      clock.onerror = () => { clock = null; const all = [...due.values()]; due.clear(); all.forEach(f => f()); };
+    } catch { clock = null; }
+  }
+  if (!clock) { const t = setTimeout(fn, ms); return () => clearTimeout(t); }
+  const id = ++ticket;
+  due.set(id, fn);
+  clock.postMessage({ id, ms });
+  return () => { due.delete(id); };
+}
+
 class Sender {
   state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, recent: [], error: null, notSent: null, checkedAt: null };
   private listeners = new Set<(s: SenderState) => void>();
   private dir: DirHandle | null = null;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: (() => void) | null = null;
+  private aliveAt = 0;
   private seen = new Set<string>();
   /** Files seen once: sent only when their size is the same on the next look (the camera finished writing). */
   private settling = new Map<string, number>();
@@ -157,7 +176,24 @@ class Sender {
   }
 
   subscribe(fn: (s: SenderState) => void) { this.listeners.add(fn); fn(this.state); return () => { this.listeners.delete(fn); }; }
-  private set(p: Partial<SenderState>) { this.state = { ...this.state, ...p }; this.listeners.forEach(f => f(this.state)); }
+  private set(p: Partial<SenderState>) {
+    const was = this.state.status;
+    this.state = { ...this.state, ...p };
+    this.listeners.forEach(f => f(this.state));
+    if (was !== this.state.status) tellSending();
+  }
+
+  /** Between photos the studio still sees that this computer is on. A studio that stopped it stops it here. */
+  private async sayAlive() {
+    if (Date.now() - this.aliveAt < 45_000) return;
+    this.aliveAt = Date.now();
+    const r = await apiFetch(`${API}/live/${this.galleryId}/alive`, { method: "POST", headers: this.headers() }).catch(() => null);
+    if (r?.status === 403 && this.state.status === "running") {
+      const j = (await r.json().catch(() => null)) as { message?: string } | null;
+      this.pause();
+      this.set({ error: j?.message ?? "This computer may not send to this event." });
+    }
+  }
 
   private seenKey() { return `sp_live_pc_seen:${this.galleryId}:${this.dir?.name ?? ""}`; }
   private loadSeen() {
@@ -240,7 +276,7 @@ class Sender {
     } catch { /* not allowed here: the person keeps the laptop awake */ }
   }
 
-  private stopTimer() { if (this.timer) clearTimeout(this.timer); this.timer = null; }
+  private stopTimer() { this.timer?.(); this.timer = null; }
 
   /** JPEGs in the folder and two levels of sub-folders. */
   private async list(): Promise<{ key: string; file: File }[]> {
@@ -279,13 +315,14 @@ class Sender {
         }
         this.set({ waiting: this.queue.length + this.busy, checkedAt: Date.now() });
         if (Date.now() - this.keptAt > 12_000) this.keep();
+        void this.sayAlive();
         this.pump();
       } catch {
         this.set({ error: "The folder could not be read. Choose it again." });
         this.pause();
         return;
       }
-      if (mine === this.round) this.timer = setTimeout(() => this.tick(), POLL_MS);
+      if (mine === this.round) this.timer = later(() => this.tick(), POLL_MS);
     })();
   }
 
@@ -348,6 +385,12 @@ export function computerSender(galleryId: string) {
 }
 /** A gallery whose computer sender is running (to warn before the page is closed). */
 export const anySending = () => [...senders.values()].some(s => s.state.status === "running");
+
+/** Which events this page sends to now, and which it just ended. */
+const sendingFns = new Set<(s: { on: string[]; ended: string[] }) => void>();
+const sendingNow = () => ({ on: [...senders].filter(([, s]) => s.state.status === "running").map(([id]) => id), ended: [...senders].filter(([, s]) => s.state.status === "stopped").map(([id]) => id) });
+function tellSending() { const s = sendingNow(); sendingFns.forEach(f => f(s)); }
+export function onSending(fn: (s: { on: string[]; ended: string[] }) => void) { sendingFns.add(fn); fn(sendingNow()); return () => { sendingFns.delete(fn); }; }
 
 /** Folders that were sending before the page was refreshed or closed and need the person's click to go on. */
 let waiting: Kept[] = [];

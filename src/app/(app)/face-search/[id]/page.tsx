@@ -31,6 +31,8 @@ import { GuestsTab } from "./guests-tab";
 import { watchFace } from "@/lib/face-tell";
 import { ClientTab } from "./client-tab";
 import { LiveTab } from "./live-tab";
+import { LIVE_PILL, LiveDot } from "@/components/face/live-badge";
+import { useLiveNow } from "@/lib/live-now";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { ClientPreview } from "@/components/client-preview";
 import { CoverPicker, sendCover, type CoverItem } from "@/components/cover-picker";
@@ -97,6 +99,18 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const published = g?.status === "published";
   useEffect(() => { if (published) watchFace(id, 8_000); }, [published, id, tick]);
 
+  // Someone is sending now: the sign in the header, and new photos show without a refresh.
+  const live = useLiveNow().get(id);
+  const livePhotos = live ? live.photos : -1, seenPhotos = useRef(-1);
+  useEffect(() => {
+    if (livePhotos < 0) return;
+    const more = livePhotos > seenPhotos.current && seenPhotos.current >= 0;
+    seenPhotos.current = livePhotos;
+    if (!more) return;
+    const t = setTimeout(() => { load(); setTick(n => n + 1); }, 3000); // the gallery takes them in a moment later
+    return () => clearTimeout(t);
+  }, [livePhotos, load]);
+
   // While photos are being read, look again every few seconds.
   const waiting = g?.counts.waiting ?? 0;
   useEffect(() => {
@@ -148,7 +162,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const plain = cn("h-11 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50", CARD_SHADOW);
   /** Phones: inside a settings page only that page shows, with its own bar. */
   const quiet = inSettings && page !== null;
-  const names = { photos: { label: "Photos", icon: Images, count: c.photos }, guests: { label: "Guests", icon: Users, count: c.guests }, live: { label: "Live", icon: Radio }, share: { label: "Share", icon: Share2 }, settings: { label: "Settings", icon: SettingsIcon } };
+  const names = { photos: { label: "Photos", icon: Images, count: c.photos }, guests: { label: "Guests", icon: Users, count: c.guests }, live: { label: "Live", icon: Radio, dot: !!live }, share: { label: "Share", icon: Share2 }, settings: { label: "Settings", icon: SettingsIcon } };
 
   return (
     <div className={cn("@container", inSettings && "lg:h-full lg:flex lg:flex-col")}>
@@ -170,6 +184,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
             <p className="text-xs text-[#6B6680] mt-0.5 truncate">{(g.program ? [g.program.client, g.program.number, day(g.program.eventDate)] : [g.client?.name, "Client only"]).filter(Boolean).join(" · ")}</p>
           </div>
           <span className={cn("px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 max-lg:ml-auto", st.badge)}>{st.label}</span>
+          {live && (tab === "live"
+            ? <span className={LIVE_PILL}><LiveDot />Live now</span>
+            : <button type="button" onClick={() => setTab("live")} title="Photos are coming in. Open Live" className={cn(LIVE_PILL, "relative before:absolute before:-inset-2.5 hover:bg-[#FADCE2] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40")}><LiveDot />Live now</button>)}
         </div>
         <Sections value={tab} onChange={t => (t === "settings" ? toSettings() : setTab(t))} tabs={TABS.map(t => ({ id: t, ...names[t] }))} />
         <div className="flex items-center gap-2 flex-wrap @min-[1080px]:order-3">
@@ -229,7 +246,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
 }
 
 /** The parts of a gallery. Beside the name when there is room, else a bar of its own under it: always fully visible. */
-function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; icon: React.ElementType; count?: number }[]; value: Tab; onChange: (t: Tab) => void }) {
+function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; icon: React.ElementType; count?: number; dot?: boolean }[]; value: Tab; onChange: (t: Tab) => void }) {
   return (
     <div role="tablist" aria-label="Gallery sections" className={cn("order-last w-full bg-white rounded-[20px] p-1.5 grid grid-cols-5 gap-1 @min-[1080px]:order-none @min-[1080px]:w-auto @min-[1080px]:flex @min-[1080px]:rounded-full @min-[1080px]:p-1", CARD_SHADOW)}>
       {tabs.map(t => {
@@ -240,7 +257,7 @@ function Sections({ tabs, value, onChange }: { tabs: { id: Tab; label: string; i
               "@min-[1080px]:!min-h-9 @min-[1080px]:rounded-full @min-[1080px]:px-3.5",
               on ? "bg-[#EEE8FD] text-[#4B32B8]" : "text-[#4A4658] hover:bg-[#F5F3FA] hover:text-[#17151F]")}>
             <t.icon className="w-[18px] h-[18px] flex-shrink-0 @min-[1080px]:hidden" />
-            <span className="truncate max-w-full">{t.label}</span>
+            <span className="truncate max-w-full inline-flex items-center gap-1.5">{t.dot && <LiveDot className="m-0.5" />}{t.label}</span>
             {t.count !== undefined && t.count > 0 && <span className={cn("hidden sm:inline text-[12px] font-bold tabular-nums", on ? "text-[#4B32B8]" : "text-[#6B6680]")}>{num(t.count)}</span>}
           </button>
         );

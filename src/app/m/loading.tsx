@@ -1,1 +1,6 @@
-export { default } from "@/components/ui/app-loading";
+import { AlbumOpening } from "@/components/public/album-opening";
+
+/** The music link opens straight into its dark welcome, not the app's light loading screen. */
+export default function Loading() {
+  return <AlbumOpening solid text="Opening your music" />;
+}

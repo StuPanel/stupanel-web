@@ -9,11 +9,13 @@ import { type CoverFocus } from "@/lib/cover-focus";
  */
 import { StudioLogo } from "@/components/studio-logo";
 import { ClientWelcome } from "@/components/public/client-welcome";
+import { AlbumOpening } from "@/components/public/album-opening";
+import { useCoverFirst } from "@/lib/cover-first";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { aborted, getPhoto, mb, pause } from "./download";
-import { faceFileFromGoogle, facePhotoUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
+import { faceCoverUrls, faceFileFromGoogle, facePhotoUrl, topButtonHref, topButtonLabel, type Cover, type FacePhoto } from "@/lib/face";
 import { FACE_HINT, loadFaceCheck, type FaceState } from "@/lib/face-check";
 import { N, P, T } from "./i18n";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -134,6 +136,11 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   const [g, setG] = useState<Open | null>(null);
   useStudioLook(g ? g.backdrop ?? null : undefined);
   const [step, setStep] = useState<Step>("load");
+  /** Nothing has been shown yet: the dark opening stays until the first screen is known (and its cover is in) */
+  const [opened, setOpened] = useState(false);
+  if (!opened && step !== "load") setOpened(true);
+  const pics = g ? faceCoverUrls(g, base) : null;
+  const [stage] = useCoverFirst(pics?.small, pics?.big);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [pin, setPin] = useState("");
@@ -408,7 +415,8 @@ function GuestLive({ params }: { params: Promise<{ token: string }> }) {
   }, [step, nPhotos]);
 
   if (step === "bad") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center", padding: 28, textAlign: "center", gap: 10 }}><h1 style={{ fontSize: 24, fontWeight: 800 }}>{T("Photos not found")}</h1><p style={{ color: "var(--tx-4A4658, #4A4658)", fontSize: 16 }}>{err}</p></div></Shell>;
-  if (step === "load" || !g) return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /></span></div></Shell>;
+  if (!opened || !g || (step === "land" && stage === "wait")) return <AlbumOpening solid text={T("Opening your photos")} pic={pics?.small || undefined} />;
+  if (step === "load") return <Shell><div className="gf-step" style={{ alignItems: "center", justifyContent: "center" }}><span className="gf-dots" role="status" aria-label="Loading"><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /><i style={{ background: "var(--tx-7D5CEF, #7D5CEF)" }} /></span></div></Shell>;
 
   const all = g.link === "full";
   const start = () => {
@@ -505,7 +513,7 @@ function counted(base: string, key: string, n: number) {
 function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; note: string; onStart: () => void; onCode: () => void }) {
   // A gallery with a watermark: the cover comes from StuPanel with the watermark on it.
   // A cover the studio uploaded (its own picture) is used as it is.
-  const cover = g.cover ? (g.cover.url ? g.cover.url : g.watermark && g.cover.id ? `${base}/photo/${g.cover.id}/1600.jpg?v=${g.watermark}` : facePhotoUrl(g.cover, 1200)) : "";
+  const cover = faceCoverUrls(g, base);
   const live = g.status === "published" && g.ready;
   // Before the photos are out: a guest can leave a selfie and a number, and is told when they are ready.
   const early = g.status === "draft" && g.ready && !!g.register && g.register !== "off";
@@ -518,7 +526,7 @@ function Landing({ g, base, note, onStart, onCode }: { g: Open; base: string; no
   // The same welcome as the album and music links (Faisal 8-DEC-2026): the cover as album prints on a dark screen.
   // The "Find my photos" button, the code link and the line about the selfie stay as they were.
   return (
-    <ClientWelcome fixed studio={g.studio.name} logo={g.studio.logoUrl} pic={cover} picSmall={g.cover && !g.cover.url && !g.watermark ? facePhotoUrl(g.cover, 480) : cover} focus={g.coverFocus}
+    <ClientWelcome fixed studio={g.studio.name} logo={g.studio.logoUrl} pic={cover.big} picSmall={cover.small} focus={g.coverFocus}
       art={<span aria-hidden="true" style={{ width: 132, height: 132, borderRadius: 40, background: "rgba(255,255,255,.08)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.18)", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic size={64} d={<><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" /><circle cx="12" cy="10.5" r="3" /><path d="M7.5 17c1-2 2.600-3 4.500-3s3.500 1 4.500 3" /></>} /></span>}
       label={g.eventDate ? longDate(g.eventDate) : undefined} title={g.title} chips={[]}
       hello={<><b className="font-bold">{title}{/[.!?]$/.test(title) ? "" : "."}</b> {body}{note && <span role="alert" style={{ display: "block", marginTop: 8, fontSize: 14, fontWeight: 700, color: "#FFB4C0" }}>{note}</span>}</>}

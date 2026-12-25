@@ -25,6 +25,8 @@ export const portalPhotoApi = (token: string, galleryId: string): SelectApi => (
 
 export const linkPhotoCover = (link: string) => `${API}/public/select/photos/${encodeURIComponent(link)}/cover.jpg`;
 
+export const linkMusicCover = (link: string) => `${API}/public/select/music/${encodeURIComponent(link)}/cover.jpg`;
+
 export const linkPhotoApi = (link: string): SelectApi => ({
   url: p => `${API}/public/select/photos/${encodeURIComponent(link)}${p}`,
   cover: linkPhotoCover(link),

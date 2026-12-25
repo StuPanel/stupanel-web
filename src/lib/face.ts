@@ -146,6 +146,14 @@ export function topButtonHref(url: string) {
     return u.toString();
   } catch { return url; }
 }
+/** The cover of the guest's welcome screen, small and big: with the gallery's watermark when it has one, an uploaded cover as it is. */
+export function faceCoverUrls(g: { cover?: Cover; watermark?: string | null } | null, base: string) {
+  const c = g?.cover;
+  if (!c) return { small: "", big: "" };
+  if (c.url) return { small: c.url, big: c.url };
+  if (g?.watermark && c.id) return { small: `${base}/photo/${c.id}/480.jpg?v=${g.watermark}`, big: `${base}/photo/${c.id}/1600.jpg?v=${g.watermark}` };
+  return { small: facePhotoUrl(c, 480), big: facePhotoUrl(c, 1200) };
+}
 export const facePhotoUrl = (p: { driveFileId: string; wm?: string; url?: string; sm?: string }, width = 480) =>
   p.url ? (width <= 900 && p.sm ? p.sm : p.url) : p.wm ? p.wm.replace("{size}", String(width <= 480 ? 480 : width <= 1600 ? 1600 : 2560)) : drivePhoto(p.driveFileId, width);
 /**

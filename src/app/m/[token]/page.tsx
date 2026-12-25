@@ -16,10 +16,12 @@ import type { CoverFocus } from "@/lib/cover-focus";
 import { StudioLogo } from "@/components/studio-logo";
 import { useBrandColor } from "@/lib/use-studio-look";
 import { fmtDate } from "@/lib/format";
-import { linkMusicApi } from "@/lib/select-api";
+import { linkMusicApi, linkMusicCover } from "@/lib/select-api";
+import { useCoverFirst } from "@/lib/cover-first";
+import { AlbumOpening } from "@/components/public/album-opening";
 import { limitOf, type ClientMusic } from "@/lib/music";
 import { CARD_SHADOW } from "@/components/ui/apple";
-import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
+import { PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { PortalLink, type LinkBrand } from "@/components/public/portal-link";
 import { PortalMusic } from "@/app/portal/[token]/_components/portal-music";
 
@@ -45,18 +47,22 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
+  const c = data?.cover;
+  const big = !data ? undefined : c?.url ? c.url : c?.drive ? drivePhoto(c.drive, 1600) : c?.path ? `${API_URL}${c.path.replace("{size}", "1600")}` : "";
+  // The small one is here already: it was asked for with the page itself
+  const small = big === undefined ? undefined : big && linkMusicCover(token);
+  const [stage] = useCoverFirst(small, big);
+
   if (failed) return <LinkFailed kind="music" token={token}><PublicMessage icon={Link2Off} tone="red" title="This link is not working" text="Please ask the studio for a new one." /></LinkFailed>;
-  if (!data) return <PublicLoading />;
+  if (!data || (intro === "show" && stage === "wait")) return <AlbumOpening solid text="Opening your music" pic={linkMusicCover(token)} />;
   const { music, brand } = data;
   // One number for every video: say it; different numbers: each video shows its own
   const caps = [...new Set(music.parts.filter(p => !p.off).map(p => limitOf(p, music.perPart)))];
   if (intro !== "gone") {
-    const c = data.cover;
-    const at = (w: number) => (c?.url ? c.url : c?.drive ? drivePhoto(c.drive, w) : c?.path ? `${API_URL}${c.path.replace("{size}", String(w))}` : "");
     const sent = music.status === "submitted";
     const { parts, total } = music.counts;
     return (
-      <ClientWelcome fixed showBrand={!brand.noBrand} studio={brand.studio} logo={brand.logoUrl} pic={at(1600)} picSmall={at(480)} focus={c?.focus} art={<RecordArt studio={brand.studio} logo={brand.logoUrl} />}
+      <ClientWelcome fixed showBrand={!brand.noBrand} studio={brand.studio} logo={brand.logoUrl} pic={big} picSmall={small} focus={c?.focus} art={<RecordArt studio={brand.studio} logo={brand.logoUrl} />}
         label={sent ? "Your music" : "Choose your music"} title={music.program}
         chips={sent ? [
           // Sent: what they sent, not what to do (Faisal 9-DEC-2026 audit)

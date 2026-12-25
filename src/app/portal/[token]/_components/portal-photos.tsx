@@ -19,6 +19,7 @@ import { portalPhotoApi, type SelectApi } from "@/lib/select-api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { useSeen } from "./use-seen";
 import { useBackClose } from "@/lib/back-stack";
+import { useCoverFirst } from "@/lib/cover-first";
 import { API_URL as API } from "@/lib/api";
 import { albumProgress, drivePhoto, findPhotos, foldersOf, photoNumbers, isPicked, protectedPhoto, saveOf, thumbOf, timeLeft, viewOf, withProtected, zoomOf, type ClientGallery, type ClientGalleryCard, type GPhoto, type Mark } from "@/lib/photos";
 
@@ -154,7 +155,6 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
   /** The cover first, everything else after it: the photos behind the welcome screen asked for the line at the same time,
    *  so the cover came last. "small" = the welcome can open with its picture in place; "all" = the grid may load too. */
-  const [cover, setCover] = useState<"wait" | "small" | "all">("wait");
   const pics = useMemo(() => {
     if (!g) return null;
     const c = (g.coverId ? g.photos.find(p => p.id === g.coverId) : undefined) ?? (g.cover ? { d: g.cover } : undefined) ?? g.photos.find(p => p.hl) ?? g.photos[0];
@@ -162,19 +162,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     return { big, small: big ? api.cover || g.coverUrl || (c ? thumbOf(c) : "") : "" };
   }, [g, api]);
   const picBig = pics?.big, picSmall = pics?.small;
-  useEffect(() => {
-    if (picBig === undefined || picSmall === undefined) return;
-    let on = true;
-    const get = (src: string, most: number) => new Promise<void>(done => {
-      if (!src) { done(); return; }
-      const i = new Image();
-      i.referrerPolicy = "no-referrer"; i.onload = i.onerror = () => done(); i.src = src;
-      // A slow line never keeps the client waiting for a picture
-      setTimeout(done, most);
-    });
-    void get(picSmall, 3000).then(() => { if (on) setCover(x => (x === "wait" ? "small" : x)); return get(picBig, 5000); }).then(() => { if (on) setCover("all"); });
-    return () => { on = false; };
-  }, [picBig, picSmall]);
+  const [cover, setCover] = useCoverFirst(picSmall, picBig);
   /** The photos themselves: once the cover is in, or as soon as they press Start. */
   const grid = cover === "all" || intro !== "show";
   // The phone's Back from the photos comes back to the welcome screen instead of leaving the page

@@ -117,7 +117,7 @@ export function LiveTab({ g, onSettings, onChanged }: { g: FaceDetail; onSetting
       {guide && <CameraGuideSheet onClose={() => setGuide(false)} />}
 
       {/* From a folder on this computer */}
-      <ComputerSender galleryId={g.id} onSent={load} />
+      <ComputerSender galleryId={g.id} title={g.title} onSent={load} />
 
       {p?.noCredits && (
         <div role="status" className="rounded-[20px] bg-[#FFF4DC] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3">

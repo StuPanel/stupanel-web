@@ -8,11 +8,11 @@ import { FolderOpen, Laptop, Loader2, Pause, Play, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { num } from "@/lib/face";
 import { CARD_SHADOW } from "@/components/ui/apple";
-import { anySending, computerLiveSupported, computerSender, type SenderState } from "@/lib/computer-live";
+import { computerLiveSupported, computerSender, type SenderState } from "@/lib/computer-live";
 
 const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`; };
 
-export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSent?: () => void }) {
+export function ComputerSender({ galleryId, title, onSent }: { galleryId: string; title: string; onSent?: () => void }) {
   const [ok, setOk] = useState<boolean | null>(null);
   const [st, setSt] = useState<SenderState | null>(null);
   const [oldBy, setOldBy] = useState<boolean | null>(null);
@@ -27,12 +27,6 @@ export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSen
   // A new photo went: the numbers above refresh.
   const sent = st?.sent ?? 0;
   useEffect(() => { if (sent) onSent?.(); }, [sent, onSent]);
-  // Closing the page stops sending: ask first.
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (anySending()) { e.preventDefault(); e.returnValue = ""; } };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
 
   if (ok === null || !st) return null;
   const running = st.status === "running";
@@ -79,7 +73,7 @@ export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSen
               ) : st.status === "paused" ? (
                 <button type="button" onClick={() => s.resume()} className="h-11 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[14px] font-bold inline-flex items-center gap-2"><Play className="w-4 h-4" fill="currentColor" />Go on</button>
               ) : (
-                <button type="button" disabled={busy} onClick={async () => { setBusy(true); await s.start(old); setBusy(false); }}
+                <button type="button" disabled={busy} onClick={async () => { setBusy(true); await s.start(old, title); setBusy(false); }}
                   className="h-11 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-[14px] font-bold inline-flex items-center gap-2 disabled:opacity-60">
                   {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" fill="currentColor" />}Start sending
                 </button>
@@ -106,7 +100,7 @@ export function ComputerSender({ galleryId, onSent }: { galleryId: string; onSen
               {st.recent.map(r => <li key={`${r.name}${r.at}`} className="flex justify-between gap-3"><span className="truncate">{r.name}</span><span className="text-[#8A8599] flex-shrink-0">{ago(r.at)}</span></li>)}
             </ul>
           )}
-          {running && <p className="mt-3 text-[12.5px] text-[#6B6680]">Keep this tab open and the laptop awake. You can use other StuPanel pages in this tab; closing it stops sending. RAW files are skipped: export or shoot JPEG too.</p>}
+          {running && <p className="mt-3 text-[12.5px] text-[#6B6680]">Keep this tab open and the laptop awake. You can use other StuPanel pages in this tab, and after a refresh it goes on. Closing the tab stops sending. RAW files are skipped: export or shoot JPEG too.</p>}
         </>
       )}
     </section>

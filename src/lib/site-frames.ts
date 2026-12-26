@@ -73,7 +73,7 @@ export function albumFrame(kind: string, i: number, n: number, rows?: boolean): 
 }
 
 /** The first screen's photos, in each layout. */
-export const HERO_FRAME: Record<string, Frame> = { frame: { c: 1.5, p: 0.8 }, full: { c: 1.6, p: 0.52 }, slides: { c: 1.6, p: 1.33 }, split: { c: 0.91, p: 0.87 }, mid: { c: 2.1, p: 0.87 } };
+export const HERO_FRAME: Record<string, Frame> = { frame: { c: 1.5, p: 0.8 }, full: { c: 1.6, p: 0.52 }, slides: { c: 1.6, p: 1.33 }, split: { c: 0.91, p: 0.92 }, mid: { c: 2.1, p: 0.87 } };
 export const heroFrame = (hero: string) => HERO_FRAME[hero] ?? HERO_FRAME.frame;
 
 export const aboutFrame = (theme: string): Frame => (theme === "mono" ? { c: 3.23, p: 1.62 } : same(0.87));

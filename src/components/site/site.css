@@ -122,14 +122,7 @@
 @keyframes sgsr{from{transform:translateX(-26%)}to{transform:translateX(0)}}
 /* Home film: a calm, still poster (no scroll effect) that fades in like the other parts */
 .sg .film.cine{max-width:1240px}
-.sg .film.cine img{filter:brightness(.68);transition:transform 2.4s cubic-bezier(.2,.7,.2,1),filter .7s}
-.sg .film.cine:hover img{transform:scale(1.03);filter:brightness(.55)}
-.sg .pcine{gap:18px}
-.sg .pcine .pring{width:76px;height:76px;border-radius:50%;border:1px solid rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;color:#fff;background:rgba(255,255,255,.08);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transition:transform .5s cubic-bezier(.2,.7,.2,1),background .4s,border-color .4s,color .4s}
-.sg .pcine .pring svg{margin-left:3px}
-.sg .pcine .plbl{color:#fff;font-size:22px;font-style:italic;text-shadow:0 1px 12px rgba(0,0,0,.35)}
-.sg .film:hover .pcine .pring,.sg .film:focus-visible .pcine .pring{transform:scale(1.08);background:var(--btn);border-color:var(--btn);color:var(--btnt)}
-@media (max-width:640px){.sg .film.cine{margin:0 -28px;width:calc(100% + 56px);max-width:none}.sg .pcine{gap:12px}.sg .pcine .pring{width:58px;height:58px}.sg .pcine .plbl{font-size:18px}.sg.t-cream .film.cine{border-radius:0}}
+@media (max-width:640px){.sg .film.cine{margin:0 -28px;width:calc(100% + 56px);max-width:none}.sg.t-cream .film.cine{border-radius:0}.sg:is(.t-holud,.st-r-round) .film.cine{margin:0 auto;width:100%}}
 .sg .frm{animation:sgfrm linear both;animation-timeline:view();animation-range:entry 0% cover 45%}
 @keyframes sgfrm{from{transform:translate(70px,70px)}to{transform:translate(22px,22px)}}
 .sg .par{animation:sgpar linear both;animation-timeline:view()}
@@ -986,7 +979,7 @@
 .sg.fx-tc .cz,.sg.fx-tc .mnu a{text-transform:var(--tt)!important}
 .sg.fx-tg .cz,.sg.fx-tg .ofh1{letter-spacing:var(--tgap)!important}
 /* The upright letters of the studio's own font: a font without slanted letters would be bent by the browser. */
-.sg.fx-n .pf,.sg.fx-n .ofh2,.sg.fx-l .sc,.sg.fx-n .plbl,.sg.fx-n .mbname,.sg.fx-n .tmname,.sg.fx-n .hstt{font-style:normal!important}
+.sg.fx-n .pf,.sg.fx-n .ofh2,.sg.fx-l .sc,.sg.fx-n .mbname,.sg.fx-n .tmname,.sg.fx-n .hstt{font-style:normal!important}
 .sg.fx-lw .sc{font-weight:var(--lnw)}
 .sg.fx-lg .sc{letter-spacing:var(--lgap)!important}
 .sg.fx-lc .sc{text-transform:var(--lt)!important}

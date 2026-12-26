@@ -29,7 +29,7 @@ export const WORD_GROUPS: Group[] = [
     albumsLine: line("recent", "সাম্প্রতিক"), albumsTitle: title("Albums", "অ্যালবাম"), albumsAll: w("View all albums", "সব অ্যালবাম দেখুন", { label: "Button" }), viewGallery: w("View gallery", "ছবি দেখুন", { label: "On each album" }),
   } },
   { id: "film", title: "Film", where: "Home", main: true, words: {
-    filmLine: line("wedding", "বিয়ের"), filmTitle: title("Films", "ভিডিও"), filmPlay: w("Play film", "ভিডিও দেখুন", { label: "Play button" }), filmMore: w("More films", "আরও ভিডিও", { label: "Button" }),
+    filmLine: line("wedding", "বিয়ের"), filmTitle: title("Films", "ভিডিও"), filmMore: w("More films", "আরও ভিডিও", { label: "Button" }),
   } },
   { id: "stories", title: "Stories", where: "Home", main: true, words: {
     storiesLine: line("from our", "আমাদের"), storiesTitle: title("Stories", "গল্প"), storyRead: w("Read the story", "গল্পটা পড়ুন", { label: "Link" }), storiesAll: w("All stories", "সব গল্প", { label: "Button" }),

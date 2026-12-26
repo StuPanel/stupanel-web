@@ -15,7 +15,6 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useWords } from "./words";
 
 const YT = "https://www.youtube-nocookie.com";
 const fmt = (s: number) => {
@@ -43,7 +42,7 @@ export const ytPicture = (id: string, frame = 0, hd = true) =>
   `https://i.ytimg.com/vi/${id}/${hd ? "maxres" : "hq"}${frame ? frame : "default"}.jpg`;
 
 export function FilmTheater({ id, title, poster, posterStyle, className, big, frame }: {
-  id: string; title: string; poster?: string; posterStyle?: React.CSSProperties; className?: string; /** Home: the larger play button */ big?: boolean;
+  id: string; title: string; poster?: string; posterStyle?: React.CSSProperties; className?: string; /** Home: loads ahead, so it starts at once */ big?: boolean;
   /** No own poster: which picture from the film (0 = YouTube's cover, 1–3 = a moment) */ frame?: number;
 }) {
   const btn = useRef<HTMLButtonElement>(null);
@@ -53,8 +52,6 @@ export function FilmTheater({ id, title, poster, posterStyle, className, big, fr
   // Big picture first; films without one get YouTube's grey 120 px stand-in, so fall back to the 480 px picture.
   const [lowRes, setLowRes] = useState(false);
   const src = poster || ytPicture(id, frame ?? 0, !lowRes);
-  const ring = big ? 92 : 70;
-  const { w } = useWords();
   // The Home film (Faisal 24-NOV): once the page itself has loaded, the player loads hidden and fills its first seconds,
   // so Play starts at once and in the same HD. Not for visitors who asked their phone to save data.
   useEffect(() => {
@@ -74,9 +71,8 @@ export function FilmTheater({ id, title, poster, posterStyle, className, big, fr
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt="" loading="lazy" decoding="async" style={posterStyle}
           onLoad={e => { if (!poster && !lowRes && e.currentTarget.naturalWidth <= 120) setLowRes(true); }} onError={() => { if (!poster && !lowRes) setLowRes(true); }} />
-        {big
-          ? <span className="play pcine"><span className="pring"><Svg d={P.play} size={24} /></span><span className="pf plbl">{w("filmPlay")}</span></span>
-          : <span className="play"><span className="gold" style={{ width: ring, height: ring }}><Svg d={P.play} size={22} /></span></span>}
+        {/* The same button everywhere, Home too (Faisal 26-DEC-2026). */}
+        <span className="play"><span className="gold" style={{ width: 70, height: 70 }}><Svg d={P.play} size={22} /></span></span>
       </button>
       {(warm || open) && <Theater id={id} title={title} poster={src} from={open} preload={!!big} back={() => btn.current?.getBoundingClientRect() ?? open ?? new DOMRect()} anchor={() => btn.current} onClosed={() => setOpen(null)} />}
     </>

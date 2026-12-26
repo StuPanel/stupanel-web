@@ -122,7 +122,7 @@
 @keyframes sgsr{from{transform:translateX(-26%)}to{transform:translateX(0)}}
 /* Home film: a calm, still poster (no scroll effect) that fades in like the other parts */
 .sg .film.cine{max-width:1240px}
-@media (max-width:640px){.sg .film.cine{margin:0 -28px;width:calc(100% + 56px);max-width:none}.sg.t-cream .film.cine{border-radius:0}}
+@media (max-width:640px){.sg .film.cine{margin:0 -28px;width:calc(100% + 56px);max-width:none}.sg.t-cream .film.cine{border-radius:0}.sg:is(.t-holud,.st-r-round) .film.cine{margin:0 auto;width:100%}}
 .sg .frm{animation:sgfrm linear both;animation-timeline:view();animation-range:entry 0% cover 45%}
 @keyframes sgfrm{from{transform:translate(70px,70px)}to{transform:translate(22px,22px)}}
 .sg .par{animation:sgpar linear both;animation-timeline:view()}

@@ -736,7 +736,7 @@ function Compare({ s, lists, busy, onDecide, onRemove, onRetry, onPin, compact, 
       </div>
       {done && (
         // Always in reach (Faisal 24-DEC-2026): the tags scroll behind it. In a card of the list, while its tag list is open.
-        <div data-foot className={cn("space-y-2", compact ? "sticky bottom-0 z-20 !mt-auto pt-2.5 bg-slate-950 lg:bg-slate-800 border-t border-slate-700" : cn("px-3 py-2.5", adding ? "sticky bottom-0 z-20 bg-slate-900 border-t border-slate-700" : "bg-slate-900/40"))}>
+        <div data-foot className={cn("space-y-2", compact ? "sticky -bottom-px pb-px z-20 !mt-auto pt-2.5 bg-slate-950 lg:bg-slate-800 border-t border-slate-700" : cn("px-3 py-2.5", adding ? "sticky bottom-0 z-20 bg-slate-900 border-t border-slate-700" : "bg-slate-900/40"))}>
           <div className="grid grid-cols-3 gap-2">
             {changed ? (
               <button type="button" title="Save exactly the ticked tags" disabled={!!busy || count === 0} onClick={() => onDecide("pick", on)}

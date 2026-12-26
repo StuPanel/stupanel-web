@@ -16,8 +16,8 @@ export type Shape = "s" | "t" | "q" | "m" | "w" | "x";
 const ORDER: Shape[] = ["s", "t", "q", "m", "w", "x"];
 export const shapeOf = (ratio: number): Shape => (ratio < 0.7 ? "s" : ratio < 0.95 ? "t" : ratio < 1.16 ? "q" : ratio < 1.66 ? "m" : ratio < 2 ? "w" : "x");
 
-/** A frame's width / height on a computer and on a phone. `small`: the phone shape starts at 640 px, not at 860. */
-export type Frame = { c: number; p: number; small?: boolean };
+/** A frame's width / height on a computer and on a phone. `small`: the phone shape starts at 640 px, not at 860. `whole`: computers show the whole photo, nothing is cut. */
+export type Frame = { c: number; p: number; small?: boolean; whole?: boolean };
 const same = (r: number): Frame => ({ c: r, p: r });
 
 type Crops = Record<string, SiteCrop> | undefined;
@@ -34,7 +34,7 @@ export const placeOf = (crops: Crops, base: string, ratio: number, old?: string)
 
 /** One photo's placing on computers and phones. */
 export type Fit = { c?: SiteCrop; p?: SiteCrop; small?: boolean };
-export const fitOf = (crops: Crops, base: string, f: Frame, old?: string): Fit => ({ c: placeOf(crops, base, f.c, old), p: placeOf(crops, base, f.p, old), small: f.small });
+export const fitOf = (crops: Crops, base: string, f: Frame, old?: string): Fit => ({ c: f.whole ? undefined : placeOf(crops, base, f.c, old), p: placeOf(crops, base, f.p, old), small: f.small });
 
 /** Every key of a photo's place, old and new. */
 export const placeKeys = (crops: Crops, base: string) => Object.keys(crops ?? {}).filter(k => k === base || (k.startsWith(`${base}:`) && k.length === base.length + 2));
@@ -97,7 +97,8 @@ export function offerFrame(theme: string, i: number, n: number): Frame {
 export function offerPageFrame(theme: string, shots: number): Frame {
   const k = cardsOf(theme);
   if (k === "signature" || k === "dark") return { c: 1.89, p: 0.59 };
-  return { c: k === "mono" ? 1.5 : shots === 1 ? 1.97 : 1.46, p: 0.8 };
+  if (k === "mono") return { ...same(0.8), whole: true };
+  return { c: shots === 1 ? 1.97 : 1.46, p: 0.8 };
 }
 
 // ── For the Adjust window ──
@@ -110,24 +111,26 @@ export type View = { shape: Shape; ratio: number; label: string; note: string; a
 export function viewsOf(spots: Spot[], photo: number): View[] {
   const got = new Map<Shape, { r: number[]; at: { where: string; d: "c" | "p" }[]; arch: boolean }>();
   for (const s of spots) for (const d of ["c", "p"] as const) {
-    if (s.only && s.only !== d) continue;
+    if ((s.only && s.only !== d) || (s.whole && d === "c")) continue;
     const k = shapeOf(s[d]), g = got.get(k) ?? { r: [], at: [], arch: !!s.arch };
     g.r.push(s[d]); g.arch = g.arch && !!s.arch;
     if (!g.at.some(x => x.where === s.where && x.d === d)) g.at.push({ where: s.where, d });
     got.set(k, g);
   }
   const list = [...got.entries()], wheres = [...new Set(spots.map(s => s.where))];
-  const device = { c: "Computer", p: "Phone" }, devices = new Set(list.flatMap(([, g]) => g.at.map(a => a.d)));
+  const name = { c: "Computer", p: "Phone" };
   /** Each shape belongs to one device: the device is its whole name. */
   const plain = list.length === 2 && list.every(([, g]) => new Set(g.at.map(a => a.d)).size === 1) && list[0][1].at[0].d !== list[1][1].at[0].d;
+  const and = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l[0]);
   return list.map(([shape, g]) => {
+    /** Each place with the one device it has this shape on; none = on both. */
     const parts = wheres.flatMap(w => {
       const ds = g.at.filter(a => a.where === w).map(a => a.d);
-      return !ds.length ? [] : [{ w, d: ds.length === devices.size ? "" : device[ds[0]].toLowerCase() }];
+      return !ds.length ? [] : [{ w, d: ds.length === 2 ? undefined : ds[0] }];
     });
-    const label = plain ? device[g.at[0].d] : parts.map(x => (x.d ? `${x.w}, ${x.d}` : x.w)).join(" + ");
-    const says = parts.map(x => `${x.w}${x.d ? ` on a ${x.d}` : ""}`);
-    const note = `Shown like this: ${says.length > 1 ? `${says.slice(0, -1).join(", ")} and ${says[says.length - 1]}` : says[0]}.`;
+    const d = parts[0].d, one = d && parts.every(x => x.d === d) ? d : undefined, places = parts.map(x => x.w);
+    const label = plain ? name[g.at[0].d] : one ? (parts.length > 1 ? `${name[one]}: ${places.join(" + ")}` : `${places[0]} (${name[one].toLowerCase()})`) : parts.map(x => (x.d ? `${x.w} (${name[x.d].toLowerCase()})` : x.w)).join(" + ");
+    const note = `Shown like this: ${one ? `${and(places)}, on a ${name[one].toLowerCase()}` : and(parts.map(x => (x.d ? `${x.w} on a ${name[x.d].toLowerCase()}` : x.w)))}.`;
     // Frames of one shape differ a little (4:3 and 3:2): show the one that cuts the most, so nothing seen here is cut there.
     const ratio = g.r.some(r => r > photo) ? Math.max(...g.r) : Math.min(...g.r);
     return { shape, ratio, label, note, arch: g.arch };

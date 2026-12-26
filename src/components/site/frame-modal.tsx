@@ -70,6 +70,7 @@ export function FrameModal({ photo, title, views, inherit, onSave, onClose }: {
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
 
+  const sized = (x: FrameView): React.CSSProperties => ({ aspectRatio: String(x.ratio), width: x.round ? "min(100%, 340px)" : x.ratio >= 1 ? "100%" : `min(100%, calc(min(420px, 46dvh) * ${x.ratio}))` });
   const clean = (c: SiteCrop): SiteCrop => ({ x: round1(c.x), y: round1(c.y), z: Math.round(c.z * 100) / 100 });
   const save = () => {
     const done = Object.fromEntries(Object.entries(moved).map(([k, c]) => [k, clean(c)]));
@@ -82,7 +83,7 @@ export function FrameModal({ photo, title, views, inherit, onSave, onClose }: {
         <div className="flex items-center gap-3 mb-4">
           <div className="flex-1 min-w-0">
             <h2 className="text-[18px] font-extrabold text-[#17151F] truncate">Adjust: {title}</h2>
-            <p className="text-[13px] text-[#6B6680]">Drag the photo to move it, use the slider to zoom.</p>
+            <p className="text-[13px] text-[#6B6680]">Drag to move it, slide to zoom.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex-shrink-0 flex items-center justify-center rounded-full bg-[#F5F3FA] text-[#6B6680]"><X className="w-4 h-4" /></button>
         </div>
@@ -92,20 +93,24 @@ export function FrameModal({ photo, title, views, inherit, onSave, onClose }: {
               const on = x.key === view.key, w = x.ratio >= 1 ? 20 : 20 * x.ratio;
               return (
                 <button key={x.key} type="button" role="tab" aria-selected={on} onClick={() => { fingers.current.clear(); setTab(x.key); }}
-                  className={cn("min-h-11 px-2.5 py-1.5 rounded-[14px] text-[13px] leading-[17px] font-semibold transition-colors inline-flex items-center justify-center gap-2", on ? "bg-white text-[#17151F] shadow-[0_1px_4px_rgba(23,21,31,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>
+                  className={cn("min-h-11 px-2.5 py-1.5 rounded-[14px] text-[13px] leading-[17px] font-semibold transition-colors inline-flex items-center justify-center gap-2", views.length > 2 && "flex-col sm:flex-row gap-1 sm:gap-2", on ? "bg-white text-[#17151F] shadow-[0_1px_4px_rgba(23,21,31,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>
                   <span aria-hidden className={cn("flex-shrink-0 border-[1.5px] border-current", x.round ? "rounded-full" : "rounded-[3px]")} style={{ width: w, height: w / x.ratio }} />{x.label}
                 </button>
               );
             })}
           </div>
         )}
+        {/* As high as the tallest frame, so the window and its tabs stay where they are when the tab changes. */}
+        <div className="grid items-center">
+        {views.length > 1 && views.map(x => <div key={x.key} aria-hidden className="invisible mx-auto [grid-area:1/1]" style={sized(x)} />)}
         <div ref={box} key={view.key} tabIndex={0} role="application" aria-label="Photo in its frame. Arrow keys move it, plus and minus zoom." onKeyDown={keys}
-          className={cn("relative mx-auto overflow-hidden bg-[#F5F3FA] touch-none cursor-grab active:cursor-grabbing select-none outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", view.round ? "rounded-full" : "rounded-[12px]")}
-          style={{ aspectRatio: String(view.ratio), borderRadius: view.shape, width: view.round ? "min(100%, 340px)" : view.ratio >= 1 ? "100%" : `min(100%, calc(min(420px, 46dvh) * ${view.ratio}))` }}
+          className={cn("relative mx-auto [grid-area:1/1] overflow-hidden bg-[#F5F3FA] touch-none cursor-grab active:cursor-grabbing select-none outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40", view.round ? "rounded-full" : "rounded-[12px]")}
+          style={{ ...sized(view), borderRadius: view.shape }}
           onPointerDown={e => { if (fingers.current.size > 1) return; fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={move} onPointerUp={lift} onPointerCancel={lift}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={photo.url} alt="" draggable={false} onLoad={e => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={cropStyle({ ...v, z: Math.max(v.z, 1.0001) })} />
+        </div>
         </div>
         {view.note && <p className="mt-3 text-[13px] text-[#6B6680] text-center" aria-live="polite">{view.note}</p>}
         <div className="flex items-center gap-2 mt-3">

@@ -830,7 +830,7 @@ export default function WebsitePage() {
               empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
               onChoose={() => choose(slideshow ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
               onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
-              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow ? "Home screen" : "Computer"} photo ${i + 1}`, spots.hero(!slideshow && phoneSlides.length > 0), { old: !mono && i === 0 ? "hero0" : undefined })}
+              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow || !phoneSlides.length ? "First screen" : "Computer"} photo ${i + 1}`, spots.hero(!slideshow && phoneSlides.length > 0), { old: !mono && i === 0 ? "hero0" : undefined })}
               onOrder={ids => {
                 if (mono) return set("slides", ids);
                 setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) });

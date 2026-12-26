@@ -1253,12 +1253,12 @@
 .sg.fl-hero-frame .hero .htxt{padding-left:0;padding-right:clamp(0px,1.6vw,24px)}
 /* full screen photo: words on the right, clear of the WhatsApp button */
 .sg.fl-hero-full .hx-full .hxt{text-align:right;padding-bottom:100px}
-.sg.fl-hero-full .hx-full .hxt>div:has(>.cap){flex-direction:row-reverse}
+.sg.fl-hero-full .hx-full .hxt>div:not(.hbtns):has(>.cap){flex-direction:row-reverse}
 .sg.fl-hero-full .hx-full .hintro{margin-left:auto!important}
 .sg.fl-hero-full .hx-full .hbtns{justify-content:flex-end}
-/* words in the middle: photo first; it takes the height that is left, so the words and buttons are on the first screen */
+/* words in the middle: photo first, a little lower when the screen is low (never flatter than 2.6:1, heads would be cut) */
 .sg.fl-hero-mid .hx-mid{min-height:min(calc(100svh - 108px),940px);padding:0 0 clamp(26px,3vw,44px)}
-.sg.fl-hero-mid .hx-mid .hxp{order:0;aspect-ratio:auto;flex:1 0 max(34svh,240px);max-height:min(calc((100vw - 56px)/2.1),583px);margin:0 auto clamp(22px,2.6vw,38px)}
+.sg.fl-hero-mid .hx-mid .hxp{order:0;aspect-ratio:auto;flex:1 0 min(calc((100vw - 56px)/2.6),471px);max-height:min(calc((100vw - 56px)/2.1),583px);margin:0 auto clamp(22px,2.6vw,38px)}
 .sg.fl-hero-mid .hx-mid .hxt{order:1}
 /* name on the right, the pages on the left */
 .sg.fl-head-left.st-l-left .hd>a:not(.hbook),.sg.t-mono.fl-head-left .hd>a:not(.hbook){order:3;margin:0 0 0 auto;text-align:right!important}

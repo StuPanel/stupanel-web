@@ -60,7 +60,7 @@ export function LayoutTab({ theme, style, styled, onChange }: { theme: string; s
         <div className="mx-3 mb-3 rounded-[14px] bg-[#F9F8FC] border border-[#ECE9F2] pl-4 pr-2 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
           <span className="min-w-0">
             <span className="block text-[14px] font-semibold text-[#17151F]">{two.what}</span>
-            {!two.phone && at !== "head" && <span className="block text-[12px] text-[#5F5A72]">On computers. Phones stay the same.</span>}
+            {!two.phone && at !== "head" && <span className="block text-[12px] text-[#5F5A72]">On computers only</span>}
           </span>
           <Seg label={`${label}: ${two.what}`} value={String(side)} options={two.sides.map((n, i) => [String(i), n] as [string, string])} onPick={v => turn(Number(v))} />
         </div>

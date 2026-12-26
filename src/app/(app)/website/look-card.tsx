@@ -56,7 +56,7 @@ export function LookCard({ theme, style, fonts, own, studio }: Props) {
           : l.hero === "split" ? <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "1fr 1fr", alignItems: "center" }}><div style={{ padding: l.flip.hero ? `0 ${u(4)} ${u(3)} ${u(3)}` : `0 ${u(3)} ${u(3)} ${u(4)}`, minWidth: 0, order: l.flip.hero ? 1 : 0 }}>{text}</div>{pic({ alignSelf: "stretch", borderRadius: theme === "holud" ? (l.flip.hero ? `0 0 ${u(6)} 0` : `0 0 0 ${u(6)}`) : 0 })}</div>
           : l.hero === "mid" ? <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: l.flip.hero ? "column-reverse" : "column", gap: u(3), padding: l.flip.hero ? `0 ${u(4)} ${u(3)}` : `0 ${u(4)}` }}>{text}{pic({ flex: 1, borderRadius: round ? u(2.5) : 0 })}</div>
           : <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: l.flip.hero ? "1fr 1.3fr" : "1.3fr 1fr", gap: u(4), alignItems: "center", padding: `0 ${u(4)} ${u(5)}` }}>{l.flip.hero && text}{pic({ height: "100%", borderRadius: u(round ? 2.5 : 0.5) })}{!l.flip.hero && text}</div>}
-        <span style={{ height: u(4), background: c.dark, flex: "none", position: "relative", zIndex: 2 }} />
+        <span style={{ height: u(4), marginTop: "auto", background: c.dark, flex: "none", position: "relative", zIndex: 2 }} />
       </span>
     </span>
   );

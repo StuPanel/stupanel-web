@@ -760,7 +760,7 @@ export default function WebsitePage() {
   const deskIds = (mono ? slides : [c.heroPhotos[0], ...slides]).filter((id, k, all): id is string => !!id && byId.has(id) && all.indexOf(id) === k);
   const firstPhoto = byId.get(deskIds[0] ?? c.heroPhotos[0] ?? c.albums.map(a => a.cover ?? a.photos[0]).find(Boolean) ?? "") ?? site.photos[0];
   /** The first screen's layout: Gallery White's own slideshow needs no phone photos; each layout has its own frame. */
-  const heroKind = layoutOf(site.theme, site.styleAllowed === false ? undefined : c.style).hero, slideshow = heroKind === "slides", heroRatio = heroFrame(heroKind).c, heroTall = heroFrame(heroKind).p;
+  const heroLay = layoutOf(site.theme, site.styleAllowed === false ? undefined : c.style), heroKind = heroLay.hero, slideshow = heroKind === "slides", { c: heroRatio, p: heroTall } = heroFrame(heroKind, heroLay.flip.hero);
   const phoneSlides = (c.mobileSlides ?? []).filter(id => byId.has(id));
   /** Open the framing window for the photo in one place (hero0, about, album:<id>…). */
   const adjust = (base: string, id: string | null | undefined, title: string, spots: Spot[], more?: { round?: boolean; old?: string }) => { const photo = ph(id); if (photo) setFrame({ base, photo, title, spots, ...more }); };

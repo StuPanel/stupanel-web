@@ -105,7 +105,10 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   if (r.page === "member" && r.memberId) {
     // A person's page: never in Google (it is for their ID card and the studio's visitors).
     const m = await loadMember(slug, r.memberId);
-    if (!m || "offline" in m) return { title: "Page not found", robots: { index: false } };
+    if (!m || "offline" in m) {
+      const d = m ? null : await loadHere(slug);
+      return { title: { absolute: isSite(d) ? `Page not found | ${d.studio.name}` : "Page not found" }, robots: { index: false } };
+    }
     const title = m.member.left ? `ID ${m.member.memberId} | ${m.studio.name}` : `${m.member.name} | ${m.studio.name}`;
     return { title: { absolute: title }, robots: { index: false, follow: false } };
   }
@@ -113,9 +116,9 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   // Here too (not only in the page): search engines get a real 308 for an old address, since metadata is
   // ready before the page streams.
   if (d && "redirect" in d) permanentRedirect(`${await movedTo(slug, d.redirect, path)}${ask(q)}`);
-  if (d && "offline" in d) return { title: "Website not available", robots: { index: false } };
+  if (d && "offline" in d) return { title: { absolute: "Website not available" }, robots: { index: false } };
   if (isSite(d)) await toOwnDomain(slug, d.domain, path, q);
-  if (!isSite(d)) return { title: "Page not found", robots: { index: false } };
+  if (!isSite(d)) return { title: { absolute: "Page not found" }, robots: { index: false } };
   // The studio's own name and words, never StuPanel's, even on these two.
   const quiet = (t: string) => ({ title: { absolute: `${t} | ${d.studio.name}` }, description: pageSeo(d, "home").description, robots: { index: false } });
   if (r.page === "notfound") return quiet("Page not found");

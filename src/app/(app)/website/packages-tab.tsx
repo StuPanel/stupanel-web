@@ -18,6 +18,7 @@ import { EmptyList, FindBox, ListRow, Thumb } from "./list-editor";
 import { notify } from "@/components/feedback";
 import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { placeKeys, placeOf, withoutPlaces } from "@/lib/site-frames";
 import { HOME_PACKAGES, cropStyle, type SiteContent, type SiteCrop } from "@/components/site/site-view";
 import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
 
@@ -37,8 +38,6 @@ type Program = {
 };
 type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?: string | null; crew?: { role?: string; level?: string; count?: number }[] }[] };
 
-/** How the cover sits in each look's card (width / height), so "Adjust" shows the same frame. */
-export const OFFER_RATIO: Record<string, number> = { signature: 3 / 4.1, editorial: 4 / 5, cream: 3 / 2, dark: 16 / 9, gold: 3 / 2, mono: 4 / 5, heritage: 3 / 2, holud: 3 / 2 };
 
 const slug = (v: string) => (v || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/g, "");
 const tmpId = () => `new-${Math.random().toString(36).slice(2, 8)}`;
@@ -175,12 +174,12 @@ const addBtn = "w-full px-4 py-3 text-left text-[14px] font-semibold text-[#7D5C
 const pill = "h-9 px-3 rounded-full bg-[#F1EEF8] hover:bg-[#E7E2F3] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5";
 const money = (n: number | null) => (n === null ? "Ask for the price" : `৳ ${n.toLocaleString("en-IN")}`);
 
-export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, published, openPicker, open, onOpen }: {
+export function PackagesTab({ c, setMany, photo, choose, adjust, link, published, openPicker, open, onOpen }: {
   c: SiteContent; setMany: (patch: Partial<SiteContent>) => void;
   photo: (id: string | null | undefined) => Photo | undefined;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
-  adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
-  theme: string; /** The website address of a page */ link: (path: string) => string; published: boolean;
+  adjust: (offerId: string, photo: string, title: string) => void;
+  /** The website address of a page */ link: (path: string) => string; published: boolean;
   /** Open "Make from my package" at once (the link from a package's own form). */ openPicker?: boolean;
   /** The package that is open (its address part) */ open: string | null; onOpen: (id: string | null) => void;
 }) {
@@ -212,8 +211,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
   };
   const renameId = (o: SiteOffer, id: string) => {
     if (!id || id === o.id) return;
-    const crop = { ...crops };
-    if (crop[`offer:${o.id}`]) { crop[`offer:${id}`] = crop[`offer:${o.id}`]; delete crop[`offer:${o.id}`]; }
+    const mine = placeKeys(crops, `offer:${o.id}`), crop = Object.fromEntries(Object.entries(crops).map(([k, v]) => [mine.includes(k) ? k.replace(`offer:${o.id}`, `offer:${id}`) : k, v]));
     save(offers.map(x => (x === o ? { ...x, id } : x)), crop);
     if (open === o.id) onOpen(id);
   };
@@ -221,7 +219,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
     save([...offers, o]); onOpen(o.id);
   };
   const remove = (o: SiteOffer) => {
-    const crop = { ...crops }; delete crop[`offer:${o.id}`];
+    const crop = withoutPlaces(crops, `offer:${o.id}`);
     if (open === o.id) onOpen(null);
     save(offers.filter(x => x !== o), crop);
     say(published ? "Package deleted. Its page closes when you publish" : "Package deleted", true);
@@ -267,7 +265,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
             </div>
           )}
           <OfferEditor o={now} i={at} put={p => put(now.id, p)} settle={() => settleId(now)} rename={id => renameId(now, id)} taken={id => offers.some(x => x.id === id && x !== now)}
-            photo={photo} crops={crops} choose={choose} adjust={adjust} theme={theme} groups={groups} link={link} copy={copy} published={published} remove={() => remove(now)} />
+            photo={photo} crops={crops} choose={choose} adjust={adjust} groups={groups} link={link} copy={copy} published={published} remove={() => remove(now)} />
         </div>
       ) : offers.length === 0 ? (
         <EmptyList icon={Package} title="Show what you sell" text="Start from one of your packages: the price, days, team and photo count come in by themselves.">
@@ -286,7 +284,7 @@ export function PackagesTab({ c, setMany, photo, choose, adjust, theme, link, pu
                   tags={[o.hidden && tag("Hidden"), homeIds.includes(o.id) && homeOn && tag("On Home", true)]} onOpen={() => onOpen(o.id)} menuLabel={`More for ${name}`}
                   grip={!find && offers.length > 1 ? drag.grip(i, name) : undefined} style={find ? undefined : drag.style(i)} lifted={drag.lifted === i}
                   // eslint-disable-next-line @next/next/no-img-element
-                  thumb={<Thumb>{cover ? <img src={small(cover)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`offer:${o.id}`])} /> : <ImagePlus className="w-5 h-5" aria-hidden />}</Thumb>}
+                  thumb={<Thumb>{cover ? <img src={small(cover)} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(placeOf(crops, `offer:${o.id}`, 1))} /> : <ImagePlus className="w-5 h-5" aria-hidden />}</Thumb>}
                   menu={[
                     { label: "Edit", icon: PenLine, onClick: () => onOpen(o.id) },
                     { label: "Copy its link", icon: Copy, onClick: () => void copy(`/packages/${o.id}`) },
@@ -423,12 +421,12 @@ function Rows<T>({ list, max, empty, set, row, add, label }: {
   );
 }
 
-function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, adjust, theme, groups, link, copy, published, remove }: {
+function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, adjust, groups, link, copy, published, remove }: {
   o: SiteOffer; i: number; put: (p: Partial<SiteOffer>) => void; settle: () => void; rename: (id: string) => void; taken: (id: string) => boolean;
   photo: (id: string | null | undefined) => Photo | undefined; crops: Record<string, SiteCrop>;
   choose: (title: string, value: string[], done: (ids: string[]) => void, multi?: boolean, max?: number, first?: string[]) => void;
-  adjust: (key: string, id: string | null | undefined, title: string, ratio: number) => void;
-  theme: string; groups: string[]; link: (path: string) => string; copy: (path: string) => void; published: boolean;
+  adjust: (offerId: string, photo: string, title: string) => void;
+  groups: string[]; link: (path: string) => string; copy: (path: string) => void; published: boolean;
   remove: () => void;
 }) {
   const [addr, setAddr] = useState<string | null>(null);
@@ -456,7 +454,7 @@ function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, a
   const fold = (n: number) => ({ open: at === n, onToggle: () => setAt(at === n ? 0 : n), summary: sum[n] });
   return (
     <div className="p-4 space-y-2.5">
-      <CardPreview o={o} cover={cover} crop={crops[`offer:${o.id}`]} />
+      <CardPreview o={o} cover={cover} crop={placeOf(crops, `offer:${o.id}`, 92 / 70)} />
       <Step n={1} {...fold(1)} title="Name and one line" done={!!o.name && !!o.tagline} help="Shown big on the card and at the top of the package page. The category puts it under a tab (Wedding, Holud…).">
       <div className="grid sm:grid-cols-2 gap-2.5">
         <label className="block"><span className="block text-[13px] font-semibold text-[#4A4658] mb-1">Name *</span>
@@ -491,10 +489,10 @@ function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, a
             aria-label={cover ? `Change the cover of ${name}` : `Choose a cover for ${name}`}
             className="w-[104px] h-[104px] rounded-[14px] overflow-hidden bg-white border border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] flex items-center justify-center text-[#6B6680]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`offer:${o.id}`])} /> : <ImagePlus className="w-6 h-6" />}
+            {cover ? <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(placeOf(crops, `offer:${o.id}`, 1))} /> : <ImagePlus className="w-6 h-6" />}
           </button>
           <p className="text-xs text-[#6B6680] mt-1 text-center">Cover</p>
-          {cover && <button type="button" onClick={() => adjust(`offer:${o.id}`, cover.id, `Cover of ${name}`, OFFER_RATIO[theme] ?? 3 / 2)} className="mt-1 w-full h-8 rounded-full bg-white hover:bg-[#EEEBF4] border border-[#EEEBF4] text-xs font-semibold text-[#4A4658] inline-flex items-center justify-center gap-1"><Crop className="w-3.5 h-3.5" />Adjust</button>}
+          {cover && <button type="button" onClick={() => adjust(o.id, cover.id, `Cover of ${name}`)} className="mt-1 w-full h-8 rounded-full bg-white hover:bg-[#EEEBF4] border border-[#EEEBF4] text-xs font-semibold text-[#4A4658] inline-flex items-center justify-center gap-1"><Crop className="w-3.5 h-3.5" />Adjust</button>}
         </div>
         <div className="flex-1 min-w-[200px]">
           <div className="flex gap-1.5 flex-wrap">

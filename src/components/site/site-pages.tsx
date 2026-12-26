@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { FilmTheater } from "./site-film";
+import { FILM_FRAME, aboutFrame, fitOf, placeOf, storyFrame } from "@/lib/site-frames";
 import { parseLegal, standardLegal } from "./site-legal";
 import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
@@ -86,7 +87,7 @@ function Team({ team, photos, crops, mono, link }: { team: SiteTeamMember[]; pho
       <span className="tmo" aria-hidden="true">
         <span className="tmi">
           {m.photo && photos[m.photo]
-            ? <Ph p={photos[m.photo]} alt="" sizes="(max-width: 860px) 46vw, 260px" crop={crops?.[`team:${m.id}`]} />
+            ? <Ph p={photos[m.photo]} alt="" sizes="(max-width: 860px) 46vw, 260px" crop={{ c: crops?.[`team:${m.id}`], p: crops?.[`team:${m.id}`] }} />
             : <span className="tmn cz">{initials(m.name)}</span>}
         </span>
       </span>
@@ -257,8 +258,8 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
   if (page === "films") {
     /** A film's own cover: the phone-size copy is plenty for the smaller cards. */
     const cov = (id: string | null | undefined, big: boolean) => { const p = id ? photos[id] : undefined; return p ? (big ? p.url : p.sm ?? p.url) : undefined; };
-    const films = [...(c.filmId ? [{ id: c.filmId, title: c.filmTitle, poster: cov(c.filmPhoto, true), posterStyle: cropStyle(c.filmPhoto ? c.crop?.film : c.crop?.filmf), frame: c.filmFrame }] : []),
-      ...(c.films ?? []).filter(f => f.id !== c.filmId).map(f => ({ id: f.id, title: f.title, poster: cov(f.cover, false), posterStyle: cropStyle(f.cover ? c.crop?.[`filmc:${f.id}`] : c.crop?.[`filmf:${f.id}`]), frame: f.frame }))];
+    const films = [...(c.filmId ? [{ id: c.filmId, title: c.filmTitle, poster: cov(c.filmPhoto, true), posterStyle: cropStyle(placeOf(c.crop, c.filmPhoto ? "film" : "filmf", FILM_FRAME.c)), frame: c.filmFrame }] : []),
+      ...(c.films ?? []).filter(f => f.id !== c.filmId).map(f => ({ id: f.id, title: f.title, poster: cov(f.cover, false), posterStyle: cropStyle(placeOf(c.crop, `${f.cover ? "filmc" : "filmf"}:${f.id}`, FILM_FRAME.c)), frame: f.frame }))];
     return (
       <>
         <PageHead keys={keys} subKey="filmsSub" />
@@ -357,7 +358,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
     const banner = c.aboutPhoto ? photos[c.aboutPhoto] : undefined;
     return (
       <>
-        {banner && <div className="mban"><Ph p={banner} alt={`${studio.name} at work`} eager sizes="100vw" crop={c.crop?.about} /></div>}
+        {banner && <div className="mban"><Ph p={banner} alt={`${studio.name} at work`} eager sizes="100vw" crop={fitOf(c.crop, "about", aboutFrame(data.theme))} /></div>}
         <section className="wrap mab">
           <h1 className="cz" style={fit(s("mAbout", { studio: studio.name }))}>{w("mAbout", { studio: studio.name })}</h1>
           <div>
@@ -386,7 +387,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
           <div style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
             <div className="ph" style={{ position: "relative", aspectRatio: "4 / 4.6", overflow: "hidden" }}>
-              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} eager style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={studio.name} />}
+              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={fitOf(c.crop, "about", aboutFrame(data.theme))} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} eager style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={studio.name} />}
             </div>
           </div>
         </section>
@@ -484,7 +485,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <>
           <PageHead script={longDate(story.date, lang) || s("storyOne")} title={story.title} />
           <article className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
-            {story.cover && photos[story.cover] && <div className="stcov" style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={c.crop?.[`story:${story.id}`]} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
+            {story.cover && photos[story.cover] && <div className="stcov" style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={fitOf(c.crop, `story:${story.id}`, storyFrame(data.theme, "page"))} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
             <div className="art">{story.text.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>
             <div style={{ textAlign: "center", marginTop: 40 }}><Link href={L("/stories")} className="cap ul">{w("storiesAll")}</Link></div>
           </article>
@@ -505,7 +506,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <section className="wrap stg" style={{ paddingTop: 56, paddingBottom: "clamp(70px,9vw,130px)" }}>
           {list.map((x, i) => (
             <Link key={x.id} href={L(`/stories/${x.id}`)} className="stc" style={{ ["--i" as string]: Math.min(i, 8) }}>
-              <div className="im"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 33vw" crop={c.crop?.[`story:${x.id}`]} /></div>
+              <div className="im"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 33vw" crop={fitOf(c.crop, `story:${x.id}`, storyFrame(data.theme, "list"))} /></div>
               {x.date && <div className="cap" style={{ fontSize: "calc(10.5px*var(--zm,1))", color: "var(--mut)" }}>{t(longDate(x.date, lang))}</div>}
               <h2 className="pf" style={{ margin: "6px 0 8px", fontSize: 26, fontWeight: 400, lineHeight: 1.25 }}>{x.title}</h2>
               <p style={{ margin: 0 }}>{x.text.replace(/\s+/g, " ").slice(0, 130)}{x.text.length > 130 ? "…" : ""}</p>

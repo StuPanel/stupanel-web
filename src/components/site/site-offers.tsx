@@ -8,12 +8,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AutoArt, BookForm, ICON, Ic, Ph, buildKey, money, type SiteCrop, type SiteData, type SitePackage, type SitePhoto } from "./site-view";
+import { AutoArt, BookForm, ICON, Ic, Ph, buildKey, money, type SiteData, type SitePackage, type SitePhoto } from "./site-view";
 import { FilmTheater } from "./site-film";
 import { PhotoViewer } from "./site-viewer";
 import "./site-offers.css";
 import { packageDetail, siteTrack } from "./site-tracking";
 import { useWords } from "./words";
+import { cardsOf, fitOf, offerFrame, offerPageFrame, type Fit } from "@/lib/site-frames";
 import { extraCost, liveOffers, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
 import { siteHome } from "@/lib/site-seo";
 
@@ -21,9 +22,6 @@ export { liveOffers, priceNow, type SiteOffer };
 
 /** Looks whose cards sit two in a row (wide photos / rows); the others sit three in a row. */
 const TWO_UP = new Set(["editorial", "dark"]);
-/** The two newer looks use the package cards of the look nearest to them, in their own colours, fonts and corners. */
-const CARDS_OF: Record<string, string> = { heritage: "gold", holud: "cream" };
-const cardsOf = (theme?: string) => CARDS_OF[theme ?? ""] ?? (theme || "signature");
 /** Small counts get their own arrangement (one wide card, two side by side, two by two). */
 const COUNT: Record<number, string> = { 1: "one", 2: "two", 3: "three", 4: "four" };
 
@@ -100,7 +98,7 @@ function PriceLine({ o, cur, big }: { o: SiteOffer; cur: string; big?: boolean }
 }
 
 /** One package card. The look decides its shape (photo with words on it, a framed card, a plain photo…). */
-function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: number; photo?: SitePhoto; crop?: SiteCrop; href: string; cur: string; theme: string }) {
+function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: number; photo?: SitePhoto; crop?: Fit; href: string; cur: string; theme: string }) {
   const p = priceNow(o), { w, s, t, lang } = useWords();
   const badge = offerBadge(o, p.offer, s, lang);
   return (
@@ -144,7 +142,7 @@ export function OfferCards({ data, L, limit }: { data: SiteData; L: (path: strin
         </div>
       )}
       <div key={tab} className={`ofg ${TWO_UP.has(theme) ? "g2" : "g3"} ${COUNT[n] ?? ""} ${n === 1 || n === 2 || n === 4 ? "" : n % 3 === 1 ? "r1" : n % 3 === 2 ? "r2" : "r0"}${n % 2 ? " odd" : " even"}`}>
-        {list.map((o, i) => <OfferCard key={o.id} o={o} i={i} photo={data.photos[o.cover ?? o.photos[0] ?? ""]} crop={crops[`offer:${o.id}`]} href={L(`/packages/${o.id}`)} cur={cur} theme={theme} />)}
+        {list.map((o, i) => <OfferCard key={o.id} o={o} i={i} photo={data.photos[o.cover ?? o.photos[0] ?? ""]} crop={fitOf(crops, `offer:${o.id}`, offerFrame(data.theme, i, n))} href={L(`/packages/${o.id}`)} cur={cur} theme={theme} />)}
       </div>
     </div>
   );
@@ -215,7 +213,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   );
   const photoBtn = (k: number, cls?: string, sizes?: string) => shots[k] && (
     <button key={k} type="button" className={`ofph ${cls ?? ""}`} onClick={() => setShot(k)} aria-label={`Open photo ${k + 1} of ${shots.length}`}>
-      <Ph p={shots[k]} alt="" eager={k < 3} sizes={sizes ?? "(max-width: 860px) 92vw, 50vw"} crop={k === 0 ? crops[`offer:${o.id}`] : undefined} />
+      <Ph p={shots[k]} alt="" eager={k < 3} sizes={sizes ?? "(max-width: 860px) 92vw, 50vw"} crop={k === 0 ? fitOf(crops, `offer:${o.id}`, offerPageFrame(data.theme, shots.length)) : undefined} />
     </button>
   );
 

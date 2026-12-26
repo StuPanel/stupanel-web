@@ -23,7 +23,8 @@ export function slimSite(d: SiteData, page: SitePageName): SiteData {
   };
   const kept = { ...d, content, packages: fullOffers || !(c.offers ?? []).some(o => !o.hidden && o.name) ? d.packages : [], addons: fullOffers ? d.addons : [] };
   // Only the photos something on this page still points at (ids are long and unique, so a text search is exact).
-  const text = JSON.stringify({ ...kept, photos: undefined });
+  // Where a photo was placed is not a use of it.
+  const text = JSON.stringify({ ...kept, content: { ...content, crop: undefined }, photos: undefined });
   const photos = Object.fromEntries(Object.entries(d.photos).filter(([id]) => text.includes(id)));
   return { ...kept, photos };
 }

@@ -27,6 +27,10 @@
 .sg .lgl ul{margin:0 0 18px;padding:0 0 0 1.2em}
 .sg .lgl li{margin:0 0 8px;padding-left:4px}
 .sg .lgl li::marker{color:var(--ac)}
+/* a photo the studio placed (Adjust) differently for computers and phones; data-fit="s": the phone shape starts at 640 px */
+.sg img[data-fit]{object-position:var(--fc);transform-origin:var(--fc);scale:var(--fcz)}
+@media (max-width:860px){.sg img[data-fit=""]{object-position:var(--fp);transform-origin:var(--fp);scale:var(--fpz)}}
+@media (max-width:640px){.sg img[data-fit="s"]{object-position:var(--fp);transform-origin:var(--fp);scale:var(--fpz)}}
 .sg .prog{position:fixed;left:0;top:0;height:3px;width:100%;background:var(--ac);transform-origin:left;transform:scaleX(0);z-index:40}
 @supports (animation-timeline: scroll()){.sg .prog{animation:sgprog linear both;animation-timeline:scroll(root)}}
 @keyframes sgprog{to{transform:scaleX(1)}}
@@ -470,6 +474,8 @@
 .sg .mal:hover .mnm:after,.sg .mal:focus-visible .mnm:after{transform:scaleX(1)}
 .sg .mal.big{grid-column:1 / span 2;grid-row:1 / span 2}
 .sg .mal.big .mim{aspect-ratio:auto}
+/* alone in its group (one album, six, eleven…): nothing beside it to take its height from, so it had none */
+@media (min-width:861px){.sg .mgrid .mal.big:only-child{grid-column:1 / -1}.sg .mgrid .mal.big:only-child .mim{aspect-ratio:21 / 9}}
 .sg .mgrid.flip .mal.big{grid-column:3 / span 2}
 .sg .mmore{padding-top:10px}
 .sg .mlk{position:relative;display:inline-block;font-size:15px;font-weight:500;padding:12px 0}

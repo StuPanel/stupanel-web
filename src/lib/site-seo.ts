@@ -2,6 +2,7 @@
  * Google and sharing for studio websites: titles, descriptions, share picture, the site's own address,
  * structured data (schema.org) and the sitemap. Plain functions, used by the page, sitemap.xml and the editor.
  */
+import { placeKey } from "@/lib/site-frames";
 import type { SiteData, SitePageName } from "@/components/site/site-view";
 import { priceNow, siteToday, type SiteOffer } from "@/lib/site-offer-kit";
 import { SITE_ROOT } from "@/lib/site-url";
@@ -84,7 +85,9 @@ export function shareImage(d: SiteData, photoId?: string | null, cropKey?: strin
   if (!p || !id) return undefined;
   // `v` changes with the words on the picture, so Facebook and WhatsApp fetch a new one after a price change.
   const v = offer ? [offer.name.length, offer.price ?? "", offer.was ?? "", offer.ends, offer.badge.length, siteToday() > (offer.ends || "9999") ? "x" : ""].join("-") : "";
-  const q = new URLSearchParams({ p: id, ...(cropKey && d.content.crop?.[cropKey] ? { c: cropKey } : {}), ...(offer ? { o: offer.id, v } : {}) });
+  // The link picture is wide (1200 × 630): the placing made for a wide frame.
+  const place = cropKey ? placeKey(d.content.crop, cropKey, 1200 / 630) : undefined;
+  const q = new URLSearchParams({ p: id, ...(place ? { c: place } : {}), ...(offer ? { o: offer.id, v } : {}) });
   return { url: `${API_URL}/public/site/${encodeURIComponent(d.slug)}/share.jpg?${q}`, width: 1200, height: 630, type: "image/jpeg" };
 }
 

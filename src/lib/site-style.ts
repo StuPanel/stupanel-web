@@ -10,6 +10,8 @@ export type SiteStyle = {
   font?: string; accent?: string; bg?: string; corners?: string; button?: string; heading?: string; logo?: string; logoSize?: string;
   /** Layouts: first screen, albums, bottom of the page (missing = the look's own) */
   hero?: string; albums?: string; foot?: string;
+  /** The layout shown the other way round (photo left instead of right…). Kept by its name, so it counts only while that layout is used and is still there when the studio comes back to it. */
+  heroFlip?: string; logoFlip?: string; albumsFlip?: string; footFlip?: string;
   /** Own colours (#RRGGBB) of the text, the buttons and the dark parts */
   ink?: string; btn?: string; dark?: string;
   /** How much moves: soft or none (missing = as the look) */
@@ -31,6 +33,7 @@ export const LOOK_COLORS: Record<string, LookColors> = {
 
 /** The layouts each look has by itself. slides, mosaic and plain are Gallery White's own. */
 export type Layout = { hero: string; head: string; albums: string; foot: string };
+export type Flips = { hero: boolean; head: boolean; albums: boolean; foot: boolean };
 const USUAL: Layout = { hero: "frame", head: "center", albums: "cards", foot: "cols" };
 const LOOK_LAYOUT: Record<string, Layout> = {
   mono: { hero: "slides", head: "left", albums: "mosaic", foot: "plain" },
@@ -39,16 +42,32 @@ const LOOK_LAYOUT: Record<string, Layout> = {
 };
 export const lookLayout = (theme: string): Layout => LOOK_LAYOUT[theme] ?? USUAL;
 /** What a website shows: the studio's choice, else the look's own. Gallery White's own layouts exist only there. */
-export function layoutOf(theme: string, s?: SiteStyle): Layout {
+export function layoutOf(theme: string, s?: SiteStyle): Layout & { flip: Flips } {
   const l = lookLayout(theme);
-  return {
+  const now = {
     hero: s?.hero && s.hero !== "slides" ? s.hero : l.hero,
     head: s?.logo || l.head,
     albums: s?.albums && s.albums !== "mosaic" ? s.albums : l.albums,
     foot: s?.foot || l.foot,
   };
+  const flip = (k: keyof Layout, v?: string) => !!v && v === now[k] && !!SIDES[`${k}.${v}`];
+  return { ...now, flip: { hero: flip("hero", s?.heroFlip), head: flip("head", s?.logoFlip), albums: flip("albums", s?.albumsFlip), foot: flip("foot", s?.footFlip) } };
 }
-export const HEROES = [["frame", "Photo and words"], ["full", "Full screen photo"], ["split", "Half and half"], ["mid", "Words on top"]] as const;
+/** Layouts with two sides: what moves, its two places, and which of them the layout has by itself. The others look the same both ways. */
+export const SIDES: Record<string, { what: string; sides: [string, string]; usual: 0 | 1; /** The change is seen on phones too */ phone?: boolean }> = {
+  "hero.frame": { what: "Photo", sides: ["Left", "Right"], usual: 0 },
+  "hero.full": { what: "Words", sides: ["Left", "Right"], usual: 0 },
+  "hero.split": { what: "Photo", sides: ["Left", "Right"], usual: 1 },
+  "hero.mid": { what: "Words", sides: ["Above the photo", "Below"], usual: 0, phone: true },
+  "head.left": { what: "Name", sides: ["Left", "Right"], usual: 0 },
+  "head.min": { what: "Menu button", sides: ["Left", "Right"], usual: 0 },
+  "albums.mix": { what: "Big photo", sides: ["Left", "Right"], usual: 0 },
+  "albums.mosaic": { what: "First big photo", sides: ["Left", "Right"], usual: 0 },
+  "foot.cols": { what: "Name", sides: ["Left", "Right"], usual: 0 },
+  "foot.slim": { what: "Name", sides: ["Left", "Right"], usual: 0 },
+  "foot.plain": { what: "Name", sides: ["Left", "Right"], usual: 0 },
+};
+export const HEROES = [["frame", "Photo and words"], ["full", "Full screen photo"], ["split", "Half and half"], ["mid", "Words in the middle"]] as const;
 export const HEADERS = [["center", "Name in the middle"], ["left", "Name on the left"], ["stack", "Name above the menu"], ["min", "Only a menu button"]] as const;
 export const ALBUM_GRIDS = [["cards", "Tall cards"], ["grid", "Two in a row"], ["mix", "Big and small"]] as const;
 export const FOOTERS = [["cols", "Columns"], ["center", "Middle"], ["slim", "Small"]] as const;
@@ -160,6 +179,7 @@ export function styleOf(s: SiteStyle | undefined, theme: string) {
   // The six first looks place their name by themselves in site.css.
   if (s?.logo || look.head !== "center" && theme !== "mono") cls.push(`st-l-${lay.head}`);
   if (!s) return { cls: cls.length ? ` ${cls.join(" ")}` : "", style: undefined as CSSProperties | undefined, fontQuery };
+  for (const [k, on] of Object.entries(lay.flip)) if (on) cls.push(`fl-${k}-${lay[k as keyof Layout]}`);
   const pair = FONT_PAIRS.find(p => p.id === s.font);
   if (pair) {
     fontQuery = pair.q;
@@ -219,6 +239,8 @@ export function randomStyle(prev?: SiteStyle): SiteStyle {
       logo: pickOne(HEADERS)[0], hero: pickOne(HEROES)[0], albums: pickOne(ALBUM_GRIDS)[0], foot: pickOne(FOOTERS)[0],
       logoSize: prev?.logoSize, motion: prev?.motion,
     };
+    if (SIDES[`hero.${s.hero}`] && Math.random() < 0.4) s.heroFlip = s.hero;
+    if (SIDES[`albums.${s.albums}`] && Math.random() < 0.4) s.albumsFlip = s.albums;
     return Object.fromEntries(Object.entries(s).filter(([, v]) => v)) as SiteStyle;
   }
   return { font: "classic", accent: "ink", corners: "square", button: "solid", logo: "center" };

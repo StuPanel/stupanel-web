@@ -25,7 +25,7 @@ export function spotsOf(c: SiteContent, theme: string, styleAllowed: boolean) {
     about: (): Spot[] => [...(on("about") && !mono ? [{ where: "Home", ...aboutFrame(theme) }] : []), { where: "About", ...aboutFrame(theme) }],
     film: (main?: boolean): Spot[] => [...(main && on("film") && !mono ? [{ where: "Home", ...FILM_FRAME }] : []), { where: "Films", ...FILM_FRAME }],
     /** `alone`: phones have photos of their own, so this one is only on computers. */
-    hero: (alone: boolean): Spot[] => [{ where: "Home", ...heroFrame(lay.hero), only: alone ? "c" as const : undefined }],
-    heroPhone: (): Spot[] => [{ where: "Home", ...heroFrame(lay.hero), only: "p" as const }],
+    hero: (alone: boolean): Spot[] => [{ where: "Home", ...heroFrame(lay.hero, lay.flip.hero), only: alone ? "c" as const : undefined }],
+    heroPhone: (): Spot[] => [{ where: "Home", ...heroFrame(lay.hero, lay.flip.hero), only: "p" as const }],
   };
 }

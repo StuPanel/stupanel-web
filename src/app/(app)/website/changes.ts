@@ -35,7 +35,7 @@ const BY_ID: ["albums" | "stories" | "offers", Tab, string, (x: { title?: string
 ];
 const PLAIN: ["films" | "reviews" | "faqs", Tab, string][] = [["films", "films", "More films"], ["reviews", "more", "Reviews"], ["faqs", "more", "Questions and answers"]];
 export const PART_NAME: Record<string, string> = { marquee: "Moving words", albums: "Albums", film: "Wedding film", stories: "Stories", packages: "Packages", reviews: "Reviews" };
-const LAYOUT = ["hero", "logo", "albums", "foot", "motion"], COLOUR = ["bg", "ink", "accent", "btn", "dark", "button", "corners"], FONT = ["font", "heading"];
+const LAYOUT = ["hero", "heroFlip", "logo", "logoFlip", "albums", "albumsFlip", "foot", "footFlip", "motion"], COLOUR = ["bg", "ink", "accent", "btn", "dark", "button", "corners"], FONT = ["font", "heading"];
 const DERIVED = new Set(["filmId"]);
 
 const put = (d: Version, patch: Partial<SiteContent>): Version => {

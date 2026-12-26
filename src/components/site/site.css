@@ -592,10 +592,11 @@
 /* ── main Home photo on phones (23-NOV): one tall 4:5 photo with no frame, second photo and badge gone, short
    words and one button under it; its own photos (mobileSlides) or the computer ones, fading the same way ── */
 @media (max-width:860px){
-.sg .hero{gap:26px!important;padding-top:6px!important;padding-bottom:54px!important}
-.sg .hero .hcol{padding:0!important;margin:0!important}
+.sg .hero{display:flex;flex-direction:column;align-items:stretch;gap:22px!important;padding-top:6px!important;padding-bottom:18px!important;min-height:calc(100svh - var(--hdh,70px));margin-bottom:36px}
+.sg .hero .hcol{padding:0!important;margin:0!important;display:flex;min-height:0;flex:1 0 min(calc(100vw - 56px),60svh);max-height:calc(1.35*(100vw - 56px))}
+.sg .hero .htxt{flex:none}
 .sg .hero .hsec,.sg .hero .badge,.sg .hero .hintro,.sg .hero .hbtns .ol{display:none!important}
-.sg .hero .hmain{aspect-ratio:4 / 5!important;padding:0!important;border:0!important;outline:0!important;border-radius:4px!important;rotate:0deg!important;translate:none!important;overflow:hidden!important;box-shadow:0 16px 30px -10px rgba(0,0,0,.18)!important}
+.sg .hero .hmain{aspect-ratio:auto!important;flex:1;min-height:0;padding:0!important;border:0!important;outline:0!important;border-radius:4px!important;rotate:0deg!important;translate:none!important;overflow:hidden!important;box-shadow:0 16px 30px -10px rgba(0,0,0,.18)!important}
 .sg .hero .hmain:before,.sg .hero .hmain:after{display:none!important}
 .sg .card img.hml,.sg .card img.hsl.both{display:block!important}
 .sg .hero .hscr{font-size:calc(clamp(26px,8vw,34px)*var(--zs,1))!important}
@@ -1018,6 +1019,10 @@
 .sg .hx{position:relative;overflow:hidden}
 .sg .hxp{position:relative;overflow:hidden;background:var(--ph)}
 .sg .hxp>img,.sg .hxp>.ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background-size:cover;background-position:center}
+.sg .hxp>img,.sg .hxp>.ph,.sg .hmain>img,.sg .hmain>.ph{border-radius:inherit}
+.sg .hxp,.sg .hero .hmain{isolation:isolate}
+/* Rounded corners: some phones forget to cut the corners while the photos fade. Here they are also painted over in the page's colour. */
+.sg :is(.hx-split,.hx-mid) .hxp:after{content:"";position:absolute;inset:0;z-index:3;border-radius:inherit;box-shadow:0 0 0 90px var(--bg);pointer-events:none}
 .sg .hxp>.ph{animation:hxz 1.4s calc(var(--d)*.6) cubic-bezier(.2,.7,.2,1) both}
 @keyframes hxz{from{opacity:0;scale:1.06}}
 .sg .hxp>img.hsl,.sg .hxp>img.hml{display:none;animation:none;opacity:0;transition:opacity 1.1s cubic-bezier(.4,0,.2,1)}
@@ -1064,9 +1069,11 @@
 .sg .hx .hxt>div:has(>.cap){margin:18px 0 22px!important}
 .sg .hx-full{height:min(88svh,760px);min-height:500px}
 .sg .hx-full .hxt{padding:100px 24px 34px}
-.sg .hx-split{display:block;min-height:0}
-.sg .hx-split .hxp{aspect-ratio:4 / 4.6;min-height:0}
-.sg .hx-split .hxt{padding:30px 28px 34px}
+/* The first screen ends just under its button: the photo takes the height that is left, between 88% and 130% of the width. */
+.sg .hx-split{display:flex;flex-direction:column;min-height:calc(100svh - var(--hdh,70px));margin-bottom:16px}
+.sg .hx-split .hxp{order:0;flex:1 0 min(88vw,60svh);min-height:0;max-height:130vw}
+.sg .hx-split .hxt{flex:none;align-self:stretch;padding:24px 28px 2px}
+.sg .hx-split .hxt>div:has(>.cap){margin:16px 0 18px!important}
 .sg .hx-mid{padding-top:14px}
 .sg .hx-mid .hxt{padding:0 24px}
 .sg .hx-mid .hxp{aspect-ratio:4 / 4.6;width:100%;margin-top:28px}
@@ -1147,7 +1154,7 @@
 .sg.st-r-round :is(.btn,.ol,.gold,.hbook,.fbtn,.mbook){border-radius:999px!important}
 .sg.st-r-round :is(input,textarea,select,.opt,.chip){border-radius:14px!important}
 .sg.st-r-round :is(.al,.alc,.gal,.card,.pk,.rvw,.rvc,.film,.im,.sum,.frm,.frm+div,.ofc,.hsti,.fth-card,#book .rv,.ctg>#book,.stcov,.ofask,.hx-mid .hxp){border-radius:26px!important}
-.sg.st-r-round .hero .hmain{border-radius:26px!important}
+.sg.st-r-round .hero .hmain{border-radius:26px!important;box-shadow:none!important}
 .sg.st-r-round .alf{border-radius:16px!important}
 .sg.st-r-round :is(.pkv,.pkl){border-radius:18px!important}.sg.st-r-round :is(.pkv button,.pkl button){border-radius:13px!important}
 .sg.st-r-square .hx-mid .hxp{border-radius:0!important}.sg.st-r-soft .hx-mid .hxp{border-radius:6px!important}
@@ -1230,6 +1237,6 @@
 .sg.t-holud .hx-split .hxp{border-radius:0 0 0 72px}
 .sg.t-holud .out{-webkit-text-stroke:0;color:var(--sc)}
 .sg.t-holud footer:before{content:"";display:block;height:26px;background:radial-gradient(circle at 50% 50%,var(--sc2) 0 3px,var(--ac) 3.6px 11px,transparent 11.6px) 0 0/48px 26px repeat-x,radial-gradient(circle at 50% 50%,var(--ac) 0 3px,var(--sc2) 3.6px 9px,transparent 9.6px) 24px 0/48px 26px repeat-x;margin-top:12px}
-@media (max-width:860px){.sg.t-holud .hx-split .hxp{border-radius:0 0 44px 44px}}
+@media (max-width:860px){.sg.t-mono{--hdh:68px}.sg.t-heritage{--hdh:84px}.sg.t-holud .hx-split .hxp{border-radius:0 0 44px 44px}}
 .sg.t-holud .mbph{border-radius:26px;aspect-ratio:4/5;margin:14px}.sg.t-holud .mbname{font-style:normal;font-weight:500}
 .sg.st-bg-night .hstd{color:var(--mut)}

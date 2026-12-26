@@ -376,7 +376,7 @@ export function AiAudit({ lists, onTagsChanged, onCount }: { lists: Lists; onTag
 
       {playing && playingRow && show === "check" && (
         <ReviewPlayer songs={songs} current={playing} checked={new Set()} onPick={setPlaying} onClose={() => setPlaying(null)}
-          keepLabel="Next" onKeep={goOn} total={total} autoNext={false} hold={!!drafts[playingRow.youtubeId] && !same(drafts[playingRow.youtubeId].on, aiChoice(playingRow))}
+          stage keepLabel="Next" onKeep={goOn} total={total} autoNext={false} hold={!!drafts[playingRow.youtubeId] && !same(drafts[playingRow.youtubeId].on, aiChoice(playingRow))}
           back={lastSaved ? { label: "Last saved song", title: `Bring back: ${lastSaved.s.title}`, busy: busy === "back", onClick: () => void backToLast() } : undefined} removeLabel="" undo={null} onUndo={() => undefined}
           side={<Compare key={playingRow.youtubeId} s={playingRow} lists={lists} busy={busy} onDecide={(d, t) => void decide(playingRow, d, t)} onRemove={() => void removeSong(playingRow)} onPin={() => void pin(playingRow)} onRetry={() => void retry(playingRow)} draft={drafts[playingRow.youtubeId]} onDraft={d => setDraft(playingRow.youtubeId, d)} compact />} />
       )}

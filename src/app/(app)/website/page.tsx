@@ -22,7 +22,9 @@ import { OverviewTab, tasksOf } from "./overview-tab";
 import { ColoursTab } from "./colours-tab";
 import { LayoutTab } from "./layout-tab";
 import { LOOKS, LookTab, type Design, type SavedDesign } from "./look-tab";
-import { HERO_RATIO, layoutOf } from "@/lib/site-style";
+import { layoutOf } from "@/lib/site-style";
+import { dropStale, heroFrame, placeOf, savePlaces, viewsOf, withoutPlaces, type Spot } from "@/lib/site-frames";
+import { spotsOf } from "./spots";
 import { BrandTab } from "./brand-tab";
 import { FontsTab } from "./fonts-tab";
 import { OWN, PAGE_OF, WordsTab } from "./words-tab";
@@ -52,7 +54,6 @@ import { LEGAL_MAX, standardLegal } from "@/components/site/site-legal";
 import { cropStyle, type SiteAlbum, type SiteContent, type SiteCrop, type SiteTeamMember } from "@/components/site/site-view";
 
 /** Shape of each place a photo goes (width / height), so the framing window matches the website. */
-const RATIO = { hero0: 3 / 2, hero1: 3 / 3.6, about: 4 / 4.6, film: 16 / 9, story: 4 / 3, album: 3 / 4 };
 type Mine = {
   slug: string; theme: string; content: SiteContent; isPublished: boolean;
   /** Which draft this is; sent back with a save, so an older window never writes over a newer draft. */
@@ -151,7 +152,7 @@ export default function WebsitePage() {
   const [allPhotos, setAllPhotos] = useState(false);
   /** Time the page opened, for "days left" on unused photos. */
   const [openedAt] = useState(() => Date.now());
-  const [frame, setFrame] = useState<{ key: string; photo: Photo; title: string; ratio: number; round?: boolean } | null>(null);
+  const [frame, setFrame] = useState<{ base: string; photo: Photo; title: string; spots: Spot[]; round?: boolean; /** Its key from before */ old?: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<{ theme?: string; content?: SiteContent }>({});
   const fileRef = useRef<HTMLInputElement>(null);
@@ -304,7 +305,7 @@ export default function WebsitePage() {
     if (!live.current) return;
     remember(key, typeof value === "string");
     const site = live.current;
-    const content = { ...site.content, [key]: value };
+    const content = dropStale(site.content, { ...site.content, [key]: value }, ytId);
     put({ ...site, content, hasChanges: true });
     queue({ content });
   };
@@ -324,7 +325,7 @@ export default function WebsitePage() {
     if (!live.current) return;
     remember(key, true);
     const site = live.current;
-    const content = { ...site.content, ...patch };
+    const content = dropStale(site.content, { ...site.content, ...patch }, ytId);
     for (const k of ["fonts", "words", "lang"] as const) if (content[k] === undefined) delete content[k];
     put({ ...site, content, hasChanges: true });
     queue({ content });
@@ -352,7 +353,7 @@ export default function WebsitePage() {
     if (!live.current) return;
     remember(Object.keys(patch).join());
     const site = live.current;
-    const content = { ...site.content, ...patch };
+    const content = dropStale(site.content, { ...site.content, ...patch }, ytId);
     put({ ...site, content, hasChanges: true });
     queue({ content });
   };
@@ -759,13 +760,17 @@ export default function WebsitePage() {
   const deskIds = (mono ? slides : [c.heroPhotos[0], ...slides]).filter((id, k, all): id is string => !!id && byId.has(id) && all.indexOf(id) === k);
   const firstPhoto = byId.get(deskIds[0] ?? c.heroPhotos[0] ?? c.albums.map(a => a.cover ?? a.photos[0]).find(Boolean) ?? "") ?? site.photos[0];
   /** The first screen's layout: Gallery White's own slideshow needs no phone photos; each layout has its own frame. */
-  const heroKind = layoutOf(site.theme, site.styleAllowed === false ? undefined : c.style).hero, slideshow = heroKind === "slides", heroRatio = HERO_RATIO[heroKind] ?? RATIO.hero0;
+  const heroKind = layoutOf(site.theme, site.styleAllowed === false ? undefined : c.style).hero, slideshow = heroKind === "slides", heroRatio = heroFrame(heroKind).c, heroTall = heroFrame(heroKind).p;
   const phoneSlides = (c.mobileSlides ?? []).filter(id => byId.has(id));
   /** Open the framing window for the photo in one place (hero0, about, album:<id>…). */
-  const adjust = (key: string, id: string | null | undefined, title: string, ratio: number, round?: boolean) => { const photo = ph(id); if (photo) setFrame({ key, photo, title, ratio, round }); };
+  const adjust = (base: string, id: string | null | undefined, title: string, spots: Spot[], more?: { round?: boolean; old?: string }) => { const photo = ph(id); if (photo) setFrame({ base, photo, title, spots, ...more }); };
+  const spots = spotsOf(c, site.theme, site.styleAllowed !== false);
+  /** How a photo sits in a small picture of this shape in the editor. */
+  const seen = (base: string, ratio = 1, old?: string) => placeOf(crops, base, ratio, old);
   /** Adjust a picture from a film (no own cover); a new choice of picture starts without the old adjustment. */
-  const adjustYt = (key: string, vid: string, n: number, title: string) => setFrame({ key, photo: ytPhoto(vid, n), title, ratio: RATIO.film });
-  const dropCrop = (key: string) => { if (!crops[key]) return; const next = { ...crops }; delete next[key]; set("crop", next); };
+  const adjustYt = (base: string, vid: string, n: number, title: string) => setFrame({ base, photo: ytPhoto(vid, n), title, spots: spots.film(base === "filmf") });
+  /** Another picture from the film: together, so one Undo takes both back. */
+  const pickFrame = (base: string, patch: Partial<SiteContent>) => setMany({ ...patch, crop: withoutPlaces(crops, base) });
 
 
   // ── What visitors do not see yet ──
@@ -821,26 +826,22 @@ export default function WebsitePage() {
           <div className="px-4 grid gap-3">
             <p className="we-help">{slideshow ? "Gallery White fills the first screen with these, one after another." : "Computers and phones each have their own photos: one frame is wide, the other is tall. With more than one they change by themselves."}</p>
             <ScreenPhotos icon={<Monitor className="w-4 h-4" />} title={slideshow ? "Home screen photos" : "Computer"} shape={slideshow || heroKind === "full" ? "Wide photos, across the whole screen" : heroKind === "split" ? "Photos for half the screen, about square" : heroKind === "mid" ? "Very wide photos, 2:1 frame" : "Wide photos, 3:2 frame"} ratio={heroRatio}
-              photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => crops[`slide:${id}`] ?? (!mono && i === 0 ? crops.hero0 : undefined)} first={!mono}
+              photos={deskIds.map(id => byId.get(id)!)} crop={(id, i) => seen(`slide:${id}`, heroRatio, !mono && i === 0 ? "hero0" : undefined)} first={!mono}
               empty={mono ? "Nothing chosen yet, so the site shows your album covers here." : "Nothing chosen yet."}
               onChoose={() => choose(slideshow ? "Home screen photos (wide)" : "Computer photos (wide)", deskIds, ids => mono ? set("slides", ids) : setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) }), true, mono ? 40 : 41)}
               onClear={() => mono ? set("slides", []) : setMany({ heroPhotos: [], slides: [] })}
-              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow ? "Home screen" : "Computer"} photo ${i + 1}`, heroRatio)}
+              onAdjust={(id, i) => adjust(`slide:${id}`, id, `${slideshow || !phoneSlides.length ? "First screen" : "Computer"} photo ${i + 1}`, spots.hero(!slideshow && phoneSlides.length > 0), { old: !mono && i === 0 ? "hero0" : undefined })}
               onOrder={ids => {
                 if (mono) return set("slides", ids);
-                // The old main photo's position was kept under "hero0": give it to that photo before it moves.
-                const next = { ...crops };
-                if (next.hero0 && deskIds[0] && !next[`slide:${deskIds[0]}`]) next[`slide:${deskIds[0]}`] = next.hero0;
-                delete next.hero0;
-                setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1), crop: next });
+                setMany({ heroPhotos: ids[0] ? [ids[0], ...(c.heroPhotos[1] && c.heroPhotos[1] !== ids[0] ? [c.heroPhotos[1]] : [])] : [], slides: ids.slice(1) });
               }} />
             {!slideshow && (
-              <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape="Tall photos, 4:5 frame" ratio={4 / 5}
-                photos={phoneSlides.map(id => byId.get(id)!)} crop={id => crops[`mslide:${id}`]} first
+              <ScreenPhotos icon={<Smartphone className="w-4 h-4" />} title="Phone" shape={heroKind === "full" ? "Tall photos, across the whole screen" : "Tall photos, 4:5 frame"} ratio={heroTall}
+                photos={phoneSlides.map(id => byId.get(id)!)} crop={id => seen(`mslide:${id}`, heroTall)} first
                 empty="Nothing chosen yet, so phones show the computer photos cut to the tall frame."
                 onChoose={() => choose("Phone photos (tall)", phoneSlides, ids => set("mobileSlides", ids), true, 40)}
                 onClear={() => set("mobileSlides", [])}
-                onAdjust={(id, i) => adjust(`mslide:${id}`, id, `Phone photo ${i + 1}`, 4 / 5)}
+                onAdjust={(id, i) => adjust(`mslide:${id}`, id, `Phone photo ${i + 1}`, spots.heroPhone())}
                 onOrder={ids => set("mobileSlides", ids)} />
             )}
           </div>
@@ -849,7 +850,7 @@ export default function WebsitePage() {
 
       {tab === "about" && (person && !person.userId && item !== null ? (
         <div className="px-6 max-lg:px-5 py-5 grid gap-4">
-          <Slot p={ph(person.photo)} crop={crops[`team:${person.id}`]} label="Photo" onAdjust={() => adjust(`team:${person.id}`, person.photo, `${person.name || "Team member"}: photo`, 1, true)}
+          <Slot p={ph(person.photo)} crop={seen(`team:${person.id}`)} label="Photo" onAdjust={() => adjust(`team:${person.id}`, person.photo, `${person.name || "Team member"}: photo`, [{ where: "About", c: 1, p: 1 }], { round: true })}
             onPick={() => choose("Team member photo", person.photo ? [person.photo] : [], ids => setPerson(item, { photo: ids[0] ?? null }))} onClear={() => setPerson(item, { photo: null })} />
           <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Name</span><input className={inputCls} placeholder="Rakib Hasan" value={person.name} maxLength={80} onChange={e => setPerson(item, { name: e.target.value })} /></label>
           <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">What they do</span><input className={inputCls} placeholder="Photographer, Founder…" value={person.role} maxLength={60} list="team-roles" onChange={e => setPerson(item, { role: e.target.value })} /></label>
@@ -861,7 +862,7 @@ export default function WebsitePage() {
           <Sec title="Your story">
         <Field label="Title" hint="The first word is shown in handwriting." action={<AutofillText field="about.title" value={c.aboutTitle} onFill={v => set("aboutTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} value={c.aboutTitle} maxLength={40} onChange={e => set("aboutTitle", e.target.value)} />}</Field>
         <Field label="Text" action={<AutofillText field="about.text" value={c.aboutText} onFill={v => set("aboutText", v)} ctx={{ events: c.events }} />}>{id => <textarea id={id} className={areaCls.replace("min-h-[96px]", "min-h-[150px]")} value={c.aboutText} maxLength={900} onChange={e => set("aboutText", e.target.value)} />}</Field>
-        <div className="px-4 py-3.5"><Slot p={ph(c.aboutPhoto)} crop={crops.about} onAdjust={() => adjust("about", c.aboutPhoto, "About photo", RATIO.about)} label="Photo" onPick={() => choose("About photo (tall)", c.aboutPhoto ? [c.aboutPhoto] : [], ids => set("aboutPhoto", ids[0] ?? null))} onClear={() => set("aboutPhoto", null)} /></div>
+        <div className="px-4 py-3.5"><Slot p={ph(c.aboutPhoto)} crop={seen("about")} onAdjust={() => adjust("about", c.aboutPhoto, "About photo", spots.about())} label="Photo" onPick={() => choose("About photo (tall)", c.aboutPhoto ? [c.aboutPhoto] : [], ids => set("aboutPhoto", ids[0] ?? null))} onClear={() => set("aboutPhoto", null)} /></div>
           </Sec>
           <Sec title="Your team" flush help="Members of your StuPanel team come with their own name, title and photo. Others can be added by hand.">
             <div className="px-2 pb-1">
@@ -889,7 +890,7 @@ export default function WebsitePage() {
           set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} title={a => a.title.trim() || "New album"} sub={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")}
           warn={a => (!a.photos.length ? "Add photos" : !a.title.trim() ? "Add a name" : undefined)} filled={a => !!(a.title.trim() || a.photos.length)}
           icon={Images} emptyTitle="Show your first wedding" emptyText="Choose a name and a few photos. Six albums make a full Portfolio page."
-          thumb={a => pic(ph(a.cover) ?? ph(a.photos[0]), crops[`album:${a.id}`], <ImagePlus className="w-4 h-4" aria-hidden />)}
+          thumb={a => pic(ph(a.cover) ?? ph(a.photos[0]), seen(`album:${a.id}`), <ImagePlus className="w-4 h-4" aria-hidden />)}
           edit={(a, put, i) => {
             const cover = ph(a.cover) ?? ph(a.photos[0]), name = a.title || "this album";
             const pickPhotos = () => choose(`Photos for ${name}`, a.photos, ids => put({ photos: ids, cover: a.cover && ids.includes(a.cover) ? a.cover : ids[0] ?? null }), true, 500);
@@ -911,7 +912,7 @@ export default function WebsitePage() {
                     {cover && (
                       <button type="button" onClick={pickCover} aria-label={`Change the cover of ${name}`} className="relative aspect-[3/4] rounded-[10px] overflow-hidden bg-[#F1EEF8]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(crops[`album:${a.id}`])} /><span className="we-pill absolute left-1.5 bottom-1.5 bg-white !h-[22px] text-[#17151F]">Cover</span>
+                        <img src={small(cover)} alt="" className="w-full h-full object-cover" style={cropStyle(seen(`album:${a.id}`, 3 / 4))} /><span className="we-pill absolute left-1.5 bottom-1.5 bg-white !h-[22px] text-[#17151F]">Cover</span>
                       </button>
                     )}
                     {a.photos.filter(id => id !== cover?.id && byId.has(id)).slice(0, 7).map(id => (
@@ -920,7 +921,7 @@ export default function WebsitePage() {
                     ))}
                     <button type="button" onClick={pickPhotos} className="aspect-[3/4] rounded-[10px] border-[1.5px] border-dashed border-[#C9C3DA] hover:bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold flex flex-col items-center justify-center gap-1 text-center px-1"><ImagePlus className="w-5 h-5" aria-hidden />{a.photos.length > 8 ? `All ${a.photos.length}` : a.photos.length ? "Add or change" : "Add photos"}</button>
                   </div>
-                  {cover && <div className="flex gap-2 flex-wrap mt-1"><button type="button" onClick={pickCover} className="we-btn plain sm"><Images className="w-4 h-4" aria-hidden />Change cover</button><button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, RATIO.album)} className="we-btn plain sm"><Crop className="w-4 h-4" aria-hidden />Adjust cover</button></div>}
+                  {cover && <div className="flex gap-2 flex-wrap mt-1"><button type="button" onClick={pickCover} className="we-btn plain sm"><Images className="w-4 h-4" aria-hidden />Change cover</button><button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, spots.album(a.id))} className="we-btn plain sm"><Crop className="w-4 h-4" aria-hidden />Adjust cover</button></div>}
                 </div>
               </div>
             );
@@ -932,17 +933,17 @@ export default function WebsitePage() {
           {detail === null && <Sec title="Main film" help="Shown big on Home and first on the Films page. Leave the link empty to hide it.">
         <Field label="YouTube link" hint={badFilm(c.filmUrl)}>{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://youtu.be/…" value={c.filmUrl} maxLength={200} onChange={e => set("filmUrl", e.target.value)} />}</Field>
         <Field label="Film name" action={<AutofillText field="film.title" value={c.filmTitle} onFill={v => set("filmTitle", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="The couple’s wedding film" value={c.filmTitle} maxLength={80} onChange={e => set("filmTitle", e.target.value)} />}</Field>
-        <div className="px-4 py-3.5"><Slot p={ph(c.filmPhoto)} crop={crops.film} onAdjust={() => adjust("film", c.filmPhoto, "Film cover", RATIO.film)} label="Cover photo" onPick={() => choose("Film cover (wide)", c.filmPhoto ? [c.filmPhoto] : [], ids => set("filmPhoto", ids[0] ?? null))} onClear={() => set("filmPhoto", null)} /></div>
-        {!c.filmPhoto && ytId(c.filmUrl) && <div className="px-4 pb-3.5"><FramePick vid={ytId(c.filmUrl)!} value={c.filmFrame ?? 0} onPick={n => { set("filmFrame", n); dropCrop("filmf"); }} name={c.filmTitle || "the film"} crop={crops.filmf} onAdjust={() => adjustYt("filmf", ytId(c.filmUrl)!, c.filmFrame ?? 0, `Picture of ${c.filmTitle || "the film"}`)} /></div>}
+        <div className="px-4 py-3.5"><Slot p={ph(c.filmPhoto)} crop={seen("film")} onAdjust={() => adjust("film", c.filmPhoto, "Film cover", spots.film(true))} label="Cover photo" onPick={() => choose("Film cover (wide)", c.filmPhoto ? [c.filmPhoto] : [], ids => set("filmPhoto", ids[0] ?? null))} onClear={() => set("filmPhoto", null)} /></div>
+        {!c.filmPhoto && ytId(c.filmUrl) && <div className="px-4 pb-3.5"><FramePick vid={ytId(c.filmUrl)!} value={c.filmFrame ?? 0} onPick={n => pickFrame("filmf", { filmFrame: n })} name={c.filmTitle || "the film"} crop={seen("filmf", 16 / 9)} onAdjust={() => adjustYt("filmf", ytId(c.filmUrl)!, c.filmFrame ?? 0, `Picture of ${c.filmTitle || "the film"}`)} /></div>}
           </Sec>}
           {detail === null && <Sec title="More films" flush help="On the Films page, under the main film. Without a cover of your own, a picture from the film is used."><span className="block h-3" /></Sec>}
           <div className={detail === null ? "border-t border-[#EEEBF4]" : undefined}>
           <ListEditor list={films} max={200} noun="film" first="another film" empty={{ url: "", title: "", id: "" } as (typeof films)[number]} open={item} onOpen={setItem} set={l => set("films", l)}
             title={f => f.title.trim() || (ytId(f.url) ? "Film without a name" : "New film")} sub={f => f.url.trim() || "No link yet"} warn={f => (ytId(f.url) ? undefined : f.url.trim() ? "This is not a YouTube film" : "Add a YouTube link")} filled={f => !!(f.url.trim() || f.title.trim() || f.cover)}
             icon={Clapperboard} emptyTitle="Add more films" emptyText="Paste the YouTube links of your trailers and films."
-            thumb={f => { const p = ph(f.cover), vid = ytId(f.url); return p ? pic(p, vid ? crops[`filmc:${vid}`] : undefined, null, true) : (
+            thumb={f => { const p = ph(f.cover), vid = ytId(f.url); return p ? pic(p, vid ? seen(`filmc:${vid}`, 16 / 9) : undefined, null, true) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <Thumb wide>{vid ? <img src={`https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(crops[`filmf:${vid}`])} /> : <Clapperboard className="w-4 h-4" aria-hidden />}</Thumb>
+              <Thumb wide>{vid ? <img src={`https://i.ytimg.com/vi/${vid}/${f.frame ? `mq${f.frame}` : "mqdefault"}.jpg`} alt="" loading="lazy" className="w-full h-full object-cover" style={cropStyle(seen(`filmf:${vid}`, 16 / 9))} /> : <Clapperboard className="w-4 h-4" aria-hidden />}</Thumb>
             ); }}
             edit={(f, put, i) => {
               const vid = ytId(f.url), name = f.title || `film ${i + 1}`;
@@ -951,9 +952,9 @@ export default function WebsitePage() {
                   <div className="grid gap-1.5"><label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">YouTube link</span><input className={inputCls} placeholder="https://youtu.be/…" value={f.url} maxLength={200} inputMode="url" onChange={e => put({ url: e.target.value })} /></label>{badFilm(f.url)}</div>
                   <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Film name</span><input className={inputCls} placeholder="The couple’s wedding film" value={f.title} maxLength={80} onChange={e => put({ title: e.target.value })} /></label>
                   <div className="flex flex-wrap gap-x-5 gap-y-3 items-start">
-                    <Slot p={ph(f.cover)} crop={vid ? crops[`filmc:${vid}`] : undefined} label="Cover photo" onAdjust={vid ? () => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, RATIO.film) : undefined}
+                    <Slot p={ph(f.cover)} crop={vid ? seen(`filmc:${vid}`) : undefined} label="Cover photo" onAdjust={vid ? () => adjust(`filmc:${vid}`, f.cover, `Cover of ${name}`, spots.film()) : undefined}
                       onPick={() => choose(`Cover of ${name} (wide)`, f.cover ? [f.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
-                    {!ph(f.cover) && vid && <div className="flex-1 min-w-[230px]"><FramePick vid={vid} value={f.frame ?? 0} onPick={n => { put({ frame: n }); dropCrop(`filmf:${vid}`); }} name={name} crop={crops[`filmf:${vid}`]} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} /></div>}
+                    {!ph(f.cover) && vid && <div className="flex-1 min-w-[230px]"><FramePick vid={vid} value={f.frame ?? 0} onPick={n => pickFrame(`filmf:${vid}`, { films: films.map((x, k) => (k === i ? { ...x, frame: n } : x)) })} name={name} crop={seen(`filmf:${vid}`, 16 / 9)} onAdjust={() => adjustYt(`filmf:${vid}`, vid, f.frame ?? 0, `Picture of ${name}`)} /></div>}
                   </div>
                 </div>
               );
@@ -967,18 +968,18 @@ export default function WebsitePage() {
           set={l => set("stories", l.map(x => (x.id ? x : { ...x, id: newId() })))} title={x => x.title.trim() || "New story"} sub={x => x.text.trim().slice(0, 120) || "No text yet"}
           warn={x => (x.title.trim() && x.text.trim() ? undefined : "Shown when it has a title and text")} filled={x => !!(x.title.trim() || x.text.trim() || x.cover)}
           icon={BookOpen} emptyTitle="Write your first story" emptyText="A few lines about a wedding you covered are enough."
-          thumb={x => pic(ph(x.cover), crops[`story:${x.id}`], <BookOpen className="w-4 h-4" aria-hidden />)}
+          thumb={x => pic(ph(x.cover), seen(`story:${x.id}`), <BookOpen className="w-4 h-4" aria-hidden />)}
           edit={(x, put) => (
             <div className="grid gap-4">
               <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Title</span><input className={inputCls} placeholder="A winter wedding story" value={x.title} maxLength={100} onChange={e => put({ title: e.target.value })} /></label>
               <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Date</span><input className={inputCls} placeholder="" value={x.date} maxLength={10} type="date" onChange={e => put({ date: e.target.value })} /></label>
               <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Text</span><textarea className={areaCls.replace("min-h-[96px]", "min-h-[220px]")} placeholder="Write the story. An empty line starts a new paragraph." value={x.text} maxLength={4000} onChange={e => put({ text: e.target.value })} /></label>
-              <Slot p={ph(x.cover)} crop={crops[`story:${x.id}`]} onAdjust={() => adjust(`story:${x.id}`, x.cover, "Story cover", RATIO.story)} label="Cover photo" onPick={() => choose("Story cover (wide)", x.cover ? [x.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
+              <Slot p={ph(x.cover)} crop={seen(`story:${x.id}`)} onAdjust={() => adjust(`story:${x.id}`, x.cover, "Story cover", spots.story(x.id))} label="Cover photo" onPick={() => choose("Story cover (wide)", x.cover ? [x.cover] : [], ids => put({ cover: ids[0] ?? null }))} onClear={() => put({ cover: null })} />
             </div>
           )} />
       )}
 
-      {tab === "packages" && <PackagesTab c={c} setMany={setMany} photo={ph} choose={choose} adjust={adjust} theme={site.theme} published={site.isPublished} link={path => `${url}${path}`} openPicker={addPackage} open={offer} onOpen={setOffer} />}
+      {tab === "packages" && <PackagesTab c={c} setMany={setMany} photo={ph} choose={choose} adjust={(id, photo, title) => adjust(`offer:${id}`, photo, title, spots.offer(id))} published={site.isPublished} link={path => `${url}${path}`} openPicker={addPackage} open={offer} onOpen={setOffer} />}
 
       {tab === "more" && (
         <>
@@ -1355,8 +1356,18 @@ export default function WebsitePage() {
           </ul>
         </TeamSheet>
       )}
-      {frame && <FrameModal {...frame} value={crops[frame.key]} onClose={() => setFrame(null)}
-        onSave={v => { const next = { ...crops }; if (v) next[frame.key] = v; else delete next[frame.key]; set("crop", next); setFrame(null); }} />}
+      {frame && (() => {
+        const views = viewsOf(frame.spots, frame.photo.width / Math.max(1, frame.photo.height)).map(x => ({ key: x.shape as string, label: x.label, note: x.note, ratio: x.ratio, round: frame.round, shape: x.arch ? "999px 999px 0 0" : undefined }));
+        // One shape for every frame (a round team photo) stays under its plain key.
+        const plain = !!frame.round;
+        return <FrameModal photo={frame.photo} title={frame.title} views={views} onClose={() => setFrame(null)}
+          inherit={(x, moved) => plain ? crops[frame.base] : placeOf({ ...crops, ...Object.fromEntries(Object.entries(moved).map(([k, v]) => [`${frame.base}:${k}`, v])) }, frame.base, x.ratio, frame.old)}
+          onSave={(all, moved) => {
+            const v = Object.values(all)[0], next = plain ? (v.x === 50 && v.y === 50 && v.z === 1 ? withoutPlaces(crops, frame.base) : { ...crops, [frame.base]: v }) : savePlaces(crops, frame.base, moved, frame.old);
+            if (Object.keys(moved).length) set("crop", next);
+            setFrame(null);
+          }} />;
+      })()}
       </div>
     </div>
     </EditorCtx.Provider>

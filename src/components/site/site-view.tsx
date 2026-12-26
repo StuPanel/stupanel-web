@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import { API_URL as API } from "@/lib/api";
 import { InnerPage } from "./site-pages";
 import { FilmTheater } from "./site-film";
+import { FILM_FRAME, aboutFrame, albumFrame, albumPlace, fitOf, heroFrame as heroShape, placeOf, storyFrame, type Fit } from "@/lib/site-frames";
 import { PackageBrowser, familyOf } from "./site-packages";
 import { PhotoViewer } from "./site-viewer";
 import { OfferCards, bookChoices } from "./site-offers";
@@ -45,6 +46,14 @@ export type SiteMember = {
 export type SiteStory = { id: string; title: string; date: string; cover: string | null; text: string };
 /** How a photo sits in its frame: centre point in % and zoom (1 = fills the frame). */
 export type SiteCrop = { x: number; y: number; z: number };
+/** A photo placed differently on computers and phones: both go into the page, site.css picks one (img[data-fit]). */
+export const fitProps = (f?: Fit): { style: React.CSSProperties; "data-fit"?: string } => {
+  if (!f || (!f.c && !f.p)) return { style: {} };
+  const c = f.c ?? MIDDLE, p = f.p ?? MIDDLE;
+  if (c.x === p.x && c.y === p.y && c.z === p.z) return { style: cropStyle(c) };
+  return { "data-fit": f.small ? "s" : "", style: { "--fc": `${c.x}% ${c.y}%`, "--fcz": c.z, "--fp": `${p.x}% ${p.y}%`, "--fpz": p.z } as React.CSSProperties };
+};
+const MIDDLE: SiteCrop = { x: 50, y: 50, z: 1 };
 export const cropStyle = (c?: SiteCrop): React.CSSProperties => (c ? { objectPosition: `${c.x}% ${c.y}%`, transformOrigin: `${c.x}% ${c.y}%`, scale: c.z > 1 ? String(c.z) : undefined } : {});
 export type SiteAddon = { id: string; name: string; price: number; currency: string; unit: string };
 export type SiteAlbum = { id: string; title: string; tag: string; cover: string | null; photos: string[] };
@@ -158,13 +167,13 @@ export const Ic = ({ d, size = 18, w = 1.5 }: { d: React.ReactNode; size?: numbe
 );
 
 /** A photo that shows its tiny blurred copy until the real one arrives. */
-export function Ph({ p, alt, eager, className, style, sizes, crop }: { p?: SitePhoto; alt: string; eager?: boolean; className?: string; style?: React.CSSProperties; /** Position and zoom chosen by the studio for this place */ crop?: SiteCrop; /** How wide it is shown (CSS sizes); picks the small or the full copy */ sizes?: string }) {
+export function Ph({ p, alt, eager, className, style, sizes, crop }: { p?: SitePhoto; alt: string; eager?: boolean; className?: string; style?: React.CSSProperties; /** Position and zoom chosen by the studio for this place */ crop?: Fit; /** How wide it is shown (CSS sizes); picks the small or the full copy */ sizes?: string }) {
   if (!p) return <div className={`ph ${className ?? ""}`} style={{ width: "100%", height: "100%", ...style }} aria-hidden="true" />;
-  const small = p.sm && p.w > 900 ? p.sm : null;
+  const small = p.sm && p.w > 900 ? p.sm : null, fit = fitProps(crop);
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img className={`ph ${className ?? ""}`} src={p.url} srcSet={small ? `${small} 900w, ${p.url} ${p.w}w` : undefined} sizes={small ? sizes ?? "(max-width: 860px) 92vw, 50vw" : undefined}
-      alt={alt} width={p.w} height={p.h} loading={eager ? "eager" : "lazy"} decoding="async" fetchPriority={eager ? "high" : undefined} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...style, ...cropStyle(crop) }} />
+      alt={alt} width={p.w} height={p.h} loading={eager ? "eager" : "lazy"} decoding="async" fetchPriority={eager ? "high" : undefined} data-fit={fit["data-fit"]} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...style, ...fit.style }} />
   );
 }
 
@@ -192,12 +201,12 @@ export function AutoArt({ name, className }: { name: string; className?: string 
 }
 
 /** A story's cover; a story without one (the starter guides a new site gets) shows the look's own pattern, not an empty box. */
-export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: string; sizes: string; crop?: SiteCrop }) {
+export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: string; sizes: string; crop?: Fit }) {
   return p ? <Ph p={p} alt="" sizes={sizes} crop={crop} /> : <AutoArt name={title} className="stauto" />;
 }
 
 /** An album as a clean photo; its name and "View gallery" come in on hover (always shown on touch screens). */
-export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; photo?: SitePhoto; crop?: SiteCrop; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
+export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; photo?: SitePhoto; crop?: Fit; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
   const { w, t, s, k } = useWords();
   return (
     <button type="button" data-album={a.id} className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
@@ -219,24 +228,16 @@ export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { 
 /** The albums in the layout the studio chose: tall cards (as always), two in a row, or big and small ones in turn. */
 export function AlbumGrid({ kind, albums, photos, crops, onOpen, className, style, eager = 0, count, children }: { kind: string; albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; className: string; style?: React.CSSProperties; /** How many load at once */ eager?: number; count?: boolean; children?: React.ReactNode }) {
   const n = albums.length;
-  const place = (i: number) => {
-    if (kind === "grid") return n % 2 && i === n - 1 && n > 1 ? "a-x" : "a-w";
-    if (kind !== "mix") return undefined;
-    // Four at a time: a big one, two small ones and a wide one; what is left at the end fills its row.
-    const at = i % 4, left = n - (i - at);
-    if (left >= 4) return ["a-b", "a-s", "a-s", "a-w"][at];
-    return left === 3 ? ["a-b", "a-w a-3", "a-w a-3"][at] : left === 2 ? "a-w a-2" : "a-x";
-  };
   return (
     <div className={`${className}${kind === "grid" || kind === "mix" ? ` ag-${kind}` : ""}`} style={style}>
-      {albums.map((a, i) => <AlbumCard key={a.id} a={a} place={place(i)} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={crops?.[`album:${a.id}`]} onOpen={() => onOpen(a)} i={i} eager={i < eager} count={count} />)}
+      {albums.map((a, i) => <AlbumCard key={a.id} a={a} place={albumPlace(kind, i, n)} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={fitOf(crops, `album:${a.id}`, albumFrame(kind, i, n))} onOpen={() => onOpen(a)} i={i} eager={i < eager} count={count} />)}
       {children}
     </div>
   );
 }
 
 /** Gallery look: photos fill the first screen and change by themselves; arrows move by hand. */
-function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: SitePhoto[]; /** One per slide, in the same order */ crops?: (SiteCrop | undefined)[]; name: string }) {
+function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: SitePhoto[]; /** One per slide, in the same order */ crops?: Fit[]; name: string }) {
   const [n, setN] = useState(0);
   const count = slides.length;
   useEffect(() => {
@@ -250,7 +251,7 @@ function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: Sit
       {slides.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="100vw" alt="" className={i === n ? "on" : undefined} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : undefined}
-          style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...cropStyle(crops?.[i]) }} />
+          {...fitProps(crops?.[i])} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...fitProps(crops?.[i]).style }} />
       ))}
       {count > 1 && <>
         <button type="button" className="mprev" aria-label="Previous photo" onClick={() => setN(v => (v - 1 + count) % count)}><Ic d={ICON.prev} size={22} w={1.2} /></button>
@@ -261,7 +262,7 @@ function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: Sit
 }
 
 /** First five looks, computers only: more photos laid over the main Home photo, changing by themselves with a slow fade. */
-function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boolean; slides: SitePhoto[]; crops?: (SiteCrop | undefined)[]; /** Tall photos for phones; none = phones use the computer ones */ phone: SitePhoto[]; phoneCrops?: (SiteCrop | undefined)[] }) {
+function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boolean; slides: SitePhoto[]; crops?: Fit[]; /** Tall photos for phones; none = phones use the computer ones */ phone: SitePhoto[]; phoneCrops?: Fit[] }) {
   // 0 = the first photo. Computers: the main photo, then `slides`. Phones: `phone` when chosen, else the same as computers.
   const [n, setN] = useState(0);
   const desk = slides.length + 1;
@@ -275,11 +276,11 @@ function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boole
     <>
       {slides.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="(max-width: 860px) 92vw, 1400px" alt="" loading="lazy" className={`hsl${phone.length ? "" : " both"}${i + 1 === n ? " on" : ""}`} style={cropStyle(crops?.[i])} />
+        <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="(max-width: 860px) 92vw, 1400px" alt="" loading="lazy" className={`hsl${phone.length ? "" : " both"}${i + 1 === n ? " on" : ""}`} {...fitProps(crops?.[i])} />
       ))}
       {phone.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={p.url} src={p.sm ?? p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="92vw" alt="" loading="lazy" className={`hml${i === n % phone.length ? " on" : ""}`} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...cropStyle(phoneCrops?.[i]) }} />
+        <img key={p.url} src={p.sm ?? p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="92vw" alt="" loading="lazy" className={`hml${i === n % phone.length ? " on" : ""}`} {...fitProps(phoneCrops?.[i])} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...fitProps(phoneCrops?.[i]).style }} />
       ))}
     </>
   );
@@ -287,16 +288,16 @@ function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boole
 
 /** Gallery look: albums in groups of five, one large and four small, the large one changing sides; names sit under the photos. */
 export function MonoAlbums({ albums, photos, crops, onOpen, rows }: { albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; /** Portfolio page: three in a row, all the same size */ rows?: boolean }) {
-  const card = (a: SiteAlbum, big: boolean, eager?: boolean) => (
+  const card = (a: SiteAlbum, i: number, big: boolean, eager?: boolean) => (
     <button type="button" key={a.id} data-album={a.id} className={`mal${big ? " big" : ""}`} onClick={() => onOpen(a)} aria-label={`Open the album ${a.title}`}>
-      <span className="mim"><Ph p={photos[a.cover ?? a.photos[0] ?? ""]} alt="" eager={eager} sizes={big ? "(max-width: 860px) 92vw, 620px" : rows ? "(max-width: 860px) 92vw, 400px" : "(max-width: 860px) 46vw, 300px"} crop={crops?.[`album:${a.id}`]} /></span>
+      <span className="mim"><Ph p={photos[a.cover ?? a.photos[0] ?? ""]} alt="" eager={eager} sizes={big ? "(max-width: 860px) 92vw, 620px" : rows ? "(max-width: 860px) 92vw, 400px" : "(max-width: 860px) 46vw, 300px"} crop={fitOf(crops, `album:${a.id}`, albumFrame("mosaic", i, albums.length, rows))} /></span>
       <span className="mnm">{a.title}</span>
     </button>
   );
-  if (rows) return <div className="mwork">{albums.map((a, i) => card(a, false, i < 3))}</div>;
+  if (rows) return <div className="mwork">{albums.map((a, i) => card(a, i, false, i < 3))}</div>;
   const groups: SiteAlbum[][] = [];
   for (let i = 0; i < albums.length; i += 5) groups.push(albums.slice(i, i + 5));
-  return <>{groups.map((g, k) => <div key={k} className={`mgrid${k % 2 ? " flip" : ""}`}>{g.map((a, i) => card(a, i === 0))}</div>)}</>;
+  return <>{groups.map((g, k) => <div key={k} className={`mgrid${k % 2 ? " flip" : ""}`}>{g.map((a, i) => card(a, k * 5 + i, i === 0))}</div>)}</>;
 }
 
 const shortDate = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-US", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -307,7 +308,7 @@ export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; 
     <div className="mrows">
       {stories.map(x => (
         <Link key={x.id} href={L(`/stories/${x.id}`)} className="mrow">
-          <span className="mri"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 480px" crop={crops?.[`story:${x.id}`]} /></span>
+          <span className="mri"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="(max-width: 860px) 92vw, 480px" crop={fitOf(crops, `story:${x.id}`, storyFrame("mono", "list"))} /></span>
           <span className="mrt">
             <span className="mrh">{x.title}</span>
             <span className="mrd">{[shortDate(x.date, lang), s("mView")].filter(Boolean).join("  ·  ")}</span>
@@ -319,7 +320,7 @@ export function MonoRows({ stories, photos, crops, L }: { stories: SiteStory[]; 
 }
 
 /** First five looks, Home: one story told big (photo, date, title, a few lines) and the next three as a short list beside it. */
-function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; L: (path: string) => string }) {
+function HomeStories({ theme, stories, photos, crops, L }: { theme: string; stories: SiteStory[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; L: (path: string) => string }) {
   const [f, ...rest] = stories;
   const { w, t, lang } = useWords();
   const excerpt = (t: string) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > 180 ? `${x.slice(0, 180).replace(/\s+\S*$/, "")}…` : x; };
@@ -329,7 +330,7 @@ function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; phot
         <div style={{ textAlign: "center" }}><Heading k="stories" /></div>
         <div className={`hstg${rest.length ? "" : " one"}`}>
           <Link href={L(`/stories/${f.id}`)} className="hstf rv">
-            <span className="hstp"><span className="hsti"><StoryPic p={photos[f.cover ?? ""]} title={f.title} sizes="(max-width: 860px) 92vw, 720px" crop={crops?.[`story:${f.id}`]} /></span></span>
+            <span className="hstp"><span className="hsti"><StoryPic p={photos[f.cover ?? ""]} title={f.title} sizes="(max-width: 860px) 92vw, 720px" crop={fitOf(crops, `story:${f.id}`, storyFrame(theme, "home"))} /></span></span>
             <span className="hstx">
               {f.date && <span className="cap hstd">{t(shortDate(f.date, lang))}</span>}
               <span className="hstt pf">{f.title}</span>
@@ -341,7 +342,7 @@ function HomeStories({ stories, photos, crops, L }: { stories: SiteStory[]; phot
             <div className="hstl">
               {rest.map(x => (
                 <Link key={x.id} href={L(`/stories/${x.id}`)} className="hstrw rv">
-                  <span className="hstti"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="160px" crop={crops?.[`story:${x.id}`]} /></span>
+                  <span className="hstti"><StoryPic p={photos[x.cover ?? ""]} title={x.title} sizes="160px" crop={fitOf(crops, `story:${x.id}`, storyFrame(theme, "home", 1))} /></span>
                   <span className="hstrx">
                     {x.date && <span className="cap hstd">{t(shortDate(x.date, lang))}</span>}
                     <span className="hstrt pf">{x.title}</span>
@@ -383,7 +384,7 @@ function MonoHome({ data, L, openAlbum, hero }: { /** Another first screen than 
   const hide = c.hide ?? [];
   return (
     <>
-      {hero ?? <><MonoHero still={c.style?.motion === "none"} slides={ids.map(id => photos[id])} crops={ids.map((id, i) => c.crop?.[`slide:${id}`] ?? (!own && i === 0 ? c.crop?.hero0 : undefined))} name={siteName(data)} />
+      {hero ?? <><MonoHero still={c.style?.motion === "none"} slides={ids.map(id => photos[id])} crops={ids.map((id, i) => fitOf(c.crop, `slide:${id}`, heroShape("slides"), !own && i === 0 ? "hero0" : undefined))} name={siteName(data)} />
       <section className="wrap mst">
         <h1 className="cz" style={fit(`${c.script} ${c.headline}`)}>{t(oneLine(c.script, c.headline), "headline")}</h1>
         {c.intro && <p>{t(c.intro, "intro")}</p>}
@@ -662,7 +663,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
           <Rise3D style={{ position: "relative", margin: "0 22px 22px 0" }}>
             <div className="frm" aria-hidden="true" style={{ position: "absolute", inset: 0, border: "1px solid var(--ac)", transform: "translate(22px, 22px)" }} />
             <div className="ph" style={{ position: "relative", aspectRatio: "4 / 4.6", overflow: "hidden" }}>
-              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={c.crop?.about} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={name} />}
+              {photos[c.aboutPhoto ?? ""] ? <Ph className="par" crop={fitOf(c.crop, "about", aboutFrame(data.theme))} p={photos[c.aboutPhoto ?? ""]} alt={`${studio.name} at work`} style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.15)" }} /> : <AutoArt name={name} />}
             </div>
           </Rise3D>
         </section>),
@@ -678,13 +679,13 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
             <div className="wrap" style={{ textAlign: "center" }}>
               <Heading k="film" light />
               <div style={{ height: 40 }} />
-              <FilmTheater id={c.filmId} title={c.filmTitle} big className="cine rv" poster={filmPoster || undefined} frame={c.filmFrame} posterStyle={cropStyle(c.filmPhoto ? c.crop?.film : c.crop?.filmf)} />
+              <FilmTheater id={c.filmId} title={c.filmTitle} big className="cine rv" poster={filmPoster || undefined} frame={c.filmFrame} posterStyle={cropStyle(placeOf(c.crop, c.filmPhoto ? "film" : "filmf", FILM_FRAME.c))} />
               {c.filmTitle && <p className="pf" style={{ margin: "34px 0 0", fontSize: 22, fontStyle: "italic" }}>{c.filmTitle}</p>}
               {films.some(f => f.id !== c.filmId) && <Link href={L("/films")} className="cap ol fmore">{w("filmMore")}</Link>}
             </div>
           </section>
         ),
-    stories: (c.stories ?? []).length > 0 && !hide.includes("stories") && <HomeStories stories={(c.stories ?? []).slice(0, 4)} photos={photos} crops={c.crop} L={L} />,
+    stories: (c.stories ?? []).length > 0 && !hide.includes("stories") && <HomeStories theme={data.theme} stories={(c.stories ?? []).slice(0, 4)} photos={photos} crops={c.crop} L={L} />,
     packages: liveOffers(data).length > 0 && !hide.includes("packages") ? (
           <section id="packages" className="wrap sec" style={{ textAlign: "center" }}>
             <Heading k="packages" />
@@ -739,10 +740,10 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   </>;
   /** Photos of the first screen in the other layouts: the same ones, in the same order. */
   const heroIds = mono ? slideIds(data).ids : [c.heroPhotos[0], ...heroMore].filter(id => id && photos[id]);
-  const heroCrop = (id: string, i: number) => c.crop?.[`slide:${id}`] ?? (i === 0 ? c.crop?.hero0 : undefined);
+  const heroCrop = (id: string, i: number) => fitOf(c.crop, `slide:${id}`, heroShape(lay.hero), i === 0 ? "hero0" : undefined);
   /** No photo chosen yet: the look's own picture, never an empty box. */
   const noPhoto = <AutoArt name={name} />;
-  const heroSlides = (heroIds.length > 1 || heroPhone.length > 0) && <HeroSlides still={still} slides={heroIds.slice(1).map(id => photos[id])} crops={heroIds.slice(1).map((id, i) => heroCrop(id, i + 1))} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => c.crop?.[`mslide:${id}`])} />;
+  const heroSlides = (heroIds.length > 1 || heroPhone.length > 0) && <HeroSlides still={still} slides={heroIds.slice(1).map(id => photos[id])} crops={heroIds.slice(1).map((id, i) => heroCrop(id, i + 1))} phone={heroPhone.map(id => photos[id])} phoneCrops={heroPhone.map(id => fitOf(c.crop, `mslide:${id}`, { c: heroShape(lay.hero).p, p: heroShape(lay.hero).p }))} />;
   const heroOther = lay.hero !== "frame" && lay.hero !== "slides" && (
     <section className={`hx hx-${lay.hero}${isDark(coloursOf(data.theme, c.style).btn) ? " dk" : ""}`}>
       <div className="hxp">
@@ -760,7 +761,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
           {heroSlides}
         </div>
         <div className="card dev hsec" style={{ position: "absolute", right: 0, bottom: 0, width: "42%", aspectRatio: "3 / 3.6", rotate: "4deg", translate: "calc(var(--mx, 0) * 26px) calc(var(--my, 0) * 18px)", transition: "translate .6s ease-out", ...d(0.7) }}>
-          <Ph p={photos[c.heroPhotos[1]]} alt={`${studio.name}: portrait`} eager crop={c.crop?.hero1} />
+          <Ph p={photos[c.heroPhotos[1]]} alt={`${studio.name}: portrait`} eager crop={{ c: c.crop?.hero1, p: c.crop?.hero1 }} />
         </div>
         <div className="bob badge" aria-hidden="true" style={{ position: "absolute", left: -18, bottom: 18, width: 128, height: 128, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", translate: "calc(var(--mx, 0) * -30px) calc(var(--my, 0) * -22px)" }}>
           <svg className="spin" viewBox="0 0 128 128" width="128" height="128" style={{ position: "absolute", inset: 0 }}>

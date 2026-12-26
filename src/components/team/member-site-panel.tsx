@@ -329,10 +329,10 @@ export function MemberSitePanel({ userId, onSaved }: { userId: string; /** After
       {adjust && photo && (
         <FrameModal photo={{ url: photo }} title={d.name} onClose={() => setAdjust(false)}
           views={[
-            { key: "row", label: "Team row", ratio: 1, round: true, value: s.rowCrop ?? s.crop ?? undefined },
-            { key: "page", label: "Their page", ratio: round ? 1 : 4 / 5, round, shape: d.theme === "cream" ? "999px 999px 0 0" : undefined, value: s.crop ?? undefined },
+            { key: "row", label: "Team row", note: "On the About page.", ratio: 1, round: true, value: s.rowCrop ?? s.crop ?? undefined },
+            { key: "page", label: "Their page", note: "On their own page.", ratio: round ? 1 : 4 / 5, round, shape: d.theme === "cream" ? "999px 999px 0 0" : undefined, value: s.crop ?? undefined },
           ]}
-          onSaveAll={v => { const c = v.page; put({ rowCrop: v.row, crop: c.x === 50 && c.y === 50 && c.z === 1 ? null : c }); setAdjust(false); }} />
+          onSave={v => { const c = v.page; put({ rowCrop: v.row, crop: c.x === 50 && c.y === 50 && c.z === 1 ? null : c }); setAdjust(false); }} />
       )}
     </div>
   );

@@ -53,8 +53,6 @@ export const HEADERS = [["center", "Name in the middle"], ["left", "Name on the 
 export const ALBUM_GRIDS = [["cards", "Tall cards"], ["grid", "Two in a row"], ["mix", "Big and small"]] as const;
 export const FOOTERS = [["cols", "Columns"], ["center", "Middle"], ["slim", "Small"]] as const;
 export const MOTIONS = [["", "Full"], ["soft", "Soft"], ["none", "None"]] as const;
-/** Shape of the first photo in each layout, for its "Adjust" window. */
-export const HERO_RATIO: Record<string, number> = { frame: 3 / 2, full: 16 / 9, slides: 16 / 9, split: 1, mid: 2.1 };
 
 type Pair = { id: string; name: string; like: string; q: string; fd: string; fp: string; fb: string; fs?: string; fdw?: number; tt?: "none" | "uppercase"; ls?: string };
 export const FONT_PAIRS: Pair[] = [

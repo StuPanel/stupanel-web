@@ -241,7 +241,7 @@
 .sg .abx{width:46px;height:46px;border-radius:50%;border:1px solid var(--ink);background:none;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none;transition:transform .4s}
 .sg .abx:hover{transform:rotate(90deg)}
 .sg .abt{max-width:680px;margin:0 auto;padding:34px 28px 0;text-align:center;overflow-wrap:anywhere}
-.sg .abt p{margin:0 0 12px}
+.sg .abt p{margin:0 0 12px;text-wrap:pretty}
 .sg .abt .abw{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 18px;color:var(--mut)}
 .sg .abt p:last-child{margin-bottom:0}
 .sg .abg{columns:3 300px;column-gap:16px;padding:34px 28px 90px;max-width:1500px;margin:0 auto}
@@ -403,6 +403,8 @@
 }
 .sg .agrid,.sg .pgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
 .sg .alc{position:relative;display:block;width:100%;aspect-ratio:4 / 5;padding:0;border:0;overflow:hidden;background:var(--ph);cursor:pointer;color:#fff;font:inherit;box-shadow:0 14px 30px rgba(var(--sh),.14);opacity:0;animation:sgabi .9s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:calc(.15s + var(--i) * .06s)}
+/* A link now: it keeps its white words under the mouse. */
+.sg a.alc:hover,.sg a.alc:focus{color:#fff}
 .sg .alc img,.sg .alc .ph{width:100%;height:100%;object-fit:cover;display:block;transition:transform 1.4s cubic-bezier(.2,.7,.2,1)}
 .sg .alc .alo{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:26px;text-align:center;background:rgba(20,14,8,.5);opacity:0;transition:opacity .55s cubic-bezier(.2,.7,.2,1)}
 .sg .alc .alf{position:absolute;inset:16px;border:1px solid rgba(255,255,255,.75);transform:scale(1.06);opacity:0;transition:transform .7s cubic-bezier(.2,.7,.2,1),opacity .7s}

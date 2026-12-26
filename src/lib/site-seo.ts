@@ -59,7 +59,7 @@ export function autoSeo(d: SiteData, page: string) {
   // Where the studio works goes last and is never cut off; the words before it are shortened instead.
   const areas = areasOf(c).slice(0, 3);
   const place = !town ? "" : bn ? (areas.length ? `${and([town, ...areas], "ও")}।` : `${town}।`)
-    : areas.length ? `${town}, also ${and(areas, "and")}.` : says(own, town) ? "" : `Based in ${town}.`;
+    : areas.length ? `Based in ${town}, covering ${and(areas, "and")}.` : says(own, town) ? "" : `Based in ${town}.`;
   const desc = place ? `${cut(own, DESC_FIT - place.length - 1)} ${place}` : own;
   if (page === "home") {
     const line = c.kicker || "Wedding photography";
@@ -102,9 +102,11 @@ export function albumSeo(d: SiteData, a: SiteAlbum) {
   const by = withTown(d.studio.name, townOf(d.content)), day = longDate(a.date), text = (a.text ?? "").replace(/\s+/g, " ").trim();
   return { title: `${albumName(a)} | ${d.studio.name}`, description: cut(text || `${[albumName(a), day].filter(Boolean).join(", ")}: ${a.photos.length} photo${a.photos.length === 1 ? "" : "s"} by ${by}.`, DESC_FIT) };
 }
+/** A package's own title in Google. */
+export const offerTitle = (d: SiteData, o: SiteOffer) => `${o.name} | ${withTown(d.studio.name, townOf(d.content))}`;
 /** What a picture shows, for Google Images and for people who cannot see it: "Mahfuz & Asma Wedding, Feni, photo 3 by Pick Photo". */
 export function photoAlt(what: string, studio: string, n?: number, lang?: string) {
-  if (lang === "bn") return `${what}${n ? `, ছবি ${n}` : ""}, ছবি তুলেছে ${studio}`;
+  if (lang === "bn") return `${what}${n ? `, ${n} নম্বর ছবি` : ", ছবি"}, তুলেছে ${studio}`;
   return `${what}, photo${n ? ` ${n}` : ""} by ${studio}`;
 }
 

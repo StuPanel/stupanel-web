@@ -97,6 +97,8 @@ type DomainInfo = {
   parts?: { name: string; ok: boolean }[];
 };
 
+const OFFLINE = "That did not work. Check your internet and try again.";
+
 export default function WebsitePage() {
   const [site, setSite] = useState<Mine | null>(null);
   /** Website → Team: a member's website settings open; picking who from the Team to show */
@@ -533,11 +535,13 @@ export default function WebsitePage() {
   // Address: checked while typing, saved when it is free.
   useEffect(() => {
     if (!site || slug === site.slug) return;
+    let old = false; // the answer about letters typed before is not about these
     const t = setTimeout(async () => {
-      const res = await apiFetch(`${API}/site/slug-check?slug=${encodeURIComponent(slug)}`);
-      if (res.ok) setSlugNote(await res.json());
+      const res = await apiFetch(`${API}/site/slug-check?slug=${encodeURIComponent(slug)}`).catch(() => null);
+      const d = res?.ok ? await res.json() : null;
+      if (d && !old) setSlugNote(d);
     }, 400);
-    return () => clearTimeout(t);
+    return () => { old = true; clearTimeout(t); };
   }, [slug, site]);
   const saveSlug = async (code?: string) => {
     setBusy(true);
@@ -546,7 +550,7 @@ export default function WebsitePage() {
       const d = await res.json();
       if (!res.ok) return notify(Array.isArray(d.message) ? d.message[0] : d.message || "Could not change the address", { error: true });
       setSite(s => (s ? { ...s, slug: d.slug } : d)); setSlug(d.slug); setEditSlug(false); setAddrStep(null); setAddrCode(""); notify("Address changed");
-    } finally { setBusy(false); }
+    } catch { notify(OFFLINE, { error: true }); } finally { setBusy(false); }
   };
   /** Ever published → warning and email code first; never published → change at once. */
   const startSlugChange = () => {
@@ -569,7 +573,7 @@ export default function WebsitePage() {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Something went wrong", { error: true }); return null; }
       return d;
-    } finally { setDomBusy(""); }
+    } catch { notify(OFFLINE, { error: true }); return null; } finally { setDomBusy(""); }
   }, []);
   useEffect(() => {
     if (tab !== "address" || dom) return;
@@ -600,7 +604,7 @@ export default function WebsitePage() {
       const d = await res.json();
       if (!res.ok) return notify(Array.isArray(d.message) ? d.message[0] : d.message || "Could not send the code", { error: true });
       setAddrTo(d.to); setAddrStep("code"); notify("Code sent");
-    } finally { setBusy(false); }
+    } catch { notify(OFFLINE, { error: true }); } finally { setBusy(false); }
   };
 
   /** Throw away everything changed since the last publish. */
@@ -664,10 +668,11 @@ export default function WebsitePage() {
   const upload = async (files: FileList | null): Promise<Photo[]> => {
     if (!files?.length || !site) return [];
     const room = site.photoLimit - site.photos.length;
-    const list = Array.from(files).filter(f => f.type.startsWith("image/")).slice(0, room);
+    const pics = Array.from(files).filter(f => f.type.startsWith("image/")), list = pics.slice(0, room);
     if (!list.length) { notify(room <= 0 ? `The website holds ${site.photoLimit} photos. Remove some first.` : "Choose JPG, PNG or WebP photos.", { error: true }); return []; }
-    if (files.length > list.length) notify(`Only ${list.length} added: the website holds ${site.photoLimit} photos.`);
-    let failed = 0;
+    if (pics.length > list.length) notify(`Only ${list.length} added: the website holds ${site.photoLimit} photos.`);
+    else if (files.length > list.length) notify("Some files are not photos and were left out.");
+    let failed = 0, why = "";
     const added: Photo[] = [];
     setUploading({ done: 0, total: list.length });
     for (let i = 0; i < list.length; i++) {
@@ -675,7 +680,7 @@ export default function WebsitePage() {
         const fd = new FormData();
         fd.append("file", await shrink(list[i]), "photo.jpg");
         const res = await apiFetch(`${API}/site/photos`, { method: "POST", body: fd });
-        if (!res.ok) throw new Error();
+        if (!res.ok) { if (res.status === 400) why = String((await res.json().catch(() => null))?.message ?? ""); throw new Error(); }
         const p = (await res.json()) as Photo;
         added.push(p);
         if (live.current) put({ ...live.current, photos: [p, ...live.current.photos] });
@@ -684,14 +689,16 @@ export default function WebsitePage() {
     }
     setUploading(null);
     if (fileRef.current) fileRef.current.value = "";
-    if (failed) notify(`${failed} photo${failed > 1 ? "s" : ""} could not be added. Try them again.`, { error: true });
+    if (failed) notify(`${failed} photo${failed > 1 ? "s" : ""} could not be added. ${why || "Try again."}`, { error: true });
     return added;
   };
   const removePhoto = async (p: Photo) => {
     if (!(await askConfirm({ title: "Remove this photo?", message: "It is taken off the website and deleted. This cannot be undone.", confirmLabel: "Remove", danger: true }))) return;
     if (!(await saved())) return notify("Your last changes are not saved yet. Try again in a moment.", { error: true });
-    const res = await apiFetch(`${API}/site/photos/${p.id}`, { method: "DELETE" });
-    if (res.ok) take(await res.json()); else notify("Could not remove the photo", { error: true });
+    const res = await apiFetch(`${API}/site/photos/${p.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) return notify("Could not remove the photo. Try again.", { error: true });
+    take(await res.json());
+    past.current = []; setUndoable(0); // the removed photo cannot come back
   };
 
   // Back on this window after a while: a draft changed on the phone or by the other owner is read again, so work goes on from the newest.
@@ -1073,7 +1080,7 @@ export default function WebsitePage() {
               <div className="flex items-center flex-1 min-w-[220px]">
                 {!SITE_SUBDOMAINS && <span className="text-[13px] text-[#6B6680] mr-1.5 hidden sm:inline">{origin.replace(/^https?:\/\//, "")}/site/</span>}
                 <input id={id} className={cn(inputCls, !editSlug && "bg-[#F7F5FB] text-[#4A4658]")} value={slug} maxLength={40} autoCapitalize="none" spellCheck={false}
-                  readOnly={!editSlug} onChange={e => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
+                  readOnly={!editSlug} onChange={e => { setSlugNote(null); setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); }} />
                 {SITE_SUBDOMAINS && <span className="text-[13px] text-[#6B6680] ml-1.5 hidden sm:inline">.stupanel.com</span>}
               </div>
               {editSlug

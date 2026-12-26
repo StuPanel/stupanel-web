@@ -23,12 +23,14 @@ async function sitemap(slug: string) {
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": CACHE } });
 }
 
-/** Open to search engines unless the studio hid the website. */
+/**
+ * Open to search engines. A website hidden from Google is open too: its pages say "noindex", and Google has to be able
+ * to read that to take them out of search. No sitemap then.
+ */
 export const robotsResponse = (slug: string) => robots(slug).catch(later);
 async function robots(slug: string) {
   const d = await loadPublishedSite(slug);
-  const body = !d || d.content.seo?.hidden
-    ? "User-agent: *\nDisallow: /\n"
-    : `User-agent: *\nAllow: /\nDisallow: /thank-you\n\nSitemap: ${siteHome(d)}/sitemap.xml\n`;
+  const body = !d ? "User-agent: *\nDisallow: /\n"
+    : `User-agent: *\nAllow: /\nDisallow: /thank-you\n${d.content.seo?.hidden ? "" : `\nSitemap: ${siteHome(d)}/sitemap.xml\n`}`;
   return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": CACHE } });
 }

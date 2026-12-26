@@ -21,7 +21,10 @@ export async function siteAnswer<T>(slug: string, more = ""): Promise<T | null> 
   throw new SiteBusy();
 }
 
+/** The website to read now: an address from before a rename leads to the new one. */
 export async function loadPublishedSite(slug: string): Promise<SiteData | null> {
-  const d = await siteAnswer<SiteData | { offline: true }>(slug);
+  type Answer = SiteData | { offline: true } | { redirect: string };
+  let d = await siteAnswer<Answer>(slug);
+  if (d && "redirect" in d) d = await siteAnswer<Answer>(d.redirect);
   return d && "studio" in d ? d : null;
 }

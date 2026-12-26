@@ -18,7 +18,8 @@ export function slimSite(d: SiteData, page: SitePageName): SiteData {
     offers: fullOffers ? c.offers : (c.offers ?? []).map(o => ({
       ...o, photos: o.cover ? [] : o.photos.slice(0, 1), gets: [], extras: [], faqs: [], days: [], note: "", film: undefined, filmId: null,
     })),
-    albums: fullAlbums ? c.albums : c.albums.map(a => ({ ...a, cover: a.cover ?? a.photos[0] ?? null, photos: [] })),
+    // Home shows ten albums at most; words of the others are not read there.
+    albums: fullAlbums ? (page === "home" ? c.albums.map((a, i) => (i < 10 || !a.text ? a : { ...a, text: undefined })) : c.albums) : c.albums.map(a => ({ ...a, cover: a.cover ?? a.photos[0] ?? null, photos: [], text: undefined })),
     stories: fullStories ? c.stories : (c.stories ?? []).map(s => ({ ...s, text: "" })),
   };
   const kept = { ...d, content, packages: fullOffers || !(c.offers ?? []).some(o => !o.hidden && o.name) ? d.packages : [], addons: fullOffers ? d.addons : [] };

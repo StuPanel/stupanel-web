@@ -23,7 +23,7 @@ const FIELDS: [Key | Key[], Tab, string, ("text" | "photos" | "none")?][] = [
   [["heroPhotos", "slides"], "home", "First screen photos"], ["mobileSlides", "home", "First screen photos on phones"], ["events", "home", "Moving words", "text"], ["homeOrder", "home", "Order of the Home page parts"],
   ["aboutTitle", "about", "About title", "text"], ["aboutText", "about", "About text"], ["aboutPhoto", "about", "About photo"], ["team", "about", "Team"], ["teamClick", "about", "Open a member's page on click"], ["teamQr", "about", "QR code for ID cards"],
   [["filmUrl", "filmTitle", "filmPhoto", "filmFrame"], "films", "Main film"],
-  ["phone", "contact", "Phone", "text"], ["whatsapp", "contact", "WhatsApp number", "text"], ["email", "contact", "Email", "text"], ["address", "contact", "Address", "text"], ["hours", "contact", "Open hours", "text"],
+  ["phone", "contact", "Phone", "text"], ["whatsapp", "contact", "WhatsApp number", "text"], ["email", "contact", "Email", "text"], ["address", "contact", "Address", "text"], ["city", "contact", "Your city", "text"], ["areas", "contact", "Other towns you cover", "text"], ["hours", "contact", "Open hours", "text"],
   ["facebook", "contact", "Facebook link", "text"], ["instagram", "contact", "Instagram link", "text"], ["youtube", "contact", "YouTube link", "text"], ["footerLine", "contact", "Line at the bottom of the page", "text"],
   ["termsText", "legal", "Terms and conditions"], ["privacyText", "legal", "Privacy policy"],
   [["brand", "showLogo"], "brand", "Logo and name"], ["words", "words", "Titles and buttons"],

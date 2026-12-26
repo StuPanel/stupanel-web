@@ -14,6 +14,7 @@ import { PackageBrowser } from "./site-packages";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
 import { layoutOf } from "@/lib/site-style";
 import { AlbumGrid, AutoArt, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
+import { areasOf, longDate, photoAlt, townOf } from "@/lib/site-seo";
 import { MemberPage } from "./site-member";
 import { TITLE, useWords } from "./words";
 
@@ -87,7 +88,7 @@ function Team({ team, photos, crops, mono, link }: { team: SiteTeamMember[]; pho
       <span className="tmo" aria-hidden="true">
         <span className="tmi">
           {m.photo && photos[m.photo]
-            ? <Ph p={photos[m.photo]} alt="" sizes="(max-width: 860px) 46vw, 260px" crop={{ c: crops?.[`team:${m.id}`], p: crops?.[`team:${m.id}`] }} />
+            ? <Ph p={photos[m.photo]} alt={m.name} sizes="(max-width: 860px) 46vw, 260px" crop={{ c: crops?.[`team:${m.id}`], p: crops?.[`team:${m.id}`] }} />
             : <span className="tmn cz">{initials(m.name)}</span>}
         </span>
       </span>
@@ -194,7 +195,6 @@ function TeamRow({ count, render }: { count: number; render: (copy: boolean) => 
   );
 }
 
-const longDate = (d: string, lang?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) : "");
 
 export function InnerPage(p: Props) {
   const live = useKept(p.data.slug);
@@ -234,8 +234,8 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
           <h1 className="cz" style={fit(s("mWork"))}>{w("mWork")}</h1>
           {tags.length > 1 && <div className="mtabs">{["", ...tags].map(x => <button key={x} type="button" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("mAllWork")}</button>)}</div>}
         </div>
-        {grid === "mosaic" ? <MonoAlbums key={tag} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} rows />
-          : <AlbumGrid key={tag} kind={grid} className="pgrid" albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count />}
+        {grid === "mosaic" ? <MonoAlbums L={L} key={tag} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} rows />
+          : <AlbumGrid L={L} key={tag} kind={grid} className="pgrid" albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count />}
         {list.length === 0 && <p>{w("soonAlbums")}</p>}
       </section>
     );
@@ -247,7 +247,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
             {["", ...tags].map(x => <button key={x} type="button" className="tab cap" onClick={() => setTag(x)} aria-pressed={x === tag}>{x ? t(k(x)) : w("all")}</button>)}
           </div>
         )}
-        <AlbumGrid key={tag} kind={grid} className="wrap pgrid" style={{ paddingTop: 46, paddingBottom: "clamp(70px,9vw,130px)" }} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count>
+        <AlbumGrid L={L} key={tag} kind={grid} className="wrap pgrid" style={{ paddingTop: 46, paddingBottom: "clamp(70px,9vw,130px)" }} albums={list} photos={photos} crops={c.crop} onOpen={openAlbum} eager={4} count>
           {list.length === 0 && <p style={{ gridColumn: "1 / -1", textAlign: "center" }}>{w("soonAlbums")}</p>}
         </AlbumGrid>
         {cta}
@@ -456,6 +456,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
   }
 
   if (page === "contact") {
+    const areas = areasOf(c);
     return (
       <>
         <PageHead keys={keys} subKey="contactSub" />
@@ -469,7 +470,8 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
               {c.phone && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactPhone")}</div><p style={{ margin: "4px 0 22px" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a></p></>}
               {c.email && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactEmail")}</div><p style={{ margin: "4px 0 22px", overflowWrap: "anywhere" }}><a className="ul" style={{ borderBottomWidth: 1 }} href={`mailto:${c.email}`}>{c.email}</a></p></>}
               {c.address && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactOffice")}</div><p style={{ margin: "4px 0 22px", whiteSpace: "pre-line" }}>{addressLines(c.address)}</p></>}
-              {c.hours && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactHours")}</div><p style={{ margin: "4px 0 0" }}>{c.hours}</p></>}
+              {c.hours && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactHours")}</div><p style={{ margin: "4px 0 22px" }}>{c.hours}</p></>}
+              {areas.length > 0 && <><div className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", color: "var(--mut)" }}>{w("contactAreas")}</div><p style={{ margin: "4px 0 0" }}>{t([townOf(c), ...areas].filter(Boolean).join(", "))}</p></>}
             </aside>
           </div>
         </section>
@@ -485,7 +487,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <>
           <PageHead script={longDate(story.date, lang) || s("storyOne")} title={story.title} />
           <article className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
-            {story.cover && photos[story.cover] && <div className="stcov" style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt="" eager crop={fitOf(c.crop, `story:${story.id}`, storyFrame(data.theme, "page"))} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
+            {story.cover && photos[story.cover] && <div className="stcov" style={{ maxWidth: 1080, margin: "0 auto 50px", aspectRatio: "16 / 9", overflow: "hidden" }}><Ph p={photos[story.cover]} alt={photoAlt(story.title, studio.name, undefined, lang)} eager crop={fitOf(c.crop, `story:${story.id}`, storyFrame(data.theme, "page"))} sizes="(max-width: 860px) 92vw, 1080px" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>}
             <div className="art">{story.text.split(/\n+/).filter(Boolean).map((t, i) => <p key={i}>{t}</p>)}</div>
             <div style={{ textAlign: "center", marginTop: 40 }}><Link href={L("/stories")} className="cap ul">{w("storiesAll")}</Link></div>
           </article>

@@ -7,7 +7,7 @@ import { API_URL as API, apiFetch } from "@/lib/api";
 import { SiteView, type SiteData, type SitePageName } from "@/components/site/site-view";
 import { ownPath, partAt, partEl } from "./preview-parts";
 
-type Own = { name?: string; phone: string; email: string; address: string };
+type Own = { name?: string; phone: string; email: string; address: string; city?: string };
 /** Inside the editor the draft is kept while walking from page to page, so the next page is there at once (this window only). */
 let kept: { data: SiteData; base: Own | null } | null = null;
 /** A part of the page to bring into view once that page is open. */
@@ -30,8 +30,8 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
     apiFetch(`${API}/site/preview`).then(async r => {
       if (!on) return;
       if (!r.ok) return setBad(true);
-      const d = (await r.json()) as SiteData & { own?: { name: string; phone: string; email: string; address: string } };
-      base.current = d.own ?? { phone: d.content.phone, email: d.content.email, address: d.content.address };
+      const d = (await r.json()) as SiteData & { own?: Own };
+      base.current = d.own ?? { phone: d.content.phone, email: d.content.email, address: d.content.address, city: d.content.city };
       setData(d);
     }).catch(() => on && setBad(true));
     return () => { on = false; };
@@ -160,7 +160,7 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
           ...d, brand: m.brand, studio: { ...d.studio, name: m.brand?.name?.text || b?.name || d.studio.name }, fonts: m.styleOk ? m.fonts : [], theme: m.theme || d.theme, photos: { ...d.photos, ...m.photos },
           content: {
             ...c,
-            phone: c.phone || b?.phone || "", email: c.email || b?.email || "", address: c.address || b?.address || "",
+            phone: c.phone || b?.phone || "", email: c.email || b?.email || "", address: c.address || b?.address || "", city: c.city?.trim() || b?.city || "",
             filmId: yt(c.filmUrl), style: m.styleOk ? c.style : {}, fonts: m.styleOk ? c.fonts : undefined, tracking: undefined,
             // What is only half written is not on the website, so it is not in the preview either (the server does the same).
             films: (c.films ?? []).map(f => ({ ...f, id: yt(f.url) ?? "" })).filter(f => f.id),

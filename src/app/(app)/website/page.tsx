@@ -43,6 +43,7 @@ import { TeamSheet } from "./team-sheet";
 import { FrameModal } from "@/components/site/frame-modal";
 import { MemberSitePanel } from "@/components/team/member-site-panel";
 import { AutofillAdd, AutofillText } from "@/lib/site-autofill";
+import { MAX_AREAS, TownsInput } from "./towns-input";
 import { RowsSkeleton, EmptyState } from "@/components/ui/apple";
 import { Field, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { Pick2, Sec, Warn, moved, useRowDrag } from "./ed-kit";
@@ -59,7 +60,7 @@ type Mine = {
   /** Which draft this is; sent back with a save, so an older window never writes over a newer draft. */
   rev?: string;
   /** The studio's own details, used where a contact box is empty */
-  contact?: { phone: string; email: string; address: string };
+  contact?: { phone: string; email: string; address: string; city?: string };
   publishedAt: string | null; hasChanges: boolean;
   /** What was published last (kept while the website is offline); null = never */ published?: Version | null;
   /** Logos uploaded for the website (Design → Logo & name) */
@@ -97,6 +98,8 @@ type DomainInfo = {
   parts?: { name: string; ok: boolean }[];
 };
 
+/** "December 2026" */
+const monthOf = (d?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : "");
 const OFFLINE = "That did not work. Check your internet and try again.";
 
 export default function WebsitePage() {
@@ -438,6 +441,8 @@ export default function WebsitePage() {
     if (t === "more") setMoreList(p === "faqs" ? "faqs" : "reviews");
     if (t === "legal") setLegalList(p === "privacy" ? "privacy" : "terms");
     if (!wide) window.scrollTo({ top: 0 });
+    // The box itself, once its page is drawn.
+    if (p === "towns") setTimeout(() => { const el = document.getElementById(p); el?.scrollIntoView({ block: "center" }); el?.querySelector("input")?.focus({ preventScroll: true }); }, 120);
   };
   /** The settings of a part that was pressed in the preview. */
   const openPart = (id: string) => {
@@ -786,6 +791,8 @@ export default function WebsitePage() {
   const dirty = fresh ? false : published ? changes.length > 0 : site.hasChanges;
   const logo = (() => { const v = brandView(c.brand, site.logos ?? [], site.styleAllowed !== false); return v?.icon?.url ?? v?.light?.url ?? v?.dark?.url ?? site.studio.logoUrl; })();
   const siteTitle = c.brand?.name?.text || site.studio.name;
+  /** Google gets the city from the studio's settings when the website's own box is empty. */
+  const seoContent = c.city?.trim() || !site.contact?.city ? c : { ...c, city: site.contact.city };
   const tasks = tasksOf(c, { photo: ph, contact: site.contact, published: site.isPublished, logo: !!logo });
   const info = { busy, fresh, off, dirty, n: changes.length };
   const status: Status = site.offline ? { kind: "bad", text: "Not visible" } : fresh ? { kind: "off", text: "Not published yet" } : off ? { kind: "wait", text: "Offline" } : { kind: "ok", text: "Online" };
@@ -894,8 +901,8 @@ export default function WebsitePage() {
 
       {tab === "albums" && (
         <ListEditor list={c.albums} max={200} noun="album" first="your first album" empty={{ id: "", title: "", tag: "", cover: null, photos: [] } as SiteAlbum} open={item} onOpen={setItem} keyOf={a => a.id || "new"}
-          set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} title={a => a.title.trim() || "New album"} sub={a => [a.tag.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")}
-          warn={a => (!a.photos.length ? "Add photos" : !a.title.trim() ? "Add a name" : undefined)} filled={a => !!(a.title.trim() || a.photos.length)}
+          set={l => set("albums", l.map(a => (a.id ? a : { ...a, id: newId() })))} title={a => a.title.trim() || "New album"} sub={a => [a.tag.trim(), a.place?.trim(), `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}`].filter(Boolean).join(", ")}
+          warn={a => (!a.photos.length ? "Add photos" : !a.title.trim() ? "Add a name" : undefined)} filled={a => !!(a.title.trim() || a.photos.length || a.place?.trim() || a.date || a.text?.trim())}
           icon={Images} emptyTitle="Show your first wedding" emptyText="Choose a name and a few photos. Six albums make a full Portfolio page."
           thumb={a => pic(ph(a.cover) ?? ph(a.photos[0]), seen(`album:${a.id}`), <ImagePlus className="w-4 h-4" aria-hidden />)}
           edit={(a, put, i) => {
@@ -929,6 +936,19 @@ export default function WebsitePage() {
                     <button type="button" onClick={pickPhotos} className="aspect-[3/4] rounded-[10px] border-[1.5px] border-dashed border-[#C9C3DA] hover:bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold flex flex-col items-center justify-center gap-1 text-center px-1"><ImagePlus className="w-5 h-5" aria-hidden />{a.photos.length > 8 ? `All ${a.photos.length}` : a.photos.length ? "Add or change" : "Add photos"}</button>
                   </div>
                   {cover && <div className="flex gap-2 flex-wrap mt-1"><button type="button" onClick={pickCover} className="we-btn plain sm"><Images className="w-4 h-4" aria-hidden />Change cover</button><button type="button" onClick={() => adjust(`album:${a.id}`, cover.id, `Cover of ${name}`, spots.album(a.id))} className="we-btn plain sm"><Crop className="w-4 h-4" aria-hidden />Adjust cover</button></div>}
+                </div>
+                <div className="grid gap-4 pt-5 border-t border-[#EEEBF4]">
+                  <div><h3 className="text-[15px] font-semibold">About this day <span className="font-normal text-[#6B6680]">(optional)</span></h3><p className="we-help mt-0.5">Shown at the top of the album. It also helps Google find it.</p></div>
+                  <div className="grid grid-cols-1 @[430px]:grid-cols-2 gap-4">
+                    <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Place</span><input className={inputCls} placeholder={`Venue, ${c.city?.trim() || site.contact?.city || "Feni"}`} value={a.place ?? ""} maxLength={80} onChange={e => put({ place: e.target.value || undefined })} /></label>
+                    <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-[#4A4658]">Date</span><input className={inputCls} type="date" value={a.date ?? ""} onChange={e => put({ date: e.target.value || undefined })} /></label>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <div className="flex items-end justify-between gap-3 min-h-8"><label htmlFor={`words-${a.id}`} className="text-[13px] font-semibold text-[#4A4658] pb-0.5">A few words</label>
+                      {a.title.trim() && <AutofillText field="album.text" value={a.text ?? ""} onFill={v => put({ text: v })} ctx={{ album: a.title, place: a.place, month: monthOf(a.date), category: a.tag, city: c.city }} />}</div>
+                    <textarea id={`words-${a.id}`} className={areaCls} placeholder="Two or three lines: the venue, the colours, a moment you remember." value={a.text ?? ""} maxLength={1200} onChange={e => put({ text: e.target.value || undefined })} />
+                    <span className="we-cap">Write the family&apos;s details only with their permission.</span>
+                  </div>
                 </div>
               </div>
             );
@@ -1023,6 +1043,10 @@ export default function WebsitePage() {
         <Field label="Email">{id => <input id={id} placeholder={site.contact?.email || undefined} className={inputCls} inputMode="email" value={c.email} maxLength={120} onChange={e => set("email", e.target.value)} />}</Field>
         <Field label="Address">{id => <input id={id} placeholder={site.contact?.address || undefined} className={inputCls} value={c.address} maxLength={200} onChange={e => set("address", e.target.value)} />}</Field>
         <Field label="Open hours" action={<AutofillText field="contact.hours" value={c.hours} onFill={v => set("hours", v)} ctx={{ events: c.events }} />}>{id => <input id={id} className={inputCls} placeholder="Sat to Thu, 10 am to 8 pm" value={c.hours} maxLength={80} onChange={e => set("hours", e.target.value)} />}</Field>
+        </Sec>
+        <Sec title="Where you work" id="towns" help="People search with a place, like “wedding photographer Feni”. It goes into your Google titles, and the towns also show on your Contact page.">
+        <Field label="Your city">{id => <input id={id} className={inputCls} placeholder={site.contact?.city || "Feni"} value={c.city ?? ""} maxLength={40} onChange={e => set("city", e.target.value || undefined)} />}</Field>
+        <Field label="Other towns you cover" hint={`Up to ${MAX_AREAS}. Only towns you really travel to.`}>{id => <TownsInput id={id} value={c.areas ?? []} city={c.city?.trim() || site.contact?.city} onChange={l => set("areas", l.length ? l : undefined)} />}</Field>
         </Sec>
         <Sec title="Social pages">
         <Field label="Facebook page">{id => <input id={id} className={inputCls} inputMode="url" placeholder="https://facebook.com/…" value={c.facebook} maxLength={200} onChange={e => set("facebook", e.target.value)} />}</Field>
@@ -1139,7 +1163,7 @@ export default function WebsitePage() {
         </Sec>
       </>}
       {tab === "seo" && (
-        <SeoTab content={c} studio={site.studio} url={url} allowed={site.seoAllowed !== false} photo={ph} onChange={seo => set("seo", seo)}
+        <SeoTab content={seoContent} studio={site.studio} onOpen={go} url={url} allowed={site.seoAllowed !== false} photo={ph} onChange={seo => set("seo", seo)}
           onChoosePicture={() => choose("Share picture (wide works best)", c.seo?.image ? [c.seo.image] : [], ids => set("seo", { ...(c.seo ?? { title: "", description: "", image: null, pages: {}, google: "", bing: "", hidden: false }), image: ids[0] ?? null }))} />
       )}
       {tab === "tracking" && <TrackingTab content={c} allowed={site.trackingAllowed !== false} onChange={t => set("tracking", t)} slug={site.slug} published={site.isPublished} />}
@@ -1245,7 +1269,7 @@ export default function WebsitePage() {
           <Stage slug={site.slug} address={host} frameRef={frameRef} where={over ? "over" : beside ? "beside" : "away"} device={over ? overDevice ?? (wide ? view.device : "phone") : view.device} onDevice={d => (over ? setOverDevice(d) : putView({ device: d }))}
             onBig={() => { setOverDevice(null); setOver(true); }} onClose={closeOver} onHide={() => putView({ hidden: true })} still={!!dragging}
             hint={isPages ? "Press any part or text to change it" : tab === "words" ? "Press a text to change it" : undefined}
-            instead={tab === "seo" ? <SeoPreview content={c} studio={site.studio} url={url} photo={ph} /> : undefined} spot={spot} onSpot={typeText} onSpotClose={() => setSpot(null)} />
+            instead={tab === "seo" ? <SeoPreview content={seoContent} studio={site.studio} url={url} photo={ph} /> : undefined} spot={spot} onSpot={typeText} onSpotClose={() => setSpot(null)} />
         </div>
 
         {/* Phones: always at hand, above the app's own bar */}

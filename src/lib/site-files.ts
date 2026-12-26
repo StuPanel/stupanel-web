@@ -8,7 +8,7 @@ const CACHE = "public, max-age=0, s-maxage=60";
 /** The server did not answer: "come back later", never "nothing here" or "keep out". */
 const later = (e: unknown) => { if (!(e instanceof SiteBusy)) throw e; return new Response("Please try again later", { status: 503, headers: { "retry-after": "120", "cache-control": "no-store" } }); };
 
-/** Every page with something on it. */
+/** Every page with something on it, and its pictures (for Google Images). */
 export const sitemapResponse = (slug: string) => sitemap(slug).catch(later);
 async function sitemap(slug: string) {
   const d = await loadPublishedSite(slug);
@@ -17,9 +17,10 @@ async function sitemap(slug: string) {
   const day = (d.publishedAt ?? "").slice(0, 10);
   const urls = sitemapPaths(d).map(p => {
     const date = p.date || day;
-    return `  <url><loc>${esc(home + p.path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ""}</url>`;
+    const pics = (p.images ?? []).map(u => `<image:image><image:loc>${esc(u)}</image:loc></image:image>`).join("");
+    return `  <url><loc>${esc(home + p.path)}</loc>${date ? `<lastmod>${date}</lastmod>` : ""}${pics}</url>`;
   });
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.join("\n")}\n</urlset>\n`;
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": CACHE } });
 }
 

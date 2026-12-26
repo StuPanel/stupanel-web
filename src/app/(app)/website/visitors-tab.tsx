@@ -199,7 +199,7 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Tile label="Visitors" value={fmt(t.visitors)} note={change(t.visitors, b.visitors)} />
         <Tile label="Pages opened" value={fmt(t.views)} note={t.visitors ? `${(t.views / t.visitors).toFixed(1)} per visitor` : null} />
-        <Tile label="Booking forms" value={fmt(t.leads)} note={t.visitors ? `${rate}% of visitors` : null} tone={t.leads ? "good" : undefined} />
+        <Tile label="Booking forms" value={fmt(t.leads)} note={t.visitors && rate <= 100 ? `${rate}% of visitors` : null} tone={t.leads ? "good" : undefined} />
         <Tile label="Tapped call / WhatsApp" value={fmt(t.contacts)} />
       </div>
 

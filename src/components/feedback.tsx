@@ -278,13 +278,13 @@ export function FeedbackHost() {
               </div>
               <h3 className="font-bold text-[#17151F] text-lg">{ask.title ?? "Are you sure?"}</h3>
               <p className="text-[#6B6680] text-sm mt-2 whitespace-pre-line">{ask.message}</p>
-              <div className="flex gap-3 mt-6">
+              <div className="flex flex-wrap gap-3 mt-6">
                 <button autoFocus onClick={() => close(false)}
-                  className="flex-1 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] text-sm font-semibold hover:bg-[#EEEBF4] transition-colors">
+                  className="flex-1 h-11 px-4 whitespace-nowrap rounded-full bg-[#F5F3FA] text-[#17151F] text-sm font-semibold hover:bg-[#EEEBF4] transition-colors">
                   {ask.cancelLabel ?? "Cancel"}
                 </button>
                 <button onClick={() => close(true)}
-                  className={`flex-1 h-11 rounded-full text-white text-sm font-semibold transition-colors ${ask.danger ? "bg-[#C2304F] hover:opacity-90" : "bg-[#7D5CEF] hover:bg-[#6143CF]"}`}>
+                  className={`flex-1 h-11 px-4 whitespace-nowrap rounded-full text-white text-sm font-semibold transition-colors ${ask.danger ? "bg-[#C2304F] hover:opacity-90" : "bg-[#7D5CEF] hover:bg-[#6143CF]"}`}>
                   {ask.confirmLabel ?? (ask.danger ? "Delete" : "Confirm")}
                 </button>
               </div>

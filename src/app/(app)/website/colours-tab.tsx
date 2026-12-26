@@ -19,7 +19,7 @@ function HexBox({ value, label, onPick }: { value: string; label: string; onPick
   const read = (v: string) => { const x = v.trim().replace(/^#?/, "#").toUpperCase(); return /^#[0-9A-F]{3}$/.test(x) ? `#${[...x.slice(1)].map(c => c + c).join("")}` : isHex(x) ? x : null; };
   return (
     <input value={typed ?? value} aria-label={`${label} colour code`} spellCheck={false} maxLength={9} onFocus={e => { setTyped(value); e.target.select(); }}
-      onChange={e => { setTyped(e.target.value); const x = read(e.target.value); if (x && e.target.value.replace("#", "").trim().length === 6) onPick(x); }}
+      onChange={e => { setTyped(e.target.value); const x = read(e.target.value); if (x && x !== value.toUpperCase() && e.target.value.replace("#", "").trim().length === 6) onPick(x); }}
       onBlur={() => { const x = typed && read(typed); if (x && x !== value) onPick(x); setTyped(null); }} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.stopPropagation(); setTyped(null); } }}
       className="w-[92px] h-10 px-2.5 rounded-[10px] border border-[#DAD5E4] bg-white text-[13px] font-semibold text-[#17151F] tabular-nums" />
   );

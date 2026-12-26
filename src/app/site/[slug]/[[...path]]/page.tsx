@@ -12,6 +12,8 @@ import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { SITE_ROOT } from "@/lib/site-url";
 import { API_URL } from "@/lib/api";
+import { siteAnswer } from "@/lib/site-load";
+import { SitePlain } from "@/components/site/site-plain";
 import { SiteView, type SiteData, type SiteMember, type SitePageName } from "@/components/site/site-view";
 import { SitePreview } from "./preview";
 import { SiteBeacon, SiteTracking } from "@/components/site/site-tracking";
@@ -42,15 +44,7 @@ function route(path: string[] | undefined): { page: SitePageName; albumId?: stri
 type Loaded = SiteData | { redirect: string } | { offline: true };
 const isSite = (d: Loaded | null): d is SiteData => !!d && "studio" in d;
 
-async function load(slug: string): Promise<Loaded | null> {
-  if (!/^[a-z0-9-]{1,40}$/.test(slug)) return null;
-  try {
-    const res = await fetch(`${API_URL}/public/site/${slug}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
-    return res.ok ? ((await res.json()) as Loaded) : null;
-  } catch {
-    return null;
-  }
-}
+const load = (slug: string) => siteAnswer<Loaded>(slug);
 
 /** Served on <address>.stupanel.com (the middleware rewrote it here)? Then links have no /site/<address> part. */
 async function onSubdomain(slug: string) {
@@ -82,15 +76,7 @@ async function loadHere(slug: string): Promise<Loaded | null> {
 type Props = { params: Promise<{ slug: string; path?: string[] }>; searchParams: Promise<{ preview?: string; v?: string }> };
 
 /** A team member's page: the site plus { member }. Same 5-minute cache as the site, cleared with it. */
-async function loadMember(slug: string, memberId: string): Promise<(SiteData & { member: SiteMember }) | { offline: true } | null> {
-  if (!/^[a-z0-9-]{1,40}$/.test(slug)) return null;
-  try {
-    const res = await fetch(`${API_URL}/public/site/${slug}/team/${encodeURIComponent(memberId)}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
-    return res.ok ? await res.json() : null;
-  } catch {
-    return null;
-  }
-}
+const loadMember = (slug: string, memberId: string) => siteAnswer<(SiteData & { member: SiteMember }) | { offline: true }>(slug, `/team/${encodeURIComponent(memberId)}`);
 
 /** The studio's own browser tab icon (Design → Brand); without a logo, the first letters of its name (Faisal 23-DEC-2026). */
 function tabIcons(d: SiteData): Metadata["icons"] {
@@ -119,7 +105,10 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   if (r.page === "member" && r.memberId) {
     // A person's page: never in Google (it is for their ID card and the studio's visitors).
     const m = await loadMember(slug, r.memberId);
-    if (!m || "offline" in m) return { title: "Page not found", robots: { index: false } };
+    if (!m || "offline" in m) {
+      const d = m ? null : await loadHere(slug);
+      return { title: { absolute: isSite(d) ? `Page not found | ${d.studio.name}` : "Page not found" }, robots: { index: false } };
+    }
     const title = m.member.left ? `ID ${m.member.memberId} | ${m.studio.name}` : `${m.member.name} | ${m.studio.name}`;
     return { title: { absolute: title }, robots: { index: false, follow: false } };
   }
@@ -127,9 +116,9 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   // Here too (not only in the page): search engines get a real 308 for an old address, since metadata is
   // ready before the page streams.
   if (d && "redirect" in d) permanentRedirect(`${await movedTo(slug, d.redirect, path)}${ask(q)}`);
-  if (d && "offline" in d) return { title: "Website not available", robots: { index: false } };
+  if (d && "offline" in d) return { title: { absolute: "Website not available" }, robots: { index: false } };
   if (isSite(d)) await toOwnDomain(slug, d.domain, path, q);
-  if (!isSite(d)) return { title: "Page not found", robots: { index: false } };
+  if (!isSite(d)) return { title: { absolute: "Page not found" }, robots: { index: false } };
   // The studio's own name and words, never StuPanel's, even on these two.
   const quiet = (t: string) => ({ title: { absolute: `${t} | ${d.studio.name}` }, description: pageSeo(d, "home").description, robots: { index: false } });
   if (r.page === "notfound") return quiet("Page not found");
@@ -137,6 +126,8 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   const album = r.albumId ? d.content.albums.find(a => a.id === r.albumId) : undefined;
   const story = r.storyId ? (d.content.stories ?? []).find(x => x.id === r.storyId) : undefined;
   const offer = r.offerId ? liveOffers(d).find(x => x.id === r.offerId) : undefined;
+  // An album, story or package that is gone: the "not here" page, and not in Google.
+  if ((r.albumId && !album) || (r.storyId && !story) || (r.offerId && !offer)) return quiet("Page not found");
   const own = pageSeo(d, r.page);
   const title = offer ? `${offer.name} | ${d.studio.name}` : story ? `${story.title} | ${d.studio.name}` : album ? `${album.title} | ${d.studio.name}` : own.title;
   const description = offer ? offerSummary(offer, d) : story ? story.text.replace(/\s+/g, " ").slice(0, 155) : album ? `${album.title} — ${album.photos.length} photos by ${d.studio.name}.` : own.description;
@@ -166,7 +157,12 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
   if (r.page === "member" && r.memberId) {
     const m = await loadMember(slug, r.memberId);
     if (m && "offline" in m) return <SiteOffline />;
-    if (!m) notFound();
+    if (!m) {
+      // Nobody with this ID here: the studio's own "not here" page, with its menu.
+      const d = await loadHere(slug);
+      if (!isSite(d)) notFound();
+      return <SiteView key="no-member" data={slimSite(d, "notfound")} base={(await onSubdomain(slug)) ? "" : undefined} page="notfound" />;
+    }
     // A QR code printed before the website got a new address: on to the new one (with ?v=1, so it still says "verified").
     if (m.slug !== slug && !(await headers()).get("x-site-domain")) permanentRedirect(`${await movedTo(slug, m.slug, path)}${ask(q)}`);
     await toOwnDomain(slug, m.domain, path, q);
@@ -196,16 +192,4 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
 }
 
 /** Closed, unpaid or taken down: no studio name, no reason — just that it isn't available. */
-function SiteOffline() {
-  return (
-    <main style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: 24, background: "#F7F5F2", color: "#2A2622", fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif", textAlign: "center" }}>
-      <div style={{ maxWidth: 420 }}>
-        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#8A8178" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginBottom: 18 }}>
-          <circle cx="12" cy="12" r="9" /><path d="M8 12h8" />
-        </svg>
-        <h1 style={{ fontSize: 22, fontWeight: 600, margin: "0 0 10px" }}>This website is not available right now</h1>
-        <p style={{ margin: 0, color: "#6B635B", lineHeight: 1.6 }}>Please check back later.</p>
-      </div>
-    </main>
-  );
-}
+const SiteOffline = () => <SitePlain title="This website is not available right now" text="Please check back later." />;

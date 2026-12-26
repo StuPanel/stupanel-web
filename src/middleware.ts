@@ -91,18 +91,20 @@ const PUBLIC_PREFIXES = [
  * (1 minute when no website uses the domain), so a visit doesn't wait on the API each time.
  */
 const hostCache = new Map<string, { slug: string | null; until: number }>();
-async function siteForDomain(host: string): Promise<string | null> {
+async function siteForDomain(host: string): Promise<string | null | undefined> {
   const hit = hostCache.get(host);
   if (hit && hit.until > Date.now()) return hit.slug;
-  let slug: string | null = null;
-  try {
-    const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
-    const res = await fetch(`${api}/public/site/-/host/${encodeURIComponent(host)}`, { signal: AbortSignal.timeout(4000) });
-    if (res.ok) slug = ((await res.json()) as { slug?: string }).slug ?? null;
-    else if (res.status !== 404) return hit?.slug ?? null; // API trouble: keep the last answer, don't cache
-  } catch {
-    return hit?.slug ?? null;
+  let slug: string | null | undefined;
+  const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
+  // A lost connection is tried once more; then the last answer, and undefined when there is none ("ask again later").
+  for (let i = 0; i < 2 && slug === undefined; i++) {
+    try {
+      const res = await fetch(`${api}/public/site/-/host/${encodeURIComponent(host)}`, { signal: AbortSignal.timeout(4000) });
+      if (res.ok) slug = ((await res.json()) as { slug?: string }).slug ?? null;
+      else if (res.status === 404) slug = null;
+    } catch { /* once more */ }
   }
+  if (slug === undefined) return hit ? hit.slug : undefined;
   if (hostCache.size > 5000) hostCache.clear();
   hostCache.set(host, { slug, until: Date.now() + (slug ? 300_000 : 60_000) });
   return slug;
@@ -139,6 +141,7 @@ export async function middleware(request: NextRequest) {
   if (bare && !isOwnHost(bare)) {
     if (pathname.startsWith("/_next") || pathname.startsWith("/api/") || pathname === "/favicon.ico") return NextResponse.next();
     const slug = await siteForDomain(bare);
+    if (slug === undefined) return new NextResponse("This website did not answer. Please try again in a moment.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "30", refresh: "5" } });
     if (!slug) return new NextResponse("This website is not set up yet.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
     const old = pathname.match(/^\/site\/[a-z0-9-]+(\/.*)?$/);
     if (old) return NextResponse.redirect(new URL(`${old[1] || "/"}${search}`, request.url), 308);

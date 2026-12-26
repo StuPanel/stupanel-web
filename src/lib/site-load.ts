@@ -2,14 +2,26 @@
 import { API_URL } from "@/lib/api";
 import type { SiteData } from "@/components/site/site-view";
 
-export async function loadPublishedSite(slug: string): Promise<SiteData | null> {
+/** The server did not answer. Never the same as "there is no such website": Google would drop the page. */
+export class SiteBusy extends Error {
+  constructor() { super("The website server did not answer"); this.name = "SiteBusy"; }
+}
+
+/** One public answer about a website; null = it isn't there. A lost connection or a busy server is tried once more, then SiteBusy. */
+export async function siteAnswer<T>(slug: string, more = ""): Promise<T | null> {
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) return null;
-  try {
-    const res = await fetch(`${API_URL}/public/site/${slug}`, { signal: AbortSignal.timeout(15_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
-    if (!res.ok) return null;
-    const d = await res.json();
-    return d && "studio" in d ? (d as SiteData) : null;
-  } catch {
-    return null;
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise(r => setTimeout(r, 400));
+    try {
+      const res = await fetch(`${API_URL}/public/site/${slug}${more}`, { signal: AbortSignal.timeout(i ? 15_000 : 8_000), next: { revalidate: 300, tags: [`site:${slug}`] } });
+      if (res.ok) return (await res.json()) as T;
+      if (res.status < 500 && res.status !== 429 && res.status !== 408) return null;
+    } catch { /* tried once more */ }
   }
+  throw new SiteBusy();
+}
+
+export async function loadPublishedSite(slug: string): Promise<SiteData | null> {
+  const d = await siteAnswer<SiteData | { offline: true }>(slug);
+  return d && "studio" in d ? d : null;
 }

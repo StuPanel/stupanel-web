@@ -593,7 +593,7 @@
    words and one button under it; its own photos (mobileSlides) or the computer ones, fading the same way ── */
 @media (max-width:860px){
 .sg .hero{display:flex;flex-direction:column;align-items:stretch;gap:22px!important;padding-top:6px!important;padding-bottom:18px!important;min-height:calc(100svh - var(--hdh,70px));margin-bottom:36px}
-.sg .hero .hcol{padding:0!important;margin:0!important;display:flex;min-height:0;flex:1 0 min(calc(100vw - 56px),60svh);max-height:calc(1.25*(100vw - 56px))}
+.sg .hero .hcol{padding:0!important;margin:0!important;display:flex;min-height:0;flex:1 0 min(calc(100vw - 56px),60svh);max-height:calc(1.35*(100vw - 56px))}
 .sg .hero .htxt{flex:none}
 .sg .hero .hsec,.sg .hero .badge,.sg .hero .hintro,.sg .hero .hbtns .ol{display:none!important}
 .sg .hero .hmain{aspect-ratio:auto!important;flex:1;min-height:0;padding:0!important;border:0!important;outline:0!important;border-radius:4px!important;rotate:0deg!important;translate:none!important;overflow:hidden!important;box-shadow:0 16px 30px -10px rgba(0,0,0,.18)!important}
@@ -1069,9 +1069,9 @@
 .sg .hx .hxt>div:has(>.cap){margin:18px 0 22px!important}
 .sg .hx-full{height:min(88svh,760px);min-height:500px}
 .sg .hx-full .hxt{padding:100px 24px 34px}
-/* The first screen ends just under its button: the photo takes the height that is left, between 88% and 115% of the width. */
+/* The first screen ends just under its button: the photo takes the height that is left, between 88% and 130% of the width. */
 .sg .hx-split{display:flex;flex-direction:column;min-height:calc(100svh - var(--hdh,70px));margin-bottom:16px}
-.sg .hx-split .hxp{order:0;flex:1 0 min(88vw,60svh);min-height:0;max-height:115vw}
+.sg .hx-split .hxp{order:0;flex:1 0 min(88vw,60svh);min-height:0;max-height:130vw}
 .sg .hx-split .hxt{flex:none;align-self:stretch;padding:24px 28px 2px}
 .sg .hx-split .hxt>div:has(>.cap){margin:16px 0 18px!important}
 .sg .hx-mid{padding-top:14px}
@@ -1154,7 +1154,7 @@
 .sg.st-r-round :is(.btn,.ol,.gold,.hbook,.fbtn,.mbook){border-radius:999px!important}
 .sg.st-r-round :is(input,textarea,select,.opt,.chip){border-radius:14px!important}
 .sg.st-r-round :is(.al,.alc,.gal,.card,.pk,.rvw,.rvc,.film,.im,.sum,.frm,.frm+div,.ofc,.hsti,.fth-card,#book .rv,.ctg>#book,.stcov,.ofask,.hx-mid .hxp){border-radius:26px!important}
-.sg.st-r-round .hero .hmain{border-radius:26px!important}
+.sg.st-r-round .hero .hmain{border-radius:26px!important;box-shadow:none!important}
 .sg.st-r-round .alf{border-radius:16px!important}
 .sg.st-r-round :is(.pkv,.pkl){border-radius:18px!important}.sg.st-r-round :is(.pkv button,.pkl button){border-radius:13px!important}
 .sg.st-r-square .hx-mid .hxp{border-radius:0!important}.sg.st-r-soft .hx-mid .hxp{border-radius:6px!important}

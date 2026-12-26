@@ -17,7 +17,7 @@ import { SitePlain } from "@/components/site/site-plain";
 import { SiteView, type SiteData, type SiteMember, type SitePageName } from "@/components/site/site-view";
 import { SitePreview } from "./preview";
 import { SiteBeacon, SiteTracking } from "@/components/site/site-tracking";
-import { ldJson, offerSummary, pageSeo, shareImage, siteHome, structuredData } from "@/lib/site-seo";
+import { albumSeo, ldJson, offerTitle, offerSummary, pageSeo, shareImage, siteHome, structuredData } from "@/lib/site-seo";
 import { liveOffers } from "@/lib/site-offer-kit";
 import { slimSite } from "@/lib/site-slim";
 
@@ -129,8 +129,8 @@ async function pageMetadata({ params, searchParams }: Props): Promise<Metadata> 
   // An album, story or package that is gone: the "not here" page, and not in Google.
   if ((r.albumId && !album) || (r.storyId && !story) || (r.offerId && !offer)) return quiet("Page not found");
   const own = pageSeo(d, r.page);
-  const title = offer ? `${offer.name} | ${d.studio.name}` : story ? `${story.title} | ${d.studio.name}` : album ? `${album.title} | ${d.studio.name}` : own.title;
-  const description = offer ? offerSummary(offer, d) : story ? story.text.replace(/\s+/g, " ").slice(0, 155) : album ? `${album.title} — ${album.photos.length} photos by ${d.studio.name}.` : own.description;
+  const title = offer ? offerTitle(d, offer) : story ? `${story.title} | ${d.studio.name}` : album ? albumSeo(d, album).title : own.title;
+  const description = offer ? offerSummary(offer, d) : story ? story.text.replace(/\s+/g, " ").slice(0, 155) : album ? albumSeo(d, album).description : own.description;
   // Each page's own picture: the package cover, the album cover, the story picture — with its Adjust.
   const img = offer ? shareImage(d, offer.cover ?? offer.photos[0], `offer:${offer.id}`, offer)
     : album ? shareImage(d, album.cover ?? album.photos[0], `album:${album.id}`)
@@ -182,7 +182,7 @@ export default async function StudioSitePage({ params, searchParams }: Props) {
     || (r.offerId && !liveOffers(data).some(x => x.id === r.offerId));
   const page = missing ? "notfound" : r.page;
   const base = (await onSubdomain(slug)) ? "" : undefined;
-  const ld = structuredData(data, page, missing ? undefined : r.offerId);
+  const ld = structuredData(data, page, missing ? undefined : r.offerId, missing ? undefined : r.albumId);
   return <>
     {data.content.tracking && <SiteTracking ids={data.content.tracking} />}
     <SiteBeacon slug={data.slug} />

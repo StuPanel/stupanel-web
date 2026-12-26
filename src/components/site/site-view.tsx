@@ -22,7 +22,7 @@ import { PackageBrowser, familyOf } from "./site-packages";
 import { PhotoViewer } from "./site-viewer";
 import { OfferCards, bookChoices } from "./site-offers";
 import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
-import type { SiteSeo } from "@/lib/site-seo";
+import { albumName, longDate, photoAlt, type SiteSeo } from "@/lib/site-seo";
 import { coloursOf, isDark, layoutOf, styleOf, type SiteStyle } from "@/lib/site-style";
 import { packageDetail, siteTrack, type SiteTrackingIds } from "./site-tracking";
 import "./site.css";
@@ -56,7 +56,7 @@ export const fitProps = (f?: Fit): { style: React.CSSProperties; "data-fit"?: st
 const MIDDLE: SiteCrop = { x: 50, y: 50, z: 1 };
 export const cropStyle = (c?: SiteCrop): React.CSSProperties => (c ? { objectPosition: `${c.x}% ${c.y}%`, transformOrigin: `${c.x}% ${c.y}%`, scale: c.z > 1 ? String(c.z) : undefined } : {});
 export type SiteAddon = { id: string; name: string; price: number; currency: string; unit: string };
-export type SiteAlbum = { id: string; title: string; tag: string; cover: string | null; photos: string[] };
+export type SiteAlbum = { id: string; title: string; tag: string; cover: string | null; photos: string[]; /** Where it was, the day (YYYY-MM-DD) and a few words (optional) */ place?: string; date?: string; text?: string };
 export type SitePackage = {
   id: string; name: string; group: string; price: number; currency: string; team: string; lines: string[];
   /** Details for grouping and comparing (newer servers only). */
@@ -71,6 +71,7 @@ export type SiteContent = {
   films?: { url: string; title: string; id: string; /** Own cover photo */ cover?: string | null; /** No own cover: 0 = YouTube's cover, 1–3 = a moment */ frame?: number }[]; faqs?: { q: string; a: string }[];
   stories?: SiteStory[]; team?: SiteTeamMember[]; /** Clicking a member opens their page */ teamClick?: boolean; /** ID card QR codes */ teamQr?: boolean; hide?: string[]; /** Parts of Home, top to bottom */ homeOrder?: string[]; crop?: Record<string, SiteCrop>;
   phone: string; whatsapp: string; email: string; address: string; hours: string;
+  /** The studio's town and the other towns it covers (Contact) */ city?: string; areas?: string[];
   facebook: string; instagram: string; youtube: string; footerLine: string;
   /** Own Terms / Privacy page text (empty = the standard words). See site-legal.ts for the writing rules. */
   termsText?: string; privacyText?: string;
@@ -202,35 +203,38 @@ export function AutoArt({ name, className }: { name: string; className?: string 
 
 /** A story's cover; a story without one (the starter guides a new site gets) shows the look's own pattern, not an empty box. */
 export function StoryPic({ p, title, sizes, crop }: { p?: SitePhoto; title: string; sizes: string; crop?: Fit }) {
-  return p ? <Ph p={p} alt="" sizes={sizes} crop={crop} /> : <AutoArt name={title} className="stauto" />;
+  return p ? <Ph p={p} alt={title} sizes={sizes} crop={crop} /> : <AutoArt name={title} className="stauto" />;
 }
 
+/** An album opens over the page, but its card is a real link: Google finds the album through it, and it can be opened in a new tab. */
+const opens = (open: () => void) => (e: React.MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return; e.preventDefault(); open(); };
+
 /** An album as a clean photo; its name and "View gallery" come in on hover (always shown on touch screens). */
-export function AlbumCard({ a, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; photo?: SitePhoto; crop?: Fit; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
+export function AlbumCard({ a, href, photo, crop, onOpen, i, eager, count, place }: { a: SiteAlbum; /** Its size in "Two in a row" and "Big and small" */ place?: string; href: string; photo?: SitePhoto; crop?: Fit; onOpen: () => void; i: number; eager?: boolean; count?: boolean }) {
   const { w, t, s, k } = useWords();
   return (
-    <button type="button" data-album={a.id} className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={onOpen} aria-label={`Open the album ${a.title}`}
+    <a href={href} data-album={a.id} className={`alc${place ? ` ${place}` : ""}`} style={{ ["--i" as string]: Math.min(i, 9) }} onClick={opens(onOpen)} aria-label={`Open the album ${a.title}`}
       // Touch screens have no hover: the card under the finger gets the same look, and keeps it for a moment.
       onTouchStart={e => { document.querySelectorAll(".sg .alc.tch").forEach(x => x.classList.remove("tch")); e.currentTarget.classList.add("tch"); }}
       onTouchEnd={e => { const el = e.currentTarget; setTimeout(() => el.classList.remove("tch"), 1600); }}
       onTouchCancel={e => { const el = e.currentTarget; setTimeout(() => el.classList.remove("tch"), 1600); }}>
-      <Ph p={photo} alt="" eager={eager} sizes={!place ? "(max-width: 860px) 46vw, 300px" : place === "a-s" ? "(max-width: 860px) 46vw, 320px" : place === "a-x" ? "(max-width: 860px) 92vw, 1224px" : "(max-width: 860px) 92vw, 620px"} crop={crop} />
+      <Ph p={photo} alt={albumName(a)} eager={eager} sizes={!place ? "(max-width: 860px) 46vw, 300px" : place === "a-s" ? "(max-width: 860px) 46vw, 320px" : place === "a-x" ? "(max-width: 860px) 92vw, 1224px" : "(max-width: 860px) 92vw, 620px"} crop={crop} />
       <span className="alo">
         <span className="alf" aria-hidden="true" />
         <span className="pf alt">{a.title}</span>
         {a.tag && <span className="cap altag">{t(count ? `${k(a.tag)}  ·  ${s("photosN", { n: a.photos.length })}` : k(a.tag))}</span>}
         <span className="cap gold alb">{w("viewGallery")}</span>
       </span>
-    </button>
+    </a>
   );
 }
 
 /** The albums in the layout the studio chose: tall cards (as always), two in a row, or big and small ones in turn. */
-export function AlbumGrid({ kind, albums, photos, crops, onOpen, className, style, eager = 0, count, children }: { kind: string; albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; className: string; style?: React.CSSProperties; /** How many load at once */ eager?: number; count?: boolean; children?: React.ReactNode }) {
+export function AlbumGrid({ kind, L, albums, photos, crops, onOpen, className, style, eager = 0, count, children }: { kind: string; L: (path: string) => string; albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; className: string; style?: React.CSSProperties; /** How many load at once */ eager?: number; count?: boolean; children?: React.ReactNode }) {
   const n = albums.length;
   return (
     <div className={`${className}${kind === "grid" || kind === "mix" ? ` ag-${kind}` : ""}`} style={style}>
-      {albums.map((a, i) => <AlbumCard key={a.id} a={a} place={albumPlace(kind, i, n)} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={fitOf(crops, `album:${a.id}`, albumFrame(kind, i, n))} onOpen={() => onOpen(a)} i={i} eager={i < eager} count={count} />)}
+      {albums.map((a, i) => <AlbumCard key={a.id} a={a} href={L(`/portfolio/${a.id}`)} place={albumPlace(kind, i, n)} photo={photos[a.cover ?? a.photos[0] ?? ""]} crop={fitOf(crops, `album:${a.id}`, albumFrame(kind, i, n))} onOpen={() => onOpen(a)} i={i} eager={i < eager} count={count} />)}
       {children}
     </div>
   );
@@ -250,7 +254,7 @@ function MonoHero({ slides, crops, name, still }: { still?: boolean; slides: Sit
       {!count && <AutoArt name={name} />}
       {slides.map((p, i) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="100vw" alt="" className={i === n ? "on" : undefined} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : undefined}
+        <img key={p.url} src={p.url} srcSet={p.sm && p.w > 900 ? `${p.sm} 900w, ${p.url} ${p.w}w` : undefined} sizes="100vw" alt={i ? "" : `${name}: wedding photo`} className={i === n ? "on" : undefined} loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : undefined}
           {...fitProps(crops?.[i])} style={{ backgroundImage: p.blur ? `url(${p.blur})` : undefined, ...fitProps(crops?.[i]).style }} />
       ))}
       {count > 1 && <>
@@ -287,12 +291,12 @@ function HeroSlides({ slides, crops, phone, phoneCrops, still }: { still?: boole
 }
 
 /** Gallery look: albums in groups of five, one large and four small, the large one changing sides; names sit under the photos. */
-export function MonoAlbums({ albums, photos, crops, onOpen, rows }: { albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; /** Portfolio page: three in a row, all the same size */ rows?: boolean }) {
+export function MonoAlbums({ L, albums, photos, crops, onOpen, rows }: { L: (path: string) => string; albums: SiteAlbum[]; photos: Record<string, SitePhoto>; crops?: Record<string, SiteCrop>; onOpen: (a: SiteAlbum) => void; /** Portfolio page: three in a row, all the same size */ rows?: boolean }) {
   const card = (a: SiteAlbum, i: number, big: boolean, eager?: boolean) => (
-    <button type="button" key={a.id} data-album={a.id} className={`mal${big ? " big" : ""}`} onClick={() => onOpen(a)} aria-label={`Open the album ${a.title}`}>
-      <span className="mim"><Ph p={photos[a.cover ?? a.photos[0] ?? ""]} alt="" eager={eager} sizes={big ? "(max-width: 860px) 92vw, 620px" : rows ? "(max-width: 860px) 92vw, 400px" : "(max-width: 860px) 46vw, 300px"} crop={fitOf(crops, `album:${a.id}`, albumFrame("mosaic", i, albums.length, rows))} /></span>
+    <a href={L(`/portfolio/${a.id}`)} key={a.id} data-album={a.id} className={`mal${big ? " big" : ""}`} onClick={opens(() => onOpen(a))} aria-label={`Open the album ${a.title}`}>
+      <span className="mim"><Ph p={photos[a.cover ?? a.photos[0] ?? ""]} alt={albumName(a)} eager={eager} sizes={big ? "(max-width: 860px) 92vw, 620px" : rows ? "(max-width: 860px) 92vw, 400px" : "(max-width: 860px) 46vw, 300px"} crop={fitOf(crops, `album:${a.id}`, albumFrame("mosaic", i, albums.length, rows))} /></span>
       <span className="mnm">{a.title}</span>
-    </button>
+    </a>
   );
   if (rows) return <div className="mwork">{albums.map((a, i) => card(a, i, false, i < 3))}</div>;
   const groups: SiteAlbum[][] = [];
@@ -391,8 +395,8 @@ function MonoHome({ data, L, openAlbum, hero }: { /** Another first screen than 
       </section></>}
       {homeOrderOf(c.homeOrder).map(k => <Fragment key={k}>{k === "albums" ? c.albums.length > 0 && !hide.includes("albums") && (
         <section id="albums" className="wrap" style={hero ? { paddingTop: "clamp(40px,6vw,90px)" } : undefined}>
-          {lay.albums === "mosaic" ? <MonoAlbums albums={c.albums.slice(0, 10)} photos={photos} crops={c.crop} onOpen={openAlbum} />
-            : <AlbumGrid kind={lay.albums} className="agrid" style={{ marginBottom: 30 }} albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />}
+          {lay.albums === "mosaic" ? <MonoAlbums L={L} albums={c.albums.slice(0, 10)} photos={photos} crops={c.crop} onOpen={openAlbum} />
+            : <AlbumGrid L={L} kind={lay.albums} className="agrid" style={{ marginBottom: 30 }} albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />}
           {c.albums.length > 5 && <div className="mmore"><Link href={L("/portfolio")} className="mlk">{w("mAllWork")}</Link></div>}
         </section>
       ) : k === "stories" ? stories.length > 0 && !hide.includes("stories") && <section className="wrap" style={{ paddingTop: "clamp(40px,6vw,90px)" }}><MonoRows stories={stories} photos={photos} crops={c.crop} L={L} /></section> : null}</Fragment>)}
@@ -524,7 +528,9 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   const [menu, setMenu] = useState(false);
   // The open menu takes the keyboard: focus goes to its close button.
   useEffect(() => { if (menu) (document.querySelector(".sg .mnu .x") as HTMLButtonElement | null)?.focus(); }, [menu]);
-  const [album, setAlbum] = useState<SiteAlbum | null>(() => (albumId ? data.content.albums.find(a => a.id === albumId) ?? null : null));
+  // By its id, so the editor's preview shows an album as it is being changed.
+  const [albumOpen, setAlbum] = useState<string | null>(albumId ?? null);
+  const album = albumOpen ? c.albums.find(a => a.id === albumOpen) ?? null : null;
   const [shot, setShot] = useState<number | null>(null);
   const [rev, setRev] = useState(0);
   const [ask, setAsk] = useState("");
@@ -575,7 +581,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
   /** A page of this site (keeps the preview flag). */
   const L = useCallback((path: string) => `${base ?? `/site/${data.slug}`}${path}${preview ? "?preview=1" : ""}` || "/", [base, data.slug, preview]);
   // Opening an album changes the address (so its link can be shared) without leaving the page.
-  const openAlbum = (a: SiteAlbum) => { history.pushState({ sgAlbum: a.id }, "", L(`/portfolio/${a.id}`)); setAlbum(a); };
+  const openAlbum = (a: SiteAlbum) => { history.pushState({ sgAlbum: a.id }, "", L(`/portfolio/${a.id}`)); setAlbum(a.id); };
   const closeAlbum = useCallback(() => {
     if (history.state?.sgAlbum) history.back();
     else { setAlbum(null); setShot(null); if (albumId) history.replaceState(null, "", L("/portfolio")); }
@@ -670,7 +676,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
     albums: c.albums.length > 0 && !hide.includes("albums") && (
           <section id="albums" style={{ paddingBottom: "clamp(70px,8vw,120px)" }}>
             <div className="wrap rv" style={{ textAlign: "center", marginBottom: 40 }}><Heading k="albums" /></div>
-            <AlbumGrid kind={lay.albums} className="wrap agrid" albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />
+            <AlbumGrid L={L} kind={lay.albums} className="wrap agrid" albums={c.albums.slice(0, 8)} photos={photos} crops={c.crop} onOpen={openAlbum} />
             <div style={{ textAlign: "center", marginTop: 50 }}><Link href={L("/portfolio")} className="cap ol">{w("albumsAll")}</Link></div>
           </section>
         ),
@@ -906,14 +912,20 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
           <div className="abh">
             <div style={{ minWidth: 0 }}>
               {album.tag && <div className="cap" style={{ fontSize: "calc(10.5px*var(--zm,1))", color: "var(--mut)" }}>{t(k(album.tag))}</div>}
-              <div className="pf" style={{ fontSize: "clamp(20px,3vw,30px)", lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{album.title}</div>
+              <h1 className="pf" style={{ margin: 0, fontWeight: "inherit", fontSize: "clamp(20px,3vw,30px)", lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{album.title}</h1>
             </div>
             <button type="button" className="abx" onClick={closeAlbum} aria-label="Close the album" autoFocus><Ic d={ICON.x} size={20} /></button>
           </div>
+          {(album.place || album.date || album.text) && (
+            <div className="abt">
+              {(album.place || album.date) && <p className="abw">{[album.place, longDate(album.date, lang)].filter(Boolean).map((x, i) => <span key={i}>{t(x!)}</span>)}</p>}
+              {album.text?.split(/\n+/).filter(Boolean).map((x, i) => <p key={i}>{t(x)}</p>)}
+            </div>
+          )}
           <div className="abg">
             {shots.map((p, i) => (
               <button type="button" key={p.url} onClick={() => setShot(i)} aria-label={`Open photo ${i + 1} of ${shots.length}`} className={i === 0 && p.w > p.h ? "wide" : undefined} style={{ ["--i" as string]: Math.min(i, 12) }}>
-                <Ph p={p} alt="" eager={i < 4} sizes="(max-width: 860px) 46vw, 32vw" />
+                <Ph p={p} alt={photoAlt(albumName(album), studio.name, i + 1, lang)} eager={i < 4} sizes="(max-width: 860px) 46vw, 32vw" />
               </button>
             ))}
           </div>

@@ -12,8 +12,9 @@ import { Field, SwitchRow, inputCls } from "@/components/ui/form-kit";
 import { Sec, Warn } from "./ed-kit";
 import { copyText } from "@/components/feedback";
 import { cn } from "@/lib/utils";
+import type { Tab } from "./tabs";
 import type { SiteContent, SiteData } from "@/components/site/site-view";
-import { DESC_FIT, EMPTY_SEO, SEO_PAGES, TITLE_FIT, autoSeo, shareId, type SiteSeo } from "@/lib/site-seo";
+import { DESC_FIT, EMPTY_SEO, SEO_PAGES, TITLE_FIT, albumName, albumSeo, autoSeo, photoAlt, shareId, townOf, type SiteSeo } from "@/lib/site-seo";
 
 type Photo = { id: string; url: string; thumbUrl?: string | null; blur: string };
 
@@ -77,8 +78,9 @@ export function SeoPreview({ content, studio, url, photo }: { content: SiteConte
   );
 }
 
-export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoosePicture }: {
-  content: SiteContent; studio: SiteData["studio"];
+export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoosePicture, onOpen }: {
+  /** With the city Google gets (the website's own, else from the studio's settings) */
+  content: SiteContent; onOpen: (t: Tab, part?: string) => void; studio: SiteData["studio"];
   /** The website's address (own domain when it works) */
   url: string;
   /** Own titles, picture and codes are part of the plan */
@@ -96,6 +98,8 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
   const title = seo.title || auto.title, description = seo.description || auto.description;
   const pic = photo(shareId(content, id => !!photo(id)));
   const [open, setOpen] = useState<string | null>(null);
+  const town = townOf(content), albums = content.albums.filter(a => a.photos.length && a.title.trim());
+  const placed = albums.filter(a => a.place?.trim()).length, told = albums.filter(a => a.text?.trim()).length, first = albums.find(a => a.place?.trim()) ?? albums[0];
   const sitemap = `${url}/sitemap.xml`;
   const copy = (t: string, what: string) => { void copyText(t, what); };
 
@@ -104,13 +108,14 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
       {!allowed && (
         <Warn className="mx-6 max-lg:mx-5 mt-5">Your own Google titles, share picture and Search Console code are not part of your plan. Google still gets good automatic titles. <a href="/billing" className="font-semibold underline">See Plan &amp; billing</a></Warn>
       )}
+      {!town && <Warn className="mx-6 max-lg:mx-5 mt-5">Google does not know which city you work in. <button type="button" onClick={() => onOpen("contact", "towns")} className="font-semibold underline">Write your city</button></Warn>}
       <fieldset disabled={!allowed} className="contents">
         <Sec title="How Google shows your website" help="Empty boxes are filled in for you from your Home page. Changes go live when you publish.">
           <div className="px-4 py-3.5 lg:hidden"><GoogleCard url={url} name={name} title={title} description={description} /></div>
-          <Field label="Title" hint={<Count n={title.length} fit={TITLE_FIT} />} action={<AutofillText field="seo.title" value={seo.title} onFill={v => put({ title: v })} ctx={{ events: content.events }} />}>
+          <Field label="Title" hint={<Count n={title.length} fit={TITLE_FIT} />} action={<AutofillText field="seo.title" value={seo.title} onFill={v => put({ title: v })} ctx={{ events: content.events, city: content.city }} />}>
             {id => <input id={id} className={inputCls} value={seo.title} maxLength={70} placeholder={auto.title} onChange={e => put({ title: e.target.value })} />}
           </Field>
-          <Field label="Description" action={<AutofillText field="seo.description" value={seo.description} onFill={v => put({ description: v })} ctx={{ events: content.events }} />} hint={<><Count n={description.length} fit={DESC_FIT} /> · Say what you shoot and where, e.g. &ldquo;Wedding photography and films in Feni and Chattogram.&rdquo;</>}>
+          <Field label="Description" action={<AutofillText field="seo.description" value={seo.description} onFill={v => put({ description: v })} ctx={{ events: content.events, city: content.city }} />} hint={<><Count n={description.length} fit={DESC_FIT} /> · Say what you shoot and where, e.g. &ldquo;Wedding photography and films in Feni and Chattogram.&rdquo;</>}>
             {id => <textarea id={id} rows={3} className={cn(inputCls, "h-auto py-2.5 resize-none")} value={seo.description} maxLength={170} placeholder={auto.description} onChange={e => put({ description: e.target.value })} />}
           </Field>
         </Sec>
@@ -154,7 +159,7 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
                 </button>
                 {open === key && (
                   <div className="px-4 pb-4 space-y-3">
-                    <div className="flex justify-end"><AutofillPair field={`seo.page.${key}`} value={{ a: own.title, b: own.description }} ctx={{ events: content.events }}
+                    <div className="flex justify-end"><AutofillPair field={`seo.page.${key}`} value={{ a: own.title, b: own.description }} ctx={{ events: content.events, city: content.city }}
                       onFill={v => setPage({ title: v.a, description: v.b })} /></div>
                     <label className="block">
                       <span className="text-[13px] font-semibold text-[#4A4658]">Title</span>
@@ -197,6 +202,23 @@ export function SeoTab({ content, studio, url, allowed, photo, onChange, onChoos
           </div>
         </Sec>
       </fieldset>
+
+      <Sec title="Your photos in Google" help="Every photo gets its description by itself, and Google gets a list of all of them.">
+        {!first ? <p className="px-4 py-3.5 we-help">Add an album first. Its photos show here.</p> : (
+          <>
+            <div className="px-4 py-3.5 grid gap-3">
+              <div><p className="text-[13px] font-semibold text-[#4A4658]">A photo&apos;s description</p><p className="text-[14px] text-[#17151F] mt-0.5">{photoAlt(albumName(first), name, 1, content.lang)}</p></div>
+              <div><p className="text-[13px] font-semibold text-[#4A4658]">An album&apos;s title</p><p className="text-[14px] text-[#17151F] mt-0.5">{albumSeo(fake, first).title}</p></div>
+            </div>
+            {([["With a place", placed], ["With a few words", told]] as const).map(([what, n]) => (
+              <div key={what} className="px-4 min-h-[56px] py-2.5 flex items-center gap-3">
+                <span className="flex-1 min-w-0"><span className="block text-[15px] font-medium text-[#17151F]">{what}</span><span className="block text-[13px] text-[#6B6680] tabular-nums">{n} of {albums.length} album{albums.length === 1 ? "" : "s"}</span></span>
+                {n < albums.length && <button type="button" onClick={() => onOpen("albums")} className="we-btn plain sm">Open albums</button>}
+              </div>
+            ))}
+          </>
+        )}
+      </Sec>
 
       <Sec title="Search engines">
         <SwitchRow label="Show my website in Google" hint={seo.hidden ? "Off: Google and other search engines are asked not to list it. People with the link can still open it." : "On: anyone can find it in search."}

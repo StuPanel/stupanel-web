@@ -16,7 +16,7 @@ import { packageDetail, siteTrack } from "./site-tracking";
 import { useWords } from "./words";
 import { cardsOf, fitOf, offerFrame, offerPageFrame, type Fit } from "@/lib/site-frames";
 import { extraCost, liveOffers, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
-import { siteHome } from "@/lib/site-seo";
+import { photoAlt, siteHome } from "@/lib/site-seo";
 
 export { liveOffers, priceNow, type SiteOffer };
 
@@ -104,7 +104,7 @@ function OfferCard({ o, i, photo, crop, href, cur, theme }: { o: SiteOffer; i: n
   return (
     <Link href={href} className={`ofc${badge ? " has-b" : ""}`} style={{ ["--i" as string]: Math.min(i, 8) }}>
       <span className="ofi">
-        {photo ? <Ph p={photo} alt="" eager={i < 3} crop={crop} sizes="(max-width: 860px) 92vw, 33vw" /> : <AutoArt name={o.name} />}
+        {photo ? <Ph p={photo} alt={o.name} eager={i < 3} crop={crop} sizes="(max-width: 860px) 92vw, 33vw" /> : <AutoArt name={o.name} />}
         {badge && <span className="ofb" suppressHydrationWarning>{t(badge)}</span>}
         {theme === "dark" && <span className="ofplay" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg></span>}
       </span>
@@ -213,7 +213,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   );
   const photoBtn = (k: number, cls?: string, sizes?: string) => shots[k] && (
     <button key={k} type="button" className={`ofph ${cls ?? ""}`} onClick={() => setShot(k)} aria-label={`Open photo ${k + 1} of ${shots.length}`}>
-      <Ph p={shots[k]} alt="" eager={k < 3} sizes={sizes ?? "(max-width: 860px) 92vw, 50vw"} crop={k === 0 ? fitOf(crops, `offer:${o.id}`, offerPageFrame(data.theme, shots.length)) : undefined} />
+      <Ph p={shots[k]} alt={photoAlt(o.name, data.studio.name, k + 1, data.content.lang)} eager={k < 3} sizes={sizes ?? "(max-width: 860px) 92vw, 50vw"} crop={k === 0 ? fitOf(crops, `offer:${o.id}`, offerPageFrame(data.theme, shots.length)) : undefined} />
     </button>
   );
 

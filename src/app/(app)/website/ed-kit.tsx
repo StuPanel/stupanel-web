@@ -11,12 +11,13 @@ import { cn } from "@/lib/utils";
 
 export type Icon = React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
-export function Sec({ title, help, right, children, className, flush }: {
+export function Sec({ title, help, right, children, className, flush, id }: {
+  /** To jump to it from another page of the editor */ id?: string;
   title: React.ReactNode; help?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; className?: string;
   /** The children reach the edges (rows of a list) */ flush?: boolean;
 }) {
   return (
-    <section className={cn("we-sec", className)}>
+    <section id={id} className={cn("we-sec", id && "scroll-mt-24", className)}>
       <header>
         <div className="flex-1 min-w-0">
           <h3>{title}</h3>

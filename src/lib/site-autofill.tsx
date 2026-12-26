@@ -2,7 +2,7 @@
 /**
  * Website "Autofill" (Faisal 25-NOV-2026): each press puts the next ready text in a box.
  * The words come from StuPanel (Super Admin → Studio sites → Text templates), see stupanel-api text-templates.ts.
- * Fill-ins: {studio} {city} {events} {package}, and for a team member {name} {role}; a [part] is dropped when a
+ * Fill-ins: {studio} {city} {events} {package}, for a team member {name} {role}, for an album {album} {place} {month} {category}; a [part] is dropped when a
  * fill-in inside it is empty.
  */
 import { useEffect, useState } from "react";
@@ -14,7 +14,8 @@ import { cn } from "@/lib/utils";
 export type TextItem = string | { a: string; b: string };
 type Field = { key: string; kind: "text" | "pair"; max: number; max2?: number };
 type Data = { fields: Field[]; texts: Record<string, TextItem[]>; studio: { name: string; city: string; country: string } };
-export type FillCtx = { events?: string[]; packageName?: string; /** A team member's first name */ name?: string; /** What they do, "cinematographer and video editor" */ role?: string };
+export type FillCtx = { events?: string[]; packageName?: string; /** A team member's first name */ name?: string; /** What they do, "cinematographer and video editor" */ role?: string;
+  /** The town written for the website (else the one in the studio's settings) */ city?: string; /** An album's own box */ album?: string; place?: string; month?: string; category?: string };
 
 let cache: Promise<Data | null> | null = null;
 function load(): Promise<Data | null> {
@@ -35,16 +36,17 @@ function eventsLine(list?: string[]) {
 export function fillText(tpl: string, d: Data, ctx: FillCtx, max: number): string {
   const vals: Record<string, string> = {
     studio: d.studio.name || "our studio",
-    city: d.studio.city || d.studio.country,
+    city: ctx.city?.trim() || d.studio.city || d.studio.country,
     events: eventsLine(ctx.events),
     package: ctx.packageName?.trim() || "this package",
     name: ctx.name?.trim() || "our team member",
     role: ctx.role?.trim() ?? "",
+    album: ctx.album?.trim() ?? "", place: ctx.place?.trim() ?? "", month: ctx.month ?? "", category: ctx.category?.trim().toLowerCase() || "day",
   };
-  const put = (s: string) => s.replace(/\{(studio|city|events|package|name|role)\}/g, (_, k: string) => vals[k] ?? "");
+  const put = (s: string) => s.replace(/\{(studio|city|events|package|name|role|album|place|month|category)\}/g, (_, k: string) => vals[k] ?? "");
   // [optional parts]: kept only when every fill-in inside has a value
   const out = tpl.replace(/\[([^\]]*)\]/g, (_, inner: string) => {
-    const keys = [...inner.matchAll(/\{(studio|city|events|package|name|role)\}/g)].map(m => m[1]);
+    const keys = [...inner.matchAll(/\{(studio|city|events|package|name|role|album|place|month|category)\}/g)].map(m => m[1]);
     return keys.every(k => vals[k]) ? put(inner) : "";
   });
   return put(out).replace(/ {2,}/g, " ").slice(0, max);

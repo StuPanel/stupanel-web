@@ -74,7 +74,7 @@ export const WORD_GROUPS: Group[] = [
   } },
   { id: "pContact", title: "Contact page", where: "Contact", main: true, words: {
     contactLine: line("save", "ঠিক করুন"), contactTitle: title("Your date", "আপনার তারিখ"), contactSub: sub("Tell us the date and the events. We answer every enquiry ourselves.", "তারিখ আর অনুষ্ঠানগুলো জানান। প্রতিটি বার্তার উত্তর আমরা নিজেরাই দিই।"),
-    contactPhone: w("Phone", "ফোন"), contactEmail: w("Email", "ইমেইল"), contactOffice: w("Office", "অফিস"), contactHours: w("Hours", "সময়"),
+    contactPhone: w("Phone", "ফোন"), contactEmail: w("Email", "ইমেইল"), contactOffice: w("Office", "অফিস"), contactHours: w("Hours", "সময়"), contactAreas: w("Where we work", "যেখানে কাজ করি", { label: "Heading: towns" }),
   } },
   { id: "pStories", title: "Stories page", where: "Stories", main: true, words: {
     storyLine: line("wedding", "বিয়ের"), storyTitle: title("Stories", "গল্প"), storySub: sub("Notes from the weddings we photograph.", "যে বিয়েগুলোর ছবি তুলি, সেখান থেকে কিছু কথা।"), storyOne: w("a story", "একটি গল্প", { label: "Above a story without a date" }),

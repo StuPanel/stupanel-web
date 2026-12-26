@@ -14,7 +14,7 @@ export type OverviewData = { totals: Totals | null; before: { views: number; vis
 type Task = { what: string; why: string; done: boolean; act: string; tab: Tab; part?: string };
 
 /** What a website needs to look finished and bring bookings. */
-export function tasksOf(c: SiteContent, o: { photo: (id?: string | null) => unknown; contact?: { phone: string }; published: boolean; logo: boolean }): Task[] {
+export function tasksOf(c: SiteContent, o: { photo: (id?: string | null) => unknown; contact?: { phone: string; city?: string }; published: boolean; logo: boolean }): Task[] {
   const first = !!(o.photo(c.heroPhotos[0]) || (c.slides ?? []).some(id => o.photo(id)));
   const packs = (c.offers ?? []).filter(x => !x.hidden && x.name), bare = packs.filter(x => !o.photo(x.cover) && !x.photos.some(id => o.photo(id))).length;
   const albums = c.albums.filter(a => a.title.trim() && a.photos.length).length;
@@ -27,6 +27,7 @@ export function tasksOf(c: SiteContent, o: { photo: (id?: string | null) => unkn
     { what: "Add five reviews", why: `You have ${c.reviews.length}. Real words from clients build trust.`, done: c.reviews.filter(r => r.text.trim()).length >= 5, act: "Add reviews", tab: "more" },
     { what: "Add a wedding film", why: "A film keeps visitors longer on your website.", done: !!ytId(c.filmUrl), act: "Add", tab: "films" },
     { what: "Fill in phone and WhatsApp", why: "So people can call or write with one tap.", done: !!((c.phone.trim() || o.contact?.phone) && (c.whatsapp.trim() || c.phone.trim() || o.contact?.phone)), act: "Fill in", tab: "contact" },
+    { what: "Write your city", why: "People search with a place, like “wedding photographer Feni”.", done: !!(c.city?.trim() || o.contact?.city), act: "Write", tab: "contact", part: "towns" },
     { what: "Add your logo", why: "It shows on every page and in the browser tab.", done: o.logo, act: "Add", tab: "brand" },
   ];
 }

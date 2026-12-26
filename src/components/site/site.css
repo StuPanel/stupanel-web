@@ -1240,3 +1240,57 @@
 @media (max-width:860px){.sg.t-mono{--hdh:68px}.sg.t-heritage{--hdh:84px}.sg.t-holud .hx-split .hxp{border-radius:0 0 44px 44px}}
 .sg.t-holud .mbph{border-radius:26px;aspect-ratio:4/5;margin:14px}.sg.t-holud .mbname{font-style:normal;font-weight:500}
 .sg.st-bg-night .hstd{color:var(--mut)}
+
+/* ── Layouts the other way round (Faisal 26-DEC-2026; SIDES in site-style.ts). Side by side is only on computers, so phones
+   stay as they are, except "Words in the middle", whose photo can stand above the words there too. ── */
+@media (min-width:861px){
+/* half and half: photo on the left */
+.sg.fl-hero-split .hx-split .hxp{order:0}
+.sg.fl-hero-split .hx-split .hxt{order:1;padding:56px max(28px,calc((100vw - 1224px)/2)) 56px clamp(28px,4.5vw,72px)}
+.sg.t-holud.fl-hero-split .hx-split .hxp{border-radius:0 0 72px 0}
+/* photo and words: photo on the right */
+.sg.fl-hero-frame .hero .hcol{order:2}
+.sg.fl-hero-frame .hero .htxt{padding-left:0;padding-right:clamp(0px,1.6vw,24px)}
+/* full screen photo: words on the right, clear of the WhatsApp button */
+.sg.fl-hero-full .hx-full .hxt{text-align:right;padding-bottom:100px}
+.sg.fl-hero-full .hx-full .hxt>div:has(>.cap){flex-direction:row-reverse}
+.sg.fl-hero-full .hx-full .hintro{margin-left:auto!important}
+.sg.fl-hero-full .hx-full .hbtns{justify-content:flex-end}
+/* words in the middle: photo first; it takes the height that is left, so the words and buttons are on the first screen */
+.sg.fl-hero-mid .hx-mid{min-height:min(calc(100svh - 108px),940px);padding:0 0 clamp(26px,3vw,44px)}
+.sg.fl-hero-mid .hx-mid .hxp{order:0;aspect-ratio:auto;flex:1 0 max(34svh,240px);max-height:min(calc((100vw - 56px)/2.1),583px);margin:0 auto clamp(22px,2.6vw,38px)}
+.sg.fl-hero-mid .hx-mid .hxt{order:1}
+/* name on the right, the pages on the left */
+.sg.fl-head-left.st-l-left .hd>a:not(.hbook),.sg.t-mono.fl-head-left .hd>a:not(.hbook){order:3;margin:0 0 0 auto;text-align:right!important}
+/* the menu button on the right, Book us on the left; the menu opens from the button */
+.sg.fl-head-min .hd>*{grid-row:1}
+.sg.fl-head-min .hd .mbtn{grid-column:3;justify-self:end;margin:0 -10px 0 0}
+.sg.fl-head-min .hd>div.cap{grid-column:1;justify-content:flex-start!important}
+.sg.fl-head-min .stk{flex-direction:row-reverse}
+.sg.fl-head-min .stk .mbtn2{margin:0 -8px 0 0}
+.sg.fl-head-min .mnu{clip-path:circle(0 at calc(100% - 34px) 48px)}
+.sg.fl-head-min .mnu.on{clip-path:circle(150% at calc(100% - 34px) 48px)}
+.sg.fl-head-min .mnu .x{left:auto;right:18px}
+/* albums: the big one on the right, the small ones before it */
+.sg.fl-albums-mix .ag-mix{grid-auto-flow:row dense}
+.sg.fl-albums-mix .ag-mix .a-b{grid-column:3 / span 2}
+.sg.fl-albums-mosaic .mgrid .mal.big:not(:only-child){grid-column:3 / span 2}
+.sg.fl-albums-mosaic .mgrid.flip .mal.big:not(:only-child){grid-column:1 / span 2}
+/* bottom of the page: the name on the right */
+.sg.fl-foot-cols .fcols{direction:rtl}
+.sg.fl-foot-cols .fcols>div{direction:ltr}
+.sg.fl-foot-cols .fcols>div:first-child{text-align:right}
+.sg.fl-foot-cols .fcols>div:first-child p{margin-left:auto!important}
+.sg.fl-foot-cols .fcols .mk{justify-content:flex-end}.sg.fl-foot-cols .fcols .mk.top{align-items:flex-end}
+.sg.fl-foot-plain .mft{flex-direction:row-reverse}
+.sg.fl-foot-plain .mft>div:first-child{align-items:flex-end;text-align:right}
+.sg.fl-foot-plain .mft .mk{justify-content:flex-end}.sg.fl-foot-plain .mft .mk.top{align-items:flex-end}.sg.fl-foot-plain .mft .blogo{align-self:flex-end}
+}
+@media (min-width:1101px){.sg.fl-foot-slim .ft-slim :is(.ft-m,.ft-e){flex-direction:row-reverse}}
+@media (max-width:860px){
+/* words in the middle, photo first: as high as the screen leaves room for, like Half and half */
+.sg.fl-hero-mid .hx-mid{min-height:calc(100svh - var(--hdh,70px));padding-top:0;margin-bottom:16px}
+.sg.fl-hero-mid .hx-mid .hxp{order:0;aspect-ratio:auto;flex:1 0 min(88vw,60svh);min-height:0;max-height:130vw;margin-top:0}
+.sg.fl-hero-mid .hx-mid .hxt{order:1;flex:none;padding:24px 24px 2px}
+.sg.t-holud.fl-hero-mid .hx-mid .hxp{border-radius:0 0 44px 44px}
+}

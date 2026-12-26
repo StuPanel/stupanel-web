@@ -1,7 +1,7 @@
 "use client";
 /** Website → Design → Layout (Faisal 23-DEC-2026): ready layouts for the first screen, the top, the albums and the bottom, and how much moves. */
 import { cn } from "@/lib/utils";
-import { ALBUM_GRIDS, FOOTERS, HEADERS, HEROES, MOTIONS, layoutOf, lookLayout, type SiteStyle } from "@/lib/site-style";
+import { ALBUM_GRIDS, FOOTERS, HEADERS, HEROES, MOTIONS, SIDES, layoutOf, lookLayout, type SiteStyle } from "@/lib/site-style";
 import { Seg } from "./brand-tab";
 import { Sec, Cols } from "./ed-kit";
 
@@ -28,6 +28,12 @@ const DRAW: Record<string, React.ReactNode> = {
   "foot.slim": [box(0, 40, 100, 20, D), box(7, 46, 20, 6, P), box(37, 48, 26, 3, L), box(78, 47, 4, 4, L), box(85, 47, 4, 4, L)],
   "foot.plain": [box(7, 44, 24, 3, D), box(7, 50, 18, 2, L), box(62, 44, 9, 2, L), box(74, 44, 9, 2, L), box(86, 44, 9, 2, L)],
 };
+/** The other way round, where it is not simply the mirror picture. */
+const TURNED: Record<string, React.ReactNode> = {
+  "hero.mid": [box(8, 0, 84, 35), box(29, 41, 42, 7, D), box(37, 52, 26, 3, L)],
+  "logo.left": [box(6, 28, 9, 3, L), box(18, 28, 9, 3, L), box(30, 28, 9, 3, L), box(42, 26, 11, 7, P), box(70, 25, 24, 9, D)],
+};
+const drawn = (id: string, turned: boolean) => !turned ? DRAW[id] : TURNED[id] ?? <g transform="translate(100) scale(-1 1)">{DRAW[id]}</g>;
 /** Layouts only Gallery White has by itself. */
 const OWN: Record<string, string> = { slides: "Slideshow, words below", mosaic: "Mosaic, names below", plain: "One plain line" };
 
@@ -37,18 +43,29 @@ export function LayoutTab({ theme, style, styled, onChange }: { theme: string; s
   const pick = (k: Key, label: string, list: readonly (readonly [string, string])[]) => {
     const at = k === "logo" ? "head" : k, own = look[at], cur = now[at];
     const all = list.some(([id]) => id === own) ? list : [[own, OWN[own]] as const, ...list];
-    return (
+    const two = SIDES[`${at}.${cur}`], turned = now.flip[at], side = two && (turned ? 1 - two.usual : two.usual);
+    const turn = (v: number) => { const f = `${k}Flip` as const, next = { ...s, [f]: cur }; if (v === two.usual) delete next[f]; onChange(next, `layout.${f}`); };
+    return (<>
       <div className="p-3 grid grid-cols-2 @[560px]:grid-cols-4 @[820px]:grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
         {all.map(([id, n]) => (
           <button key={id} type="button" role="radio" aria-checked={cur === id} onClick={() => { if (cur !== id) put(k, id, own); }}
             className={cn("rounded-[14px] border-2 p-2 text-left min-w-0 transition-colors flex flex-col justify-start", cur === id ? "border-[#7D5CEF] bg-[#F5F3FA]" : "border-[#ECE9F2] hover:border-[#C9C1DE]")}>
-            <svg viewBox="0 0 100 60" className="block w-full rounded-[8px] bg-[#F6F4FB] border border-[#ECE9F2]" aria-hidden="true">{DRAW[`${k}.${id}`]}</svg>
+            <svg viewBox="0 0 100 60" className="block w-full rounded-[8px] bg-[#F6F4FB] border border-[#ECE9F2]" aria-hidden="true">{drawn(`${k}.${id}`, cur === id && turned)}</svg>
             <span className="block text-[13px] font-semibold text-[#17151F] mt-1.5 leading-snug">{n}</span>
             {id === own && <span className="block text-[12px] text-[#5F5A72]">The look&apos;s own</span>}
           </button>
         ))}
       </div>
-    );
+      {two && (
+        <div className="mx-3 mb-3 rounded-[14px] bg-[#F9F8FC] border border-[#ECE9F2] pl-4 pr-2 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <span className="min-w-0">
+            <span className="block text-[14px] font-semibold text-[#17151F]">{two.what}</span>
+            {!two.phone && at !== "head" && <span className="block text-[12px] text-[#5F5A72]">On computers. Phones stay the same.</span>}
+          </span>
+          <Seg label={`${label}: ${two.what}`} value={String(side)} options={two.sides.map((n, i) => [String(i), n] as [string, string])} onPick={v => turn(Number(v))} />
+        </div>
+      )}
+    </>);
   };
   return (
     <div>

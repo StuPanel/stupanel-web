@@ -1027,7 +1027,8 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
       date: ev.date || undefined, shift: ev.shift || undefined, packageName: (i === 0 ? ask : ev.pkg) || undefined,
     })).filter(ev => ev.kind || ev.date || ev.shift || ev.packageName);
     const body = {
-      name: String(f.get("name") || "").trim(), phone: String(f.get("phone") || "").trim(), email: String(f.get("email") || "").trim() || undefined,
+      // A number typed with a Bangla keyboard (০১৭…) is a number too.
+      name: String(f.get("name") || "").trim(), phone: String(f.get("phone") || "").replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09e6)).trim(), email: String(f.get("email") || "").trim() || undefined,
       date: list.find(ev => ev.date)?.date, packageName: ask || undefined,
       events: list.length > 1 || list[0]?.shift || list[0]?.kind ? list : undefined, addons: addons.length ? addons : undefined,
       message: String(f.get("message") || "").trim() || undefined, website: String(f.get("website") || "") || undefined,
@@ -1119,7 +1120,7 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
         {locked && ask && (
           <p className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))", marginTop: 22, opacity: 0.85 }}>{w("fLocked", { name: ask })}</p>
         )}
-        {events.length < 6 && <button type="button" className="cap ul" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
+        {events.length < 6 && <button type="button" className="cap ul evadd" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
         {addons.length > 0 && (
           <div style={{ marginTop: 26 }}>
             <span className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", display: "block", marginBottom: 8 }}>{w("fAddons")}</span>

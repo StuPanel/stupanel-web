@@ -1,12 +1,16 @@
 /** A studio website's sitemap.xml and robots.txt (served from /api/site-file and /site/<address>/…). */
-import { loadPublishedSite } from "@/lib/site-load";
+import { loadPublishedSite, SiteBusy } from "@/lib/site-load";
 import { siteHome, sitemapPaths } from "@/lib/site-seo";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const CACHE = "public, max-age=0, s-maxage=60";
 
+/** The server did not answer: "come back later", never "nothing here" or "keep out". */
+const later = (e: unknown) => { if (!(e instanceof SiteBusy)) throw e; return new Response("Please try again later", { status: 503, headers: { "retry-after": "120", "cache-control": "no-store" } }); };
+
 /** Every page with something on it. */
-export async function sitemapResponse(slug: string) {
+export const sitemapResponse = (slug: string) => sitemap(slug).catch(later);
+async function sitemap(slug: string) {
   const d = await loadPublishedSite(slug);
   if (!d || d.content.seo?.hidden) return new Response("Not found", { status: 404 });
   const home = siteHome(d);
@@ -20,7 +24,8 @@ export async function sitemapResponse(slug: string) {
 }
 
 /** Open to search engines unless the studio hid the website. */
-export async function robotsResponse(slug: string) {
+export const robotsResponse = (slug: string) => robots(slug).catch(later);
+async function robots(slug: string) {
   const d = await loadPublishedSite(slug);
   const body = !d || d.content.seo?.hidden
     ? "User-agent: *\nDisallow: /\n"

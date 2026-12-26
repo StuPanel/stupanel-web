@@ -1294,3 +1294,7 @@
 .sg.fl-hero-mid .hx-mid .hxt{order:1;flex:none;padding:24px 24px 2px}
 .sg.t-holud.fl-hero-mid .hx-mid .hxp{border-radius:0 0 44px 44px}
 }
+
+/* booking form on phones: the small buttons take a finger (the look stays) */
+.sg .evx:before,.sg .evadd:before{content:"";position:absolute;inset:-9px}
+.sg .evadd{position:relative}

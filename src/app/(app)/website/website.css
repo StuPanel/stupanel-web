@@ -134,6 +134,8 @@
   .we-main > .sticky { margin-top: auto; }
   .we-body, .we-main > div:not(.sticky, [class*="fixed"]) { margin-bottom: 20px; }
   .we-work { border-radius: 20px; box-shadow: var(--we-card); overflow: clip; }
+  /* the menu of the last row reaches below its card */
+  .we-work:has(.we-drop) { overflow: visible; }
   .we-head { padding: 14px 20px; }
   .we-sec > header { padding: 20px 20px 4px; }
   .we-secbody:not(.flush) { padding: 0 4px; }

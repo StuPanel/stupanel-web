@@ -103,7 +103,7 @@ export function AlbumPage({ albums, start, onClose, onSaveMany }: {
             <h1 className="text-[18px] sm:text-[20px] font-bold leading-tight truncate">{picking ? "Pick photos" : album.name}</h1>
             <p className="text-[13px] text-[#4A6762] tabular-nums truncate">{picking ? (picks.length ? `${count(picks.length, "photo")} picked` : "Tap the ones you want") : [album.under, count(album.photos.length, "photo")].filter(Boolean).join(", ")}</p>
           </div>
-          {picking && <button type="button" onClick={() => toggle(flat)} aria-label={flat.every(f => picked.has(f.id)) ? "Pick none" : `Pick all ${flat.length}`} className={cn(QUIET, "max-sm:px-4")}>{flat.every(f => picked.has(f.id)) ? "None" : "All"}<span className="hidden sm:inline tabular-nums">{flat.length.toLocaleString("en-US")}</span></button>}
+          {picking && <button type="button" onClick={() => toggle(flat)} aria-label={flat.every(f => picked.has(f.id)) ? "Pick none" : `Pick all ${flat.length}`} className={cn(QUIET, "max-sm:px-4")}>{flat.every(f => picked.has(f.id)) ? "None" : "All"}<span className={cn("hidden tabular-nums", !flat.every(f => picked.has(f.id)) && "sm:inline")}>{flat.length.toLocaleString("en-US")}</span></button>}
           <button type="button" onClick={() => (picking ? stop() : setPicking(true))} className={QUIET}>{picking ? "Cancel" : "Select"}</button>
         </div>
         {albums.length > 1 && (

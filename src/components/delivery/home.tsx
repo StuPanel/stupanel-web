@@ -30,7 +30,10 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
   const [open, setOpen] = useState<Open>(null);
   const [many, setMany] = useState<Many>(null);
   const [allFilms, setAllFilms] = useState(false);
-  const [main, ...rest] = d.films;
+  const main = d.films[0];
+  // Only reels: they stand side by side in their own shape, none is cut to a wide picture.
+  const big = main && (!main.tall || d.films.length === 1) ? main : null;
+  const rest = big ? d.films.slice(1) : d.films;
   const flat = rest.filter(f => !f.tall), tall = rest.filter(f => f.tall);
   const more = d.films.length > FILMS && !allFilms;
   const showFlat = more ? flat.slice(0, 4) : flat, showTall = more ? tall.slice(0, Math.max(2, 6 - showFlat.length)) : tall;
@@ -72,12 +75,12 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
       {main && (
         <section aria-labelledby="films" className="space-y-4 sm:space-y-5">
           <h2 id="films" className={h2}>{d.films.length === 1 ? "The film" : "Films"}</h2>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <FilmTile f={main} big onOpen={() => setOpen({ k: "film", id: main.id })} className={cn("col-span-2 !rounded-[24px]", main.tall && !rest.length ? "aspect-[3/4] sm:aspect-video" : "aspect-video", flat.length === 0 ? "lg:col-span-4 lg:aspect-[21/9]" : flat.length > 1 && "lg:row-span-2 lg:aspect-auto lg:h-full")} />
+          {big && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <FilmTile f={big} big onOpen={() => setOpen({ k: "film", id: big.id })} className={cn("col-span-2 !rounded-[24px]", big.tall ? "aspect-[3/4] sm:aspect-video" : "aspect-video", flat.length === 0 ? "lg:col-span-4 lg:aspect-[21/9]" : flat.length > 1 && "lg:row-span-2 lg:aspect-auto lg:h-full")} />
             {showFlat.map((f, i) => <FilmTile key={f.id} f={f} onOpen={() => setOpen({ k: "film", id: f.id })} className={cn("aspect-video", showFlat.length % 2 === 1 && i === showFlat.length - 1 && "max-lg:col-span-2",
               // On a computer the films beside the big one always fill their side.
               (showFlat.length < 3 || (showFlat.length === 3 && i === 2)) && "lg:col-span-2", showFlat.length === 2 && "lg:aspect-[21/9]")} />)}
-          </div>
+          </div>}
           {showTall.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
               {showTall.map(f => <FilmTile key={f.id} f={f} onOpen={() => setOpen({ k: "film", id: f.id })} className="aspect-[4/5]" />)}
@@ -127,7 +130,7 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
           <section aria-labelledby="keep" className="rounded-[28px] bg-[#0B1F1B] text-white p-6 sm:p-9 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-8">
             <div className="flex-1 min-w-0">
               <h2 id="keep" className={cn(displayClass, "text-[34px] sm:text-[44px] leading-none")}>Keep it all</h2>
-              <p className="mt-2.5 max-w-[560px] text-[15px] leading-relaxed text-white/80">{whatIsIn({ ...d, others: [] })}, {bytesText(d.photoBytes + d.filmBytes)}. Save your own copy: a weak connection never sends you back to the start.</p>
+              <p className="mt-2.5 max-w-[560px] text-[15px] leading-relaxed text-white/80">{whatIsIn({ ...d, others: [] })}, {bytesText(d.photoBytes + d.filmBytes)}. Keep your own copy on your phone or computer.</p>
             </div>
             <button type="button" onClick={everything} className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}><Download className="w-5 h-5" aria-hidden="true" />Save everything</button>
           </section>

@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { localPhone } from "@/lib/countries";
 import { rememberAfterLogin } from "@/lib/studio-session";
+import { RobotCheck } from "@/components/auth/robot-check";
+import { API_URL } from "@/lib/api";
 
 const COUNTRIES = [
   { code: "BD", dial: "+880", flag: "🇧🇩", name: "Bangladesh" },
@@ -76,6 +78,12 @@ export default function RegisterPage() {
   });
   const [dialCode, setDialCode] = useState("+880");
   const [showPassword, setShowPassword] = useState(false);
+  /** The robot check (when StuPanel has it on), its answer, and a new one after each try. */
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [robotToken, setRobotToken] = useState("");
+  const [round, setRound] = useState(0);
+  const [trap, setTrap] = useState("");
+  useEffect(() => { fetch(`${API_URL}/auth/signup-rules`).then(r => (r.ok ? r.json() : null)).then(d => setSiteKey(d?.robotCheck ?? null)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   /** The email already has an account: offer to sign in. */
@@ -94,6 +102,7 @@ export default function RegisterPage() {
       setError("The studio name looks like an email. Type your studio's name.");
       return;
     }
+    if (siteKey && !robotToken) { setError("One moment: the \"not a robot\" check below is not finished yet."); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     setLoading(true);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1"}/auth/register`, {
@@ -103,10 +112,12 @@ export default function RegisterPage() {
         body: JSON.stringify({
           ...form,
           phone: localPhone(dialCode, form.phone) ? `${dialCode}${localPhone(dialCode, form.phone)}` : undefined,
+          ...(robotToken ? { robotToken } : {}), ...(trap ? { website: trap } : {}),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        setRobotToken(""); setRound(n => n + 1); // each answer works once
         setInTeam(data.code === "WORKS_IN_TEAM"); setTaken(res.status === 409 && data.code !== "WORKS_IN_TEAM");
         setError(res.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
         window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
@@ -245,6 +256,13 @@ export default function RegisterPage() {
           {" "}and{" "}
           <Link href="/privacy" className="text-[#7D5CEF] hover:underline">Privacy Policy</Link>.
         </p>
+
+        {/* People never see or reach this; programs that fill every field do. */}
+        <div aria-hidden className="absolute w-px h-px overflow-hidden -left-[9999px]">
+          <label htmlFor="website">Leave this empty</label>
+          <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} />
+        </div>
+        {siteKey && <RobotCheck key={round} siteKey={siteKey} onToken={setRobotToken} />}
 
         <Button type="submit" disabled={loading}
           className={cn("w-full h-11 bg-[#7D5CEF] hover:bg-[#5B3FD0] text-white font-semibold text-sm", loading && "opacity-80 cursor-not-allowed")}>

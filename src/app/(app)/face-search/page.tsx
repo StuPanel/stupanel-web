@@ -19,7 +19,7 @@ import { LIVE_PILL, LiveDot } from "@/components/face/live-badge";
 import { useLiveNow } from "@/lib/live-now";
 import { FACE_STATUS, day, errText, facePhotoUrl, num, type Credits, type FaceGallery } from "@/lib/face";
 
-type List = { ready: boolean; off?: string | null; credits: Credits; galleries: FaceGallery[] };
+type List = { ready: boolean; off?: string | null; credits: Credits; /** Free credits wait for StuPanel's check of a new studio. */ creditsHeld?: boolean; galleries: FaceGallery[] };
 
 export default function FaceSearchPage() {
   const router = useRouter();
@@ -53,6 +53,12 @@ export default function FaceSearchPage() {
 
       {data?.off && (
         <div role="status" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 text-[14px] text-[#7A1F33]">{data.off}</div>
+      )}
+      {data?.creditsHeld && (
+        <div role="status" className="mb-5 rounded-[18px] bg-[#FFF3E0] p-4 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-[#8A5200] flex-shrink-0 mt-0.5" />
+          <p className="flex-1 text-[14px] text-[#6B4100]"><b>Your free credits are being checked.</b> StuPanel looks at some new studios before giving them. You can use everything else now, or buy credits. Questions? <Link href="/support" className="font-semibold underline underline-offset-2">Write to Support</Link>.</p>
+        </div>
       )}
       {data && !data.ready && (
         <div className="mb-5 rounded-[18px] bg-[#FFF3E0] p-4 flex items-center gap-3">

@@ -19,7 +19,7 @@ export function FilmPage({ films, start, onClose }: { films: Film[]; start: stri
         <div className={cn("relative bg-black overflow-hidden sm:rounded-[24px]", f.tall ? "mx-auto h-[min(72dvh,760px)] aspect-[9/16] max-w-full" : "w-full aspect-video")}>
           {/* The still shows until Google's player is there. One tap on its button plays the film. */}
           <Pic id={f.id} px={1600} film eager className="absolute inset-0 w-full h-full !bg-[#16201E] opacity-60" />
-          <iframe key={f.id} src={playerOf(f.id)} title={f.title} allow="autoplay; fullscreen; encrypted-media" allowFullScreen referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full border-0" />
+          <iframe key={f.id} src={playerOf(f.id)} title={f.title} allow="autoplay; fullscreen; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 w-full h-full border-0" />
         </div>
         <div className="px-4 sm:px-0 mt-6 flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex-1 min-w-0">

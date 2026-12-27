@@ -27,7 +27,7 @@ export default function ForgotPasswordPage() {
       });
       if (!res.ok) {
         const data = await res.json();
-        setError(data.message || "Something went wrong.");
+        setError(res.status === 429 ? "Too many tries from this connection. Wait an hour, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Something went wrong.");
         return;
       }
       setSent(true);
@@ -46,11 +46,12 @@ export default function ForgotPasswordPage() {
         </div>
         <h2 className="text-2xl font-bold text-[#17151F]">Check your email</h2>
         <p className="text-[#6B6680] mt-2 text-sm leading-relaxed">
-          We sent a password reset link to<br />
-          <span className="font-semibold text-[#33303F]">{email}</span>
+          If a StuPanel account uses<br />
+          <span className="font-semibold text-[#33303F] break-all">{email}</span><br />
+          a password reset link is on its way.
         </p>
         <p className="text-xs text-[#8A8599] mt-4">
-          Didn&apos;t receive it? Check your spam folder or{" "}
+          Nothing after a few minutes? Check the spelling above and your spam folder, or{" "}
           <button onClick={() => setSent(false)} className="text-[#7D5CEF] hover:underline font-medium">
             try again
           </button>

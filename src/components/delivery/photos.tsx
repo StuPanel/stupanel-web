@@ -14,6 +14,12 @@ import { BackButton, FullPage, MAIN, Pic, PILL, QUIET } from "./kit";
 import { SaveFew } from "./save-few";
 
 const GAP = 3;
+/** A phone keeps to 4096 px on the long side (a 45-megapixel picture can close the tab); a computer shows every pixel. */
+const fullPx = () => (isTouch() ? 4096 : 0);
+const wordFor = (f?: DeliveryFile) => (!isTouch() || (f?.w && f.h && Math.max(f.w, f.h) <= 4096) ? "Full quality" : "High quality");
+const zoomPx = (f: DeliveryFile) => (isTouch() && (f.w ?? 9999) * (f.h ?? 9999) > 26e6 ? 4096 : 0);
+/** Someone saving data, or on a very slow line, stays on the screen-size photo; zooming in still brings the sharp one. */
+const lightLine = () => { const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection; return !!c?.saveData || /2g/.test(c?.effectiveType ?? ""); };
 const AHEAD = 900;
 
 const Cell = memo(function Cell({ f, x, w, h, on, picking, onTap, onHold }: { f: DeliveryFile; x: number; w: number; h: number; on: boolean; picking: boolean; onTap: (f: DeliveryFile) => void; onHold: (f: DeliveryFile) => void }) {
@@ -149,7 +155,7 @@ export function AlbumPage({ albums, start, onClose, onSaveMany }: {
       {cur && open !== null && (
         <div data-over-page>
           <PhotoViewer count={flat.length} index={open} onIndex={setOpen} onClose={() => setOpen(null)}
-            src={picOf(cur.id, 1600)} srcAt={i => (flat[i] ? picOf(flat[i].id, 1600) : "")} thumbAt={i => (flat[i] ? picOf(flat[i].id, 480) : "")} zoomAt={i => (flat[i] ? picOf(flat[i].id, 4096) : "")}
+            src={picOf(cur.id, 1600)} srcAt={i => (flat[i] ? picOf(flat[i].id, 1600) : "")} thumbAt={i => (flat[i] ? picOf(flat[i].id, 480) : "")} zoomAt={i => (flat[i] ? picOf(flat[i].id, zoomPx(flat[i])) : "")} fullAt={lightLine() ? undefined : i => (flat[i] ? picOf(flat[i].id, fullPx()) : "")} fullWord={wordFor(cur)}
             preload={[flat[open + 1], flat[open + 2], flat[open - 1]].filter(Boolean).map(f => picOf(f!.id, 1600))}
             title={album.name} sub={clock(cur.taken) || undefined}
             top={

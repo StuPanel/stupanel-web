@@ -25,12 +25,23 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 type Zoom = { s: number; x: number; y: number };
 
-const Slide = memo(function Slide({ src, thumb, zoomSrc, offset, alt, zoomRef }: {
+const Slide = memo(function Slide({ src, thumb, zoomSrc, fullSrc, onFull, offset, alt, zoomRef }: {
   src: string; thumb?: string; zoomSrc?: string; offset: number; alt: string;
+  /** The whole photo: comes by itself over the screen-size one while the person stays on it. */
+  fullSrc?: string; onFull?: (src: string) => void;
   zoomRef?: (el: HTMLDivElement | null) => void;
 }) {
   const [ready, setReady] = useState(false);
   const [sharp, setSharp] = useState(false);
+  // Only the photo in the middle, and only after a moment: someone going fast through the album loads nothing in vain.
+  const [stay, setStay] = useState(false);
+  const [full, setFull] = useState(false);
+  const middle = offset === 0;
+  useEffect(() => {
+    if (!middle || !ready || !fullSrc) return;
+    const t = setTimeout(() => setStay(true), 350);
+    return () => { clearTimeout(t); setStay(false); setFull(false); };
+  }, [middle, ready, fullSrc]);
   const img = "absolute inset-0 w-full h-full object-contain select-none pointer-events-none";
   return (
     <div className="absolute inset-0" style={{ transform: `translate3d(calc(${offset * 100}% + ${offset * GAP}px),0,0)` }} aria-hidden={offset !== 0}>
@@ -38,9 +49,12 @@ const Slide = memo(function Slide({ src, thumb, zoomSrc, offset, alt, zoomRef }:
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {thumb && !sharp && <img src={thumb} alt="" draggable={false} referrerPolicy="no-referrer" className={img} />}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={offset === 0 ? alt : ""} draggable={false} referrerPolicy="no-referrer" decoding="async"
+        <img src={src} alt={offset === 0 ? alt : ""} draggable={false} referrerPolicy="no-referrer" decoding="async" fetchPriority={middle ? "high" : "low"}
           onLoad={() => setReady(true)}
           className={cn(img, "transition-opacity duration-300", ready ? "opacity-100" : "opacity-0")} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {middle && stay && fullSrc && <img src={fullSrc} alt="" draggable={false} referrerPolicy="no-referrer" decoding="async" onLoad={() => { setFull(true); onFull?.(fullSrc); }}
+          className={cn(img, "transition-opacity duration-300", full ? "opacity-100" : "opacity-0")} />}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {zoomSrc && <img src={zoomSrc} alt="" draggable={false} referrerPolicy="no-referrer" decoding="async" onLoad={() => setSharp(true)}
           className={cn(img, sharp ? "opacity-100" : "opacity-0")} />}
@@ -50,7 +64,7 @@ const Slide = memo(function Slide({ src, thumb, zoomSrc, offset, alt, zoomRef }:
   );
 });
 
-export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbAt, zoomAt, preload, title, sub, footer, top, onKey, onDoubleTap, hint, nextSignal }: {
+export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbAt, zoomAt, fullAt, fullWord = "Full quality", preload, title, sub, footer, top, onKey, onDoubleTap, hint, nextSignal }: {
   count: number; index: number; onIndex: (i: number) => void; onClose: () => void;
   /** The opened photo. */
   src: string;
@@ -60,6 +74,10 @@ export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbA
   thumbAt?: (i: number) => string;
   /** A sharper picture of photo i, loaded only when the person zooms in. */
   zoomAt?: (i: number) => string;
+  /** The whole photo i: fades in by itself while the person stays, and the next one is fetched ahead. */
+  fullAt?: (i: number) => string;
+  /** What to call it when it is there. */
+  fullWord?: string;
   preload?: string[]; title: string; sub?: React.ReactNode;
   footer?: React.ReactNode; top?: React.ReactNode;
   /** Extra keys (e.g. S = select). Return true when handled. */
@@ -290,6 +308,16 @@ export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbA
   };
   const onMouseUp = () => { if (drag.current) { drag.current = null; settleZoom(); } };
 
+  // The photo in the middle is there in full: fetch the next one ahead (one only, so the line stays free).
+  const [fullFor, setFullFor] = useState("");
+  const ahead = fullAt && index + 1 < count ? fullAt(index + 1) : "";
+  const isFull = !!fullAt && fullFor === fullAt(index);
+  useEffect(() => {
+    if (!isFull || !ahead) return;
+    const i = new Image(); i.referrerPolicy = "no-referrer"; i.fetchPriority = "low"; i.src = ahead;
+    return () => { if (!i.complete) i.src = ""; };
+  }, [isFull, ahead]);
+
   const at = (i: number) => (i === index ? src : srcAt?.(i) ?? "");
   const slides = [-1, 0, 1].map(o => ({ o, i: index + o })).filter(x => x.i >= 0 && x.i < count && (x.o === 0 || !!srcAt)).map(x => ({ ...x, url: at(x.i) })).filter(x => x.url);
 
@@ -301,7 +329,7 @@ export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbA
           <p className="text-[14px] font-semibold truncate">{title}</p>
           {sub && <p className="text-[12px] text-white/60 truncate">{sub}</p>}
         </div>
-        <span className="text-[13px] text-white/70 tabular-nums">{index + 1} / {count}</span>
+        <span className="text-right text-[13px] text-white/70 tabular-nums leading-tight">{index + 1} / {count}{fullAt && <span className={cn("block text-[11px] font-semibold text-white/85 transition-opacity duration-300", isFull ? "opacity-100" : "opacity-0")} aria-hidden={!isFull}>{fullWord}</span>}</span>
         {top}
       </div>
       <div ref={stage} className="relative flex-1 min-h-0 overflow-hidden select-none [touch-action:none] [overscroll-behavior:contain]"
@@ -311,6 +339,7 @@ export function PhotoViewer({ count, index, onIndex, onClose, src, srcAt, thumbA
         <div ref={track} className="absolute inset-0 [will-change:transform]">
           {slides.map(s => (
             <Slide key={s.url} src={s.url} thumb={thumbAt?.(s.i)} offset={s.o} alt={title}
+              fullSrc={s.o === 0 ? fullAt?.(s.i) : undefined} onFull={setFullFor}
               zoomSrc={s.o === 0 && sharpFor === s.i ? zoomAt?.(s.i) : undefined}
               zoomRef={s.o === 0 ? el => { zoomEl.current = el; } : undefined} />
           ))}

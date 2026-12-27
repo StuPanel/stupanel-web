@@ -113,7 +113,7 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
           <Music2 className="w-5 h-5" />
         </span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-[#17151F]">{t.card}</p>
+          <p className="text-sm font-bold text-[#17151F]">{sent ? "Your music" : t.card}</p>
           <p className="text-xs text-[#4A4658]">
             {sent ? <span className="inline-flex items-center gap-1 text-[#17754D] font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />{t.sent}</span>
               : music.counts.total ? t.done(music.counts.filled, music.counts.parts) : t.cardSub}

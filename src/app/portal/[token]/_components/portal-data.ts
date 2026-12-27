@@ -6,6 +6,7 @@ import type { PayAccount } from "@/lib/pay-accounts";
 import { currencySymbol, localDateStr } from "@/lib/format";
 import type { ClientGalleryCard } from "@/lib/photos";
 import type { ClientMusic } from "@/lib/music";
+import type { StudioButton } from "@/components/public/studio-buttons";
 import type { PortalDriveFile } from "./portal-files";
 
 export const sym = (cur = "BDT") => currencySymbol(cur);
@@ -25,6 +26,8 @@ export interface BookingDelivery {
   drive?: { photos: number; films: number; other: number; bytes: number } | null;
   /** Locked (money due): what is waiting, by top folder. */
   preview?: { name: string; count: number; bytes: number; videos: number; photos: number }[];
+  /** The last day the files stay ("2027-01-31"), and whether that day is over. */
+  until?: string | null; over?: boolean;
 }
 export type Studio = { name: string; phone?: string; bkashNumber?: string | null; nagadNumber?: string | null;
   /** The studio's payment accounts as they are now (Settings → Payment accounts). */
@@ -83,12 +86,16 @@ export interface PortalData {
     portalShowPayments?: boolean; portalShowMessages?: boolean;
     website?: string | null; facebookUrl?: string | null; instagramUrl?: string | null; youtubeUrl?: string | null; tiktokUrl?: string | null;
     otherLinks?: { label?: string; url?: string }[] | null;
+    /** The studio's buttons beside its name (Settings → Client portal). */
+    buttons?: StudioButton[];
   };
   bookings: PortalBooking[];
   quotes: PortalQuote[];
   invoices: PortalInvoice[];
   payments: PortalPayment[];
   refunds?: PortalRefund[];
+  /** Everything paid, minus what was given back (also when the studio doesn't show the list). */
+  paidTotal?: number;
   /** Agreements the studio sent (never drafts). */
   contracts?: PortalContract[];
 }
@@ -113,6 +120,17 @@ export function deliveryStatus(b: PortalBooking): string {
   if (["confirmed", "advance_received"].includes(s)) return "booked";
   return "not_started";
 }
+
+/** Files in the program's Drive folder. */
+export const inDrive = (b: PortalBooking) => { const c = b.delivery?.drive; return c ? c.photos + c.films + c.other : 0; };
+/** The studio finished this program: nothing about the making of it (songs…) is asked any more. */
+export const workDone = (b: PortalBooking) => ["ready_for_delivery", "delivered", "completed"].includes(b.status);
+/** The client can open files right now. */
+export const filesOpen = (b: PortalBooking) => {
+  const d = b.delivery;
+  if (deliveryStatus(b) === "cancelled" || !d || !d.fullyPaid || d.over) return false;
+  return inDrive(b) > 0 || d.r2Files.length > 0 || d.links.some(l => !!l.url) || (d.drive === null && workDone(b));
+};
 
 const today = () => localDateStr();
 const lastDay = (b: PortalBooking) => (b.eventEndDate ?? b.eventDate ?? "").slice(0, 10);
@@ -199,8 +217,10 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
       bookingId: g.bookingId ?? undefined, part: "photos", galleryId: g.id, soon: left !== null && left <= 2,
     });
   }
+  const done = new Set(d.bookings.filter(workDone).map(b => b.id));
   for (const m of music) {
-    if (m.status !== "open") continue;
+    // The films are made: choosing songs now would change nothing.
+    if (m.status !== "open" || done.has(m.bookingId)) continue;
     out.push({
       key: `m${m.bookingId}`, kind: "music", title: m.counts.total ? "Finish choosing your songs" : "Choose your songs",
       sub: name.get(m.bookingId) ?? m.program, part: "music", ...(m.clientOnly ? { musicId: m.bookingId } : { bookingId: m.bookingId }),
@@ -217,7 +237,7 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
     const due = dueOf(b);
     if (due <= 0 || deliveryStatus(b) === "cancelled") continue;
     // Files are waiting behind the payment → the most useful reminder.
-    if (b.delivery && !b.delivery.fullyPaid) {
+    if (b.delivery && !b.delivery.fullyPaid && !b.delivery.over) {
       out.push({ key: `f${b.id}`, kind: "pay", title: `Pay ${money(due, b.currency)} to get your files`, sub: programName(b), bookingId: b.id, part: "money", soon: true });
     }
   }

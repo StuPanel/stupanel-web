@@ -6,24 +6,27 @@ import { CloudOff, RotateCcw } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { portalHeaders } from "@/lib/portal-session";
-import { daysText, type DeliveryFile } from "@/lib/delivery";
+import { daysText, type DeliveryFile, type DeliveryLook } from "@/lib/delivery";
 import { fmtDate } from "@/lib/format";
 import { DeliveryHome } from "@/components/delivery/home";
 import { ShareFamily } from "@/components/delivery/share-family";
 import { display } from "./portal-fonts";
-import { programName, type PortalBooking, type Studio } from "./portal-data";
+import { inDrive, programName, type PortalBooking, type Studio } from "./portal-data";
 import { CARD } from "./portal-todo";
 
-type Loaded = { files: DeliveryFile[]; shareToken: string | null };
+type Loaded = { files: DeliveryFile[]; look?: DeliveryLook | null; shareToken: string | null };
 /** Kept while the portal is open: going to Payment and back does not load it all again. */
 const kept = new Map<string, Loaded>();
+const NONE: DeliveryFile[] = [];
 
 export function ProgramFiles({ b, token, studio }: { b: PortalBooking; token: string; studio: Studio }) {
   const url = `${API}/public/portal/${token}/files/${b.id}`;
   const [d, setD] = useState<Loaded | null>(() => kept.get(url) ?? null);
   const [bad, setBad] = useState(false);
-  const load = useCallback(async () => {
-    setBad(false);
+  // Links only: there is no Drive folder to read.
+  const drive = inDrive(b) > 0 || b.delivery?.drive === null;
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setBad(false);
     try {
       const r = await fetch(url, { headers: portalHeaders(token) });
       // The code was changed, or the program was locked again: the portal knows what to show.
@@ -31,24 +34,28 @@ export function ProgramFiles({ b, token, studio }: { b: PortalBooking; token: st
       if (!r.ok) throw new Error();
       const v = await r.json() as Loaded;
       kept.set(url, v); setD(v);
-    } catch { setBad(true); }
+    } catch { if (!quiet) setBad(true); }
   }, [url, token]);
   // The state is only set once the answer is here.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (!kept.has(url)) void load(); }, [url, load]);
+  useEffect(() => { if (drive && !kept.has(url)) void load(); }, [url, load, drive]);
+  // The portal was looked at again and the studio has added or taken out files: bring the new list without a blink.
+  const now = inDrive(b), had = d?.files.length;
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (had !== undefined && now > 0 && now !== had) void load(true); /* once for each new number */ }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (bad) return <FilesFailed onRetry={load} drive={b.delivery?.driveFolderUrl} />;
-  if (!d) return <FilesLoading />;
-  if (!d.files.length) return <FilesFailed onRetry={load} drive={b.delivery?.driveFolderUrl} />;
+  const links = b.delivery?.links ?? [];
+  if (drive && (bad || (d && !d.files.length && !links.length))) return <FilesFailed onRetry={() => void load()} drive={b.delivery?.driveFolderUrl} />;
+  if (drive && !d) return <FilesLoading />;
   return (
-    <DeliveryHome files={d.files} studio={studio.name} name={programName(b)} dates={daysText(b.eventDate, b.eventEndDate, fmtDate)} cover={b.cover} store={b.id} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")}>
-      <ShareFamily token={d.shareToken} program={programName(b)} save={async on => {
+    <DeliveryHome files={d?.files ?? NONE} look={d?.look} links={links} note={b.delivery?.note} until={b.delivery?.until} studio={studio.name} name={programName(b)} dates={daysText(b.eventDate, b.eventEndDate, fmtDate)} cover={b.cover} store={b.id} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")}>
+      {d && d.files.length > 0 && <ShareFamily token={d.shareToken} program={programName(b)} save={async on => {
         const r = await fetch(`${url}/share`, { method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: JSON.stringify({ on }) });
         if (!r.ok) throw new Error();
         const t = (await r.json()).shareToken as string | null;
         kept.set(url, { ...d, shareToken: t });
         return t;
-      }} />
+      }} />}
     </DeliveryHome>
   );
 }

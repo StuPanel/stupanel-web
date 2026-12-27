@@ -192,6 +192,7 @@ export const ENTRIES: Entry[] = [
 
   // Portal
   { id: "portalWelcomeMessage", pane: "portal", section: "Welcome", label: "Welcome message", keywords: "greeting" },
+  { id: "portalButtons", pane: "portal", section: "Buttons beside your name", label: "Your buttons", keywords: "website visit facebook follow instagram youtube tiktok top button" },
   { id: "portalShowQuotes", pane: "portal", section: "Tabs clients see", label: "Quotes tab" },
   { id: "portalShowInvoices", pane: "portal", section: "Tabs clients see", label: "Invoices tab" },
   { id: "portalShowPayments", pane: "portal", section: "Tabs clients see", label: "Payments tab" },

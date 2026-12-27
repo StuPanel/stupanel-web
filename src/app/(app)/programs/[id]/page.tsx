@@ -729,7 +729,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
       <DeliveryModal
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         booking={deliveryOpen ? (b as any) : null}
-        onClose={() => setDeliveryOpen(false)} onSaved={() => { load(); setDeliveryOpen(false); }} />
+        onClose={() => { setDeliveryOpen(false); void load(); }} onSaved={() => { load(); setDeliveryOpen(false); }} />
       <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); setPayFor(null); }} onSaved={() => { setEditing(false); setSeatFill(null); setPayFor(null); load(); }} payFor={payFor} packages={packages} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
       <DeleteDialog booking={deleting ? b : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace("/programs")} />
       {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={b.client.phone} onClose={() => setSheet(null)} />}

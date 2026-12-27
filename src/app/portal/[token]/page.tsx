@@ -10,7 +10,7 @@
  * The view lives in the address (?v=…, ?p=<program>) so the phone's back button works.
  */
 import { LinkFailed } from "@/components/public/link-failed";
-import { Suspense, use, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { MessageCircle, Phone, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ import { API_URL as API } from "@/lib/api";
 import { useBrandColor } from "@/lib/use-studio-look";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
+import { StudioButtons } from "@/components/public/studio-buttons";
 import { StudioLinks } from "@/components/public/studio-links";
 import type { ClientGalleryCard } from "@/lib/photos";
 import { PortalPhotos } from "./_components/portal-photos";
@@ -67,7 +68,8 @@ function Portal({ token }: { token: string }) {
   // Photos and music load after the portal; the state is only set once the fetch resolves.
   useEffect(() => { if (data) loadExtras(); }, [!!data]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
 
-  async function loadPortal() {
+  // `quiet`: a look for news while the portal is open; a dropped connection then changes nothing on the screen.
+  async function loadPortal(quiet = false) {
     try {
       const r = await fetch(`${API}/public/portal/${token}?lean=1`, { headers: portalHeaders(token) });
       if (r.status === 401 || r.status === 410) {
@@ -82,8 +84,9 @@ function Portal({ token }: { token: string }) {
       setStudioCountry(d?.company?.country);
       setData(d);
       setGate(null);
+      seen.current = Date.now();
     } catch {
-      setError("This portal link is invalid or has been turned off.");
+      if (!quiet) setError("This portal link is invalid or has been turned off.");
     } finally {
       setLoading(false);
     }
@@ -93,12 +96,21 @@ function Portal({ token }: { token: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
   useEffect(() => { loadPortal(); }, [token]);
 
+  // Back on the page after a while (from WhatsApp, from the bank's app): what the studio changed shows by itself.
+  const seen = useRef(0);
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === "visible" && seen.current && Date.now() - seen.current > 45_000) { seen.current = Date.now(); void loadPortal(true); void loadExtras(); } };
+    document.addEventListener("visibilitychange", look); window.addEventListener("focus", look);
+    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("focus", look); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
   // ── Where we are ──
   const pid = search.get("p");
   const openPart = search.get("open") ?? undefined;
   // The program's tab (?t=); "open" from a to-do picks one too (pay → Payment, photos → Album, music → Music).
   const tabParam = search.get("t") as ProgramTab | null;
-  const tab: ProgramTab = tabParam ?? (openPart === "money" ? "payment" : openPart === "music" ? "music" : openPart?.startsWith("photos") ? "album" : "overview");
+  const tab: ProgramTab | null = tabParam ?? (openPart === "money" ? "payment" : openPart === "music" ? "music" : openPart?.startsWith("photos") ? "album" : null);
   const v = search.get("v") as View | null;
   const view: View | null = pid ? null : v && VIEWS.includes(v) ? v : "home";
 
@@ -110,7 +122,7 @@ function Portal({ token }: { token: string }) {
   const goView = (to: View) => go(to === "home" ? "" : `v=${to}`);
   const openProgram = (id: string, part?: string) => go(`p=${id}${part ? `&open=${encodeURIComponent(part)}` : ""}`);
   // Changing tab inside a program: same history entry kind as the rest, so Back returns to the tab before.
-  const onTab = (t: ProgramTab) => { if (pid) go(`p=${pid}${t === "overview" ? "" : `&t=${t}`}`); };
+  const onTab = (t: ProgramTab) => { if (pid) go(`p=${pid}&t=${t}`); };
   function onTodo(t: Todo) {
     if (t.href) { window.location.href = t.href; return; }
     if (t.view) { goView(t.view); return; }
@@ -133,6 +145,7 @@ function Portal({ token }: { token: string }) {
   const chat = data.company.portalShowMessages !== false;
   const wa = data.company.phone ? waLink(data.company.phone, `Hi ${data.company.name}, `) : null;
   const program = pid ? data.bookings.find(b => b.id === pid) : undefined;
+  const only = data.bookings.length === 1 ? data.bookings[0] : undefined;
   const afterChange = () => { loadExtras(); if (openPart) window.history.replaceState(null, "", pid ? `?p=${pid}` : window.location.pathname); };
   // Photo selections made with just the client, no program (Faisal 6-DEC-2026): shown on Home
   const loosePhotos = photos.filter(g => !g.bookingId);
@@ -144,9 +157,10 @@ function Portal({ token }: { token: string }) {
     <PublicShell studio={data.company} sub="Client portal" className="pb-28 sm:pb-8" width="max-w-[1180px]"
       right={
         <>
+          <StudioButtons buttons={data.company.buttons} />
           {data.company.phone && (
             <a href={`tel:${data.company.phone}`} aria-label={`Call ${data.company.name}`} title="Call"
-              className="w-10 h-10 rounded-full bg-white/80 hover:bg-white text-[#17151F] flex items-center justify-center shadow-[0_1px_2px_rgba(22,18,40,.08)]"><Phone className="w-4 h-4" /></a>
+              className={cn(data.company.buttons?.length && "max-sm:hidden", "w-10 h-10 rounded-full bg-white/80 hover:bg-white text-[#17151F] flex items-center justify-center shadow-[0_1px_2px_rgba(22,18,40,.08)]")}><Phone className="w-4 h-4" /></a>
           )}
           {wa && (
             <a href={wa} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${data.company.name}`}
@@ -165,7 +179,7 @@ function Portal({ token }: { token: string }) {
       )}
       {view && view !== "home" && <h1 className="mb-4 text-[24px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#17151F]">{TITLE[view]}</h1>}
 
-      <PortalNav view={view ?? "programs"} onView={goView} chat={chat} badge={todos.length} />
+      <PortalNav view={view ?? "programs"} onView={v => (v === "programs" && only ? openProgram(only.id) : goView(v))} chat={chat} badge={todos.length} one={!!only} />
 
       {view === "home" && <HomeView data={data} todos={todos} onTodo={onTodo} onOpen={id => openProgram(id)} onView={goView} />}
       {view === "home" && loosePhotos.length > 0 && (
@@ -199,7 +213,7 @@ function Portal({ token }: { token: string }) {
           contracts={(data.contracts ?? []).filter(c => c.bookingId === program.id)}
           photos={photos.filter(g => g.bookingId === program.id)} music={music.find(m => m.bookingId === program.id)}
           tab={tab} onTab={onTab}
-          open={openPart} onBack={() => goView("programs")} onChanged={afterChange} onTodo={onTodo} />
+          open={openPart} only={!!only} onBack={() => goView(only ? "home" : "programs")} onChanged={afterChange} onTodo={onTodo} />
       ) : (
         <div className={cn("bg-white rounded-[22px] p-7 text-center", CARD_SHADOW)}>
           <p className="text-[17px] font-extrabold text-[#17151F]">Program not found</p>

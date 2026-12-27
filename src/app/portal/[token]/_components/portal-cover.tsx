@@ -39,6 +39,6 @@ export function Cover({ cover, studio, className, children, dim = "bottom", blur
 }
 
 /** The program's name in the display face, for over a cover. */
-export function CoverTitle({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <h1 className={cn(display.className, "font-medium leading-[1.02] tracking-[-0.01em] text-balance", className)}>{children}</h1>;
+export function CoverTitle({ children, className, as: As = "h1" }: { children: React.ReactNode; className?: string; /** "span" inside a button */ as?: "h1" | "span" }) {
+  return <As className={cn(display.className, "font-medium tracking-[-0.01em] text-balance", className, "leading-[1.02]", As === "span" && "block")}>{children}</As>;
 }

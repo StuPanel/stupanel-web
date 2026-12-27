@@ -10,10 +10,11 @@ import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
 import { EmptyState, StatCard } from "@/components/ui/apple";
 import {
-  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, isUpcoming, money, programName, quoteOpen, todosFor,
+  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesOpen, isUpcoming, money, programName, quoteOpen, todosFor,
   type PortalBooking, type PortalData, type Todo,
 } from "./portal-data";
 import { ProgramCard } from "./portal-program";
+import { ReadyCard } from "./portal-ready";
 import { AllDone, CARD, NextStep } from "./portal-todo";
 import { DocRow, RowList, Section } from "./portal-ui";
 
@@ -60,19 +61,28 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
   const c = data.company.currency;
   const studio = data.company.name;
   const paidAll = totalAll - totalDue;
-  const list = shown.length ? shown : after.slice(0, 2);
+  // Files that are open now stand on top, the newest first; the same program is not repeated under them.
+  const ready = after.concat(upcoming).filter(filesOpen);
+  const onTop = new Set(ready.slice(0, 3).map(b => b.id));
+  const list = (shown.length ? shown : after.slice(0, 2)).filter(b => !onTop.has(b.id));
+  const hidden = data.bookings.length - list.length - onTop.size;
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:items-start">
     <div className="space-y-6">
-      {todos.length > 0 ? <NextStep todos={todos} onTodo={onTodo} /> : <AllDone />}
+      {ready.length > 0 && (
+        <section aria-label="Ready for you" className={cn("grid gap-3", ready.length === 3 && "sm:grid-cols-2")}>
+          {ready.slice(0, 3).map((b, i) => <div key={b.id} className={cn(i === 0 && "sm:col-span-full")}><ReadyCard b={b} studio={studio} small={i > 0} onOpen={() => onOpen(b.id)} /></div>)}
+        </section>
+      )}
+      {todos.length > 0 ? <NextStep todos={todos} onTodo={onTodo} /> : ready.length === 0 && <AllDone />}
 
       {data.bookings.length === 0
         ? <EmptyState icon={CalendarDays} title="No programs yet" text="Your programs with the studio will show here." />
-        : (
+        : (list.length > 0 || hidden > 0) && (
           <section aria-label="Your programs">
             <div className="px-1 mb-2.5 flex items-baseline justify-between">
-              <h2 className="text-[15px] font-extrabold text-[#17151F]">Your programs</h2>
-              {data.bookings.length > shown.length && (
+              <h2 className="text-[15px] font-extrabold text-[#17151F]">{ready.length ? "Your other programs" : data.bookings.length === 1 ? "Your program" : "Your programs"}</h2>
+              {hidden > 0 && (
                 <button type="button" onClick={() => onView("programs")} className="text-[13px] font-semibold text-[#5B3FD0] hover:underline">All {data.bookings.length}</button>
               )}
             </div>
@@ -142,7 +152,7 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
   const live = data.bookings.filter(b => deliveryStatus(b) !== "cancelled" && Number(b.grandTotal) > 0);
   const totalDue = live.reduce((s, b) => s + dueOf(b), 0);
   const refunds = data.refunds ?? [];
-  const totalPaid = data.payments.reduce((s, p) => s + Number(p.amount), 0) - refunds.reduce((s, r) => s + Number(r.amount), 0);
+  const totalPaid = data.paidTotal ?? data.payments.reduce((s, p) => s + Number(p.amount), 0) - refunds.reduce((s, r) => s + Number(r.amount), 0);
   const name = new Map(data.bookings.map(b => [b.id, programName(b)]));
   const showInv = data.company.portalShowInvoices !== false;
   const showPay = data.company.portalShowPayments !== false;
@@ -230,8 +240,8 @@ const NAV: { id: View; label: string; icon: React.ElementType }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
 ];
 
-export function PortalNav({ view, onView, chat, badge }: { view: View | null; onView: (v: View) => void; chat: boolean; badge: number }) {
-  const items = NAV.filter(n => n.id !== "chat" || chat);
+export function PortalNav({ view, onView, chat, badge, one }: { view: View | null; onView: (v: View) => void; chat: boolean; badge: number; /** The client has a single program: the tab opens it. */ one?: boolean }) {
+  const items = NAV.filter(n => n.id !== "chat" || chat).map(n => (n.id === "programs" && one ? { ...n, label: "My program" } : n));
   return (
     <>
       {/* Computer: tabs under the greeting */}

@@ -1,5 +1,6 @@
 "use client";
 import type { MenuChoice } from "@/lib/studio-menu";
+import type { ButtonKind } from "@/components/public/studio-buttons";
 
 /**
  * Building blocks for the Settings screen (macOS System Settings style):
@@ -34,6 +35,8 @@ export type StudioSettings = {
   teamPay: { mode: "per_shift" | "per_program" };
   booking: { warnDoubleBooking: boolean; askBeforeConfirm: boolean; autoStatus?: boolean };
   delivery: { lockWhenDue: boolean; managerCanUnlock: boolean; clientCorrections?: boolean; correctionLimit?: number };
+  /** The client portal: the studio's buttons beside its name (older servers: missing). */
+  portal?: { buttons: { kind: ButtonKind; label: string }[] };
   /** Referral pay: off by default; the studio's default rate (percent of profit or fixed amount). */
   referrals?: { pay: boolean; rateType: "percent" | "fixed"; rateValue: number; payAnytime?: boolean };
   paymentReminders: { enabled: boolean; afterEveryDays: number; maxAfter: number };

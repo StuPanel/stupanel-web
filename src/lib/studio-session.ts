@@ -32,6 +32,16 @@ export function skipSetupNudge() {
   try { localStorage.setItem("sp_setup_nudge_seen", localStorage.getItem("sp_signin_at") ?? "before"); } catch { /* private window */ }
 }
 
+/** A short-lived value a Google sign-in brings back: after the # (never in a server's log), or the older ?name=. */
+export function fromLink(name: string): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.hash.slice(1)).get(name) ?? new URLSearchParams(window.location.search).get(name) ?? "";
+}
+
+/** A message that came in the address of the page. Anyone can write such a link, so never a phone number, email or web address. */
+export const linkMessage = (m?: string | null) =>
+  !m ? "" : m === "google_failed" || m.length > 220 || /\d{5,}|(\d[\s-]?){7,}|@|:\/\/|www\.|\.(com|net|org|link|xyz|info|site|bd)\b/i.test(m) ? "Sign-in did not finish. Please try again." : m;
+
 /** One of our own pages (never another site, never the login page). */
 /** "/\\other-site.com" is refused too: browsers read a backslash as a slash, so it would leave StuPanel. */
 export const ownPage = (p?: string | null) => !!p && /^\/(?![/\\])[^\\\u0000-\u001f]*$/.test(p) && !p.startsWith("/login");

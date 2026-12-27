@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { API_URL as API } from "@/lib/api";
-import { enterSession } from "@/lib/studio-session";
+import { enterSession, fromLink } from "@/lib/studio-session";
 
 
 export default function CompleteProfilePage() {
@@ -27,7 +27,7 @@ export default function CompleteProfilePage() {
   });
 
   // A new Google sign-up arrives with ?ticket=…: nothing exists yet, this form creates the studio.
-  const [ticket] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("ticket") ?? ""));
+  const [ticket] = useState(() => fromLink("ticket"));
   const [who, setWho] = useState("");
 
   // Redirect if not logged in; pre-fill company name from /auth/me

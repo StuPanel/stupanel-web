@@ -32,7 +32,7 @@ function Undo() {
       <div className="text-center">
         <span className="w-14 h-14 rounded-full bg-[#E9F5EF] text-[#1F8A5B] inline-flex items-center justify-center"><CheckCircle2 className="w-7 h-7" /></span>
         <h1 className="mt-4 text-[24px] font-bold text-[#17151F]">Your email is back</h1>
-        <p className="mt-2 text-[15px] text-[#4A4658] leading-relaxed">StuPanel signs in with <b>{done}</b> again, and every device was signed out. Set a new password now, so whoever changed it can&apos;t get back in.</p>
+        <p className="mt-2 text-[15px] text-[#4A4658] leading-relaxed">StuPanel signs in with <b>{done}</b> again, and every device was signed out. The old password stopped working too, because someone else knew it. Choose a new one now.</p>
         <Link href="/forgot-password" className="mt-6 inline-flex h-12 px-6 rounded-full bg-[#17151F] text-white text-[15px] font-semibold items-center justify-center">Set a new password</Link>
       </div>
     );

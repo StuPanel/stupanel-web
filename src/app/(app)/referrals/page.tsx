@@ -5,7 +5,7 @@
  * Data: GET /referrers/report. Money counts booked programs only (cancelled/refunded are left out).
  */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarCheck, ChevronDown, ChevronUp, HandCoins, Handshake, Wallet } from "lucide-react";
 import { ReferralPayDrawer, rateLabel } from "./_components/referral-pay-drawer";
 import { EmptyState, Group, Initial, PageHeader, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
@@ -63,6 +63,19 @@ export default function ReferralsPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  // From a team member's profile (?member=…): that person is open and in view.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !groups.length) return;
+    opened.current = true;
+    const member = new URLSearchParams(window.location.search).get("member");
+    const g = member && groups.find(x => x.userId === member);
+    if (!g) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only readable after mount
+    setExpanded(g.id);
+    requestAnimationFrame(() => document.getElementById(`referrer-${g.id}`)?.scrollIntoView({ block: "center" }));
+  }, [groups]);
+
   const q = search.trim().toLowerCase();
   const filtered = groups.filter(g => (filter === "all" || g.kind === filter) && (!q || g.name.toLowerCase().includes(q) || (g.phone ?? "").includes(q)));
   const totals = groups.reduce(
@@ -112,7 +125,7 @@ export default function ReferralsPage() {
             const isOpen = expanded === g.id;
             const profile = g.kind === "member" && g.userId ? `/team/${g.userId}` : g.kind === "client" && g.clientId ? `/clients/${g.clientId}` : null;
             return (
-              <div key={g.id}>
+              <div key={g.id} id={`referrer-${g.id}`}>
                 <button onClick={() => setExpanded(isOpen ? null : g.id)} aria-expanded={isOpen}
                   className="w-full flex items-center gap-3 px-4 sm:px-5 py-3 min-h-[68px] text-left hover:bg-[#F7F5FB] transition-colors">
                   <Initial name={g.name} />

@@ -13,6 +13,7 @@ import { API_URL as API } from "@/lib/api";
 import { Btn, Msg, Page, Panel, inp, fmtWhen } from "../_components/staff-kit";
 import { useRouter } from "next/navigation";
 import { SettingsLink } from "../_components/settings-link";
+import { SignupsTab } from "./signups-tab";
 
 const authH = (json = false) => ({ Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}`, ...(json ? { "Content-Type": "application/json" } : {}) });
 const get = (p: string) => fetch(`${API}/admin/trials${p}`, { headers: authH() }).then(r => (r.ok ? r.json() : Promise.reject(r)));
@@ -69,7 +70,8 @@ function Stat({ label, value, sub }: { label: string; value: React.ReactNode; su
 }
 
 export default function TrialsPage() {
-  const [tab, setTab] = useState<"studios" | "whatsapp" | "messages">("studios");
+  const [tab, setTab] = useState<"studios" | "signups" | "whatsapp" | "messages">("studios");
+  const [toCheck, setToCheck] = useState(0);
   const router = useRouter();
   const [beforeLaunch, setBeforeLaunch] = useState(false);
   useEffect(() => { get("/launch").then((l: { prelaunch: boolean }) => setBeforeLaunch(l.prelaunch)).catch(() => {}); }, []);
@@ -78,7 +80,7 @@ export default function TrialsPage() {
   // A link like /admin/trials?tab=messages opens that tab.
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t !== "whatsapp" && t !== "messages") return;
+    if (t !== "whatsapp" && t !== "messages" && t !== "signups") return;
     const id = setTimeout(() => setTab(t), 0);
     return () => clearTimeout(id);
   }, []);
@@ -87,6 +89,7 @@ export default function TrialsPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const loadStats = useCallback(() => { get("/stats").then(setStats).catch(() => {}); }, []);
   useEffect(() => { loadStats(); }, [loadStats]);
+  useEffect(() => { get("/signups").then((d: { waiting: number }) => setToCheck(d.waiting)).catch(() => {}); }, []);
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 
   return (
@@ -100,13 +103,14 @@ export default function TrialsPage() {
           <Stat label="WhatsApp to send" value={stats.waiting} sub={Object.keys(stats.reasons).length ? `Answers: ${Object.entries(stats.reasons).map(([k, v]) => `${REASON[k] ?? k} ${v}`).join(" · ")}` : "No answers to “why not continue?” yet"} />
         </div>
       )}
-      <div className="inline-flex rounded-lg bg-slate-800 p-1 self-start">
-        {([["studios", "Studios"], ["whatsapp", `WhatsApp to send${stats?.waiting ? ` (${stats.waiting})` : ""}`], ["messages", "Messages"]] as const).map(([v, label]) => (
+      <div className="inline-flex max-w-full overflow-x-auto rounded-lg bg-slate-800 p-1 self-start">
+        {([["studios", "Studios"], ["signups", `Sign-ups to check${toCheck ? ` (${toCheck})` : ""}`], ["whatsapp", `WhatsApp to send${stats?.waiting ? ` (${stats.waiting})` : ""}`], ["messages", "Messages"]] as const).map(([v, label]) => (
           <button key={v} type="button" onClick={() => setTab(v)} aria-pressed={tab === v}
-            className={cn("h-9 px-3.5 rounded-md text-sm font-semibold", tab === v ? "bg-indigo-600 text-white" : "text-slate-300 hover:bg-slate-700")}>{label}</button>
+            className={cn("h-9 px-3.5 rounded-md text-sm font-semibold whitespace-nowrap", tab === v ? "bg-indigo-600 text-white" : "text-slate-300 hover:bg-slate-700")}>{label}</button>
         ))}
       </div>
       {tab === "studios" && <StudiosTab onChange={loadStats} />}
+      {tab === "signups" && <SignupsTab onCount={setToCheck} />}
       {tab === "whatsapp" && <WhatsAppTab onChange={loadStats} />}
       {tab === "messages" && <MessagesTab />}
     </Page>

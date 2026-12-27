@@ -75,6 +75,7 @@ const PUBLIC_PREFIXES = [
   "/w/",
   "/g/",
   "/f/",
+  "/d/",
   "/album/",
   "/r/",
   "/site/",

@@ -20,7 +20,8 @@ import { PortalPhotos } from "./portal-photos";
 import { PortalMusic } from "./portal-music";
 import { DeliverySection } from "./portal-delivery";
 import { Cover } from "./portal-cover";
-import { FilesSoon, Gallery, LinkList, LockedFiles } from "./portal-gallery";
+import { FilesSoon, LinkList, LockedFiles } from "./portal-gallery";
+import { ProgramFiles } from "./portal-program-files";
 import { CARD, NextStep } from "./portal-todo";
 import {
   INV_STATUS, STEPS, deliveryStatus, dueOf, money, programName, stepOf,
@@ -35,6 +36,8 @@ export const dateRange = (b: PortalBooking) => {
   const end = b.eventEndDate && b.eventEndDate.slice(0, 10) !== b.eventDate.slice(0, 10) ? b.eventEndDate : null;
   return end ? `${fmtDate(b.eventDate)} – ${fmtDate(end)}` : fmtDate(b.eventDate);
 };
+/** Files in the program's Drive folder. */
+const inDrive = (b: PortalBooking) => { const c = b.delivery?.drive; return c ? c.photos + c.films + c.other : 0; };
 const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Boolean);
 
 // ─── Card in the list ────────────────────────────────────────────────────────
@@ -94,7 +97,7 @@ export function ProgramPage({
   const kinds = new Set(todos.map(t => t.kind));
   const tabs: { id: ProgramTab; label: string; dot?: boolean }[] = [
     { id: "overview", label: "Overview" },
-    ...(!cancelled ? [{ id: "files" as const, label: "Files", dot: !!b.delivery?.fullyPaid && (b.delivery.driveFiles?.length ?? 0) > 0 }] : []),
+    ...(!cancelled ? [{ id: "files" as const, label: "Files", dot: !!b.delivery?.fullyPaid && inDrive(b) > 0 }] : []),
     ...(photos.length ? [{ id: "album" as const, label: "Album", dot: kinds.has("photos") }] : []),
     ...(music ? [{ id: "music" as const, label: "Music", dot: kinds.has("music") }] : []),
     ...(hasMoney ? [{ id: "payment" as const, label: "Payment", dot: due > 0 && !cancelled }] : []),
@@ -102,14 +105,16 @@ export function ProgramPage({
   const current = tabs.some(t => t.id === tab) ? tab : "overview";
   const photosOpen = open?.startsWith("photos:") ? open.slice(7) : undefined;
   const studioName = studio.name;
+  // Open photos and films take the whole width: the summary beside them steps aside.
+  const album = current === "files" && !!b.delivery?.fullyPaid && (inDrive(b) > 0 || b.delivery.drive === null);
 
   const summary = (
     <Summary b={b} due={due} cancelled={cancelled} photos={photos} music={music} contracts={contracts} onTab={onTab} hasMoney={hasMoney} />
   );
 
   return (
-    <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-8 lg:items-start">
-      <aside className="space-y-4 lg:sticky lg:top-24">
+    <div className={cn(!album && "lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-8 lg:items-start")}>
+      <aside className={cn("space-y-4", !album && "lg:sticky lg:top-24")}>
         <button type="button" onClick={onBack} className="h-10 pl-2 pr-3.5 -ml-1 rounded-full text-[13.5px] font-semibold text-[#4A4658] hover:bg-white/70 inline-flex items-center gap-1">
           <ArrowLeft className="w-4 h-4" />All programs
         </button>
@@ -123,13 +128,13 @@ export function ProgramPage({
             </p>
           </div>
         </Cover>
-        <div className="hidden lg:block space-y-4">
+        <div className={cn("hidden space-y-4", !album && "lg:block")}>
           {todos.length > 0 && <NextStep todos={todos} onTodo={onTodo} showProgram={false} />}
           {summary}
         </div>
       </aside>
 
-      <div className="mt-4 lg:mt-14 min-w-0">
+      <div className={cn("mt-4 min-w-0", !album && "lg:mt-14")}>
         <StuckBar as="nav" aria-label="Program sections" className="under sticky top-16 lg:static z-20 -mx-3 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0 py-2.5 lg:py-0 lg:mb-5">
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
             {tabs.map(t => {
@@ -193,7 +198,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
   const waiting = (d?.preview ?? []).reduce((s, g) => s + g.count, 0);
   const files = !d ? (b.deliveryLink ? "Ready — open the link" : "They show here when they are ready")
     : !d.fullyPaid ? `${waiting ? `${waiting} files` : "Ready"} · open after payment`
-    : `${(d.driveFiles?.length ?? 0) + d.r2Files.length || d.links.length} ready to see and download`;
+    : (n => (n ? `${n.toLocaleString("en-US")} ready to see and save` : "Ready to open"))(inDrive(b) + d.r2Files.length || d.links.length);
   const g = photos[0];
   const album = g ? (g.status === "open" ? (g.picked ? "Choosing — finish when you are ready" : "Choose the photos for your album") : "Sent to the studio") : "";
   const songs = music ? (music.status === "open" ? (music.counts.total ? `${music.counts.total} chosen — finish when you are ready` : "Choose songs for your videos") : "Sent to the studio") : "";
@@ -286,13 +291,14 @@ function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number
     return <FilesSoon b={b} studio={studio} />;
   }
   if (!d.fullyPaid) return <LockedFiles b={b} token={token} studio={studio} due={due} />;
-  const drive = d.driveFiles ?? [];
+  // null = Drive could not be read just now: the page says so and can try again, never "nothing here".
+  const drive = inDrive(b) > 0 || d.drive === null;
   return (
     <div className="space-y-4">
       {d.note && <p className={cn(CARD, "px-4 py-3 text-[13.5px] text-[#4A4658]")}>{d.note}</p>}
-      {drive.length > 0 && <Gallery b={b} files={drive} token={token} studio={studio} />}
-      <LinkList links={d.links} main={drive.length === 0 && d.r2Files.length === 0} />
-      {(d.r2Files.length > 0 || (drive.length === 0 && d.driveFolderUrl)) && (
+      {drive && <ProgramFiles b={b} token={token} studio={studio} />}
+      <LinkList links={d.links} main={!drive && d.r2Files.length === 0} />
+      {(d.r2Files.length > 0 || (!drive && d.driveFolderUrl)) && (
         <DeliverySection delivery={{ ...d, driveFiles: [], links: [] }} dueAmount={0} currency={b.currency} brand={brand} token={token} bookingId={b.id}
           studio={studio} programName={programName(b)} hidePay />
       )}

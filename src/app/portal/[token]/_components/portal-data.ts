@@ -21,6 +21,8 @@ export interface BookingDelivery {
   fullyPaid: boolean; dueAmount: number;
   r2Files: R2File[]; driveFiles?: PortalDriveFile[];
   links: ManualLink[]; driveFolderUrl: string | null; driveFolderLocked?: boolean; note: string | null;
+  /** How many files are in Drive (the list itself is loaded when the files are opened). null = Drive could not be read. */
+  drive?: { photos: number; films: number; other: number; bytes: number } | null;
   /** Locked (money due): what is waiting, by top folder. */
   preview?: { name: string; count: number; bytes: number; videos: number; photos: number }[];
 }

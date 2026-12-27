@@ -69,7 +69,7 @@ function Portal({ token }: { token: string }) {
 
   async function loadPortal() {
     try {
-      const r = await fetch(`${API}/public/portal/${token}`, { headers: portalHeaders(token) });
+      const r = await fetch(`${API}/public/portal/${token}?lean=1`, { headers: portalHeaders(token) });
       if (r.status === 401 || r.status === 410) {
         if (r.status === 401) clearPortalSession(token);
         const meta = await fetch(`${API}/public/portal/${token}/meta`).then(m => (m.ok ? m.json() : null)).catch(() => null);

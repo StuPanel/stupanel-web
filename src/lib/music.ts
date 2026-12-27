@@ -36,6 +36,10 @@ export type MusicSelection = {
   submittedAt: string | null;
   reopenRequestedAt: string | null;
   reopenReason: string | null;
+  /** "Use each song only once" (27-DEC-2026): a song chosen for one video cannot be chosen for another. */
+  songOnce?: boolean;
+  /** For the studio: songs that are in more than one video now. */
+  repeats?: { youtubeId: string; title: string; parts: { key: string; label: string }[] }[];
 };
 
 /** A song in the studio's library. `tags` are the studio's own (private) tags; the rest are shared tag ids. */
@@ -237,7 +241,12 @@ export type ClientMusic = Omit<MusicSelection, "suggestions"> & {
   ideas: Record<string, (MusicSong & { pick: boolean; src?: "picks" | "community" | "clients" })[]>;
   /** Per part: hand-picked groups, then one per tag (servers from 5-DEC-2026). */
   groups?: Record<string, ClientGroup[]>;
+  /** Another upload of a song → the one it stands for: two uploads count as one song. */
+  same?: Record<string, string>;
 };
+/** What makes two choices the same song: the name for one written by name, else the video (or the one it stands for). */
+export const songKeyOf = (s: { youtubeId: string; title: string; byName?: boolean }, same: Record<string, string> = {}) =>
+  s.byName ? `n:${s.title.trim().toLowerCase().replace(/\s+/g, " ")}` : same[s.youtubeId] ?? s.youtubeId;
 
 export const embedUrl = (id: string) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
 

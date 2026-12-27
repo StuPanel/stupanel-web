@@ -50,6 +50,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const [state, setState] = useState<"loading" | "missing" | "off" | "ready">("loading");
   const [sel, setSel] = useState<MusicSelection | null>(null);
   const [parts, setParts] = useState<Part[]>([]);
+  /** "Use each song only once" (Faisal 27-DEC-2026): on for a new selection, off for the ones made before. */
+  const [once, setOnce] = useState(false);
   const [rev, setRev] = useState(0);
   const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
   const [title, setTitle] = useState("");
@@ -97,7 +99,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
     setClientOnly(!!d.clientOnly);
     if (d.clientOnly?.title) setTitle(d.clientOnly.title);
     if (!d.selection) { setSel(null); setParts(d.defaultParts ?? []); setState("off"); return; }
-    setSel(d.selection); setParts(d.selection.parts ?? []); setState("ready");
+    setSel(d.selection); setOnce(!!d.selection.songOnce); setParts(d.selection.parts ?? []); setState("ready");
     setCur(c => (c && (d.selection.parts as Part[]).some(p => p.key === c) ? c : (d.selection.parts as Part[]).find(p => !p.off)?.key ?? ""));
     // How many songs each video gives right now (for the ticks in the list)
     for (const p of (d.selection.parts as Part[]).filter(x => !x.off)) {
@@ -145,7 +147,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
     if (!rev || state !== "ready") return;
     const t = setTimeout(async () => {
       setSaving("saving");
-      const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({ parts, perPart }) }).catch(() => null);
+      const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({ parts, perPart, songOnce: once }) }).catch(() => null);
       if (!r || !r.ok) { setSaving("failed"); notify(r ? await err(r) : "Couldn't save — check the internet", { error: true }); return; }
       const v: MusicSelection = await r.json();
       setSel(v); setSaving("saved");
@@ -153,7 +155,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
       setParts(list => list.map(p => (Array.isArray(p.tags) ? p : { ...p, tags: (v.parts as Part[]).find(x => x.key === p.key)?.tags ?? [] })));
     }, 700);
     return () => clearTimeout(t);
-  }, [rev, parts, perPart, id, state]);
+  }, [rev, parts, perPart, once, id, state]);
 
   // What the open video gives the client right now
   const partRef = useRef<Part | undefined>(undefined);
@@ -661,6 +663,35 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
         <button type="button" onClick={send} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
         </div>
+      </div>
+
+      {/* One song, one video. Songs that were in two videos before are shown, never removed by themselves. */}
+      <div className={cn("bg-white rounded-[22px] p-2.5 mb-4", CARD_SHADOW, phoneView === "video" && "hidden lg:block")}>
+        <button type="button" role="checkbox" aria-checked={once} onClick={() => { setOnce(!once); setRev(r => r + 1); }}
+          className="w-full flex items-center gap-3 min-h-[48px] px-2.5 py-1.5 rounded-2xl text-left hover:bg-[#F5F3FA] active:scale-[.995] transition">
+          <span className={cn("w-6 h-6 rounded-lg border-[1.5px] flex items-center justify-center flex-shrink-0", once ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-4 h-4" strokeWidth={3.5} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-extrabold text-[#17151F]">Use each song only once</span>
+            <span className="block text-[13px] leading-[18px] text-[#6B6680]">{once ? "A song chosen for one video can't be chosen for another. The client can move it." : "The client can choose the same song for several videos."}</span>
+          </span>
+        </button>
+        {once && (sel.repeats?.length ?? 0) > 0 && (
+          <div className="mt-1.5 rounded-2xl bg-[#FFF6E5] px-3.5 py-3">
+            <p className="text-[13.5px] font-bold text-[#8A5A00] flex items-start gap-1.5"><TriangleAlert className="w-4 h-4 flex-shrink-0 mt-0.5" />{plural(sel.repeats!.length, "song")} {sel.repeats!.length === 1 ? "is" : "are"} already in more than one video</p>
+            <p className="mt-0.5 text-[13px] leading-[18px] text-[#4A4658]">Nothing was removed. {sent ? "To change it, open the list again for the client." : "The client sees it on their page and can take it off."}</p>
+            <ul className="mt-2 flex flex-col gap-2">
+              {sel.repeats!.map(x => (
+                <li key={x.youtubeId} className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                  <span className="text-[13.5px] font-semibold text-[#17151F] line-clamp-1 basis-full sm:basis-auto sm:max-w-[420px]">{x.title}</span>
+                  {x.parts.map(p => (
+                    <button key={p.key} type="button" onClick={() => { setCur(p.key); setPhoneView("video"); setShown(12); player.stop(); setOpenEv(null); }}
+                      className="h-9 px-3 rounded-full bg-white text-[12.5px] font-bold text-[#5B3FD0] hover:bg-[#EEE8FD] active:scale-[.97] transition max-w-full truncate">{p.label}</button>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_290px] gap-4 items-start">

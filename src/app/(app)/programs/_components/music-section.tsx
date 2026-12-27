@@ -43,6 +43,8 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
   const [setup, setSetup] = useState(false);
   const [parts, setParts] = useState<MusicPart[]>([]);
   const [perPart, setPerPart] = useState(3);
+  /** "Use each song only once": on for a new selection. */
+  const [once, setOnce] = useState(true);
   const [libQ, setLibQ] = useState("");
   const suggestBox = useRef<HTMLDivElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
@@ -111,7 +113,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     // Parts made before the kind of wedding was kept get the program's kind, so their songs keep to it too
     const kind = saved ?? (sel ? undefined : ideas?.kind ?? undefined);
     setParts(start.map(p => (kind && p.key.startsWith("p-") && !p.scope ? { ...p, scope: kind } : p)));
-    setPerPart(sel?.perPart ?? 3); setNewPart(""); setSetup(true);
+    setPerPart(sel?.perPart ?? 3); setOnce(sel ? !!sel.songOnce : true); setNewPart(""); setSetup(true);
   }
 
   async function put(body: object, okText?: string) {
@@ -130,7 +132,7 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
     // A smaller number than the client already chose takes their last songs off — say so first
     if (sel && !(await okToCut(all.map(p => ({ part: p, cap: limitOf(p, perPart) }))))) return;
     setBusy("setup");
-    if (await put({ parts: all, perPart }, sel ? "Saved" : "Music is on — the client can choose in their portal")) { setNewPart(""); setSetup(false); }
+    if (await put({ parts: all, perPart, songOnce: once }, sel ? "Saved" : "Music is on — the client can choose in their portal")) { setNewPart(""); setSetup(false); }
     setBusy("");
   }
 
@@ -382,6 +384,10 @@ export function MusicSection({ booking, member = false }: { booking: Booking; /*
               className={cn("h-9 px-3 rounded-full text-[13px] font-bold whitespace-nowrap", perPart === 0 ? "bg-[#17151F] text-white" : "text-[#4A4658]")}>No limit</button>
           </div>
         </div>
+        <button type="button" role="checkbox" aria-checked={once} onClick={() => setOnce(!once)} className="w-full flex items-center gap-2.5 min-h-[44px] text-left">
+          <span className={cn("w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center flex-shrink-0", once ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-3.5 h-3.5" strokeWidth={3.5} /></span>
+          <span className="min-w-0 text-[13px] font-semibold text-[#4A4658]">Use each song only once <span className="font-normal text-[#6B6680]">— a song chosen for one video can&apos;t be chosen for another</span></span>
+        </button>
         <div className="flex gap-2 pt-1">
           <button type="button" onClick={() => setSetup(false)} className="h-10 px-4 rounded-full bg-white text-[#4A4658] text-[13px] font-semibold">Cancel</button>
           <button type="button" onClick={saveSetup} disabled={busy === "setup"} className="flex-1 h-10 rounded-full bg-[#7D5CEF] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">

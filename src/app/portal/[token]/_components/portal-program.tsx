@@ -20,11 +20,12 @@ import { PortalPhotos } from "./portal-photos";
 import { PortalMusic } from "./portal-music";
 import { DeliverySection } from "./portal-delivery";
 import { Cover } from "./portal-cover";
-import { FilesSoon, LinkList, LockedFiles } from "./portal-gallery";
+import { FilesSoon, LockedFiles } from "./portal-gallery";
+import { FilesOver } from "@/components/delivery/until";
 import { ProgramFiles } from "./portal-program-files";
 import { CARD, NextStep } from "./portal-todo";
 import {
-  INV_STATUS, STEPS, deliveryStatus, dueOf, money, programName, stepOf,
+  INV_STATUS, STEPS, deliveryStatus, dueOf, filesOpen, inDrive, money, programName, stepOf, workDone,
   type PortalBooking, type PortalContract, type PortalInvoice, type PortalPayment, type PortalRefund, type Studio, type Todo,
 } from "./portal-data";
 import { DocRow, PaymentBar, RowList, StatusChip } from "./portal-ui";
@@ -36,8 +37,6 @@ export const dateRange = (b: PortalBooking) => {
   const end = b.eventEndDate && b.eventEndDate.slice(0, 10) !== b.eventDate.slice(0, 10) ? b.eventEndDate : null;
   return end ? `${fmtDate(b.eventDate)} – ${fmtDate(end)}` : fmtDate(b.eventDate);
 };
-/** Files in the program's Drive folder. */
-const inDrive = (b: PortalBooking) => { const c = b.delivery?.drive; return c ? c.photos + c.films + c.other : 0; };
 const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Boolean);
 
 // ─── Card in the list ────────────────────────────────────────────────────────
@@ -80,12 +79,15 @@ export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; to
 // ─── The program page ────────────────────────────────────────────────────────
 
 export function ProgramPage({
-  b, token, brand, studio, todos, invoices, payments, refunds = [], contracts, photos, music, tab, open, onTab, onBack, onChanged, onTodo,
+  b, token, brand, studio, todos, invoices, payments, refunds = [], contracts, photos, music: chosen, tab, open, only, onTab, onBack, onChanged, onTodo,
 }: {
   b: PortalBooking; token: string; brand: string; studio: Studio; todos: Todo[];
   invoices: PortalInvoice[]; payments: PortalPayment[]; refunds?: PortalRefund[]; contracts: PortalContract[];
   photos: ClientGalleryCard[]; music?: ClientMusic;
-  tab: ProgramTab;
+  /** null = the page picks: the files when they are open, else the overview. */
+  tab: ProgramTab | null;
+  /** The client's only program: back goes Home. */
+  only?: boolean;
   /** Open this straight away (from the to-do list): "photos:<galleryId>" or "music". */
   open?: string;
   onTab: (t: ProgramTab) => void; onBack: () => void; onChanged: () => void; onTodo: (t: Todo) => void;
@@ -95,18 +97,22 @@ export function ProgramPage({
   const cancelled = ds === "cancelled";
   const hasMoney = Number(b.grandTotal) > 0 || invoices.length > 0 || payments.length > 0;
   const kinds = new Set(todos.map(t => t.kind));
+  const done = workDone(b), ready = filesOpen(b);
+  // The work is finished: the songs are only something to look back at, and nothing is left to choose.
+  const music = done && chosen ? (chosen.counts.total ? { ...chosen, status: "submitted" as const } : undefined) : chosen;
   const tabs: { id: ProgramTab; label: string; dot?: boolean }[] = [
+    ...(!cancelled && ready ? [{ id: "files" as const, label: "Files" }] : []),
     { id: "overview", label: "Overview" },
-    ...(!cancelled ? [{ id: "files" as const, label: "Files", dot: !!b.delivery?.fullyPaid && inDrive(b) > 0 }] : []),
+    ...(!cancelled && !ready ? [{ id: "files" as const, label: "Files", dot: !!b.delivery && !b.delivery.over }] : []),
     ...(photos.length ? [{ id: "album" as const, label: "Album", dot: kinds.has("photos") }] : []),
     ...(music ? [{ id: "music" as const, label: "Music", dot: kinds.has("music") }] : []),
     ...(hasMoney ? [{ id: "payment" as const, label: "Payment", dot: due > 0 && !cancelled }] : []),
   ];
-  const current = tabs.some(t => t.id === tab) ? tab : "overview";
+  const current: ProgramTab = tab && tabs.some(t => t.id === tab) ? tab : ready ? "files" : "overview";
   const photosOpen = open?.startsWith("photos:") ? open.slice(7) : undefined;
   const studioName = studio.name;
   // Open photos and films take the whole width: the summary beside them steps aside.
-  const album = current === "files" && !!b.delivery?.fullyPaid && (inDrive(b) > 0 || b.delivery.drive === null);
+  const album = current === "files" && ready;
 
   const summary = (
     <Summary b={b} due={due} cancelled={cancelled} photos={photos} music={music} contracts={contracts} onTab={onTab} hasMoney={hasMoney} />
@@ -114,12 +120,9 @@ export function ProgramPage({
 
   return (
     <div className={cn(!album && "lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-8 lg:items-start")}>
-      <aside className={cn("space-y-4", !album && "lg:sticky lg:top-24")}>
-        <button type="button" onClick={onBack} className="h-10 pl-2 pr-3.5 -ml-1 rounded-full text-[13.5px] font-semibold text-[#4A4658] hover:bg-white/70 inline-flex items-center gap-1">
-          <ArrowLeft className="w-4 h-4" />All programs
-        </button>
+      <aside className={cn("space-y-4", album ? "hidden" : "lg:sticky lg:top-24 max-lg:mb-1")}>
         {/* The Files tab opens with its own large cover, so the small one steps aside there. */}
-        <Cover cover={b.cover} studio={studioName} className={cn("h-[230px] sm:h-[260px] lg:h-[300px] rounded-[26px]", current === "files" && b.delivery && "hidden")}>
+        <Cover cover={b.cover} studio={studioName} className={cn("h-[230px] sm:h-[260px] lg:h-[300px] rounded-[26px]", current === "files" && !b.delivery?.over && "hidden")}>
           <div className="absolute inset-x-0 bottom-0 p-5 text-white">
             <StatusChip status={ds} />
             <h1 className="mt-2 text-[25px] sm:text-[28px] font-extrabold tracking-[-0.02em] leading-tight">{programName(b)}</h1>
@@ -134,9 +137,11 @@ export function ProgramPage({
         </div>
       </aside>
 
-      <div className={cn("mt-4 min-w-0", !album && "lg:mt-14")}>
+      <div className="min-w-0">
         <StuckBar as="nav" aria-label="Program sections" className="under sticky top-16 lg:static z-20 -mx-3 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0 py-2.5 lg:py-0 lg:mb-5">
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            <button type="button" onClick={onBack} aria-label={only ? "Back to Home" : "All programs"} title={only ? "Home" : "All programs"}
+              className="w-10 h-10 rounded-full bg-white border border-[#E6E4EA] hover:border-[#CFCBD8] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ArrowLeft className="w-4 h-4" /></button>
             {tabs.map(t => {
               const on = t.id === current;
               return (
@@ -195,8 +200,11 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
 }) {
   const step = stepOf(b);
   const d = b.delivery;
+  const done = workDone(b);
   const waiting = (d?.preview ?? []).reduce((s, g) => s + g.count, 0);
-  const files = !d ? (b.deliveryLink ? "Ready — open the link" : "They show here when they are ready")
+  const over = !!d?.over;
+  const files = !d ? "They show here when they are ready"
+    : over ? "No longer here"
     : !d.fullyPaid ? `${waiting ? `${waiting} files` : "Ready"} · open after payment`
     : (n => (n ? `${n.toLocaleString("en-US")} ready to see and save` : "Ready to open"))(inDrive(b) + d.r2Files.length || d.links.length);
   const g = photos[0];
@@ -219,7 +227,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
   ];
   return (
     <section className={cn(CARD, "overflow-hidden")} aria-label="This program">
-      {step >= 0 && (
+      {step >= 0 && !done && (
         <div className="px-4 pt-4 pb-3" aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
           <div className="grid grid-cols-4 gap-1.5">
             {STEPS.map((s, i) => (
@@ -231,7 +239,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
           </div>
         </div>
       )}
-      <ul className={cn("px-4", step >= 0 && "border-t border-[#F0EEF3]")}>
+      <ul className={cn("px-4", step >= 0 && !done && "border-t border-[#F0EEF3]")}>
         {rows.map((r, i) => {
           const inner = (
             <>
@@ -279,27 +287,16 @@ function Days({ b }: { b: PortalBooking }) {
 
 function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number; token: string; brand: string; studio: Studio }) {
   const d = b.delivery;
-  if (!d) {
-    if (b.deliveryLink) {
-      return (
-        <a href={b.deliveryLink} target="_blank" rel="noopener noreferrer"
-          className="h-12 rounded-2xl bg-[#17151F] text-white text-[14.5px] font-bold flex items-center justify-center gap-2">
-          <ExternalLink className="w-4 h-4" />Open your photos and videos
-        </a>
-      );
-    }
-    return <FilesSoon b={b} studio={studio} />;
-  }
+  if (!d) return <FilesSoon b={b} studio={studio} />;
+  if (d.over) return <FilesOver until={d.until} studio={studio.name} phone={studio.phone} program={programName(b)} />;
   if (!d.fullyPaid) return <LockedFiles b={b} token={token} studio={studio} due={due} />;
   // null = Drive could not be read just now: the page says so and can try again, never "nothing here".
   const drive = inDrive(b) > 0 || d.drive === null;
   return (
     <div className="space-y-4">
-      {d.note && <p className={cn(CARD, "px-4 py-3 text-[13.5px] text-[#4A4658]")}>{d.note}</p>}
-      {drive && <ProgramFiles b={b} token={token} studio={studio} />}
-      <LinkList links={d.links} main={!drive && d.r2Files.length === 0} />
-      {(d.r2Files.length > 0 || (!drive && d.driveFolderUrl)) && (
-        <DeliverySection delivery={{ ...d, driveFiles: [], links: [] }} dueAmount={0} currency={b.currency} brand={brand} token={token} bookingId={b.id}
+      {(drive || d.links.length > 0) && <ProgramFiles b={b} token={token} studio={studio} />}
+      {(d.r2Files.length > 0 || (!drive && !d.links.length && d.driveFolderUrl)) && (
+        <DeliverySection delivery={{ ...d, driveFiles: [], links: [], note: null }} dueAmount={0} currency={b.currency} brand={brand} token={token} bookingId={b.id}
           studio={studio} programName={programName(b)} hidePay />
       )}
       {b.corrections && b.corrections.items.length > 0 && <Corrections b={b} token={token} studio={studio} />}

@@ -7,30 +7,39 @@
 import { useMemo, useState } from "react";
 import { Download, File as FileIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { buildDelivery, bytesText, count, downloadOf, whatIsIn, type DeliveryFile } from "@/lib/delivery";
+import { buildDelivery, bytesText, count, downloadOf, whatIsIn, type DeliveryFile, type DeliveryLook } from "@/lib/delivery";
 import type { Size } from "@/lib/delivery-save";
 import { FilmTile, Pic, PILL } from "./kit";
 import { AlbumPage } from "./photos";
 import { FilmPage } from "./film";
 import { SaveAllPage } from "./save-all";
+import { DeliveryLinks, type DeliveryLink } from "./links";
+import { StudioNote, UntilNote } from "./until";
 
 type Open = { k: "album"; key: string } | { k: "film"; id: string } | null;
 type Many = { photos: DeliveryFile[]; whole: boolean; title: string; size?: Size } | null;
 const FILMS = 7;
 
-export function DeliveryHome({ files, studio, name, dates, cover, store, displayClass, children }: {
-  files: DeliveryFile[]; studio: string; name: string; dates?: string;
+export function DeliveryHome({ files, look, links = [], note, until, studio, name, dates, cover, store, displayClass, children }: {
+  files: DeliveryFile[];
+  /** The studio's order and names. */
+  look?: DeliveryLook | null;
+  /** Files that came as a link (another Drive, YouTube…). */
+  links?: DeliveryLink[];
+  note?: string | null; until?: string | null;
+  studio: string; name: string; dates?: string;
   cover?: { url: string; x: number; y: number } | null;
   /** Remembers on this device what is saved already. */
   store: string; displayClass: string;
   /** Under "Keep it all" (the family link). */
   children?: React.ReactNode;
 }) {
-  const d = useMemo(() => buildDelivery(files), [files]);
+  const d = useMemo(() => buildDelivery(files, look), [files, look]);
   const [open, setOpen] = useState<Open>(null);
   const [many, setMany] = useState<Many>(null);
   const [allFilms, setAllFilms] = useState(false);
   const main = d.films[0];
+  const linked = links.filter(l => !!l.url).length;
   // Only reels: they stand side by side in their own shape, none is cut to a wide picture.
   const big = main && (!main.tall || d.films.length === 1) ? main : null;
   const rest = big ? d.films.slice(1) : d.films;
@@ -47,7 +56,7 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
     <>
       <p className="text-[13px] sm:text-[14px] font-semibold text-white/85">{studio}</p>
       <h1 className={cn(displayClass, "mt-2 text-[46px] sm:text-[72px] lg:text-[88px] leading-[.95] tracking-[-0.015em] text-balance [overflow-wrap:anywhere]")}>{name}</h1>
-      <p className="mt-3 text-[14px] sm:text-[15px] text-white/85 tabular-nums">{[dates, whatIsIn(canSave ? { ...d, others: [] } : d)].filter(Boolean).join(". ")}</p>
+      <p className="mt-3 text-[14px] sm:text-[15px] text-white/85 tabular-nums">{[dates, whatIsIn(canSave ? { ...d, others: [] } : d) || (linked ? "Your files are ready" : "")].filter(Boolean).join(". ")}</p>
     </>
   );
   return (
@@ -72,6 +81,13 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
         </div>
       </div>
 
+      {(until || note?.trim()) && (
+        <div className="!mt-4 sm:!mt-5 space-y-3 sm:space-y-4">
+          <UntilNote until={until} onSave={canSave ? everything : undefined} />
+          <StudioNote note={note} studio={studio} />
+        </div>
+      )}
+
       {main && (
         <section aria-labelledby="films" className="space-y-4 sm:space-y-5">
           <h2 id="films" className={h2}>{d.films.length === 1 ? "The film" : "Films"}</h2>
@@ -89,6 +105,8 @@ export function DeliveryHome({ files, studio, name, dates, cover, store, display
           {more && <button type="button" onClick={() => setAllFilms(true)} className={cn(PILL, "h-12 px-6 text-[15px] bg-white hover:bg-[#EEF4F2] text-[#0F2E2A] shadow-[0_1px_2px_rgba(15,46,42,.08)]")}>Show all {d.films.length} films</button>}
         </section>
       )}
+
+      <DeliveryLinks links={links} title={files.length ? "Also for you" : "Your files"} headClass={h2} />
 
       {d.albums.length > 0 && (
         <section aria-labelledby="photos" className="space-y-4 sm:space-y-5">

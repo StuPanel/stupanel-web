@@ -4,7 +4,11 @@ import { useState } from "react";
 import { EmailLogGroup } from "./email-log";
 import { forgetEmailPrefs } from "@/lib/ask-email";
 import { ProgramRulesGroup, ShiftsGroup } from "./studio-setup";
-import { Group, NumberField, Row, Switch, TextArea, useSettings } from "../_ui";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { StudioLogo } from "@/components/studio-logo";
+import { BUTTON_WORDS, type ButtonKind } from "@/components/public/studio-buttons";
+import { Group, NumberField, Row, Switch, TextArea, TextField, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
 import { ChevronDown, Clock3 } from "lucide-react";
 
@@ -37,8 +41,46 @@ const PORTAL_TABS = [
   { key: "portalShowMessages", label: "Messages", hint: "Chat with your studio" },
 ];
 
+const BUTTONS: { kind: ButtonKind; name: string; field: string }[] = [
+  { kind: "website", name: "Website", field: "website" }, { kind: "facebook", name: "Facebook", field: "facebookUrl" }, { kind: "instagram", name: "Instagram", field: "instagramUrl" },
+  { kind: "youtube", name: "YouTube", field: "youtubeUrl" }, { kind: "tiktok", name: "TikTok", field: "tiktokUrl" },
+];
+/** "Visit website", "Follow"… beside the studio's logo on the portal and on delivery links. The address comes from Website & social. */
+function PortalButtons() {
+  const { data, studio, patchStudio } = useSettings();
+  const on = studio!.portal!.buttons;
+  const save = (buttons: typeof on) => void patchStudio("portal", { buttons });
+  const host = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+  return (
+    <Group title="Buttons beside your name" note="Up to three, at the top of the client portal and of every delivery link. On a phone the first one shows at the top; all your links are at the bottom.">
+      <div id="set-portalButtons" className="px-4 sm:px-5 py-4 scroll-mt-28">
+        <div className="rounded-[16px] bg-[#F3F1F8] px-3 h-16 flex items-center gap-2.5 overflow-hidden" aria-label="How it looks">
+          <StudioLogo url={data.logoUrl} name={data.name} size={36} />
+          <span className="flex-1 min-w-0 truncate text-[14.5px] font-extrabold text-[#17151F]">{data.name}</span>
+          {on.filter(b => data[BUTTONS.find(x => x.kind === b.kind)!.field]).map((b, i) => <span key={b.kind} className={cn("h-9 px-3.5 rounded-full text-[12.5px] font-bold inline-flex items-center whitespace-nowrap", i === 0 ? "bg-[#17151F] text-white" : "hidden sm:inline-flex bg-white text-[#17151F]")}>{b.label || BUTTON_WORDS[b.kind]}</span>)}
+        </div>
+      </div>
+      {BUTTONS.map(x => {
+        const url = String(data[x.field] ?? "").trim(), b = on.find(o => o.kind === x.kind), full = !b && on.length >= 3;
+        return (
+          <div key={x.kind}>
+            <Row label={x.name} hint={url ? (full ? "Three are on already" : host(url)) : <>No address yet. <Link href="/settings?pane=online" className="font-semibold text-[#5B3FD0] hover:underline">Add it in Website &amp; social</Link></>} disabled={!url && !b}>
+              <Switch label={x.name} on={!!b && !!url} disabled={!url || full} onChange={v => save(v ? [...on, { kind: x.kind, label: "" }] : on.filter(o => o.kind !== x.kind))} />
+            </Row>
+            {b && url && (
+              <div className="px-4 sm:px-5 pb-4 -mt-1">
+                <TextField label={`Words on the ${x.name} button`} maxLength={24} value={b.label} placeholder={BUTTON_WORDS[x.kind]} onCommit={v => save(on.map(o => (o.kind === x.kind ? { ...o, label: v.trim() } : o)))} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </Group>
+  );
+}
+
 export function PortalPane() {
-  const { data, patch } = useSettings();
+  const { data, patch, studio } = useSettings();
   return (
     <>
       <Group title="Welcome" note="Shown at the top of the portal. Leave empty for the standard greeting.">
@@ -48,6 +90,7 @@ export function PortalPane() {
             onCommit={v => patch({ portalWelcomeMessage: v })} />
         </Row>
       </Group>
+      {studio?.portal && <PortalButtons />}
       <Group title="Tabs clients see" note="Changes apply to every client's portal right away.">
         <Row label="Programs" hint="Always shown"><Switch label="Programs" on onChange={() => {}} disabled /></Row>
         {PORTAL_TABS.map(t => (

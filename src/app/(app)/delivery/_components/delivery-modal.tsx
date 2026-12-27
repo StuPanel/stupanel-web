@@ -22,14 +22,16 @@ import { UploadDuplicateDialog } from "@/components/upload-duplicate-dialog";
 import { RawBrowser } from "@/components/raw-browser";
 import { FileActivity } from "@/components/file-activity";
 import { fmtDate, fmtBytes, fileIcon } from "./constants";
+import { ArrangePage, ClientPageCard, SharePage, useClientPage } from "./client-page";
+import { linkKind } from "@/lib/delivery";
 
 /** The four steps of a delivery, in order. */
 const STAGES = [
   { value: "editing", label: "Editing" }, { value: "ready_for_delivery", label: "Ready" },
   { value: "delivered", label: "Sent" }, { value: "completed", label: "Done" },
 ];
-type View = "home" | "drive" | "link" | "files" | "info";
-const VIEW_TITLE: Record<View, string> = { home: "", drive: "Google Drive", link: "Links and note", files: "StuPanel Storage", info: "StuPanel Storage" };
+type View = "home" | "drive" | "link" | "files" | "info" | "share" | "arrange";
+const VIEW_TITLE: Record<View, string> = { home: "", drive: "Google Drive", link: "Links and note", files: "StuPanel Storage", info: "StuPanel Storage", share: "The client's page", arrange: "Arrange the page" };
 import type { Booking, R2File, DriveFile, UploadItem, DeliveryLink } from "./types";
 import { StoragePlanCard, type StorageStatus } from "@/components/storage-plan-card";
 import { notify, askConfirm, askDriveDelete } from "@/components/feedback";
@@ -45,6 +47,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   const [storageOn, setStorageOn] = useState<boolean | null>(null);
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [stageSaving, setStageSaving] = useState(false);
+  const clientPage = useClientPage(booking?.id);
 
   const [links, setLinks] = useState<DeliveryLink[]>([]);
   const [note, setNote] = useState("");
@@ -97,11 +100,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
   useEffect(() => {
     if (booking) {
-      const existing = booking.deliveryLinks?.length
-        ? booking.deliveryLinks
-        : booking.deliveryLink
-          ? [{ id: crypto.randomUUID(), title: "Delivery Link", url: booking.deliveryLink }]
-          : [];
+      // The old single link is one more in the list (the client sees it too); saving the list takes its place.
+      const saved = booking.deliveryLinks ?? [];
+      const existing = booking.deliveryLink && !saved.some(l => l.url === booking.deliveryLink)
+        ? [...saved, { id: crypto.randomUUID(), title: "Delivery link", url: booking.deliveryLink }]
+        : saved;
       setLinks(existing);
       setNote(booking.deliveryNote ?? "");
       setDate(booking.deliveryDate ? booking.deliveryDate.slice(0, 10) : "");
@@ -126,7 +129,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       if (r.ok) {
         const d = await r.json();
         setR2Files(d.r2Files ?? []);
-        if (d.deliveryLinks?.length) setLinks(d.deliveryLinks);
+        if (d.deliveryLinks?.length) setLinks(d.deliveryLink && !d.deliveryLinks.some((l: DeliveryLink) => l.url === d.deliveryLink) ? [...d.deliveryLinks, { id: crypto.randomUUID(), title: "Delivery link", url: d.deliveryLink }] : d.deliveryLinks);
       }
     } finally { setFilesLoading(false); }
   }
@@ -352,6 +355,9 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   function updateLink(id: string, field: "title" | "url", val: string) {
     setLinks(prev => prev.map(l => l.id === id ? { ...l, [field]: val } : l));
   }
+  function moveLink(i: number) { setLinks(prev => { const n = [...prev]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; }); }
+  /** What the client will get from this link, said while it is typed. */
+  const linkSays = (url: string) => { const k = linkKind(/^https?:/i.test(url) ? url : `https://${url}`); return !url.trim() ? "" : k.kind === "file" || k.kind === "youtube" ? "Opens and plays on the client's page." : k.kind === "folder" ? "The folder opens on the client's page." : `Opens in ${k.place}.`; };
   function removeLink(id: string) { setLinks(prev => prev.filter(l => l.id !== id)); }
 
   async function saveLinks() {
@@ -360,7 +366,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     try {
       const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note.trim(), deliveryDate: date || null }),
+        body: JSON.stringify({ deliveryLinks: validLinks, deliveryLink: null, deliveryNote: note.trim(), deliveryDate: date || null }),
       });
       const d = await r.json();
       if (!r.ok) { setLinkError(d.message || "Failed to save."); return; }
@@ -403,7 +409,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   }
 
   async function tellClient() {
-    const ok = await askConfirm({ title: "Tell the client?", message: "They get one email listing the folders in this delivery, with their portal link.", confirmLabel: "Send email" });
+    const ok = await askConfirm({ title: "Tell the client?", message: clientPage.page?.link && !clientPage.page.locked ? `${booking!.client.email ?? "They"} gets one email with what is ready and the link to this delivery.` : "They get one email with what is ready and their portal link.", confirmLabel: "Send email" });
     if (!ok) return;
     setTelling(true);
     try {
@@ -633,7 +639,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                     <button type="button" onClick={() => { if (!links.length) addLink(); setTab("link"); }} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
                       <Tile icon={Link2} color="blue" size={34} />
                       <span className="block text-[14px] font-bold text-[#17151F] mt-2">Paste a link</span>
-                      <span className="block text-[12.5px] text-[#6B6680] mt-0.5">YouTube or any link · Free</span>
+                      <span className="block text-[12.5px] text-[#6B6680] mt-0.5">Another Drive, YouTube · Free</span>
                     </button>
                     <button type="button" onClick={() => setTab(storageOn ? "files" : "info")} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
                       <Tile icon={Cloud} color="violet" size={34} />
@@ -645,10 +651,12 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                   </div>
                 </div>
 
-                {due > 0 && (
+                {itemCount > 0 && <ClientPageCard api={clientPage} hasFiles={!!driveFolderUrl && driveFiles.length > 0} onShare={() => setTab("share")} onArrange={() => setTab("arrange")} />}
+
+                {due > 0 && clientPage.page?.locked && (
                   <div className="rounded-[18px] bg-[#FFF3DC] px-4 py-3 flex gap-3">
                     <Lock className="w-4 h-4 text-[#8A5A00] flex-shrink-0 mt-0.5" />
-                    <p className="text-[13px] leading-relaxed text-[#6B4700]"><b>{formatCurrency(due, booking.currency)} still due.</b> The client sees the list, but downloads stay locked until it is paid.</p>
+                    <p className="text-[13px] leading-relaxed text-[#6B4700]"><b>{formatCurrency(due, booking.currency)} still due.</b> The client sees that the files are ready, but they open only after it is paid.</p>
                   </div>
                 )}
               </div>
@@ -1077,17 +1085,21 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
               </div>
             )}
 
+            {tab === "share" && <SharePage api={clientPage} booking={booking} onEmail={tellClient} emailing={telling} />}
+            {tab === "arrange" && <ArrangePage api={clientPage} bookingId={booking.id} onDone={() => setTab("home")} />}
+
             {/* ── MANUAL LINKS TAB ── */}
             {tab === "link" && (
               <div className="px-4 sm:px-5 pt-3 pb-6">
                 {linkError && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{linkError}</p>}
 
-                <FormGroup title="Links" note={<>Google Drive, Dropbox, WeTransfer or any other link.<Hint text="The client opens them from their page once everything is paid." /></>}>
+                <FormGroup title="Links" note={<>A film or folder in another Google Drive, YouTube, Dropbox or any other link.<Hint text="The client opens them from their page once everything is paid." /></>}>
                   {links.map((l, i) => (
                     <div key={l.id} className="px-4 py-3.5 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[13px] font-semibold text-[#4A4658]">Link {i + 1}</span>
                         <div className="flex items-center gap-1">
+                          {i > 0 && <button type="button" onClick={() => moveLink(i)} aria-label={`Move link ${i + 1} up`} title="Move up" className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#F1EFF6] text-[#6B6680]"><ChevronUp className="w-4 h-4" /></button>}
                           {l.url && (
                             <>
                               <button type="button" onClick={() => { navigator.clipboard.writeText(l.url); notify("Link copied"); }} aria-label="Copy link"
@@ -1107,6 +1119,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                         <input value={l.url} onChange={e => updateLink(l.id, "url", e.target.value)} aria-label={`Link ${i + 1} address`} inputMode="url"
                           placeholder="https://drive.google.com/…" className={cn(inputCls, "pl-10")} />
                       </div>
+                      {linkSays(l.url) && <p className="text-[12.5px] text-[#6B6680]">{linkSays(l.url)}{/drive\.google|docs\.google/.test(l.url) ? " In Google Drive it must be shared with “Anyone with the link”." : ""}</p>}
                     </div>
                   ))}
                   <button type="button" onClick={addLink}
@@ -1139,7 +1152,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
           {tab === "home" && (
             <div className="px-5 py-4 bg-white border-t border-[#ECE8F4] flex gap-2.5 flex-shrink-0">
-              {driveFiles.length > 0 ? (
+              {driveFiles.length > 0 || (savedLinks.length > 0 && !!clientPage.page) ? (
                 <button type="button" onClick={tellClient} disabled={telling} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
                   {telling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Tell the client
                 </button>

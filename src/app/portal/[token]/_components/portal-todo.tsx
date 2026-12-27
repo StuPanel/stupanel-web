@@ -27,7 +27,7 @@ export function NextStep({ todos, onTodo, showProgram = true }: { todos: Todo[];
       </button>
       {rest.length > 0 && (
         <div className="mt-4 pt-3 border-t border-[#F0EEF3]">
-          <p className="text-[12px] font-semibold text-[#6B6680]">Also waiting · {rest.length}</p>
+          <p className="text-[12px] font-semibold text-[#6B6680]">Also waiting</p>
           <ul className="mt-1">
             {rest.map(t => (
               <li key={t.key}>

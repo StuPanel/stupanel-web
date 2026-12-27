@@ -8,7 +8,7 @@ import { askConfirm, notify } from "@/components/feedback";
 import { waLink } from "@/lib/portal-session";
 import { fmtDate } from "@/lib/format";
 
-type Status = { token: string; codeSetAt?: string | null; lastUsedAt?: string | null; code?: string | null } | null;
+type Status = { token: string; codeSetAt?: string | null; lastUsedAt?: string | null; code?: string | null; codeOff?: boolean } | null;
 
 /**
  * Studio side of the client portal: create the link with an access code,
@@ -43,7 +43,7 @@ export function PortalAccessModal({ client, onClose }: {
 
   const link = status?.token && typeof window !== "undefined" ? `${window.location.origin}/portal/${status.token}` : "";
   const studio = companyName || "our studio";
-  const message = `Hi ${client.firstName}, here is your ${studio} client portal — see your programs, payments and photos:\n${link}${code ? `\nAccess code: ${code}` : ""}`;
+  const message = `Hi ${client.firstName}, here is your ${studio} client portal — see your programs, payments and photos:\n${link}${code && !status?.codeOff ? `\nAccess code: ${code}` : ""}`;
   const wa = waLink(client.phone, message);
 
   async function call(path: string) {
@@ -57,7 +57,7 @@ export function PortalAccessModal({ client, onClose }: {
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Something went wrong");
-      setStatus({ token: d.token, codeSetAt: d.codeSetAt ?? new Date().toISOString() });
+      setStatus(s => ({ token: d.token, codeSetAt: d.codeSetAt ?? new Date().toISOString(), codeOff: d.codeOff ?? s?.codeOff ?? false }));
       setCode(d.code ?? null);
       setCustomCode("");
     } catch (e) {
@@ -65,6 +65,24 @@ export function PortalAccessModal({ client, onClose }: {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Off: the portal opens with the link alone. The code is kept and works again when it is put back on. */
+  async function switchCode(off: boolean) {
+    if (off && !(await askConfirm({
+      title: "Open the portal without a code?",
+      message: "Anyone who has the link can then see this client's programs, payments, messages and files. To send only the photos and films, use the link in Delivery instead.",
+      confirmLabel: "Take the code off",
+    }))) return;
+    setBusy(true); setError("");
+    try {
+      const r = await apiFetch(`${API}/client-portal/code-off/${client.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ off }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.message || "Couldn't change it");
+      setStatus(s => (s ? { ...s, codeOff: !!d.codeOff } : s));
+      notify(off ? "Opens without a code now" : "Asks for the code again");
+    } catch (e) { setError(e instanceof Error ? e.message : "Couldn't change it"); }
+    finally { setBusy(false); }
   }
 
   async function resetCode() {
@@ -139,6 +157,19 @@ export function PortalAccessModal({ client, onClose }: {
               </div>
 
               <div className="rounded-2xl border border-[#E3DFEC] p-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-[#17151F]">Ask for the access code</span>
+                    <span className="block text-xs text-[#6B6680]">{status.codeOff ? "Off. The link alone opens everything" : "Once on each phone or computer"}</span>
+                  </span>
+                  <button type="button" role="switch" aria-checked={!status.codeOff} aria-label="Ask for the access code" disabled={busy} onClick={() => void switchCode(!status.codeOff)}
+                    className={`relative w-[46px] h-7 rounded-full flex-shrink-0 transition-colors disabled:opacity-60 ${status.codeOff ? "bg-[#D6D2E0]" : "bg-[#1F8A5B]"}`}>
+                    <span className={`absolute top-0.5 w-6 h-6 rounded-full bg-white shadow transition-[left] ${status.codeOff ? "left-0.5" : "left-5"}`} />
+                  </button>
+                </div>
+              </div>
+
+              {!status.codeOff && <div className="rounded-2xl border border-[#E3DFEC] p-3">
                 <p className="text-xs font-semibold text-[#6B6680]">Access code</p>
                 {code ? (
                   <>
@@ -169,7 +200,7 @@ export function PortalAccessModal({ client, onClose }: {
                     </button>
                   </div>
                 )}
-              </div>
+              </div>}
 
               {error && <p role="alert" className="text-sm text-[#C2304F]">{error}</p>}
 
@@ -187,7 +218,7 @@ export function PortalAccessModal({ client, onClose }: {
                   {copied === "all" ? <Check className="w-4 h-4 text-[#1F8A5B]" /> : <Copy className="w-4 h-4" />} Copy message
                 </button>
               </div>
-              {!code && (
+              {!code && !status.codeOff && (
                 <p className="text-xs text-[#6B6680]">The message won&apos;t include the code. Use &quot;New code&quot; to make one you can see and send.</p>
               )}
             </div>

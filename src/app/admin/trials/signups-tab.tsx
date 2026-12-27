@@ -71,8 +71,8 @@ export function SignupsTab({ onCount }: { onCount: (n: number) => void }) {
               </div>
               {r.held && !r.decision ? (
                 <div className="flex gap-2 flex-shrink-0">
-                  <Btn onClick={() => decide(r, true)} disabled={!!busy}>{busy === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Give free credits</Btn>
-                  <Btn tone="ghost" onClick={() => decide(r, false)} disabled={!!busy}><X className="w-4 h-4" />Don&apos;t give</Btn>
+                  <Btn onClick={() => decide(r, true)} loading={busy === r.id} disabled={!!busy}>{busy !== r.id && <Check className="w-4 h-4" />}Give free credits</Btn>
+                  <Btn variant="ghost" onClick={() => decide(r, false)} disabled={!!busy}><X className="w-4 h-4" />Don&apos;t give</Btn>
                 </div>
               ) : r.decision ? (
                 <div className="text-sm flex-shrink-0 lg:text-right">

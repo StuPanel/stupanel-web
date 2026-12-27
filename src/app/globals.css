@@ -464,30 +464,29 @@ html .sp-tabbar, html:not([data-backdrop="plain"]) .sp-glass.sp-tabbar {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 0 0 4px rgba(11, 127, 96, .06), 0 14px 30px -12px rgba(11, 127, 96, .5) !important;
 }
 .sp-tabbar :is(a, button)[class*="bg-[#F7F4FE]"] { background: rgba(11, 127, 96, .13); }
-.sp-topbar { background: color-mix(in srgb, var(--sp-base) 38%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
-html[data-backdrop="plain"] .sp-topbar { background: color-mix(in srgb, var(--sp-base) 88%, transparent); }
-/* The app's top bar (search): no strip or box of its own (it used to leave square corners on every backdrop).
-   When the page scrolls under it, a soft glass fades in and melts away at the bottom and left — no hard edges. */
-.sp-appbar { isolation: isolate; }
-.sp-appbar::before {
-  content: ""; position: absolute; inset: 0 0 -14px 0; z-index: -1; pointer-events: none;
-  background: color-mix(in srgb, var(--sp-base) 96%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
-  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent);
-  mask-image: linear-gradient(to bottom, #000 62%, transparent);
-  opacity: 0; transition: opacity .2s ease;
+/* Bars that stay on the screen (Faisal 27-DEC-2026). One solid bar everywhere: a light tint of the backdrop, round corners,
+   a hairline and a soft shadow. No see-through fade: over a dark card it looked like white smoke and cut the words in half.
+   In its own place at the top of a page a bar shows nothing; it appears when the page runs under it. */
+:root { --sp-bar: color-mix(in srgb, var(--sp-base) 45%, var(--sp-glow-c)); --sp-bar-line: rgba(11, 60, 46, .13); --sp-bar-shadow: 0 14px 28px -16px rgba(8, 40, 32, .45); }
+html[data-backdrop] { --sp-bar: color-mix(in srgb, var(--sp-base) 45%, var(--sp-glow-c)); }
+html[data-backdrop="plain"] { --sp-bar: var(--sp-base); }
+.sp-appbar, .sp-stuck { isolation: isolate; }
+.sp-appbar::before, .sp-stuck::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--sp-bar); border-radius: 0 0 24px 24px;
+  box-shadow: inset 0 -1px 0 var(--sp-bar-line), var(--sp-bar-shadow);
+  opacity: 0; transition: opacity .18s ease;
 }
-.sp-appbar[data-scrolled]::before { opacity: 1; }
-html[data-backdrop="plain"] .sp-appbar::before { background: color-mix(in srgb, var(--sp-base) 90%, transparent); }
-@media (min-width: 1024px) {
-  .sp-appbar::before {
-    -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent), linear-gradient(to right, transparent, #000 28px);
-    -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(to bottom, #000 62%, transparent), linear-gradient(to right, transparent, #000 28px);
-    mask-composite: intersect;
-  }
+.sp-appbar[data-scrolled]::before, .sp-stuck[data-stuck]::before { opacity: 1; }
+@media (min-width: 1024px) { .sp-appbar::before { inset: 0 -8px; } }
+/* A second bar right under the first (tabs): both read as one piece, the round corners are on the lower one. */
+.sp-stuck.under::before { top: -28px; }
+@media (max-width: 1023px) {
+  html:has(.sp-stuck.under[data-stuck]) :is(.sp-appbar, .sp-stuck:not(.under))::before { border-radius: 0; box-shadow: none; }
 }
-@media (prefers-reduced-motion: reduce) { .sp-appbar::before { transition: none; } }
+/* The client portal's bottom menu */
+.sp-bottombar { background: var(--sp-bar); border-radius: 22px 22px 0 0; box-shadow: inset 0 1px 0 var(--sp-bar-line), 0 -12px 26px -16px rgba(8, 40, 32, .4); }
+@media (prefers-reduced-motion: reduce) { .sp-appbar::before, .sp-stuck::before { transition: none; } }
 /* Faisal 28-NOV-2026: cards melted into the backdrop. They are now nearly white, with a hairline edge and a deeper shadow. */
 html:not([data-backdrop="plain"]) .sp-card {
   background: rgba(255, 255, 255, .9) !important;

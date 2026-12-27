@@ -7,6 +7,7 @@
  */
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StuckBar } from "@/components/ui/stuck-bar";
 import { StudioLogo } from "@/components/studio-logo";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { useStudioLook } from "@/lib/use-studio-look";
@@ -38,7 +39,7 @@ export function PublicShell({ studio, sub, right, children, width = "max-w-[880p
     <div className="min-h-dvh sp-shell flex flex-col print:bg-white">
       {!calm && <div className="sp-scene print:hidden" aria-hidden="true" />}
       {studio && !bare && (
-        <header className="sticky top-0 z-30 sp-topbar border-b border-white/60 print:hidden">
+        <StuckBar as="header" className="sticky top-0 z-30 print:hidden">
           <div className={cn("mx-auto px-4 h-16 flex items-center gap-3", width)}>
             <StudioLogo url={studio.logoUrl} name={studio.name} size={38} />
             <div className="flex-1 min-w-0">
@@ -47,7 +48,7 @@ export function PublicShell({ studio, sub, right, children, width = "max-w-[880p
             </div>
             {right && <div className="flex items-center gap-2 flex-shrink-0">{right}</div>}
           </div>
-        </header>
+        </StuckBar>
       )}
       <main className={cn("flex-1 w-full mx-auto px-3 sm:px-4 py-5 sm:py-8", width, className)}>{children}</main>
       {(footer || !studio?.noBrand) && (

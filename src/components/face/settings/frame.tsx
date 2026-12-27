@@ -12,6 +12,7 @@ import { useGoTo } from "./kit";
 import { findSetting, nowOf, PAGES, type PageId, type View } from "./model";
 import { PhoneSheet, PhoneSide } from "./phone";
 import type { SaveView } from "./use-save";
+import { StuckBar } from "@/components/ui/stuck-bar";
 import "./settings.css";
 
 export function SaveNote({ v }: { v: SaveView }) {
@@ -114,12 +115,12 @@ export function SettingsFrame({ pages, page, onPage, onBack, title, g, s, studio
         </div>
       </nav>
       <div ref={work} className={page ? "fs-work min-w-0" : "fs-work min-w-0 max-lg:hidden"}>
-        <div className="lg:hidden sticky top-16 z-10 -mx-3 sm:-mx-4 px-3 sm:px-4 py-2 mb-3 flex items-center gap-3 sp-topbar">
+        <StuckBar className="under lg:hidden sticky top-16 z-10 -mx-3 sm:-mx-4 px-3 sm:px-4 py-2 mb-3 flex items-center gap-3">
           <button type="button" aria-label="Back" onClick={onBack} className="w-11 h-11 rounded-full bg-white flex items-center justify-center flex-none shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" aria-hidden /></button>
           <div className="flex-1 min-w-0"><p className="text-[14px] font-bold truncate">{title}</p></div>
           <SaveNote v={view} />
           <button type="button" className="fs-btn" onClick={openPeek}>Preview</button>
-        </div>
+        </StuckBar>
         <div className="fs-in" key={cur}>
           <div className="fs-h flex items-start gap-3">
             <div className="flex-1 min-w-0"><h1>{info.name}</h1><p>{info.sub}</p></div>

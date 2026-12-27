@@ -249,7 +249,7 @@ export function PortalNav({ view, onView, chat, badge }: { view: View | null; on
         })}
       </nav>
       {/* Phone: bar at the bottom */}
-      <nav aria-label="Portal" className="sm:hidden fixed bottom-0 inset-x-0 z-40 sp-topbar border-t border-white/60 pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Portal" className="sm:hidden fixed bottom-0 inset-x-0 z-40 sp-bottombar pb-[env(safe-area-inset-bottom)]">
         <div className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
           {items.map(n => {
             const on = n.id === view;

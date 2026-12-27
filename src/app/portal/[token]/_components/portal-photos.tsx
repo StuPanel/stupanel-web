@@ -651,7 +651,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             )}
 
             {/* Filters — with Find (by number or file name) and Compare in front */}
-            <div className="flex items-center gap-1.5 -mx-3 px-3 py-2 sticky top-0 z-10 bg-[#F7F6FA]/90 backdrop-blur">
+            <div className="flex items-center gap-1.5 -mx-3 px-3 py-2 sticky top-0 z-10 bg-[#F7F6FA]">
               {cmpPick ? (
                 <div className="flex-1 min-w-0 h-11 pl-3.5 pr-1.5 rounded-full text-white flex items-center gap-2 sp-pop-in" style={{ backgroundColor: brand }}>
                   <Columns2 className="w-4 h-4 flex-shrink-0" />

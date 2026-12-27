@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StuckBar } from "@/components/ui/stuck-bar";
 import { CARD_SHADOW, Tile, type TileColor } from "@/components/ui/apple";
 
 export const card = cn("bg-white rounded-[22px]", CARD_SHADOW);
@@ -107,7 +108,7 @@ export function TabBar<T extends string>({ tabs, value, onChange, label }: {
   tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (t: T) => void; label: string;
 }) {
   return (
-    <div className="sticky top-16 z-10 -mx-3 sm:-mx-4 lg:mx-0 px-3 sm:px-4 lg:px-0 py-2 mb-3 sp-topbar lg:static lg:bg-transparent lg:backdrop-filter-none lg:py-0 lg:mb-4">
+    <StuckBar className="under sticky top-16 z-10 -mx-3 sm:-mx-4 lg:mx-0 px-3 sm:px-4 lg:px-0 py-2 mb-3 lg:static lg:py-0 lg:mb-4">
       <div role="tablist" aria-label={label} className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
         {tabs.map(t => {
           const on = value === t.id;
@@ -121,7 +122,7 @@ export function TabBar<T extends string>({ tabs, value, onChange, label }: {
           );
         })}
       </div>
-    </div>
+    </StuckBar>
   );
 }
 

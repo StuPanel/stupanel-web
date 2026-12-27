@@ -11,6 +11,7 @@ import { Corrections } from "./portal-corrections";
 import { SideBadge, cleanSide } from "@/lib/coverage-side";
 import { ArrowLeft, CheckCircle, RotateCcw, ChevronRight, ExternalLink, FileSignature, Images, MapPin, MessageCircle, Music2, Package, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StuckBar } from "@/components/ui/stuck-bar";
 import { fmtDate } from "@/lib/format";
 import { waLink } from "@/lib/portal-session";
 import type { ClientGalleryCard } from "@/lib/photos";
@@ -129,7 +130,7 @@ export function ProgramPage({
       </aside>
 
       <div className="mt-4 lg:mt-14 min-w-0">
-        <nav aria-label="Program sections" className="sticky top-16 lg:static z-20 -mx-3 px-3 sm:mx-0 sm:px-0 py-2.5 lg:py-0 lg:mb-5 bg-white/75 lg:bg-transparent backdrop-blur-md lg:backdrop-blur-none">
+        <StuckBar as="nav" aria-label="Program sections" className="under sticky top-16 lg:static z-20 -mx-3 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0 py-2.5 lg:py-0 lg:mb-5">
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
             {tabs.map(t => {
               const on = t.id === current;
@@ -143,7 +144,7 @@ export function ProgramPage({
               );
             })}
           </div>
-        </nav>
+        </StuckBar>
 
         <div className="mt-3 lg:mt-0 space-y-4">
           {current === "overview" && (

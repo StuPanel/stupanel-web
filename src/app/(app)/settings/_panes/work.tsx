@@ -52,7 +52,7 @@ function PortalButtons() {
   const save = (buttons: typeof on) => void patchStudio("portal", { buttons });
   const host = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
   return (
-    <Group title="Buttons beside your name" note="Up to three, at the top of the client portal and of every delivery link. On a phone the first one shows at the top; all your links are at the bottom.">
+    <Group title="Buttons beside your name" note="Up to three, at the top of the client portal and of every delivery link. On a phone the first one shows at the top and the others at the bottom.">
       <div id="set-portalButtons" className="px-4 sm:px-5 py-4 scroll-mt-28">
         <div className="rounded-[16px] bg-[#F3F1F8] px-3 h-16 flex items-center gap-2.5 overflow-hidden" aria-label="How it looks">
           <StudioLogo url={data.logoUrl} name={data.name} size={36} />

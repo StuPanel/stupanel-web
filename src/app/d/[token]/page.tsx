@@ -11,7 +11,7 @@ import { setStudioCountry } from "@/lib/phone";
 import { waLink } from "@/lib/portal-session";
 import type { DeliveryLink } from "@/components/delivery/links";
 import { FilesOver } from "@/components/delivery/until";
-import { StudioButtons, type StudioButton } from "@/components/public/studio-buttons";
+import { BUTTON_WORDS, buttonHref, StudioButtons, type StudioButton } from "@/components/public/studio-buttons";
 import { DeliveryHome } from "@/components/delivery/home";
 import { LinkFailed } from "@/components/public/link-failed";
 import { PublicLoading, PublicMessage, PublicShell } from "@/components/public/public-shell";
@@ -63,6 +63,12 @@ export default function DeliveryLinkPage({ params }: { params: Promise<{ token: 
           ? <DeliveryHome files={d.files} look={d.look} links={d.links} note={d.note} until={d.kind === "own" ? d.until : null} studio={studio.name} name={program.name} dates={daysText(program.eventDate, program.eventEndDate, fmtDate)} cover={program.cover} store={`d:${token.slice(0, 12)}`} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")} />
           : d.kind === "own" ? <PublicNote title="Your files are on their way" text={`${studio.name} is working on them. They open right here, on this same link.`} />
           : <FilesFailed onRetry={load} />}
+      {/* A phone has room for one button at the top; the others stand here */}
+      {(studio.buttons?.length ?? 0) > 1 && (
+        <nav aria-label="Studio links" className="lg:hidden mt-8 flex flex-wrap justify-center gap-2">
+          {studio.buttons!.map(b => <a key={b.kind} href={buttonHref(b)} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center">{b.label || BUTTON_WORDS[b.kind]}</a>)}
+        </nav>
+      )}
     </PublicShell>
   );
 }

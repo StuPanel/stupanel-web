@@ -61,7 +61,8 @@ export function DeliveryHome({ files, look, links = [], note, until, studio, nam
   );
   return (
     <div className="space-y-11 sm:space-y-14">
-      <div className="relative isolate overflow-hidden rounded-[28px] sm:rounded-[36px] bg-[#0B1F1B] text-white h-[min(66svh,560px)] min-h-[430px] sm:h-[min(70svh,620px)]">
+      <div className="space-y-3 sm:space-y-4">
+      <div className={cn("relative isolate overflow-hidden rounded-[28px] sm:rounded-[36px] bg-[#0B1F1B] text-white", canSave ? "h-[min(66svh,560px)] min-h-[430px] sm:h-[min(70svh,620px)]" : cover ? "h-[340px] sm:h-[400px]" : "h-[240px] sm:h-[300px]")}>
         {cover
           // eslint-disable-next-line @next/next/no-img-element
           ? <img src={cover.url} alt="" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover" style={{ objectPosition: `${cover.x}% ${cover.y}%` }} />
@@ -81,12 +82,9 @@ export function DeliveryHome({ files, look, links = [], note, until, studio, nam
         </div>
       </div>
 
-      {(until || note?.trim()) && (
-        <div className="!mt-4 sm:!mt-5 space-y-3 sm:space-y-4">
-          <UntilNote until={until} onSave={canSave ? everything : undefined} />
-          <StudioNote note={note} studio={studio} />
-        </div>
-      )}
+        <UntilNote until={until} onSave={canSave ? everything : undefined} />
+        <StudioNote note={note} studio={studio} />
+      </div>
 
       {main && (
         <section aria-labelledby="films" className="space-y-4 sm:space-y-5">

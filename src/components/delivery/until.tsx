@@ -24,7 +24,7 @@ export function UntilNote({ until, onSave }: { until?: string | null; onSave?: (
           <span className={cn("block text-[14px] leading-snug", soon ? "text-[#704A08]" : "text-[#4A6762]")}>{soon ? `After ${fmtDate(until)} they can no longer be opened or saved here.` : "Save your own copy before that. After that day they are gone from here."}</span>
         </span>
       </span>
-      {onSave && <button type="button" onClick={onSave} className={cn("h-11 px-5 rounded-full text-[14px] font-bold flex-shrink-0 transition active:scale-[.98]", soon ? "bg-[#5C3A00] hover:bg-[#452B00] text-white" : "bg-[#EEF4F2] hover:bg-[#E3F4EE] text-[#0F2E2A]")}>Save everything</button>}
+      {onSave && soon && <button type="button" onClick={onSave} className={"h-11 px-5 rounded-full text-[14px] font-bold flex-shrink-0 transition active:scale-[.98] bg-[#5C3A00] hover:bg-[#452B00] text-white"}>Save everything</button>}
     </div>
   );
 }

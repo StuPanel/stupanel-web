@@ -31,7 +31,7 @@ export function ReadyCard({ b, studio, small, onOpen }: { b: PortalBooking; stud
         <span className="absolute inset-x-0 bottom-0 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4 text-white">
           <span className="min-w-0">
             <span className="block text-[14px] font-semibold text-white/85 truncate">{programName(b)}</span>
-            <CoverTitle className={cn("mt-1", small ? "text-[28px]" : "text-[38px] sm:text-[48px]")}>Your {what} {what === "film" ? "is" : "are"} ready</CoverTitle>
+            <CoverTitle as="span" className={cn("mt-1", small ? "text-[28px]" : "text-[38px] sm:text-[48px]")}>Your {what} {what === "film" ? "is" : "are"} ready</CoverTitle>
             <span className="mt-2 block text-[14px] text-white/85 tabular-nums">{line}</span>
             {until && <span className={cn("mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold", soon ? "h-8 px-3 rounded-full bg-[#FFDF9E] text-[#5C3A00]" : "text-white/85")}><CalendarClock className="w-4 h-4" aria-hidden="true" />{soon ? (left! <= 0 ? "Last day today. Save them now" : `${left === 1 ? "1 day" : `${left} days`} left to save them`) : `Here until ${fmtDate(until)}`}</span>}
           </span>

@@ -6,19 +6,21 @@
  */
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { StudioList } from "@/components/studio-list";
-import { enterSession, postPublic, takeAfterLogin, type Session, type StudioCard } from "@/lib/studio-session";
+import { enterSession, fromLink, postPublic, takeAfterLogin, type Session, type StudioCard } from "@/lib/studio-session";
 
 type TicketInfo = { studios: StudioCard[] };
 
 function Chooser() {
-  const params = useSearchParams();
-  const ticket = params.get("ticket") ?? "";
+  // Null until the page is in the browser (the part after the # is only known there).
+  const [link, setLink] = useState<string | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only readable after mount
+  useEffect(() => { setLink(fromLink("ticket")); }, []);
+  const ticket = link ?? "";
   const [info, setInfo] = useState<TicketInfo | null>(null);
   const [failed, setError] = useState("");
-  const error = failed || (ticket ? "" : "This sign-in link has expired. Please sign in again.");
+  const error = failed || (ticket || link === null ? "" : "This sign-in link has expired. Please sign in again.");
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {

@@ -79,11 +79,17 @@ let refreshing: Promise<boolean> | null = null;
 export function refreshPlatform(): Promise<boolean> {
   refreshing ??= (async () => {
     try {
-      const r = await nativeFetch(`${API_URL}/platform/auth/refresh`, { method: "POST", credentials: "include" });
-      if (!r.ok) return false;
-      const d = await r.json();
-      savePlatformSession(d.accessToken, d.user);
-      return true;
+      // The server restarting or a lost connection is no reason to ask for the password again: try a few times.
+      for (let i = 0; i < 4; i++) {
+        if (i) await new Promise(r => setTimeout(r, 1200 * i));
+        const r = await nativeFetch(`${API_URL}/platform/auth/refresh`, { method: "POST", credentials: "include" }).catch(() => null);
+        if (!r || r.status >= 500 || r.status === 429) continue;
+        if (!r.ok) return false;
+        const d = await r.json();
+        savePlatformSession(d.accessToken, d.user);
+        return true;
+      }
+      return false;
     } catch { return false; } finally { setTimeout(() => { refreshing = null; }, 0); }
   })();
   return refreshing;

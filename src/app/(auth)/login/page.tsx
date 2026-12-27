@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { StudioList } from "@/components/studio-list";
 import { NewPasswordStep } from "@/components/new-password-step";
 import { TwoStepStep, type TwoStepTicket } from "@/components/two-step";
-import { enterSession, isChoice, ownPage, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
+import { enterSession, isChoice, linkMessage, ownPage, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
 
 function LoginForm() {
   const router = useRouter();
@@ -24,7 +24,8 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   // Google sign-in problems come back as ?error=… (e.g. "This Google account has no StuPanel account").
-  const [error, setError] = useState(() => searchParams.get("error") ?? "");
+  const [error, setError] = useState(() => linkMessage(searchParams.get("error")));
+  const noMatch = /^Wrong email/.test(error);
   // Works in several studios → pick one; a password the studio set → choose their own.
   const [choice, setChoice] = useState<StudioChoice | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
@@ -60,7 +61,8 @@ function LoginForm() {
 
   useEffect(() => {
     const token = localStorage.getItem("access_token");
-    if (!token || searchParams.get("from")?.startsWith("/invite/")) return;
+    // Halfway through a Google sign-in (the 2-step code): finish that one.
+    if (!token || searchParams.get("twofa") || searchParams.get("from")?.startsWith("/invite/")) return;
     if (searchParams.get("from") === "/app-login") { router.replace("/app-login"); return; }
     if (searchParams.get("from") === "/own-studio") { setAccessTokenCookie(token); router.replace("/own-studio"); return; }
     // Still signed in here, but the cookie the pages check is gone (it lasts 7 days): put it back,
@@ -150,6 +152,7 @@ function LoginForm() {
       {error && (
         <div className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">
           {error}
+          {noMatch && <p className="mt-1.5 text-[#6B6680]">Did a studio add you to its team? Open the invite in your email first and choose a password there, or ask the studio for your username.</p>}
         </div>
       )}
       {!error && searchParams.get("noAccount") === "1" && (
@@ -174,6 +177,7 @@ function LoginForm() {
               value={identifier}
               onChange={e => setIdentifier(e.target.value)}
               className="pl-10 h-11 bg-white border-[#E4E0EC] focus:border-indigo-400"
+              name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
               required
             />
           </div>

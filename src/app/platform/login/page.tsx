@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, KeyRound, Smartphone } from "lucide-react";
 import { API_URL } from "@/lib/api";
+import { linkMessage } from "@/lib/studio-session";
 import { installAdminFetchShim, platformPost, refreshPlatform, savePlatformSession, type PlatformUser } from "@/lib/platform-api";
 import { BackupCodes, Btn, CodeInput, ErrorBox, Field, OkBox, QrBox, Shell, inputCls } from "../_components/shell";
 
@@ -43,7 +44,7 @@ function LoginInner() {
     const err = q.get("error");
     const ch = q.get("challenge");
     const st = q.get("step");
-    if (err) setError(err);
+    if (err) setError(linkMessage(err));
     if (st === "done") {
       // Google sign-in without the app code: the session is already in the cookie.
       window.history.replaceState(null, "", window.location.pathname);

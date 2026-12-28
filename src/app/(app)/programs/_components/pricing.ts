@@ -166,30 +166,42 @@ export function buildBill(opts: {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(w);
     }
-    // A price for a day or a whole program is paid once, also when their gear differs between the shifts (own gear first).
-    const paidDays = new Map<string, Set<string>>(), paidProgram = new Set<string>();
-    for (const [k, ws] of [...groups].sort(([a], [b]) => Number(b.endsWith("|own")) - Number(a.endsWith("|own")))) {
-      const [role, setup] = k.split("|");
+    // A price for a day or a whole program is paid once for each kind of work, also when their gear differs between the
+    // shifts. The line saved on this program comes first, so its price stays; then one typed or picked by hand; then own gear.
+    const priced = [...groups].map(([k, ws]) => {
+      const [role, setup] = k.split("|"), own = setup === "own";
+      const today = priceFor(m, studioRates, payMode, role, ws[0].day.programType ?? "", own), old = savedLine(memberId, `work|${k}`);
+      const keptAs = keep.find(e => e.memberId === memberId)?.lines?.find(l => l.key === `work|${k}`);
+      return { k, ws, role, own, today, old, unit: old?.unit ?? today?.unit ?? "", picked: !!keptAs?.parts?.some(p => p.n > 0), typed: !!keptAs?.edited };
+    });
+    const qtyOf = new Map<string, number>(), paidDays = new Map<string, Set<string>>(), paidProgram = new Map<string, string>();
+    const rank = (g: (typeof priced)[number]) => g.old ? 3 : g.typed || g.picked ? 2 : g.own ? 1 : 0;
+    for (const g of [...priced].sort((a, b) => rank(b) - rank(a) || Number(b.own) - Number(a.own))) {
+      const ids = [...new Set(g.ws.map(w => w.day.id))], days = paidDays.get(g.role) ?? new Set<string>(), winner = paidProgram.get(g.role);
+      const covered = winner !== undefined && (g.unit === "per_program" || priced.some(x => x.k === winner && x.old));
+      qtyOf.set(g.k, covered ? 0 : g.unit === "per_shift" ? g.ws.length : g.unit === "per_day" ? ids.filter(d => !days.has(d)).length : 1);
+      if (covered) continue;
+      if (g.unit === "per_day") paidDays.set(g.role, new Set([...days, ...ids]));
+      if (g.unit === "per_program") paidProgram.set(g.role, g.k);
+    }
+    for (const { k, ws, role, own, today, old, unit, picked, typed } of [...priced].sort((a, b) => Number(b.own) - Number(a.own))) {
+      const setup = k.split("|")[1];
       const type = ws[0].day.programType ?? "";
       const shifts = ws.length;
       const daysCount = new Set(ws.map(w => w.day.id)).size;
-      const own = setup === "own";
-      const today = priceFor(m, studioRates, payMode, role, type, own), old = savedLine(memberId, `work|${k}`);
       const count = (u: string) => u === "per_shift" ? shifts : u === "per_day" ? daysCount : 1;
-      const rate = old ?? today, unit = old ? old.unit! : today?.unit ?? "", price = old ? Number(old.unitPrice) : today?.price ?? 0;
-      let qty = count(unit);
-      if (rate && !old && unit !== "per_shift") {
-        const days = paidDays.get(role) ?? new Set<string>();
-        qty = unit === "per_day" ? new Set(ws.map(w => w.day.id).filter(d => !days.has(d))).size : paidProgram.has(role) ? 0 : 1;
-      }
-      paidDays.set(role, new Set([...(paidDays.get(role) ?? []), ...ws.map(w => w.day.id)])); paidProgram.add(role);
-      if (old && today && (today.unit !== unit || today.price !== price)) news[`${memberId}|work|${k}`] = { unitPrice: today.price, amount: Math.round(today.price * count(today.unit)) };
+      const rate = old ?? today, price = old ? Number(old.unitPrice) : today?.price ?? 0;
+      // Already paid by another line of the same work. An amount typed or picked by hand on this line still stays.
+      const covered = !!rate && qtyOf.get(k) === 0;
+      const qty = covered ? count(unit) : qtyOf.get(k)!;
+      // The price for the whole program as it would be today: own gear first, like on a new program.
+      const best = unit === "per_program" ? priced.find(x => x.role === role && x.own && x.today?.unit === "per_program")?.today ?? today : today;
+      if (old && best && !covered && (best.unit !== unit || best.price !== price)) news[`${memberId}|work|${k}`] = { unitPrice: best.price, amount: Math.round(best.price * count(best.unit)) };
       const [one, many] = UNIT_WORD[unit] ?? ["", ""];
       const label = `${roleName(role)}${own ? " · own setup" : setup === "other" ? " · others' gear" : " · rented gear"}`;
       // No price for this work / program type: keep what this bill had before instead of dropping it to 0.
       const before = !rate ? keptLine(keep, memberId, `work|${k}`) : undefined;
-      const picked = keep.find(e => e.memberId === memberId)?.lines?.find(l => l.key === `work|${k}`)?.parts?.some(p => p.n > 0);
-      if (!rate || qty > 0 || picked) add(memberId, withParts(memberId, before ? { ...before, qty: shifts, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
+      if (!covered || picked || typed) add(memberId, withParts(memberId, before ? { ...before, qty: shifts, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
         id: lid(), key: `work|${k}`, kind: "work", auto: true, role, setup: setup as BillLine["setup"], label,
         qty: rate ? qty : shifts, unit: rate ? unit : "per_shift", unitPrice: price, amount: Math.round(price * (rate ? qty : shifts)),
         note: rate ? `${qty} ${qty === 1 ? one : many}` : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,

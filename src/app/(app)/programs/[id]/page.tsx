@@ -403,9 +403,10 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   const refunded = refunds.reduce((s, r) => s + Number(r.amount), 0);
   async function removeRefund(id: string, amount: number) {
     if (!(await askConfirm({ title: "Remove this refund?", message: `Use this only if it was entered by mistake. ${formatCurrency(amount, b!.currency)} counts as paid again and comes back into the account.`, confirmLabel: "Remove refund", danger: true }))) return;
-    const r = await apiFetch(`${API}/refunds/${id}`, { method: "DELETE" });
-    if (r.ok) { notify("Refund removed"); await load(); }
-    else notify("Couldn't remove the refund. Please try again.", { error: true });
+    const r = await apiFetch(`${API}/refunds/${id}`, { method: "DELETE" }).catch(() => null);
+    if (r?.ok) { notify("Refund removed"); await load(); return; }
+    const m = (r ? await r.json().catch(() => null) : null)?.message;
+    notify((Array.isArray(m) ? m[0] : m) || "Couldn't remove the refund. Please try again.", { error: true });
   }
   const refundRow = (r: (typeof refunds)[number]) => (
     <Row key={r.id}

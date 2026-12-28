@@ -27,9 +27,10 @@ export function Setup({ d, reload, openJoin }: { d: MyWork; reload: () => Promis
   const [err, setErr] = useState("");
   const [gearVer, setGearVer] = useState(0);
   const [types, setTypes] = useState<{ id: string; name: string; active?: boolean }[]>([]);
+  const [payMode, setPayMode] = useState("per_shift");
   const [studio, setStudio] = useState<SavedRate[]>([]);
   useEffect(() => {
-    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(s => { if (Array.isArray(s?.workTypes)) setTypes(s.workTypes); if (Array.isArray(s?.studioRates)) setStudio(s.studioRates); }).catch(() => {});
+    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(s => { if (Array.isArray(s?.workTypes)) setTypes(s.workTypes); if (Array.isArray(s?.studioRates)) setStudio(s.studioRates); if (s?.teamPay?.mode) setPayMode(s.teamPay.mode); }).catch(() => {});
   }, []);
   const label = (id: string) => roleConfig(id, d.memberRoles).label;
 
@@ -106,7 +107,7 @@ export function Setup({ d, reload, openJoin }: { d: MyWork; reload: () => Promis
           <button type="button" onClick={save} disabled={saving} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">{saving && <Loader2 className="w-4 h-4 animate-spin" />}Save</button>
         </>}>
         {err && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{err}</div>}
-        {edit === "rates" && <div className={card}><RateEditor roles={roles} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} /></div>}
+        {edit === "rates" && <div className={card}><RateEditor payMode={payMode} roles={roles} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} /></div>}
         {edit === "gear" && <SetupEditor you items={items} onChange={setItems} />}
       </FormDrawer>
     </div>

@@ -44,6 +44,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
   const [salary, setSalary] = useState<string | null>(null);
   const [custom, setCustom] = useState<string[]>([]);
   const [types, setTypes] = useState<Work[]>([]);
+  const [payMode, setPayMode] = useState("per_shift");
   const [studio, setStudio] = useState<SavedRate[]>([]);
   const [other, setOther] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -56,7 +57,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTab("who"); setErr(""); setOther(null); setReady("");
-    Promise.all([getJson("/my-work/form"), getJson("/profile"), getJson("/team/custom-roles").catch(() => []), getJson("/companies/settings").catch(() => null)]).then(([f, p, c, s]: [Form, Partial<typeof NOBODY> & { email?: string }, string[], { workTypes?: Work[]; studioRates?: SavedRate[] } | null]) => {
+    Promise.all([getJson("/my-work/form"), getJson("/profile"), getJson("/team/custom-roles").catch(() => []), getJson("/companies/settings").catch(() => null)]).then(([f, p, c, s]: [Form, Partial<typeof NOBODY> & { email?: string }, string[], { workTypes?: Work[]; studioRates?: SavedRate[]; teamPay?: { mode?: string } } | null]) => {
       if (!live) return;
       const person = { firstName: p.firstName ?? "", lastName: p.lastName ?? "", phone: p.phone ?? "", bio: p.bio ?? "" };
       was.current = person; setMe(person); setEmail(p.email ?? "");
@@ -65,6 +66,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
       setLines(ratesToLines(f.roleRates)); setGear(setupToItems(f.setup)); setSeen(f.setup.map(g => g.id).filter(Boolean));
       if (Array.isArray(c)) setCustom(c);
       if (Array.isArray(s?.workTypes)) setTypes(s.workTypes);
+      if (s?.teamPay?.mode) setPayMode(s.teamPay.mode);
       if (Array.isArray(s?.studioRates)) setStudio(s.studioRates);
       setReady("yes");
     }).catch(() => { if (live) setReady("failed"); });
@@ -227,7 +229,7 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
 
       {tab === "pay" && <>
         <FormGroup title={<Hint text="A price for each kind of work, counted per shift, day or program, and it can differ by program type. It fills in by itself when you are put on a program; it can still be changed there." example="Photographer, per day, Muslim wedding: 5,000.">Your prices</Hint>} note={roles.length ? <><strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay).</> : undefined}>
-          <RateEditor roles={picked} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} emptyText="Pick what you do first, then set a price for each." />
+          <RateEditor payMode={payMode} roles={picked} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} emptyText="Pick what you do first, then set a price for each." />
           {!roles.length && <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what you do</button></div>}
         </FormGroup>
         <FormGroup title="Monthly salary" note={salary !== null ? "Each month's salary waits in My money. It is a cost of the studio, so the real profit is less by this much." : undefined}>

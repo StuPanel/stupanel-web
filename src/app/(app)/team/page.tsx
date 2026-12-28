@@ -102,7 +102,16 @@ const TEAM_CHANGED = "team-changed";
 function rateLine(m: Member, customRoles: string[]) {
   const parts: string[] = [];
   if (m.payRateType === "monthly" && m.payRate) parts.push(`Salary ${formatCurrency(Number(m.payRate))}/month`);
-  const rates = (m.roleRates ?? []).filter(r => (r.rate || r.withSetup) && !r.workType);
+  // One line for each kind of work: the "all programs" price, else the lowest and highest of its program types.
+  const priced = (m.roleRates ?? []).filter(r => r.rate || r.withSetup), top = (r: { rate: number; withSetup?: number }) => Number(r.withSetup || r.rate);
+  const rates = [...new Set(priced.map(r => r.roleId))].flatMap(id => {
+    const mine = priced.filter(r => r.roleId === id), all = mine.find(r => !r.workType);
+    if (all) return [all];
+    const same = mine.filter(r => r.rateType === mine[0].rateType), low = Math.min(...same.map(top)), high = Math.max(...same.map(top));
+    if (low === high) return [mine[0]];
+    parts.push(`${roleConfig(id, customRoles).label} ${formatCurrency(low)} to ${formatCurrency(high)} ${unitLabel(id, mine[0].rateType, mine[0].label).toLowerCase()}, by program type`);
+    return [];
+  });
   for (const r of rates.slice(0, 2)) {
     const lbl = roleConfig(r.roleId, customRoles).label;
     const unit = unitLabel(r.roleId, r.rateType, r.label).toLowerCase();
@@ -110,7 +119,7 @@ function rateLine(m: Member, customRoles: string[]) {
       ? `${lbl} ${formatCurrency(Number(r.withSetup))} with setup${r.rate ? ` (${formatCurrency(Number(r.rate))} work only)` : ""} ${unit}`
       : `${lbl} ${formatCurrency(Number(r.rate))} ${unit}`);
   }
-  const more = (m.roleRates ?? []).filter(r => r.rate || r.withSetup).length - Math.min(rates.length, 2);
+  const more = rates.length - Math.min(rates.length, 2);
   if (more > 0) parts.push(`+${more} more`);
   if (!parts.length && m.payRate) parts.push(`${formatCurrency(Number(m.payRate))}/${m.payRateType === "per_day" ? "day" : "program"}`);
   return parts.length ? parts.join(" · ") : null;

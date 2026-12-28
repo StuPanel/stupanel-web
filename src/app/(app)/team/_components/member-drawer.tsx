@@ -112,7 +112,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
   const [showRoleInput, setShowRoleInput] = useState(false);
   const [memberType, setMemberType] = useState<"staff" | "freelancer">("staff");
   const [userTouched, setUserTouched] = useState(false);
-  const [defaultUnit, setDefaultUnit] = useState("per_program");
+  const [defaultUnit, setDefaultUnit] = useState("per_shift");
   const [workTypes, setWorkTypes] = useState<{ id: string; name: string }[]>([]);
   const [allTypes, setAllTypes] = useState<{ id: string; name: string }[]>([]);
   const [studioRates, setStudioRates] = useState<SavedRate[]>([]);
@@ -452,10 +452,10 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         </>}
 
         {tab === "pay" && <>
-        <FormGroup title={<Hint text="A price for each kind of work, counted per shift, day or program, and it can differ by program type. It fills in by itself when you put this person on a program; you can still change it there." example="Photographer, per day, Muslim wedding: 5,000.">Prices</Hint>} note={form.memberRoles.length
+        <FormGroup title={<Hint text="A price for each kind of work. It can differ by program type. It fills in by itself when you put this person on a program; you can still change it there." example="Photographer, one shift of a Muslim wedding: 3,000. Two shifts: 6,000.">Prices</Hint>} note={form.memberRoles.length
           ? <><strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay).</>
           : undefined}>
-          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} />
+          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} payMode={defaultUnit} />
           {!form.memberRoles.length && (
             <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what they do</button></div>
           )}

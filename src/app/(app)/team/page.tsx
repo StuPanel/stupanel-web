@@ -20,7 +20,7 @@ import Link from "next/link";
 import { OwnerMark } from "@/components/owner-mark";
 import { JoinDrawer } from "@/components/my-work/join-drawer";
 import { useMyWork, type MyWorkStatus } from "@/lib/my-work";
-import { unitLabel } from "./_components/rate-card";
+import { mainUnit, unitLabel } from "./_components/rate-card";
 import { rolesText } from "@/lib/member-levels";
 import { formatCurrency } from "@/lib/format";
 import { useAuth } from "@/context/auth-context";
@@ -99,13 +99,14 @@ function ActionMenu({ member, onEdit, onReset, onToggle, onDelete }: {
 const TEAM_CHANGED = "team-changed";
 
 // ─── Member row (Apple style) ──────────────────────────────────────────────────
-function rateLine(m: Member, customRoles: string[]) {
+function rateLine(m: Member, customRoles: string[], payMode: string) {
   const parts: string[] = [];
   if (m.payRateType === "monthly" && m.payRate) parts.push(`Salary ${formatCurrency(Number(m.payRate))}/month`);
   // One line for each kind of work: the "all programs" price, else the lowest and highest of its program types.
   const priced = (m.roleRates ?? []).filter(r => r.rate || r.withSetup), top = (r: { rate: number; withSetup?: number }) => Number(r.withSetup || r.rate);
   const rates = [...new Set(priced.map(r => r.roleId))].flatMap(id => {
-    const mine = priced.filter(r => r.roleId === id), all = mine.find(r => !r.workType);
+    // The studio's own way first; an older price (full day, whole program…) only when there is none.
+    const every = priced.filter(r => r.roleId === id), main = every.filter(r => r.rateType === mainUnit(id, payMode)), mine = main.length ? main : every, all = mine.find(r => !r.workType);
     if (all) return [all];
     const same = mine.filter(r => r.rateType === mine[0].rateType), low = Math.min(...same.map(top)), high = Math.max(...same.map(top));
     if (low === high) return [mine[0]];
@@ -147,12 +148,12 @@ function OwnerRow({ m, name, photo, status, customRoles, canChange, onOpen }: { 
   );
 }
 
-function MemberRow({ m, customRoles, owed, onView, onEdit, onReset, onToggle, onDelete }: {
-  m: Member; customRoles: string[]; owed: number;
+function MemberRow({ m, customRoles, payMode, owed, onView, onEdit, onReset, onToggle, onDelete }: {
+  m: Member; customRoles: string[]; payMode: string; owed: number;
   onView: () => void; onEdit: () => void; onReset: () => void; onToggle: () => void; onDelete: () => void;
 }) {
   const main = roleConfig(m.memberRoles[0] ?? "assistant", customRoles);
-  const rates = rateLine(m, customRoles);
+  const rates = rateLine(m, customRoles, payMode);
   const wa = m.phone ? `https://wa.me/${waNumber(m.phone)}` : null;
   return (
     <div role="button" tabIndex={0} onClick={onView} onKeyDown={e => { if (e.key === "Enter") onView(); }}
@@ -210,6 +211,9 @@ export default function TeamPage() {
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const router = useRouter();
   const [customRoles, setCustomRoles] = useState<string[]>([]);
+  /** Settings → Team & pay: per shift, or per program. */
+  const [payMode, setPayMode] = useState("per_shift");
+  useEffect(() => { apiFetch(`${API}/companies/settings`).then(r => r.ok ? r.json() : null).then(d => { if (d?.teamPay?.mode) setPayMode(d.teamPay.mode); }).catch(() => {}); }, []);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [owed, setOwed] = useState<Record<string, number>>({});
@@ -299,7 +303,7 @@ export default function TeamPage() {
       ) : (
         <Group>
           {filteredMembers.map(m => (
-            <MemberRow key={m.id} m={m} customRoles={customRoles} owed={owed[m.id] ?? 0}
+            <MemberRow key={m.id} m={m} customRoles={customRoles} payMode={payMode} owed={owed[m.id] ?? 0}
               onView={() => router.push(`/team/${m.id}`)}
               onEdit={() => openEdit(m)}
               onReset={() => setResetTarget(m)}

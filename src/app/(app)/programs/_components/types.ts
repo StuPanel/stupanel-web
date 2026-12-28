@@ -125,6 +125,9 @@ export interface EditorDraft {
 }
 
 /** One line of a team member's bill on a program. */
+/** One price of the studio or the member, and how many times it counts. `main` = the usual one (per shift). */
+export interface PayPart { unit: string; label?: string; name: string; price: number; n: number; main?: boolean }
+
 export interface BillLine {
   id: string;
   /** Stable key for auto lines, so a re-calculation keeps the user's typed amount. */
@@ -141,6 +144,10 @@ export interface BillLine {
   amount: number;
   /** A typed amount: the shifts and the price it was typed for. */
   typedQty?: number; typedPrice?: number;
+  /** Prices picked by hand for this work: how many of each. Without it the pay is counted by itself (shifts × price). */
+  parts?: PayPart[];
+  /** How many shifts there were when `parts` was picked. */
+  partsFor?: number;
   note?: string;
   days?: string[];
   shifts?: number;

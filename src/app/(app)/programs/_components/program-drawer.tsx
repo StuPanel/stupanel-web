@@ -36,12 +36,12 @@ import { useAuth } from "@/context/auth-context";
 import { resendInvite } from "../../team/_components/member-drawer";
 import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
-import { buildBill, priceFor, ROLE_NAME, type Rate, gearRent, type GearItem, lineTotal, needsPrice } from "./pricing";
+import { buildBill, priceFor, samePart, ROLE_NAME, type Rate, gearRent, type GearItem, lineTotal, needsPrice } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
 import { shiftSeats } from "./seats";
 import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
 import { crewLabel } from "../../packages/_components/summary";
-import type { BillLine, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
+import type { BillLine, PayPart, Booking, Client, CostEntry, EditorDraft, EventDay, GearCheck, Package, Shift, ShiftAssignment, SetupMode, TeamMember } from "./types";
 import { managerPeople, notePeople } from "./types";
 import { packageGroups } from "@/lib/package-groups";
 import { NotePoints } from "@/lib/note-points";
@@ -1079,7 +1079,19 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   }
   const editLine = (mid: string, lid: string, amount: number) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, amount, edited: l.auto ? true : l.edited, ...(l.auto ? { typedQty: l.qty, typedPrice: l.unitPrice } : {}) } : l));
   /** Back to the amount worked out from the price. */
-  const countAgain = (mid: string, lid: string) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, edited: undefined, typedQty: undefined, typedPrice: undefined } : l));
+  const countAgain = (mid: string, lid: string) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, edited: undefined, typedQty: undefined, typedPrice: undefined, parts: undefined, partsFor: undefined } : l));
+  /** How many times one price counts. The first other price takes the place of one shift; with nothing left it counts by itself again. */
+  function setPart(mid: string, line: BillLine, c: Omit<PayPart, "n">, n: number) {
+    const shifts = typedDays.reduce((s, d) => s + d.shifts.reduce((x, sh) => x + sh.assignments.filter(a => a.id === mid && line.key === `work|${a.role}|${a.setup ?? "own"}`).length, 0), 0) || 1;
+    const now = payParts(mid, line), first = !line.parts && !c.main;
+    const next = now.map(p => samePart(p, c) ? { ...p, n: Math.max(0, n) } : first && p.main ? { ...p, n: Math.max(0, p.n - 1) } : p);
+    patchEntry(mid, ls => ls.map(l => l.id === line.id ? { ...l, edited: undefined, typedQty: undefined, typedPrice: undefined, ...(next.some(p => p.n > 0) ? { parts: next, partsFor: shifts } : { parts: undefined, partsFor: undefined }) } : l));
+  }
+  /** Every price that can be picked on a line, with how many times it counts now. */
+  const payParts = (mid: string, line: BillLine): PayPart[] => {
+    const all = bill.choices[`${mid}|${line.key}`] ?? [], picked = line.parts ?? [];
+    return [...all.map(c => ({ ...c, price: picked.find(p => samePart(p, c))?.price ?? c.price, n: picked.length ? picked.find(p => samePart(p, c))?.n ?? 0 : c.main ? line.qty ?? 1 : 0 })), ...picked.filter(p => p.n > 0 && !all.some(c => samePart(c, p)))];
+  };
   const renameLine = (mid: string, lid: string, label: string) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, label } : l));
   const removeLine = (mid: string, lid: string) => patchEntry(mid, ls => ls.filter(l => l.id !== lid));
   const addLine = (mid: string, kind: "extra" | "deduction") => patchEntry(mid, ls => [...ls, { id: uid(), kind, label: kind === "extra" ? "Extra (bonus, transport, food…)" : "Cut (advance taken…)", amount: 0 }]);
@@ -1718,9 +1730,28 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <div className="w-[120px]"><Money value={String(l.amount || "")} onChange={v => editLine(e.memberId!, l.id, num(v))} label={`${l.label} amount`} /></div>
                                   {!l.auto && <button type="button" onClick={() => removeLine(e.memberId!, l.id)} aria-label="Remove line" className="w-8 h-8 rounded-full flex items-center justify-center text-[#A29DB3] hover:text-[#C2304F]"><Trash2 className="w-4 h-4" /></button>}
                                 </div>
+                                {bill.choices[`${e.memberId}|${l.key}`] && (
+                                  <div className="mt-1 rounded-[12px] border border-[#EEEBF4] bg-white divide-y divide-[#EEEBF4]" role="group" aria-label={`${l.label}: which price counts`}>
+                                    {payParts(e.memberId!, l).map(p => (
+                                      <div key={p.main ? "main" : p.name} className="flex items-center gap-2 pl-3 pr-1.5 py-1.5">
+                                        <p className="flex-1 min-w-0 text-[13px] leading-snug"><span className={cn("font-semibold break-words", p.n > 0 ? "text-[#17151F]" : "text-[#6B6680]")}>{p.name}</span> <span className="text-[#6B6680] tabular-nums whitespace-nowrap">{formatCurrency(p.price)}</span></p>
+                                        <button type="button" disabled={p.n <= 0} onClick={() => setPart(e.memberId!, l, p, p.n - 1)} aria-label={`One less: ${p.name}`} className="w-9 h-9 rounded-full bg-[#F2F0F7] text-[#4A4658] flex items-center justify-center disabled:opacity-35"><Minus className="w-3.5 h-3.5" /></button>
+                                        <span className={cn("w-6 text-center text-[14px] tabular-nums", p.n > 0 ? "font-bold text-[#17151F]" : "text-[#8A8599]")} aria-live="polite">{p.n}</span>
+                                        <button type="button" onClick={() => setPart(e.memberId!, l, p, p.n + 1)} aria-label={`One more: ${p.name}`} className="w-9 h-9 rounded-full bg-[#EEE8FD] text-[#5B3FD0] flex items-center justify-center"><Plus className="w-3.5 h-3.5" /></button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                                 {(() => {
                                   const old = bill.stale[`${e.memberId}|${l.key}`], now = l.edited ? undefined : bill.news[`${e.memberId}|${l.key}`];
                                   const chip = "h-9 px-3 rounded-full bg-white text-[12.5px] font-semibold shadow-[0_1px_2px_rgba(22,18,40,.1)]";
+                                  if (old?.parts) return (
+                                    <div className="mt-1 rounded-[12px] bg-[#FFF8EA] px-3 py-2 flex flex-wrap items-center gap-2" role="status">
+                                      <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#7A5410]">These prices were picked for {old.typedQty} shift{old.typedQty === 1 ? "" : "s"}. Now there {old.now === 1 ? "is 1" : `are ${old.now}`}.</p>
+                                      {old.amount > 0 && old.amount !== l.amount && <button type="button" onClick={() => countAgain(e.memberId!, l.id)} className={cn(chip, "text-[#5B3FD0]")}>Use {formatCurrency(old.amount)}</button>}
+                                      <button type="button" onClick={() => patchEntry(e.memberId!, ls => ls.map(x => x.id === l.id ? { ...x, partsFor: old.now } : x))} className={cn(chip, "text-[#4A4658]")}>Keep {formatCurrency(l.amount)}</button>
+                                    </div>
+                                  );
                                   if (old) return (
                                     <div className="mt-1 rounded-[12px] bg-[#FFF8EA] px-3 py-2 flex flex-wrap items-center gap-2" role="status">
                                       <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#7A5410]">{old.typedQty && old.typedQty !== l.qty ? `You typed ${formatCurrency(l.amount)} for ${old.typedQty} shift${old.typedQty === 1 ? "" : "s"}. Now there ${l.qty === 1 ? "is 1" : `are ${l.qty}`}.` : `You typed ${formatCurrency(l.amount)}, but the price behind it is different now.`}</p>
@@ -1730,7 +1761,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   );
                                   if (now) return (
                                     <div className="mt-1 rounded-[12px] bg-[#F3EFFE] px-3 py-2 flex flex-wrap items-center gap-2">
-                                      <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#4A4658]">This program keeps its saved price. Their price now is {formatCurrency(now.unitPrice)}.</p>
+                                      <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#4A4658]">This program keeps its saved price. {now.unitPrice ? <>Their price now is {formatCurrency(now.unitPrice)}.</> : "Their prices are different now."}</p>
                                       <button type="button" onClick={() => setRefresh(r => new Set([...r, e.memberId!]))} className={cn(chip, "text-[#5B3FD0]")}>Use {formatCurrency(now.amount)}</button>
                                     </div>
                                   );

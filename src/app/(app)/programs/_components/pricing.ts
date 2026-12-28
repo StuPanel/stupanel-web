@@ -6,9 +6,13 @@
  * One way for the whole studio (Faisal 28-DEC-2026): the price of one shift × the shifts worked, by program type
  * (or one price for the program, when the studio pays that way). Editing: one price for the program.
  * Price lookup: the member's own (program type → all programs), then the studio's (program type → all programs).
+ * Beside that anybody can have prices with a name of their own ("Full day", "Only Akd", "Reel"): they are picked per person
+ * in Team pay, with a count (`parts` on the line).
  * A saved program keeps the prices it was saved with; a new price is offered beside it, never put in by itself.
  */
-import type { ShiftAssignment, EventDay, CostEntry, BillLine, TeamMember } from "./types";
+import { formatCurrency } from "@/lib/format";
+import { unitLabel } from "../../team/_components/rate-card";
+import type { ShiftAssignment, EventDay, CostEntry, BillLine, PayPart, TeamMember } from "./types";
 
 export type Rate = { roleId: string; rateType: string; rate: number; withSetup?: number; workType?: string; label?: string };
 export type GearItem = { id: string; category: string; name: string; rent: number; rentUnit: string; rents?: Record<string, number> };
@@ -59,6 +63,20 @@ export function priceFor(m: Pick<TeamMember, "roleRates" | "payRate" | "payRateT
   return undefined;
 }
 
+/** The prices with a name of their own that fit this work: the member's first, then the studio's; this program type before all programs. */
+function namedPrices(m: TeamMember | undefined, studioRates: Rate[], roleId: string, workType: string, own: boolean, skipUnit: string): Omit<PayPart, "n">[] {
+  const amount = (r: Rate) => Number(own ? r.withSetup || r.rate : r.rate) || 0;
+  const out = new Map<string, Omit<PayPart, "n">>();
+  for (const list of [m?.roleRates as Rate[] | undefined, onSalary(m) ? undefined : studioRates])
+    for (const typed of [true, false]) for (const r of list ?? []) {
+      if (r.roleId !== roleId || r.rateType === skipUnit || !(amount(r) > 0) || (typed ? !workType || r.workType !== workType : !!r.workType)) continue;
+      const name = unitLabel(roleId, r.rateType, r.label), k = name.trim().toLowerCase();
+      if (!out.has(k)) out.set(k, { unit: r.rateType, ...(r.label ? { label: r.label } : {}), name, price: amount(r) });
+    }
+  return [...out.values()];
+}
+export const samePart = (a: Pick<PayPart, "name" | "main">, b: Pick<PayPart, "name" | "main">) => !!a.main === !!b.main && (!!a.main || a.name.trim().toLowerCase() === b.name.trim().toLowerCase());
+
 type Work = { day: EventDay; shiftLabel: string; a: ShiftAssignment };
 
 /**
@@ -86,13 +104,39 @@ export function buildBill(opts: {
   editors?: { userId: string; role: string }[];
   /** The bill as it is saved on this program (same program type): its prices stay, except for people in `refresh`. */
   saved?: CostEntry[]; refresh?: ReadonlySet<string>;
-}): { entries: CostEntry[]; rentedFromOutside: number; /** Per "member|line key": what the line would be with today's price. */ news: Record<string, { unitPrice: number; amount: number }>; /** Per "member|line key": an amount typed for other work than there is now. */ stale: Record<string, { typedQty: number; amount: number }> } {
+}): { entries: CostEntry[]; rentedFromOutside: number; /** Per "member|line key": what the line would be with today's price. */ news: Record<string, { unitPrice: number; amount: number }>; /** Per "member|line key": an amount typed for other work than there is now. */ stale: Record<string, { typedQty: number; amount: number; /** Prices were picked for this many shifts; now there are `now`. */ parts?: boolean; now?: number }>; /** Per "member|line key": the prices that can be picked (only when there is something to pick). */ choices: Record<string, Omit<PayPart, "n">[]> } {
   const { saved = [], refresh } = opts;
-  const news: Record<string, { unitPrice: number; amount: number }> = {}, stale: Record<string, { typedQty: number; amount: number }> = {};
+  const news: Record<string, { unitPrice: number; amount: number }> = {}, stale: Record<string, { typedQty: number; amount: number; parts?: boolean; now?: number }> = {}, choices: Record<string, Omit<PayPart, "n">[]> = {};
   /** The line saved on this program, when it was made from a price. */
   const savedLine = (memberId: string, key: string) => {
     const l = refresh?.has(memberId) ? undefined : saved.find(e => e.memberId === memberId)?.lines?.find(x => x.key === key);
+    if (l?.parts) { const p = l.parts.find(x => x.main && x.price > 0); return p ? { ...l, unit: p.unit, unitPrice: p.price } : undefined; }
     return l && Number(l.unitPrice) > 0 && l.unit ? l : undefined;
+  };
+  /** Offers the named prices of a work line, and counts the line from the ones picked on it. */
+  const withParts = (memberId: string, line: BillLine, w: { m?: TeamMember; type: string; own: boolean; main?: { unit: string; price: number }; today?: { unit: string; price: number }; shifts: number }): BillLine => {
+    const key = line.key!, id = `${memberId}|${key}`, role = line.role!, edit = key.startsWith("edit|");
+    const named = namedPrices(w.m, opts.studioRates, role, w.type, w.own, w.main?.unit ?? w.today?.unit ?? (edit ? "per_program" : opts.payMode));
+    const main = w.main ? { unit: w.main.unit, name: w.main.unit === "per_shift" ? "1 shift" : w.main.unit === "per_day" ? "Full day" : "Whole program", price: w.main.price, main: true } : undefined;
+    const kept = (opts.keep ?? []).find(e => e.memberId === memberId)?.lines?.find(l => l.key === key), picked = kept?.parts;
+    if (named.length || picked?.length) choices[id] = [...(main ? [main] : []), ...named];
+    const plain: BillLine = { ...line }; delete plain.parts; delete plain.partsFor;
+    if (!kept || !picked?.some(p => p.n > 0)) return plain;
+    const before = refresh?.has(memberId) ? undefined : saved.find(e => e.memberId === memberId)?.lines?.find(l => l.key === key)?.parts;
+    let differs = false;
+    const priced = picked.map(p => {
+      const now = p.main ? w.today?.price : named.find(x => samePart(x, p))?.price, was = p.main ? main?.price : before?.find(x => samePart(x, p))?.price;
+      const price = was ?? now ?? p.price;
+      if (p.n > 0 && now && now !== price) differs = true;
+      return { part: { ...p, price }, now: now ?? price };
+    });
+    const parts = priced.map(x => x.part), used = parts.filter(p => p.n > 0), amount = Math.round(used.reduce((s, p) => s + p.price * p.n, 0));
+    if (differs) news[id] = { unitPrice: 0, amount: Math.round(priced.reduce((s, x) => s + x.now * x.part.n, 0)) }; else delete news[id];
+    if (!edit && kept.partsFor && kept.partsFor !== w.shifts) stale[id] = { typedQty: kept.partsFor, amount: plain.amount, parts: true, now: w.shifts };
+    const words = (p: PayPart) => p.main && p.unit === "per_shift" ? `${p.n} shift${p.n === 1 ? "" : "s"}` : p.n === 1 ? p.name : `${p.n} × ${p.name}`;
+    return used.length === 1
+      ? { ...plain, parts, partsFor: kept.partsFor, qty: used[0].n, unit: used[0].unit, unitPrice: used[0].price, amount, note: used[0].main && used[0].unit === "per_shift" ? words(used[0]) : used[0].name }
+      : { ...plain, parts, partsFor: kept.partsFor, qty: 1, unit: "custom", unitPrice: undefined, amount, note: used.map(p => `${words(p)} ${formatCurrency(p.price * p.n)}`).join(" + ") };
   };
   const { days, team, studioRates, payMode, keep = [], editors = [] } = opts;
   const unitOrder = [payMode, ...SHOOT_UNITS.filter(u => u !== payMode)];
@@ -144,11 +188,12 @@ export function buildBill(opts: {
       const label = `${roleName(role)}${own ? " · own setup" : setup === "other" ? " · others' gear" : " · rented gear"}`;
       // No price for this work / program type: keep what this bill had before instead of dropping it to 0.
       const before = !rate ? keptLine(keep, memberId, `work|${k}`) : undefined;
-      if (!rate || qty > 0) add(memberId, before ? { ...before, qty: shifts, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
+      const picked = keep.find(e => e.memberId === memberId)?.lines?.find(l => l.key === `work|${k}`)?.parts?.some(p => p.n > 0);
+      if (!rate || qty > 0 || picked) add(memberId, withParts(memberId, before ? { ...before, qty: shifts, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
         id: lid(), key: `work|${k}`, kind: "work", auto: true, role, setup: setup as BillLine["setup"], label,
         qty: rate ? qty : shifts, unit: rate ? unit : "per_shift", unitPrice: price, amount: Math.round(price * (rate ? qty : shifts)),
         note: rate ? `${qty} ${qty === 1 ? one : many}` : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,
-      });
+      }, { m, type, own, main: rate ? { unit, price } : undefined, today, shifts }));
 
       // Gear from someone else: rent goes to the owner
       if (setup === "other") {
@@ -243,12 +288,13 @@ export function buildBill(opts: {
     const rate = old ? { rateType: old.unit!, rate: Number(old.unitPrice), label: undefined } : today?.rate;
     if (old && today && today.price !== rate!.rate) news[`${m.id}|edit|${e.role}`] = { unitPrice: today.price, amount: today.price };
     const before = !rate ? keptLine(keep, m.id, `edit|${e.role}`) : undefined;
-    if (before) { add(m.id, { ...before, id: lid(), auto: true, role: e.role, label: roleName(e.role), note: KEPT_NOTE }); continue; }
-    add(m.id, {
+    const ctx = { m, type: programType, own: false, main: rate ? { unit: rate.rateType, price: rate.rate } : undefined, today, shifts: 1 };
+    if (before) { add(m.id, withParts(m.id, { ...before, id: lid(), auto: true, role: e.role, label: roleName(e.role), note: KEPT_NOTE }, ctx)); continue; }
+    add(m.id, withParts(m.id, {
       id: lid(), key: `edit|${e.role}`, kind: "work", auto: true, role: e.role,
       label: roleName(e.role), qty: 1, unit: rate?.rateType ?? "per_program", unitPrice: rate?.rate ?? 0, amount: rate?.rate ?? 0,
       note: rate ? (rate.rateType === "per_program" ? "whole program" : rate.label || rate.rateType.replace(/^per_/, "per ").replace(/_/g, " ")) : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,
-    });
+    }, ctx));
   }
 
   // Merge with kept entries: keep paid amounts, manual lines and typed-over amounts
@@ -266,7 +312,7 @@ export function buildBill(opts: {
       if (!prev) return line;
       // An amount typed by hand stays; when the shifts or the price behind it changed since, the form says so.
       const typedQty = prev.typedQty ?? prev.qty, typedPrice = prev.typedPrice ?? prev.unitPrice;
-      if (l.kind === "work" && l.key && ((typedQty && l.qty && typedQty !== l.qty) || (typedPrice && l.unitPrice && typedPrice !== l.unitPrice)))
+      if (l.kind === "work" && l.key && !l.parts && ((typedQty && l.qty && typedQty !== l.qty) || (typedPrice && l.unitPrice && typedPrice !== l.unitPrice)))
         stale[`${memberId}|${l.key}`] = { typedQty: typedQty ?? 0, amount: Math.round((l.unitPrice ?? 0) * (l.qty ?? 1)) };
       return { ...line, amount: prev.amount, edited: true, typedQty, typedPrice };
     });
@@ -282,7 +328,7 @@ export function buildBill(opts: {
   }
   // Entries typed by hand in the old form (no lines) stay as they were
   for (const e of keep) if (!e.lines && !entries.some(x => x.memberId && x.memberId === e.memberId)) entries.push(e);
-  return { entries, rentedFromOutside, news, stale };
+  return { entries, rentedFromOutside, news, stale, choices };
 }
 
 /** The owner's pay stays in the studio's profit: as chosen on this program, else their usual choice (the API decides the same way). */

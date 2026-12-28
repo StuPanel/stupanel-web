@@ -3,7 +3,8 @@ import type { PayAccount } from "@/lib/pay-accounts";
  * Client portal data: the shapes the API sends, small helpers, and the "what you need to do"
  * list. Everything is grouped by program so a client with many programs sees each one on its own.
  */
-import { currencySymbol, localDateStr } from "@/lib/format";
+import { currencySymbol, fmtDate, localDateStr } from "@/lib/format";
+import { daysLeft } from "@/lib/delivery";
 import type { ClientGalleryCard } from "@/lib/photos";
 import type { ClientMusic } from "@/lib/music";
 import type { StudioButton } from "@/components/public/studio-buttons";
@@ -28,6 +29,8 @@ export interface BookingDelivery {
   preview?: { name: string; count: number; bytes: number; videos: number; photos: number }[];
   /** The last day the files stay ("2027-01-31"), and whether that day is over. */
   until?: string | null; over?: boolean;
+  /** When the client last looked at the files, and how many came since then (all of them until the first look). */
+  seenAt?: string | null; added?: number;
 }
 export type Studio = { name: string; phone?: string; bkashNumber?: string | null; nagadNumber?: string | null;
   /** The studio's payment accounts as they are now (Settings → Payment accounts). */
@@ -96,6 +99,8 @@ export interface PortalData {
   refunds?: PortalRefund[];
   /** Everything paid, minus what was given back (also when the studio doesn't show the list). */
   paidTotal?: number;
+  /** Messages from the studio not read yet. */
+  unread?: number;
   /** Agreements the studio sent (never drafts). */
   contracts?: PortalContract[];
 }
@@ -103,6 +108,8 @@ export interface PortalData {
 export const studioOf = (d: PortalData): Studio => ({
   name: d.company.name, phone: d.company.phone, bkashNumber: d.company.bkashNumber, nagadNumber: d.company.nagadNumber, payAccounts: d.company.payAccounts ?? [],
 });
+/** A price counts once the studio has confirmed the program. */
+export const hasPrice = (b: PortalBooking) => Number(b.grandTotal) > 0 && !["cancelled", "not_started"].includes(deliveryStatus(b));
 export const programName = (b: PortalBooking) => b.eventName || b.bookingNumber;
 export const dueOf = (b: PortalBooking) => Math.max(0, Number(b.grandTotal) - Number(b.paidAmount));
 
@@ -132,6 +139,13 @@ export const filesOpen = (b: PortalBooking) => {
   return inDrive(b) > 0 || d.r2Files.length > 0 || d.links.some(l => !!l.url) || (d.drive === null && workDone(b));
 };
 
+/** Files the client has not looked at yet: the first delivery, or something added after the last look. */
+export const filesNew = (b: PortalBooking) => filesOpen(b) && (!b.delivery!.seenAt || (b.delivery!.added ?? 0) > 0);
+/** Finished and waiting behind a payment. */
+export const filesLocked = (b: PortalBooking) => deliveryStatus(b) !== "cancelled" && !!b.delivery && !b.delivery.fullyPaid && !b.delivery.over;
+/** The studio still has to do something for it: it is coming, or being made. */
+export const isActive = (b: PortalBooking) => deliveryStatus(b) !== "cancelled" && !workDone(b);
+
 const today = () => localDateStr();
 const lastDay = (b: PortalBooking) => (b.eventEndDate ?? b.eventDate ?? "").slice(0, 10);
 const firstDay = (b: PortalBooking) => (b.eventDate ?? "").slice(0, 10);
@@ -140,9 +154,11 @@ const firstDay = (b: PortalBooking) => (b.eventDate ?? "").slice(0, 10);
 export const STEPS = ["Booked", "Event day", "Editing", "Files ready"] as const;
 export function stepOf(b: PortalBooking): number {
   const ds = deliveryStatus(b);
-  if (ds === "cancelled") return -1;
-  if (ds === "ready" || ds === "delivered") return 3;
-  if (ds === "editing") return 2;
+  // Not confirmed by the studio yet: there are no steps to show.
+  if (ds === "cancelled" || ds === "not_started") return -1;
+  if (workDone(b)) return 3;
+  // Some files are there, but the studio is still making the rest.
+  if (ds === "ready" || ds === "editing") return 2;
   const end = lastDay(b);
   if (end && end < today()) return 2;
   if (ds === "shooting" || (firstDay(b) && firstDay(b) <= today())) return 1;
@@ -151,12 +167,22 @@ export function stepOf(b: PortalBooking): number {
 /** Still to come (or today) vs. done. Programs without a date count as upcoming. */
 export function isUpcoming(b: PortalBooking) {
   const end = lastDay(b);
-  if (deliveryStatus(b) === "cancelled") return false;
+  if (deliveryStatus(b) === "cancelled" || workDone(b)) return false;
   return !end || end >= today();
 }
+/** "In 45 days", "Tomorrow", "Today"; nothing for a program without a date or one that is over. */
+export function whenText(b: PortalBooking): string {
+  const first = firstDay(b), last = lastDay(b), now = today();
+  if (!first || last < now) return "";
+  const n = Math.round((Date.parse(`${first}T00:00:00Z`) - Date.parse(`${now}T00:00:00Z`)) / 86400000);
+  return n <= 0 ? (last > first ? "Going on now" : "Today") : n === 1 ? "Tomorrow" : `In ${n} days`;
+}
+/** The words on a program's chip. Files that came before the work is finished are only the first ones. */
+export const chipOf = (b: PortalBooking) => { const s = deliveryStatus(b); return s === "ready" && !workDone(b) && !filesLocked(b) ? "partly" : s; };
 
 export const STATUS_CHIP: Record<string, { label: string; color: string }> = {
-  not_started: { label: "Booked", color: "bg-[#EEE8FD] text-[#5B3FD0]" },
+  not_started: { label: "Not confirmed yet", color: "bg-[#FFF3E0] text-[#9A5B00]" },
+  partly: { label: "First files are here", color: "bg-[#7D5CEF] text-white" },
   booked: { label: "Booked", color: "bg-[#EEE8FD] text-[#5B3FD0]" },
   shooting: { label: "Event day", color: "bg-[#EEE8FD] text-[#5B3FD0]" },
   in_progress: { label: "In progress", color: "bg-[#EEE8FD] text-[#5B3FD0]" },
@@ -189,11 +215,11 @@ export const quoteOpen = (q: PortalQuote) =>
 
 // ─── What the client needs to do ─────────────────────────────────────────────
 
-export type TodoKind = "sign" | "photos" | "music" | "pay" | "quote";
+export type TodoKind = "sign" | "photos" | "music" | "pay" | "quote" | "save";
 export type Todo = {
   key: string; kind: TodoKind; title: string; sub: string;
   /** Open this program (and this part of it), or go to a link. */
-  bookingId?: string; part?: "photos" | "music" | "money"; galleryId?: string; href?: string;
+  bookingId?: string; part?: "photos" | "music" | "money" | "files"; galleryId?: string; href?: string;
   /** Client-only music (no program): its own id */
   musicId?: string;
   /** Or a whole view (several quotes → Money). */
@@ -204,12 +230,15 @@ export type Todo = {
 export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: ClientMusic[]): Todo[] {
   const out: Todo[] = [];
   const name = new Map(d.bookings.map(b => [b.id, programName(b)]));
+  const off = new Set(d.bookings.filter(b => deliveryStatus(b) === "cancelled").map(b => b.id));
+  const done = new Set(d.bookings.filter(workDone).map(b => b.id));
   for (const c of d.contracts ?? []) {
-    if (c.status === "signed") continue;
+    // An agreement for a cancelled or finished program is not something to do any more.
+    if (c.status === "signed" || (c.bookingId && (off.has(c.bookingId) || done.has(c.bookingId)))) continue;
     out.push({ key: `c${c.id}`, kind: "sign", title: "Sign your agreement", sub: c.booking?.eventName || c.title, href: `/c/${c.publicToken}`, bookingId: c.bookingId ?? undefined });
   }
   for (const g of photos) {
-    if (g.status !== "open") continue;
+    if (g.status !== "open" || (g.bookingId && off.has(g.bookingId))) continue;
     const left = g.deadline ? Math.ceil((new Date(g.deadline).getTime() - Date.now()) / 86400000) : null;
     out.push({
       key: `p${g.id}`, kind: "photos", title: g.picked ? "Finish choosing your album photos" : "Choose your album photos",
@@ -217,10 +246,9 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
       bookingId: g.bookingId ?? undefined, part: "photos", galleryId: g.id, soon: left !== null && left <= 2,
     });
   }
-  const done = new Set(d.bookings.filter(workDone).map(b => b.id));
   for (const m of music) {
     // The films are made: choosing songs now would change nothing.
-    if (m.status !== "open" || done.has(m.bookingId)) continue;
+    if (m.status !== "open" || done.has(m.bookingId) || off.has(m.bookingId)) continue;
     out.push({
       key: `m${m.bookingId}`, kind: "music", title: m.counts.total ? "Finish choosing your songs" : "Choose your songs",
       sub: name.get(m.bookingId) ?? m.program, part: "music", ...(m.clientOnly ? { musicId: m.bookingId } : { bookingId: m.bookingId }),
@@ -233,15 +261,31 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
   } else if (quotes.length > 1) {
     out.push({ key: "quotes", kind: "quote", title: `Look at your ${quotes.length} quotes`, sub: quotes.map(q => q.quoteNumber).slice(0, 3).join(", ") + (quotes.length > 3 ? "…" : ""), view: "money" });
   }
+  const now = today(), byBooking = new Map(d.bookings.map(b => [b.id, b]));
+  const locked = new Set(d.bookings.filter(b => dueOf(b) > 0 && filesLocked(b)).map(b => b.id));
+  for (const b of d.bookings) {
+    // The last days of the files: easy to miss when a newer program is on top.
+    const left = b.delivery?.until && filesOpen(b) ? daysLeft(b.delivery.until, now) : null;
+    if (left !== null && left <= 7) out.push({ key: `s${b.id}`, kind: "save", title: "Save your files", sub: `${programName(b)} · ${left <= 0 ? "last day today" : left === 1 ? "1 day left" : `${left} days left`}`, bookingId: b.id, part: "files", soon: true });
+  }
+  // A payment with a date that is close or gone by. Without a date the studio asks for it itself.
+  for (const i of d.invoices) {
+    const owed = Number(i.balanceDue), day = i.dueDate?.slice(0, 10), b = i.bookingId ? byBooking.get(i.bookingId) : undefined;
+    if (!day || owed <= 0 || ["void", "paid"].includes(i.status) || (i.bookingId && (off.has(i.bookingId) || locked.has(i.bookingId) || (b && dueOf(b) <= 0)))) continue;
+    const n = daysLeft(day, now);
+    if (n > 7) continue;
+    out.push({ key: `i${i.id}`, kind: "pay", title: `Pay ${money(owed, i.currency)}`, sub: `${b ? programName(b) : i.invoiceNumber} · ${n < 0 ? `was due ${fmtDate(day)}` : n === 0 ? "due today" : `by ${fmtDate(day)}`}`,
+      ...(b ? { bookingId: b.id, part: "money" as const } : { href: `/inv/${i.publicToken}` }), soon: n <= 0 });
+  }
   for (const b of d.bookings) {
     const due = dueOf(b);
-    if (due <= 0 || deliveryStatus(b) === "cancelled") continue;
+    if (due <= 0 || !hasPrice(b)) continue;
     // Files are waiting behind the payment → the most useful reminder.
     if (b.delivery && !b.delivery.fullyPaid && !b.delivery.over) {
-      out.push({ key: `f${b.id}`, kind: "pay", title: `Pay ${money(due, b.currency)} to get your files`, sub: programName(b), bookingId: b.id, part: "money", soon: true });
+      out.push({ key: `f${b.id}`, kind: "pay", title: `Pay ${money(due, b.currency)} to get your files`, sub: programName(b), bookingId: b.id, part: "files", soon: true });
     }
   }
-  const order: Record<TodoKind, number> = { sign: 0, pay: 1, photos: 2, music: 3, quote: 4 };
+  const order: Record<TodoKind, number> = { save: 0, sign: 1, pay: 2, photos: 3, music: 4, quote: 5 };
   return out.sort((a, b) => Number(!!b.soon) - Number(!!a.soon) || order[a.kind] - order[b.kind]);
 }
 

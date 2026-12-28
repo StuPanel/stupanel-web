@@ -20,7 +20,7 @@ import { fmtDate } from "./constants";
 import type { Booking } from "./types";
 
 export type FullLook = { albums: string[]; films: string[]; names: Record<string, string>; hide: string[] };
-export type ClientPage = { link: string | null; familyOn: boolean; opens: number; lastOpenedAt: string | null; until: string | null; over: boolean; due: number; currency: string; locked: boolean; look: FullLook };
+export type ClientPage = { link: string | null; familyOn: boolean; opens: number; lastOpenedAt: string | null; seenAt?: string | null; until: string | null; over: boolean; due: number; currency: string; locked: boolean; look: FullLook };
 
 /** The page's settings for one program; `save` answers with what the server kept. */
 export function useClientPage(id: string | undefined) {
@@ -130,7 +130,7 @@ export function SharePage({ api, booking, onEmail, emailing }: { api: Api; booki
             <>
               <div className="flex items-center gap-1.5 rounded-[14px] bg-[#F7F5FB] pl-3.5 pr-1.5 py-1.5">
                 <p className="flex-1 min-w-0 truncate text-[13px] text-[#17151F]">{url.replace(/^https?:\/\//, "")}</p>
-                <a href={url} target="_blank" rel="noopener noreferrer" aria-label="See it as the client does" title="See it as the client does" className="w-9 h-9 rounded-full hover:bg-white flex items-center justify-center text-[#4A4658]"><ExternalLink className="w-4 h-4" /></a>
+                <a href={`${url}?preview=1`} target="_blank" rel="noopener noreferrer" aria-label="See it as the client does" title="See it as the client does" className="w-9 h-9 rounded-full hover:bg-white flex items-center justify-center text-[#4A4658]"><ExternalLink className="w-4 h-4" /></a>
                 <button type="button" onClick={() => void copy(url, "url")} className="h-9 px-3.5 rounded-full bg-white hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">{copied === "url" ? <Check className="w-3.5 h-3.5 text-[#1F8A5B]" /> : <Copy className="w-3.5 h-3.5" />}{copied === "url" ? "Copied" : "Copy"}</button>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -144,6 +144,7 @@ export function SharePage({ api, booking, onEmail, emailing }: { api: Api; booki
                   <button type="button" onClick={() => void run("off")} disabled={!!busy} className="h-9 px-2.5 rounded-full text-[13px] font-semibold text-[#C2304F] hover:bg-[#FDECEF] inline-flex items-center gap-1.5"><XCircle className="w-3.5 h-3.5" />Turn off</button>
                 </span>
               </div>
+              {p.seenAt && <p className="text-[12.5px] font-semibold text-[#17754D]">{booking.client.firstName} looked at the files on {fmtDate(p.seenAt)}.</p>}
               {p.opens > 0 && <p className="text-[12.5px] text-[#6B6680]">Opened {count(p.opens, "time")}{p.lastOpenedAt ? `, last on ${fmtDate(p.lastOpenedAt)}` : ""}{p.familyOn ? " (with the family link)" : ""}.</p>}
             </>
           )}

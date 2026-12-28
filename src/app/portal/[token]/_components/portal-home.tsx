@@ -10,11 +10,11 @@ import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/format";
 import { EmptyState, StatCard } from "@/components/ui/apple";
 import {
-  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesOpen, isUpcoming, money, programName, quoteOpen, todosFor,
+  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesLocked, filesNew, filesOpen, hasPrice, isActive, isUpcoming, money, programName, quoteOpen, todosFor,
   type PortalBooking, type PortalData, type Todo,
 } from "./portal-data";
 import { ProgramCard } from "./portal-program";
-import { ReadyCard } from "./portal-ready";
+import { FilesRow, ReadyCard } from "./portal-ready";
 import { AllDone, CARD, NextStep } from "./portal-todo";
 import { DocRow, RowList, Section } from "./portal-ui";
 
@@ -38,65 +38,89 @@ function ProgramList({ title, list, todos, studio, onOpen }: { title: string; li
   );
 }
 
-/** Nothing more is coming for this program: delivered, or cancelled. */
-const isFinished = (b: PortalBooking) => ["delivered", "cancelled"].includes(deliveryStatus(b));
+/** Every program in exactly one place, for Home and for the list. */
+function groupsOf(all: PortalBooking[]) {
+  const live = all.filter(b => deliveryStatus(b) !== "cancelled"), past = live.filter(b => !isActive(b)).sort(byDate(-1));
+  return {
+    upcoming: live.filter(isUpcoming).sort(byDate(1)),
+    making: live.filter(b => isActive(b) && !isUpcoming(b)).sort(byDate(-1)),
+    files: past.filter(b => filesOpen(b) || filesLocked(b)),
+    finished: past.filter(b => !filesOpen(b) && !filesLocked(b)),
+    cancelled: all.filter(b => deliveryStatus(b) === "cancelled").sort(byDate(-1)),
+  };
+}
 
 // ─── Home ────────────────────────────────────────────────────────────────────
 
 export function HomeView({ data, todos, onTodo, onOpen, onView }: {
   data: PortalData; todos: Todo[];
-  onTodo: (t: Todo) => void; onOpen: (id: string) => void; onView: (v: View) => void;
+  onTodo: (t: Todo) => void; onOpen: (id: string, tab?: "files") => void; onView: (v: View) => void;
 }) {
-  const upcoming = data.bookings.filter(isUpcoming).sort(byDate(1));
-  const after = data.bookings.filter(b => !isUpcoming(b)).sort(byDate(-1));
-  // The event is over, but the studio is still working on it (editing, files not delivered yet).
-  const working = after.filter(b => !isFinished(b));
-  // Programs that still need the client come first: files to collect, photos to choose…
-  const busy = new Set(todos.map(t => t.bookingId).filter(Boolean));
-  // …then the ones still being edited, then what is coming up.
-  const shown = [...after.filter(b => busy.has(b.id)), ...working.filter(b => !busy.has(b.id)), ...upcoming].slice(0, 4);
-  const live = data.bookings.filter(b => deliveryStatus(b) !== "cancelled" && Number(b.grandTotal) > 0);
+  const { upcoming, making, files, finished } = groupsOf(data.bookings);
+  // New files are the news of the day, so they come first. Once the client has looked at them, a program that is
+  // coming or being made takes the top again and the files wait lower down.
+  const fresh = data.bookings.filter(filesNew).sort(byDate(-1)).slice(0, 2);
+  const active = [...upcoming, ...making].filter(b => !fresh.includes(b));
+  // Nothing else is going on: the photos stay large, they are what the client comes for.
+  const calm = !fresh.length && !active.length && files.length > 0 && filesOpen(files[0]);
+  const top = calm ? [files[0]] : fresh;
+  const saved = files.filter(b => !top.includes(b));
+  const list = active.length ? active.slice(0, 4) : !top.length && !saved.length ? finished.slice(0, 2) : [];
+  const shownSaved = saved.slice(0, active.length ? 3 : 5);
+  const more = data.bookings.length > list.length + top.length + shownSaved.length;
+  // The large card already says how many days are left.
+  const steps = todos.filter(t => t.kind !== "save" || !top.some(b => b.id === t.bookingId));
+  const live = data.bookings.filter(hasPrice);
   const totalDue = live.reduce((s, b) => s + dueOf(b), 0);
   const totalAll = live.reduce((s, b) => s + Number(b.grandTotal), 0);
   const c = data.company.currency;
   const studio = data.company.name;
   const paidAll = totalAll - totalDue;
-  // Files that are open now stand on top, the newest first; the same program is not repeated under them.
-  const ready = after.concat(upcoming).filter(filesOpen);
-  const onTop = new Set(ready.slice(0, 3).map(b => b.id));
-  const list = (shown.length ? shown : after.slice(0, 2)).filter(b => !onTop.has(b.id));
-  const hidden = data.bookings.length - list.length - onTop.size;
+  // Red is for money that something waits for; a program months ahead is not late.
+  const pressing = todos.some(t => t.kind === "pay");
+  const all = more && <button type="button" onClick={() => onView("programs")} className="h-9 px-2 -mr-2 text-[13px] font-semibold text-[#5B3FD0] hover:underline">All {data.bookings.length}</button>;
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:items-start">
     <div className="space-y-6">
-      {ready.length > 0 && (
-        <section aria-label="Ready for you" className={cn("grid gap-3", ready.length === 3 && "sm:grid-cols-2")}>
-          {ready.slice(0, 3).map((b, i) => <div key={b.id} className={cn(i === 0 && "sm:col-span-full")}><ReadyCard b={b} studio={studio} small={i > 0} onOpen={() => onOpen(b.id)} /></div>)}
+      {top.length > 0 && (
+        <section aria-label="Your files" className="grid gap-3">
+          {top.map((b, i) => <ReadyCard key={b.id} b={b} studio={studio} small={i > 0} onOpen={() => onOpen(b.id)} />)}
         </section>
       )}
-      {todos.length > 0 ? <NextStep todos={todos} onTodo={onTodo} /> : ready.length === 0 && <AllDone />}
+      {steps.length > 0 && <NextStep todos={steps} onTodo={onTodo} />}
 
-      {data.bookings.length === 0
-        ? <EmptyState icon={CalendarDays} title="No programs yet" text="Your programs with the studio will show here." />
-        : (list.length > 0 || hidden > 0) && (
-          <section aria-label="Your programs">
-            <div className="px-1 mb-2.5 flex items-baseline justify-between">
-              <h2 className="text-[15px] font-extrabold text-[#17151F]">{ready.length ? "Your other programs" : data.bookings.length === 1 ? "Your program" : "Your programs"}</h2>
-              {hidden > 0 && (
-                <button type="button" onClick={() => onView("programs")} className="text-[13px] font-semibold text-[#5B3FD0] hover:underline">All {data.bookings.length}</button>
-              )}
-            </div>
-            {/* One program fills the row; more sit two side by side. */}
-            <div className={cn("grid gap-3 items-start", list.length > 1 && "sm:grid-cols-2")}>
-              {list.map(b => <ProgramCard key={b.id} b={b} todos={todosFor(todos, b.id)} studio={studio} onOpen={() => onOpen(b.id)} />)}
-            </div>
-          </section>
-        )}
+      {data.bookings.length === 0 && <EmptyState icon={CalendarDays} title="No programs yet" text="Your programs with the studio will show here." />}
+      {list.length > 0 && (
+        <section aria-label="Your programs">
+          <div className="px-1 mb-2.5 flex items-center justify-between min-h-9">
+            <h2 className="text-[15px] font-extrabold text-[#17151F]">{active.length === 1 ? (upcoming.includes(active[0]) ? "Coming up" : "Being made now") : active.length ? "Your programs now" : "Your programs"}</h2>
+            {all}
+          </div>
+          {/* One program fills the row; more sit two side by side. */}
+          <div className={cn("grid gap-3 items-start", list.length > 1 && "sm:grid-cols-2")}>
+            {list.map(b => <ProgramCard key={b.id} b={b} steps={isActive(b)} todos={todosFor(todos, b.id)} studio={studio} onOpen={() => onOpen(b.id)} />)}
+          </div>
+        </section>
+      )}
+      {/* Said after the programs: what is coming matters more than that nothing is asked. */}
+      {!steps.length && !top.length && data.bookings.length > 0 && <AllDone />}
+      {shownSaved.length > 0 && (
+        <section aria-label="Your photos and films">
+          <div className="px-1 mb-2.5 flex items-center justify-between min-h-9">
+            <h2 className="text-[15px] font-extrabold text-[#17151F]">{top.length ? "More photos and films" : "Your photos and films"}</h2>
+            {!list.length && all}
+          </div>
+          <div className={cn("grid gap-3", shownSaved.length > 1 && "sm:grid-cols-2")}>
+            {shownSaved.map(b => <FilesRow key={b.id} b={b} studio={studio} onOpen={() => onOpen(b.id, filesOpen(b) ? undefined : "files")} />)}
+          </div>
+        </section>
+      )}
+      {!list.length && !shownSaved.length && all && <div className="flex justify-end">{all}</div>}
 
       {totalAll > 0 && (
         <button type="button" onClick={() => onView("money")}
           className="lg:hidden w-full px-1 flex items-center justify-between gap-3 text-[13.5px] text-[#6B6680] hover:text-[#17151F]">
-          <span className="tabular-nums">Paid {money(totalAll - totalDue, c)} of {money(totalAll, c)}{totalDue > 0 && <> · <b className="text-[#B42347]">{money(totalDue, c)} left</b></>}</span>
+          <span className="tabular-nums">Paid {money(totalAll - totalDue, c)} of {money(totalAll, c)}{totalDue > 0 && <> · <b className={pressing ? "text-[#B42347]" : "text-[#17151F]"}>{money(totalDue, c)} left</b></>}</span>
           <span className="font-semibold text-[#17151F]">Money ›</span>
         </button>
       )}
@@ -107,7 +131,7 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
       {totalAll > 0 && (
         <section aria-label="Money" className={cn(CARD, "p-5")}>
           <p className="text-[12.5px] font-semibold text-[#6B6680]">{totalDue > 0 ? "Still to pay" : "Money"}</p>
-          <p className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", totalDue > 0 ? "text-[#B42347]" : "text-[#17754D]")}>{totalDue > 0 ? money(totalDue, c) : "All paid"}</p>
+          <p className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", totalDue > 0 ? (pressing ? "text-[#B42347]" : "text-[#17151F]") : "text-[#17754D]")}>{totalDue > 0 ? money(totalDue, c) : "All paid"}</p>
           <div className="mt-4 h-1.5 rounded-full bg-[#F0EEF3] overflow-hidden"><div className="h-full rounded-full bg-[#1F8A5B]" style={{ width: `${Math.min(100, Math.round((paidAll / totalAll) * 100))}%` }} /></div>
           <p className="mt-2 flex justify-between text-[13px] text-[#6B6680] tabular-nums"><span>Paid <b className="text-[#17754D]">{money(paidAll, c)}</b></span><span>of <b className="text-[#17151F]">{money(totalAll, c)}</b></span></p>
           <button type="button" onClick={() => onView("money")} className="mt-4 w-full h-11 rounded-2xl bg-[#F3F3F1] hover:bg-[#ECEAF0] text-[14px] font-bold text-[#17151F]">See payments and invoices</button>
@@ -130,17 +154,16 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
 // ─── All programs ────────────────────────────────────────────────────────────
 
 export function ProgramsView({ data, todos, onOpen }: { data: PortalData; todos: Todo[]; onOpen: (id: string) => void }) {
-  const upcoming = data.bookings.filter(isUpcoming).sort(byDate(1));
-  const after = data.bookings.filter(b => !isUpcoming(b)).sort(byDate(-1));
-  const working = after.filter(b => !isFinished(b));
-  const past = after.filter(isFinished);
+  const { upcoming, making, files, finished, cancelled } = groupsOf(data.bookings);
   const studio = data.company.name;
   if (!data.bookings.length) return <EmptyState icon={CalendarDays} title="No programs yet" text="Your programs with the studio will show here." />;
   return (
     <div className="space-y-7">
       <ProgramList title="Coming up" list={upcoming} todos={todos} studio={studio} onOpen={onOpen} />
-      <ProgramList title="Being prepared" list={working} todos={todos} studio={studio} onOpen={onOpen} />
-      <ProgramList title="Done" list={past} todos={todos} studio={studio} onOpen={onOpen} />
+      <ProgramList title="Being made now" list={making} todos={todos} studio={studio} onOpen={onOpen} />
+      <ProgramList title="Photos and films ready" list={files} todos={todos} studio={studio} onOpen={onOpen} />
+      <ProgramList title="Finished" list={finished} todos={todos} studio={studio} onOpen={onOpen} />
+      <ProgramList title="Cancelled" list={cancelled} todos={[]} studio={studio} onOpen={onOpen} />
     </div>
   );
 }
@@ -149,7 +172,7 @@ export function ProgramsView({ data, todos, onOpen }: { data: PortalData; todos:
 
 export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: string, part?: string) => void }) {
   const c = data.company.currency;
-  const live = data.bookings.filter(b => deliveryStatus(b) !== "cancelled" && Number(b.grandTotal) > 0);
+  const live = data.bookings.filter(hasPrice);
   const totalDue = live.reduce((s, b) => s + dueOf(b), 0);
   const refunds = data.refunds ?? [];
   const totalPaid = data.paidTotal ?? data.payments.reduce((s, p) => s + Number(p.amount), 0) - refunds.reduce((s, r) => s + Number(r.amount), 0);
@@ -240,8 +263,9 @@ const NAV: { id: View; label: string; icon: React.ElementType }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
 ];
 
-export function PortalNav({ view, onView, chat, badge, one }: { view: View | null; onView: (v: View) => void; chat: boolean; badge: number; /** The client has a single program: the tab opens it. */ one?: boolean }) {
+export function PortalNav({ view, onView, chat, badge, unread = 0, one }: { /** New messages from the studio */ unread?: number; view: View | null; onView: (v: View) => void; chat: boolean; badge: number; /** The client has a single program: the tab opens it. */ one?: boolean }) {
   const items = NAV.filter(n => n.id !== "chat" || chat).map(n => (n.id === "programs" && one ? { ...n, label: "My program" } : n));
+  const numberOn = (id: View) => (id === "home" ? badge : id === "chat" ? unread : 0);
   return (
     <>
       {/* Computer: tabs under the greeting */}
@@ -253,7 +277,7 @@ export function PortalNav({ view, onView, chat, badge, one }: { view: View | nul
               className={cn("h-10 px-4 rounded-full text-[14px] font-semibold inline-flex items-center gap-2 transition-colors",
                 on ? "bg-[#17151F] text-white" : "bg-white/80 text-[#33303F] hover:bg-white shadow-[0_1px_2px_rgba(22,18,40,.06)]")}>
               <n.icon className="w-4 h-4" />{n.label}
-              {n.id === "home" && badge > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center", on ? "bg-white text-[#17151F]" : "bg-[#C2304F] text-white")}>{badge}</span>}
+              {numberOn(n.id) > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center", on ? "bg-white text-[#17151F]" : "bg-[#C2304F] text-white")}>{numberOn(n.id)}</span>}
             </button>
           );
         })}
@@ -268,7 +292,7 @@ export function PortalNav({ view, onView, chat, badge, one }: { view: View | nul
                 className={cn("h-16 flex flex-col items-center justify-center gap-1 text-[11.5px] font-semibold relative", on ? "text-[#17151F]" : "text-[#8A8599]")}>
                 <span className="relative">
                   <n.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 2} />
-                  {n.id === "home" && badge > 0 && <span className="absolute -top-1.5 -right-2.5 h-4 min-w-4 px-1 rounded-full bg-[#C2304F] text-white text-[10px] font-bold inline-flex items-center justify-center">{badge}</span>}
+                  {numberOn(n.id) > 0 && <span className="absolute -top-1.5 -right-2.5 h-4 min-w-4 px-1 rounded-full bg-[#C2304F] text-white text-[10px] font-bold inline-flex items-center justify-center">{numberOn(n.id)}</span>}
                 </span>
                 {n.label}
               </button>

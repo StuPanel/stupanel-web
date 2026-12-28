@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { Todo, TodoKind } from "./portal-data";
 
 const ACTION: Record<TodoKind, string> = {
-  pay: "See how to pay", photos: "Choose photos", music: "Choose songs", sign: "Read and sign", quote: "Look at it",
+  pay: "See how to pay", photos: "Choose photos", music: "Choose songs", sign: "Read and sign", quote: "Look at it", save: "Open and save",
 };
 export const CARD = "bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_10px_28px_-20px_rgba(22,18,40,.28)]";
 

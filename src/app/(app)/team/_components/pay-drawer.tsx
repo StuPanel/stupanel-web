@@ -53,6 +53,8 @@ export interface ProfileData {
   stats: { totalPrograms: number; thisMonthPrograms: number; lifetimeEarned: number; totalPaid: number; pendingAmount: number; programsOwed?: number; salaryOwed?: number; later?: number; advance?: number; extra?: number };
   programs: ProgramEntry[];
   salarySlips: SalarySlip[];
+  /** Which half of the pay this viewer may see (older API: missing = everything). */
+  sees?: { programs: boolean; salary: boolean };
 }
 
 export const ROLES: Record<string, { label: string; icon: React.ElementType; tile: TileColor }> = {

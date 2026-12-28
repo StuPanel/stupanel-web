@@ -44,7 +44,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const { user } = useAuth();
   const isOwner = user?.role === "owner";
   const canPay = mayPay(user), canSalary = mayPay(user, "salary");
-  const [tab, setTab] = useTab<Tab>(`/team/${id}`, TABS, sp.get("tab"));
+  const [openTab, setTab] = useTab<Tab>(`/team/${id}`, TABS, sp.get("tab"));
 
   const [data, setData] = useState<ProfileData | null>(null);
   const [prefsOverride, setPrefs] = useState<MemberPrefs | null>(null);
@@ -127,6 +127,9 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const salaryOnly = (st.salaryOwed ?? 0) > 0 && !((st.programsOwed ?? owed) > 0);
   const showPay = salaryOnly ? canSalary : canPay;
   const startPay = () => salaryOnly ? router.push("/team-pay?tab=salary") : setPayOpen(true);
+  // A manager with Team but not Team pay or Salary: no pay is shown at all, rather than a wrong 0.
+  const seesPrograms = data.sees?.programs !== false, seesPay = seesPrograms || data.sees?.salary !== false;
+  const tab: Tab = openTab === "payments" && !seesPay ? "overview" : openTab;
   const pct = earned > 0 ? Math.min(100, Math.round((paid / earned) * 100)) : 0;
   const upcoming = data.upcoming ?? [];
   const programs = data.programs ?? [];
@@ -175,7 +178,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "programs", label: "Programs", count: programs.length },
-    { id: "payments", label: "Payments", count: pays.length },
+    ...(seesPay ? [{ id: "payments" as Tab, label: "Payments", count: pays.length }] : []),
     { id: "prices", label: "Prices & gear" },
     { id: "about", label: "About" },
     // Their place on the studio website and their ID card QR (only people with a member ID)
@@ -195,7 +198,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
       <Row key={p.id} href={`/programs/${p.id}?tab=team`} lead={<DateBox date={p.eventDate} />}
         title={p.eventName || p.bookingNumber}
         sub={<span className="inline-flex items-center gap-1.5"><span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", cfg?.dot ?? "bg-[#B5B0C4]")} />{[p.role ? roleNames(p.role) : null, p.clientName].filter(Boolean).join(" · ") || p.bookingNumber}</span>}
-        right={<>
+        right={!seesPrograms ? undefined : <>
           <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(p.totalBill, p.currency)}</span>
           {p.totalBill > 0 && ((p.now ?? due) > 0
             ? <span className="text-[12px] font-semibold text-[#C2304F] tabular-nums">{formatCurrency(p.now ?? due, p.currency)} owed</span>
@@ -235,10 +238,10 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 </div>
               </div>
             </div>
-            <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
+            <div ref={moreRef} className={cn("grid gap-1 mt-5 relative", seesPay ? "grid-cols-4" : "grid-cols-3")}>
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" href={waLink(m.phone)} disabled={!m.phone} />
               <QuickAction icon={Phone} label="Call" tone="bg-[#E8F0FA] text-[#1F5C99]" href={m.phone ? `tel:${m.phone}` : undefined} disabled={!m.phone} />
-              <QuickAction icon={HandCoins} label="Pay" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={startPay} disabled={!showPay} />
+              {seesPay && <QuickAction icon={HandCoins} label="Pay" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={startPay} disabled={!showPay} />}
               <QuickAction icon={MoreHorizontal} label="Options" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => setMore(v => !v)} />
               {more && (
                 <>
@@ -261,7 +264,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
           </div>
 
           {/* What the studio owes them */}
-          {(st.totalPrograms > 0 || earned > 0) && <div className={cn(card, "p-5")}>
+          {seesPay && (st.totalPrograms > 0 || earned > 0) && <div className={cn(card, "p-5")}>
             <div className="flex items-baseline justify-between gap-3">
               <p className="min-w-0 truncate text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">{owed > 0 ? `Due to ${m.firstName}` : "Pay"}</p>
               <p className="shrink-0 text-[12.5px] text-[#6B6680]">{st.totalPrograms} program{st.totalPrograms === 1 ? "" : "s"}{st.thisMonthPrograms ? ` · ${st.thisMonthPrograms} this month` : ""}</p>
@@ -336,13 +339,13 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
               )}
               <Section title={programs.length ? `All programs · ${programs.length}` : undefined}>
                 {programs.length ? <List>{programs.map(programRow)}</List> : (
-                  <Empty icon={Camera} title="No programs yet" text="Programs they work on show here with their bill." />
+                  <Empty icon={Camera} title="No programs yet" text={seesPrograms ? "Programs they work on show here with their bill." : "Programs they work on show here."} />
                 )}
               </Section>
             </>
           )}
 
-          {tab === "payments" && (
+          {tab === "payments" && seesPay && (
             <>
               <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
                 {[
@@ -356,7 +359,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                   </div>
                 ))}
               </div>
-              <Section title="Payments for programs" action={canPay ? <button type="button" onClick={() => setPayOpen(true)} className={linkBtn}><HandCoins className="w-3.5 h-3.5" />Pay</button> : undefined}>
+              {seesPrograms && <Section title="Payments for programs" action={canPay ? <button type="button" onClick={() => setPayOpen(true)} className={linkBtn}><HandCoins className="w-3.5 h-3.5" />Pay</button> : undefined}>
                 {pays.length ? (
                   <List>{pays.map(p => { const t = payText(p); return (
                     <div key={p.id} className="flex items-center gap-3 pl-4 pr-2 py-3">
@@ -377,7 +380,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                     {(st.programsOwed ?? 0) > 0 && canPay && <button type="button" onClick={() => setPayOpen(true)} className={softBtn}><HandCoins className="w-4 h-4" />Pay {m.firstName}</button>}
                   </Empty>
                 )}
-              </Section>
+              </Section>}
               {slips.length > 0 && (
                 <Section title="Monthly salary" action={<Link href="/team-pay?tab=salary" className={linkBtn}>Salary<ChevronRight className="w-3.5 h-3.5" /></Link>}>
                   <List>{slips.map(s => (

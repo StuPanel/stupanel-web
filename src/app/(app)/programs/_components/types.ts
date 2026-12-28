@@ -139,6 +139,8 @@ export interface BillLine {
   unit?: string;
   unitPrice?: number;
   amount: number;
+  /** A typed amount: the shifts and the price it was typed for. */
+  typedQty?: number; typedPrice?: number;
   note?: string;
   days?: string[];
   shifts?: number;

@@ -36,7 +36,7 @@ import { useAuth } from "@/context/auth-context";
 import { resendInvite } from "../../team/_components/member-drawer";
 import { EVENT_TYPES, fmtDate, uid } from "./constants";
 import { dayRange, offOn } from "@/lib/member-prefs";
-import { buildBill, findRate, ROLE_NAME, type Rate, gearRent, type GearItem, lineTotal, needsPrice } from "./pricing";
+import { buildBill, priceFor, ROLE_NAME, type Rate, gearRent, type GearItem, lineTotal, needsPrice } from "./pricing";
 import { BILL_LOCKED_STATUSES } from "./types";
 import { shiftSeats } from "./seats";
 import { levelLabel, rolesText, withLevel } from "@/lib/member-levels";
@@ -238,7 +238,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
   useEffect(() => { if (member && (!roleId || (!editing && !roles.includes(roleId)))) setRoleId(roles[0] ?? "photographer"); }, [memberId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const type = days[0]?.programType ?? "";
-  const rate = member && roleId ? (["per_shift", "per_day", "per_program"].map(u => findRate(member.roleRates as Rate[], studio.studioRates, roleId, u, type)).find(Boolean)) : undefined;
+  const rate = member && roleId ? priceFor(member, studio.studioRates, studio.payMode, roleId, type, setup === "own") : undefined;
   const otherGear = team.filter(m => m.id !== memberId && (m.setup?.length ?? 0) > 0);
   // The days this shift form is for (picked slots, else the slot it was opened on) → who said they're off then.
   const slotDates = [...new Set((slots.length ? slots : start ? [`${start.dayId}|${start.shiftId}`] : []).map(k => days.find(d => d.id === k.split("|")[0])?.date).filter(Boolean) as string[])];
@@ -433,7 +433,7 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
             </div>
           </FormGroup>
 
-          <FormGroup title="Whose gear?" note={rate ? <>Price: <strong>{formatCurrency(rate.rate)}</strong> work only{rate.withSetup != null && <> · <strong>{formatCurrency(rate.withSetup)}</strong> with own setup</>} ({rate.rateType.replace(/^per_/, "per ").replace("_", " ")}){setup === "own" && rate.withSetup == null && <span className="block mt-1 text-[#9A5B00]">No “with own setup” price for this person yet, so the work-only price is used. Add one in Team → their prices.</span>}</> : "No price set for this work yet — you can type the amount in Team pay."}>
+          <FormGroup title="Whose gear?" note={rate ? <>Price: <strong>{formatCurrency(rate.price)}</strong> {rate.unit === "per_day" ? "for a full day" : rate.unit === "per_program" ? "for the program" : "for one shift"}, {setup === "own" ? "with own setup" : "work only"}{setup === "own" && !rate.rate.withSetup && <span className="block mt-1 text-[#9A5B00]">No “with own setup” price for this person yet, so the work-only price is used. Add one in Team → their prices.</span>}</> : "No price set for this work yet — you can type the amount in Team pay."}>
             <div className="p-3 grid grid-cols-3 gap-2">
               {([
                 { v: "own", l: "Own setup", d: "Brings their gear", icon: Camera },
@@ -709,6 +709,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const [notes, setNotes] = useState("");
   const [teamNote, setTeamNote] = useState("");
   const [kept, setKept] = useState<CostEntry[]>([]);
+  /** People whose saved prices on this program were changed to today's ones. */
+  const [refresh, setRefresh] = useState<ReadonlySet<string>>(new Set());
   const [editors, setEditors] = useState<EditorDraft[]>([]);
   /** The editors as saved (null while they load): only a real change is sent, and never a list that has not loaded yet. */
   const editorsBefore = useRef<(EditorDraft & { sent: number })[] | null>(null);
@@ -834,7 +836,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         const none = !!rb.referralType && Number(rb.referralValue) === 0;
         setRefNone(none); setRefOwn(!!rb.referralType && !none); setRefType(rb.referralType ?? "percent"); setRefValue(rb.referralValue != null && !none ? String(Number(rb.referralValue)) : ""); setRefRateTouched(false); }
       setProgramType(d[0]?.programType ?? ""); setPackageId(b.program?.id ?? ""); setDays(d); daysBefore.current = d;
-      setKept((b.costEntries ?? []) as CostEntry[]);
+      setKept((b.costEntries ?? []) as CostEntry[]); setRefresh(new Set());
       // Rent from rented gear is added again from the shifts, so only keep the rest as "extra"
       let rented = 0;
       for (const day of d) for (const s of day.shifts) for (const a of s.assignments) if (a.setup === "rented" && a.rental?.paidBy !== "member") rented += a.rental?.amount ?? 0;
@@ -858,7 +860,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       setRefOwn(false); setRefNone(false); setRefType("percent"); setRefValue(""); setRefRateTouched(false);
       setClient(initialClient ?? null); setEventName(dr?.eventName ?? ""); setNameTouched(!!dr?.eventName); setProgramType(""); setSide(null); setPackageId("");
       setDays((dr?.dates ?? []).filter(Boolean).map(date => ({ ...makeDay(""), date, location: dr?.location ?? "" })));
-      setKept([]); setEditors([]); editorsBefore.current = []; daysBefore.current = []; setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
+      setKept([]); setRefresh(new Set()); setEditors([]); editorsBefore.current = []; daysBefore.current = []; setNotes(dr?.notes ?? ""); setTeamNote(""); setPlaceCostsOpen(false);
       setMoney({ total: dr?.total ? String(dr.total) : "", discount: "", advance: "", method: "cash", transport: "", album: "", equipExtra: "", other: "" });
       // An unfinished program kept earlier: carry on with it, or start a new one.
       apiFetch(`${API}/drafts/program`).then(r => (r.ok ? r.json() : null)).then(async d => {
@@ -887,8 +889,11 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
 
   // Program type on every day; bill from shifts + prices
   const typedDays = useMemo(() => days.map(d => ({ ...d, programType: programType || undefined })), [days, programType]);
-  const bill = useMemo(() => buildBill({ days: typedDays, team, studioRates: studio.studioRates, payMode: studio.payMode, keep: kept, editors }),
-    [typedDays, team, studio, kept, editors]);
+  // A saved program keeps its prices while its type is the same: a price changed later on somebody's profile is only offered.
+  const savedType = initialBooking?.eventDays?.[0]?.programType ?? "";
+  const savedBill = useMemo(() => (initialBooking && savedType === programType ? (initialBooking.costEntries ?? []) : []), [initialBooking, savedType, programType]);
+  const bill = useMemo(() => buildBill({ days: typedDays, team, studioRates: studio.studioRates, payMode: studio.payMode, keep: kept, editors, saved: savedBill, refresh }),
+    [typedDays, team, studio, kept, editors, savedBill, refresh]);
 
   const typeName = studio.workTypes.find(w => w.id === programType)?.name ?? "";
   const clientName = client ? fullName(client) : fullName({ firstName: newClient.firstName, lastName: newClient.lastName });
@@ -1072,7 +1077,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     if (!e) return;
     setKept(k => [...k.filter(x => x.memberId !== memberId), { ...e, lines: fn(e.lines ?? []) }]);
   }
-  const editLine = (mid: string, lid: string, amount: number) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, amount, edited: l.auto ? true : l.edited } : l));
+  const editLine = (mid: string, lid: string, amount: number) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, amount, edited: l.auto ? true : l.edited, ...(l.auto ? { typedQty: l.qty, typedPrice: l.unitPrice } : {}) } : l));
+  /** Back to the amount worked out from the price. */
+  const countAgain = (mid: string, lid: string) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, edited: undefined, typedQty: undefined, typedPrice: undefined } : l));
   const renameLine = (mid: string, lid: string, label: string) => patchEntry(mid, ls => ls.map(l => l.id === lid ? { ...l, label } : l));
   const removeLine = (mid: string, lid: string) => patchEntry(mid, ls => ls.filter(l => l.id !== lid));
   const addLine = (mid: string, kind: "extra" | "deduction") => patchEntry(mid, ls => [...ls, { id: uid(), kind, label: kind === "extra" ? "Extra (bonus, transport, food…)" : "Cut (advance taken…)", amount: 0 }]);
@@ -1669,6 +1676,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       const r0 = role((e.role || "").split(", ")[0] || m?.memberRoles[0] || "");
                       const isOpen = openBill === e.id;
                       const missing = (e.lines ?? []).some(needsPrice);
+                      const newer = !billLocked && !!e.memberId && (e.lines ?? []).some(l => !l.edited && bill.news[`${e.memberId}|${l.key}`]);
+                      const check = !billLocked && (e.lines ?? []).some(l => bill.stale[`${e.memberId}|${l.key}`]);
                       return (
                         <div key={e.id} data-field={`pay-${e.id}`}>
                           <button type="button" onClick={() => setOpenBill(isOpen ? null : e.id)} aria-expanded={isOpen} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[#F7F5FB]">
@@ -1678,6 +1687,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                               <span className="block text-xs text-[#6B6680] truncate">{(e.lines ?? []).map(l => l.label).join(" · ") || e.role}</span>
                             </span>
                             {missing && <span className="text-[11px] font-bold text-[#C2304F] bg-[#FDECEF] px-2 py-0.5 rounded-full">Price missing</span>}
+                            {!missing && check && <span className="text-[11px] font-bold text-[#8A5A00] bg-[#FFF3DC] px-2 py-0.5 rounded-full whitespace-nowrap">Check amount</span>}
+                            {!missing && !check && newer && <span className="text-[11px] font-bold text-[#5B3FD0] bg-[#EEE8FD] px-2 py-0.5 rounded-full whitespace-nowrap">New price</span>}
                             {e.inProfit
                               ? <span className="text-right flex-shrink-0"><span className="block text-[13px] font-bold text-[#14613F]">Stays in profit</span><span className="block text-[12px] text-[#6B6680] tabular-nums">worth {formatCurrency(lineTotal(e.lines ?? []))}</span></span>
                               : <span className="text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(e.totalBill)}</span>}
@@ -1695,7 +1706,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   <span className="text-[13.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(l.amount)}</span>
                                 </div>
                               ) : (
-                                <div key={l.id} data-field={`pay-line-${l.id}`} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", needsPrice(l) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
+                                <div key={l.id}>
+                                <div data-field={`pay-line-${l.id}`} className={cn("flex items-center gap-2 rounded-[12px] border px-3 py-2", needsPrice(l) ? "bg-[#FEF5F7] border-[#F3C4CF]" : "bg-[#FAF9FC] border-[#EEEBF4]")}>
                                   <div className="flex-1 min-w-0">
                                     {l.auto ? <p className="text-[13px] font-semibold text-[#17151F] truncate">{l.label}</p>
                                       : <input value={l.label} onChange={ev => renameLine(e.memberId!, l.id, ev.target.value)} aria-label="Line name" className="w-full bg-transparent text-[13px] font-semibold text-[#17151F] outline-none" />}
@@ -1705,6 +1717,25 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                                   </div>
                                   <div className="w-[120px]"><Money value={String(l.amount || "")} onChange={v => editLine(e.memberId!, l.id, num(v))} label={`${l.label} amount`} /></div>
                                   {!l.auto && <button type="button" onClick={() => removeLine(e.memberId!, l.id)} aria-label="Remove line" className="w-8 h-8 rounded-full flex items-center justify-center text-[#A29DB3] hover:text-[#C2304F]"><Trash2 className="w-4 h-4" /></button>}
+                                </div>
+                                {(() => {
+                                  const old = bill.stale[`${e.memberId}|${l.key}`], now = l.edited ? undefined : bill.news[`${e.memberId}|${l.key}`];
+                                  const chip = "h-9 px-3 rounded-full bg-white text-[12.5px] font-semibold shadow-[0_1px_2px_rgba(22,18,40,.1)]";
+                                  if (old) return (
+                                    <div className="mt-1 rounded-[12px] bg-[#FFF8EA] px-3 py-2 flex flex-wrap items-center gap-2" role="status">
+                                      <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#7A5410]">{old.typedQty && old.typedQty !== l.qty ? `You typed ${formatCurrency(l.amount)} for ${old.typedQty} shift${old.typedQty === 1 ? "" : "s"}. Now there ${l.qty === 1 ? "is 1" : `are ${l.qty}`}.` : `You typed ${formatCurrency(l.amount)}, but the price behind it is different now.`}</p>
+                                      {old.amount > 0 && old.amount !== l.amount && <button type="button" onClick={() => countAgain(e.memberId!, l.id)} className={cn(chip, "text-[#5B3FD0]")}>Use {formatCurrency(old.amount)}</button>}
+                                      <button type="button" onClick={() => editLine(e.memberId!, l.id, l.amount)} className={cn(chip, "text-[#4A4658]")}>Keep {formatCurrency(l.amount)}</button>
+                                    </div>
+                                  );
+                                  if (now) return (
+                                    <div className="mt-1 rounded-[12px] bg-[#F3EFFE] px-3 py-2 flex flex-wrap items-center gap-2">
+                                      <p className="flex-1 basis-[180px] text-[12.5px] leading-snug text-[#4A4658]">This program keeps its saved price. Their price now is {formatCurrency(now.unitPrice)}.</p>
+                                      <button type="button" onClick={() => setRefresh(r => new Set([...r, e.memberId!]))} className={cn(chip, "text-[#5B3FD0]")}>Use {formatCurrency(now.amount)}</button>
+                                    </div>
+                                  );
+                                  return null;
+                                })()}
                                 </div>
                               ))}
                               <div className="flex flex-wrap gap-2 pt-1">

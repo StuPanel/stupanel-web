@@ -3,9 +3,10 @@
  * and the member's / studio's prices. Result is written to booking.costEntries, so
  * every page that already reads costEntries (profile, salary, reports, profit) stays in sync.
  *
- * Price lookup (same as docs/03-Decisions/2026-10-31-team-pay-model.md):
- *   member + program type → member + all → studio + program type → studio + all
- * Unit order: the studio's "pay team by" unit first, then per shift → full day → whole program.
+ * One way for the whole studio (Faisal 28-DEC-2026): the price of one shift × the shifts worked, by program type
+ * (or one price for the program, when the studio pays that way). Editing: one price for the program.
+ * Price lookup: the member's own (program type → all programs), then the studio's (program type → all programs).
+ * A saved program keeps the prices it was saved with; a new price is offered beside it, never put in by itself.
  */
 import type { ShiftAssignment, EventDay, CostEntry, BillLine, TeamMember } from "./types";
 
@@ -43,6 +44,21 @@ export function findRate(member: Rate[] | undefined, studio: Rate[] | undefined,
   return pick(member) ?? pick(studio);
 }
 
+const EDITING = new Set(["photo_editor", "video_editor"]);
+/**
+ * The price for someone's work on a program. Their own price always comes before the studio's, also when it is an older
+ * "full day" or "whole program" one and they have none in the studio's own way. Someone on a monthly salary gets
+ * pay for a program only when their own profile has a price for it.
+ */
+export function priceFor(m: Pick<TeamMember, "roleRates" | "payRate" | "payRateType" | "onSalary"> | undefined, studioRates: Rate[], payMode: string, roleId: string, workType: string, own = false): { unit: string; price: number; rate: Rate } | undefined {
+  // An empty box is saved as 0 and means "no price here": the next list is asked (the form says the studio price is used).
+  const amount = (r: Rate) => Number(own ? r.withSetup || r.rate : r.rate) || 0;
+  const units = EDITING.has(roleId) ? ["per_program"] : [payMode, ...SHOOT_UNITS.filter(u => u !== payMode)];
+  for (const list of [m?.roleRates as Rate[] | undefined, onSalary(m) ? undefined : studioRates])
+    for (const u of units) { const r = findRate((list ?? []).filter(x => amount(x) > 0), undefined, roleId, u, workType); if (r) return { unit: u, price: amount(r), rate: r }; }
+  return undefined;
+}
+
 type Work = { day: EventDay; shiftLabel: string; a: ShiftAssignment };
 
 /**
@@ -68,7 +84,16 @@ export function buildBill(opts: {
   days: EventDay[]; team: TeamMember[]; studioRates: Rate[]; payMode: string; keep?: CostEntry[];
   /** Editing work (not tied to a shift). */
   editors?: { userId: string; role: string }[];
-}): { entries: CostEntry[]; rentedFromOutside: number } {
+  /** The bill as it is saved on this program (same program type): its prices stay, except for people in `refresh`. */
+  saved?: CostEntry[]; refresh?: ReadonlySet<string>;
+}): { entries: CostEntry[]; rentedFromOutside: number; /** Per "member|line key": what the line would be with today's price. */ news: Record<string, { unitPrice: number; amount: number }>; /** Per "member|line key": an amount typed for other work than there is now. */ stale: Record<string, { typedQty: number; amount: number }> } {
+  const { saved = [], refresh } = opts;
+  const news: Record<string, { unitPrice: number; amount: number }> = {}, stale: Record<string, { typedQty: number; amount: number }> = {};
+  /** The line saved on this program, when it was made from a price. */
+  const savedLine = (memberId: string, key: string) => {
+    const l = refresh?.has(memberId) ? undefined : saved.find(e => e.memberId === memberId)?.lines?.find(x => x.key === key);
+    return l && Number(l.unitPrice) > 0 && l.unit ? l : undefined;
+  };
   const { days, team, studioRates, payMode, keep = [], editors = [] } = opts;
   const unitOrder = [payMode, ...SHOOT_UNITS.filter(u => u !== payMode)];
   const byMember = new Map<string, Work[]>();
@@ -97,21 +122,29 @@ export function buildBill(opts: {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(w);
     }
-    for (const [k, ws] of groups) {
+    // A price for a day or a whole program is paid once, also when their gear differs between the shifts (own gear first).
+    const paidDays = new Map<string, Set<string>>(), paidProgram = new Set<string>();
+    for (const [k, ws] of [...groups].sort(([a], [b]) => Number(b.endsWith("|own")) - Number(a.endsWith("|own")))) {
       const [role, setup] = k.split("|");
       const type = ws[0].day.programType ?? "";
       const shifts = ws.length;
       const daysCount = new Set(ws.map(w => w.day.id)).size;
-      let unit = "", rate: Rate | undefined;
-      for (const u of unitOrder) { rate = findRate(m?.roleRates as Rate[], studioRates, role, u, type); if (rate) { unit = u; break; } }
-      const qty = unit === "per_shift" ? shifts : unit === "per_day" ? daysCount : 1;
       const own = setup === "own";
-      const price = rate ? (own ? (rate.withSetup ?? rate.rate) : rate.rate) : 0;
+      const today = priceFor(m, studioRates, payMode, role, type, own), old = savedLine(memberId, `work|${k}`);
+      const count = (u: string) => u === "per_shift" ? shifts : u === "per_day" ? daysCount : 1;
+      const rate = old ?? today, unit = old ? old.unit! : today?.unit ?? "", price = old ? Number(old.unitPrice) : today?.price ?? 0;
+      let qty = count(unit);
+      if (rate && !old && unit !== "per_shift") {
+        const days = paidDays.get(role) ?? new Set<string>();
+        qty = unit === "per_day" ? new Set(ws.map(w => w.day.id).filter(d => !days.has(d))).size : paidProgram.has(role) ? 0 : 1;
+      }
+      paidDays.set(role, new Set([...(paidDays.get(role) ?? []), ...ws.map(w => w.day.id)])); paidProgram.add(role);
+      if (old && today && (today.unit !== unit || today.price !== price)) news[`${memberId}|work|${k}`] = { unitPrice: today.price, amount: Math.round(today.price * count(today.unit)) };
       const [one, many] = UNIT_WORD[unit] ?? ["", ""];
       const label = `${roleName(role)}${own ? " · own setup" : setup === "other" ? " · others' gear" : " · rented gear"}`;
       // No price for this work / program type: keep what this bill had before instead of dropping it to 0.
       const before = !rate ? keptLine(keep, memberId, `work|${k}`) : undefined;
-      add(memberId, before ? { ...before, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
+      if (!rate || qty > 0) add(memberId, before ? { ...before, qty: shifts, id: lid(), auto: true, role, setup: setup as BillLine["setup"], label, note: KEPT_NOTE } : {
         id: lid(), key: `work|${k}`, kind: "work", auto: true, role, setup: setup as BillLine["setup"], label,
         qty: rate ? qty : shifts, unit: rate ? unit : "per_shift", unitPrice: price, amount: Math.round(price * (rate ? qty : shifts)),
         note: rate ? `${qty} ${qty === 1 ? one : many}` : onSalary(m) ? MONTHLY_NOTE : NO_PRICE_NOTE,
@@ -129,7 +162,8 @@ export function buildBill(opts: {
           // The program still used it, so the rent stays: the price this bill had before, else none.
           const listed = (owner?.setup as GearItem[] | undefined)?.find(i => i.id === g.itemId);
           if (!listed && !owner && !before) continue; // unknown owner, never billed — nothing to keep
-          const rent = listed ? gearRent(listed, unitOrder)
+          const was = savedLine(g.ownerId, key), now = listed ? gearRent(listed, unitOrder) : undefined;
+          const rent = was ? { unit: was.unit!, price: Number(was.unitPrice) } : now ? now
             : before?.unitPrice ? { unit: before.unit ?? "per_shift", price: before.unitPrice } : { unit: "per_shift", price: 0 };
           const ownerName = owner ? `${owner.firstName} ${owner.lastName ?? ""}`.trim() : keptOwner?.memberName ?? "Gear owner";
           names.set(g.ownerId, ownerName);
@@ -152,6 +186,8 @@ export function buildBill(opts: {
             days: [...dayIds], shifts: shiftsUsed, users: [...users],
           };
           if (existing) Object.assign(existing, line); else add(g.ownerId, line);
+          if (was && now && now.price > 0 && (now.unit !== rent.unit || now.price !== rent.price))
+            news[`${g.ownerId}|${key}`] = { unitPrice: now.price, amount: Math.round(now.price * (now.unit === "per_shift" ? shiftsUsed : now.unit === "per_day" ? dayIds.size : 1)) };
           // The person who used it pays: the owner still gets the rent from the studio, and the studio takes
           // the same rent off the user's pay — so the studio itself pays nothing for it.
           if (w.a.rentPaidBy === "member" && rent.price > 0 && memberId !== g.ownerId) {
@@ -197,15 +233,15 @@ export function buildBill(opts: {
     });
   }
 
-  // Editing work: one line each, priced per program (or the first price they have for that work)
+  // Editing work: one line each, one price for the program
   const programType = days[0]?.programType ?? "";
   for (const e of editors) {
     const m = team.find(t => t.id === e.userId);
     if (!m) continue;
     names.set(m.id, `${m.firstName} ${m.lastName ?? ""}`.trim());
-    const rate = findRate(m.roleRates as Rate[], studioRates, e.role, "per_program", programType)
-      ?? (m.roleRates as Rate[] | undefined)?.find(r => r.roleId === e.role)
-      ?? studioRates.find(r => r.roleId === e.role);
+    const today = priceFor(m, studioRates, payMode, e.role, programType), old = savedLine(m.id, `edit|${e.role}`);
+    const rate = old ? { rateType: old.unit!, rate: Number(old.unitPrice), label: undefined } : today?.rate;
+    if (old && today && today.price !== rate!.rate) news[`${m.id}|edit|${e.role}`] = { unitPrice: today.price, amount: today.price };
     const before = !rate ? keptLine(keep, m.id, `edit|${e.role}`) : undefined;
     if (before) { add(m.id, { ...before, id: lid(), auto: true, role: e.role, label: roleName(e.role), note: KEPT_NOTE }); continue; }
     add(m.id, {
@@ -227,7 +263,12 @@ export function buildBill(opts: {
       const same = l.key ? old?.lines?.find(o => o.key === l.key) : undefined;
       const prev = same?.edited ? same : undefined;
       const line = same ? { ...l, id: same.id } : l;
-      return prev ? { ...line, amount: prev.amount, edited: true } : line;
+      if (!prev) return line;
+      // An amount typed by hand stays; when the shifts or the price behind it changed since, the form says so.
+      const typedQty = prev.typedQty ?? prev.qty, typedPrice = prev.typedPrice ?? prev.unitPrice;
+      if (l.kind === "work" && l.key && ((typedQty && l.qty && typedQty !== l.qty) || (typedPrice && l.unitPrice && typedPrice !== l.unitPrice)))
+        stale[`${memberId}|${l.key}`] = { typedQty: typedQty ?? 0, amount: Math.round((l.unitPrice ?? 0) * (l.qty ?? 1)) };
+      return { ...line, amount: prev.amount, edited: true, typedQty, typedPrice };
     });
     const manual = (old?.lines ?? []).filter(l => !l.auto);
     const all = [...autoLines, ...manual];
@@ -241,7 +282,7 @@ export function buildBill(opts: {
   }
   // Entries typed by hand in the old form (no lines) stay as they were
   for (const e of keep) if (!e.lines && !entries.some(x => x.memberId && x.memberId === e.memberId)) entries.push(e);
-  return { entries, rentedFromOutside };
+  return { entries, rentedFromOutside, news, stale };
 }
 
 /** The owner's pay stays in the studio's profit: as chosen on this program, else their usual choice (the API decides the same way). */

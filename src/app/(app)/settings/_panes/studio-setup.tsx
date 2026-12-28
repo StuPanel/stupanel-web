@@ -204,7 +204,7 @@ function TeamPay() {
       <Group title="Pay" note={mode === "per_shift"
         ? `Example: a photographer's rate is ${fmtMoney(3000)} a shift. A wedding with three parts (ceremony, wedding, reception) = ${fmtMoney(9000)}.`
         : `Example: a photographer's rate is ${fmtMoney(8000)} a program, however many shifts it has.`}>
-        <Row id="teamPay" label="Pay team by" hint="New prices start with this unit — you can pick another for each price">
+        <Row id="teamPay" label="Pay team by" hint="One way for the whole team. Editing is always one price for the program.">
           <Segmented label="Pay team by" value={mode} onChange={v => patchStudio("teamPay", { mode: v })}
             options={[{ value: "per_shift", label: "Per shift" }, { value: "per_program", label: "Per program" }]} />
         </Row>
@@ -245,7 +245,7 @@ function StudioRates() {
   return (
     <>
       <Group title="Studio prices" note={<>One price list for the whole studio. A member uses these unless their own profile has a different price. <strong>Work only</strong> = they use someone else&apos;s gear; <strong>With own setup</strong> = they bring their own. Saved by itself.</>}>
-        <RateEditor roles={withLines} lines={lines} onChange={change} workTypes={workTypes} allTypes={studio!.workTypes}
+        <RateEditor payMode={studio!.teamPay.mode} roles={withLines} lines={lines} onChange={change} workTypes={workTypes} allTypes={studio!.workTypes}
           emptyText="No studio prices yet — add the kinds of work below." />
       </Group>
       {without.length > 0 && (

@@ -114,6 +114,8 @@ export function unitLabel(roleId: string, unit: string, label?: string) {
   return unitsFor(roleId).find(u => u.v === unit)?.l ?? unit.replace(/^per_/, "per ").replace(/_/g, " ");
 }
 
+/** The one way a kind of work is priced: the studio's "Pay team by" (per shift, or per program); editing is per program. */
+export const mainUnit = (roleId: string, payMode?: string) => (isEditorRole(roleId) || payMode === "per_program" ? "per_program" : "per_shift");
 /** First line for a newly picked role: per shift / per program by Settings, editors per program. */
 export function firstLine(roleId: string, defaultUnit: string): RateLine {
   const unit = isEditorRole(roleId) ? "per_program" : (defaultUnit === "per_shift" ? "per_shift" : "per_program");
@@ -122,22 +124,23 @@ export function firstLine(roleId: string, defaultUnit: string): RateLine {
 
 // ─── Work & pay ─────────────────────────────────────────────────────────────
 /**
- * One picker per kind of work: choose the unit (shift / day / program…) and the program type,
- * and the two boxes show the price for exactly that pair. Every pair keeps its own price;
- * all saved prices are listed underneath so nothing is hidden.
+ * One price for each kind of work and program type, always in the studio's one way (Faisal 28-DEC-2026: "the simple
+ * one everybody can use"). All saved prices are listed underneath; older ones for a day, an hour… can be removed there.
  */
 /** `workTypes` = the types that are on (offered for a new price). `allTypes` = every type, so a price
  *  written for a type that was later turned off still shows its name, not its code. */
-export function RateEditor({ roles, lines, onChange, workTypes, allTypes, fallback, emptyText }: {
+export function RateEditor({ roles, lines, onChange, workTypes, allTypes, fallback, emptyText, payMode }: {
   roles: RoleInfo[]; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[];
   /** Studio prices — shown as grey hints in empty boxes. */
   fallback?: SavedRate[];
   emptyText?: string;
+  /** Settings → Team & pay → Pay team by. */
+  payMode?: string;
 }) {
   if (!roles.length) return <p className="px-4 py-4 text-sm text-[#A29DB3]">{emptyText ?? "Pick what they do first — then set a price for each."}</p>;
   return (
     <div className="divide-y divide-[#EEEBF4]">
-      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} allTypes={allTypes} fallback={fallback} />)}
+      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} allTypes={allTypes} fallback={fallback} payMode={payMode} />)}
     </div>
   );
 }
@@ -146,19 +149,18 @@ type Sel = { unit: string; workType: string; label: string };
 const hasPrice = (l: RateLine) => l.rate.trim() !== "" || l.withSetup.trim() !== "";
 const fmtNum = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? `${currencySymbol().trim()}${n.toLocaleString("en-US")}` : ""; };
 
-function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: {
-  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[]; fallback?: SavedRate[];
+function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback, payMode }: {
+  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[]; fallback?: SavedRate[]; payMode?: string;
 }) {
   const Icon = r.icon;
   const editor = isEditorRole(r.id);
   const mine = lines.filter(l => l.roleId === r.id);
   // Until the person picks something, show the first saved price (lines can arrive after the first render).
-  const [picked, setPicked] = useState<Sel | null>(null);
-  const first = mine.find(hasPrice) ?? mine[0];
-  const sel: Sel = picked ?? (first ? { unit: first.unit, workType: first.workType, label: first.label } : { unit: unitsFor(r.id)[0].v, workType: "", label: "" });
-  const setSel = (next: Sel | ((s: Sel) => Sel)) => setPicked(typeof next === "function" ? next(sel) : next);
-  const matches = (l: RateLine, s: Sel) => l.unit === s.unit && l.workType === s.workType && (s.unit !== "custom" || l.label === s.label);
-  const current = mine.find(l => matches(l, sel));
+  const unit = mainUnit(r.id, payMode);
+  const [picked, setPicked] = useState<string | null>(null);
+  const main = mine.filter(l => l.unit === unit);
+  const sel: Sel = { unit, workType: picked ?? (main.find(hasPrice) ?? main[0])?.workType ?? "", label: "" };
+  const current = main.find(l => l.workType === sel.workType);
   // A type that is off keeps its name and says so; one that was deleted says that.
   const typeName = (id: string) => {
     if (!id) return "All programs";
@@ -172,13 +174,8 @@ function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: 
     if (current) onChange(lines.map(l => (l.id === current.id ? { ...l, ...p } : l)));
     else onChange([...lines, { id: uid(), roleId: r.id, unit: sel.unit, workType: sel.workType, label: sel.label, rate: "", withSetup: "", ...p }]);
   }
-  /** Renaming a custom price keeps its amount. */
-  function setLabel(label: string) {
-    if (current) onChange(lines.map(l => (l.id === current.id ? { ...l, label } : l)));
-    setSel(s => ({ ...s, label }));
-  }
   const saved = mine.filter(hasPrice).sort((a, b) =>
-    (a.workType ? 1 : 0) - (b.workType ? 1 : 0) || typeName(a.workType).localeCompare(typeName(b.workType))
+    (a.unit === unit ? 0 : 1) - (b.unit === unit ? 0 : 1) || (a.workType ? 1 : 0) - (b.workType ? 1 : 0) || typeName(a.workType).localeCompare(typeName(b.workType))
     || unitsFor(r.id).findIndex(u => u.v === a.unit) - unitsFor(r.id).findIndex(u => u.v === b.unit));
   const hint = studioPrice(fallback, { roleId: r.id, ...sel });
 
@@ -186,22 +183,15 @@ function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: 
     <div className="px-4 py-4">
       <div className="flex items-center gap-2.5 mb-3">
         <Tile icon={Icon} color={r.tile as TileColor} size={28} />
-        <p className="flex-1 text-[15px] font-bold text-[#17151F]">{r.label}</p>
+        <p className="flex-1 text-[15px] font-bold text-[#17151F]">{r.label} <span className="text-[12.5px] font-medium text-[#6B6680]">{unit === "per_shift" ? "price for one shift" : "price for one program"}</span></p>
         {saved.length > 0 && <span className="text-[12px] font-semibold text-[#6B6680]">{saved.length} price{saved.length === 1 ? "" : "s"}</span>}
       </div>
 
       <div className="rounded-[16px] bg-[#FAF9FC] border border-[#EEEBF4] p-3">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block min-w-0">
-            <span className="block px-0.5 mb-1 text-[12px] font-bold text-[#4A4658]">Price for</span>
-            <select aria-label={`${r.label} — price unit`} value={sel.unit} onChange={e => setSel(s => ({ ...s, unit: e.target.value, label: "" }))}
-              className={cn(inputCls, "h-10 text-sm pr-7 cursor-pointer w-full bg-white")}>
-              {unitsFor(r.id).map(u => <option key={u.v} value={u.v}>{u.l}</option>)}
-            </select>
-          </label>
+        <div>
           <label className="block min-w-0">
             <span className="block px-0.5 mb-1 text-[12px] font-bold text-[#4A4658]">Program type</span>
-            <select aria-label={`${r.label} — for which programs`} value={sel.workType} onChange={e => setSel(s => ({ ...s, workType: e.target.value }))}
+            <select aria-label={`${r.label} — for which programs`} value={sel.workType} onChange={e => setPicked(e.target.value)}
               className={cn(inputCls, "h-10 text-sm pr-7 cursor-pointer w-full bg-white", sel.workType && "bg-[#EEE8FD] text-[#5B3FD0] font-semibold")}>
               <option value="">All programs</option>
               {workTypes.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -209,34 +199,30 @@ function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback }: 
             </select>
           </label>
         </div>
-        {sel.unit === "custom" && (
-          <input aria-label="Name of this price" value={sel.label} onChange={e => setLabel(e.target.value)}
-            placeholder="Name it — e.g. Ceremony only, Same-day edit…" className={cn(inputCls, "h-10 text-sm mt-2 bg-white")} />
-        )}
         <div className={cn("grid gap-2 mt-2.5", editor ? "grid-cols-1" : "grid-cols-2")}>
           <Money label={editor ? `${r.label} price` : `${r.label} — work only`} title={editor ? "Price" : "Work only"} sub={editor ? undefined : "Uses someone else's gear"}
             value={current?.rate ?? ""} onChange={v => setPrice({ rate: v })} hint={hint?.rate} />
           {!editor && <Money label={`${r.label} — with own setup`} title="With own setup" sub="Brings own gear" accent
-            value={current?.withSetup ?? ""} onChange={v => setPrice({ withSetup: v })} hint={hint?.withSetup} />}
+            value={current?.withSetup ?? ""} onChange={v => setPrice({ withSetup: v })} hint={current?.rate.trim() ? undefined : hint?.withSetup} />}
         </div>
         <p className="mt-2 px-0.5 text-[11.5px] text-[#8A8599]" aria-live="polite">
           {current && hasPrice(current)
-            ? <>Saved for <strong className="font-semibold text-[#4A4658]">{unitLabel(r.id, sel.unit, sel.label)} · {typeName(sel.workType)}</strong>. Pick another to set a different price.</>
-            : <>No price yet for <strong className="font-semibold text-[#4A4658]">{unitLabel(r.id, sel.unit, sel.label)} · {typeName(sel.workType)}</strong>{hint ? " — the studio price is used." : "."}</>}
+            ? <>Saved for <strong className="font-semibold text-[#4A4658]">{typeName(sel.workType)}</strong>. Pick another program type to give it its own price.</>
+            : <>No price yet for <strong className="font-semibold text-[#4A4658]">{typeName(sel.workType)}</strong>{sel.workType && main.some(l => !l.workType && hasPrice(l)) ? ". The “All programs” price is used." : hint ? ". The studio price is used." : "."}</>}
         </p>
       </div>
 
       {saved.length > 0 && (
         <ul className="mt-2.5 rounded-[16px] border border-[#EEEBF4] divide-y divide-[#EEEBF4] overflow-hidden" aria-label={`${r.label} — saved prices`}>
           {saved.map(l => {
-            const on = current?.id === l.id;
+            const on = current?.id === l.id, older = l.unit !== unit;
             return (
               <li key={l.id} className={cn("flex items-center", on ? "bg-[#F3EFFE]" : "bg-white")}>
-                <button type="button" onClick={() => setSel({ unit: l.unit, workType: l.workType, label: l.label })} aria-pressed={on}
-                  className="flex-1 min-w-0 flex items-center gap-3 pl-3.5 pr-1 py-2.5 text-left hover:bg-[#F7F5FB]">
+                <button type="button" disabled={older} onClick={() => setPicked(l.workType)} aria-pressed={on}
+                  className="flex-1 min-w-0 flex items-center gap-3 pl-3.5 pr-1 py-2.5 text-left enabled:hover:bg-[#F7F5FB]">
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[13.5px] font-semibold text-[#17151F] truncate">{unitLabel(r.id, l.unit, l.label)}</span>
-                    <span className={cn("block text-[12px] truncate", l.workType ? "text-[#5B3FD0] font-semibold" : "text-[#6B6680]")}>{typeName(l.workType)}</span>
+                    <span className={cn("block text-[13.5px] font-semibold truncate", older ? "text-[#6B6680]" : "text-[#17151F]")}>{typeName(l.workType)}</span>
+                    {older && <span className="block text-[12px] text-[#6B6680]">{unitLabel(r.id, l.unit, l.label)}. {!editor && ["per_shift", "per_day", "per_program"].includes(l.unit) ? `Only used without a ${unit === "per_shift" ? "shift" : "program"} price.` : "Not used any more."}</span>}
                   </span>
                   <span className="text-right flex-shrink-0 leading-tight">
                     {!editor && l.withSetup.trim() !== "" ? (<>

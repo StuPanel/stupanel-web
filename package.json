@@ -6,7 +6,8 @@
     "dev": "node scripts/copy-mediapipe.mjs && next dev",
     "build": "node scripts/copy-mediapipe.mjs && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:pay": "npx --yes esbuild@0.25.0 tests/pay.test.ts --bundle --platform=node --format=cjs --jsx=automatic --outfile=node_modules/.cache/pay.test.cjs --log-level=error && node node_modules/.cache/pay.test.cjs"
   },
   "dependencies": {
     "@mediapipe/face_detection": "0.4.1646425229",

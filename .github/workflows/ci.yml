@@ -38,5 +38,9 @@ jobs:
       - name: Type check
         run: pnpm exec tsc --noEmit
 
+      # Made-up programs, a few seconds: nobody is paid twice, saved prices stay.
+      - name: Team pay
+        run: pnpm run test:pay
+
 # No build job here (Faisal 28-NOV-2026, free minutes ran out): Vercel already builds every pull request
 # (its "Vercel" check), so GitHub building it again only spent minutes.

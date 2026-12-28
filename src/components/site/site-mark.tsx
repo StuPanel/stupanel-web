@@ -20,12 +20,14 @@ export function SiteMark({ data, place, over }: { data: SiteData; place: BrandPl
   const pick = logoFor(b, !!dark) ?? (studio.logoUrl ? { logo: null } : null);
   const showLogo = what !== "name" && !!pick, showName = what !== "logo" || !pick;
   const alt = showName ? "" : name;
+  // The size of this place; without one, the size for all places (set on the whole page) goes on.
+  const size = b?.sizes?.[place], cls = `blogo${size ? " sz" : ""}`, scale = size ? { ["--blz" as string]: size / 100 } : undefined;
 
   // eslint-disable-next-line @next/next/no-img-element
-  const img = !showLogo ? null : pick!.logo ? <img className="blogo" src={pick!.logo.url} width={pick!.logo.w} height={pick!.logo.h} alt={alt} style={"turn" in pick! && pick!.turn ? { filter: TURN[pick!.turn] } : undefined} />
-    // The logo from Settings, as before Brand existed.
+  const img = !showLogo ? null : pick!.logo ? <img className={cls} src={pick!.logo.url} width={pick!.logo.w} height={pick!.logo.h} alt={alt} style={{ ...scale, ...("turn" in pick! && pick!.turn ? { filter: TURN[pick!.turn] } : {}) }} />
+    // The logo from Settings.
     // eslint-disable-next-line @next/next/no-img-element
-    : <img className="logo" src={studio.logoUrl!} alt={alt} />;
+    : <img className={`logo ${cls}`} src={studio.logoUrl!} alt={alt} style={scale} />;
   if (!showName) return img;
 
   const own = nameStyled(b?.name) || !!line || showLogo || hasBangla(name) || place === "opening" || !!type;

@@ -9,9 +9,9 @@ import { API_URL as API, apiFetch } from "@/lib/api";
 import { notify } from "@/components/feedback";
 import { Field, inputCls } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
-import { TURN, lettersIcon, logoFor, nameVars, shownLogo, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
+import { TURN, lettersIcon, darkFoot, darkPage, logoBox, logoFor, logoSlide, nameVars, shownLogo, type LogoPlace, type NameStyle, type SiteBrand, type SiteLogo } from "@/lib/site-brand";
 import { SITE_FONT_LIST, banglaPartner, fontByName, fontsHref, hasBangla, nearWeight, ownFont, type FontGroup, type OwnFont, type SiteFont } from "@/lib/site-fonts";
-import { coloursOf, contrast, textOn, type SiteStyle } from "@/lib/site-style";
+import { LOGO_SIZES, coloursOf, contrast, layoutOf, textOn, type SiteStyle } from "@/lib/site-style";
 import { Sec, Cols } from "./ed-kit";
 
 type Props = {
@@ -69,6 +69,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
 
   /** Empty parts are left out, so "nothing set" stays the website as it was. */
   const save = (next: SiteBrand, key: string) => {
+    if (next.sizes) next = { ...next, sizes: Object.fromEntries(Object.entries(next.sizes).filter(([, v]) => v !== undefined)) };
     const out = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined && !(typeof v === "object" && v && !Object.keys(v).length))) as SiteBrand;
     onChange(Object.keys(out).length ? out : undefined, key);
   };
@@ -144,6 +145,18 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
   const hiddenName = anyLogo && (theme === "mono" ? !b.show?.footer || at("footer") === "logo" : at("footer") === "logo") && at("header") === "logo" && at("bar") === "logo" && opening !== "name";
   const usesBoth = (["header", "bar", "footer"] as const).some(p => at(p) === "both");
 
+  /** The logo's own size in one place, right under what shows there. */
+  const sizeOf = (p: LogoPlace) => {
+    const shows = p === "opening" ? opening : at(p);
+    if (!anyLogo || (shows !== "logo" && shows !== "both")) return null;
+    const lay = layoutOf(theme, style), onDark = p === "opening" || p === "footer" ? darkFoot(theme, style, p === "opening") : darkPage(theme, style?.bg);
+    const box = logoBox(p, shows === "both" && (b.both !== "top" || p === "bar"), lay.foot, LOGO_SIZES.find(x => x[0] === style?.logoSize)?.[2]);
+    const { value, max } = logoSlide(b, p, box, logoFor({ light, dark }, !!onDark)?.logo);
+    // 100 is only written down where an older size for all places would show instead.
+    const put = (v: number | undefined, key: string) => save({ ...b, sizes: { ...b.sizes, [p]: v } }, `brand.sizes.${p}${key}`);
+    return <Slide label="Logo size" value={value} min={50} max={max} step={5} onChange={v => put(v === 100 && !b.size ? undefined : v, "")} onReset={value !== 100 ? () => put(b.size ? 100 : undefined, ".off") : undefined} />;
+  };
+
   const text = b.name?.text || studio.name, bn = hasBangla(text), n = b.name ?? {};
   const f = fontByName(n.font, ownFonts), presets = bn ? PRESETS_BN : PRESETS;
   const nameOn = NAME_KEYS.some(k => n[k] !== undefined);
@@ -170,7 +183,6 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
             <button type="button" disabled={!!busy} onClick={() => upload(null, "light")} className="h-11 px-4 rounded-[12px] bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[13px] font-semibold inline-flex items-center gap-2">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Use that logo</button>
           </div>
         )}
-        {anyLogo && <Slide label="Logo size" value={b.size ?? 100} min={50} max={200} step={5} onChange={v => save({ ...b, size: v === 100 ? undefined : v }, "brand.size")} onReset={b.size ? () => save({ ...b, size: undefined }, "brand.size.off") : undefined} />}
         {logos.length > 1 && (
           <div className="px-4 py-3.5">
             <p className="text-[13px] font-semibold text-[#17151F]">Logos you uploaded</p>
@@ -188,17 +200,17 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
         )}
       </Sec>
 
-      <Sec title="What shows where" help="Choose the logo, the name, or both for each place.">
+      <Sec title="What shows where" help="Choose the logo, the name, or both for each place. The logo has its own size in each one.">
         {([["header", "Top of the page"], ["bar", "Bar while scrolling"], ["footer", "Bottom of the page"]] as const).map(([p, label]) => (
-          <div key={p} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div key={p}><div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <span className="text-[14px] font-semibold text-[#17151F]">{label}</span>
             {anyLogo ? <Seg label={label} value={at(p)} options={[["logo", "Logo"], ["name", "Name"], ["both", "Both"]]} onPick={v => setShow(p, v)} /> : <span className="text-[13px] text-[#5F5A72]">Name (add a logo first)</span>}
-          </div>
+          </div>{sizeOf(p)}</div>
         ))}
-        <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div><div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <span className="text-[14px] font-semibold text-[#17151F]">When it opens</span>
           <Seg label="When it opens" value={opening} options={[...(theme === "mono" ? [] : [["letters", "Letters"] as ["letters", string]]), ...(anyLogo ? [["logo", "Logo"] as ["logo", string]] : []), ["name", "Name"], ["none", "Nothing"]]} onPick={v => setShow("opening", v)} />
-        </div>
+        </div>{sizeOf("opening")}</div>
         {usesBoth && (
           <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <span className="text-[14px] font-semibold text-[#17151F]">Logo and name</span>

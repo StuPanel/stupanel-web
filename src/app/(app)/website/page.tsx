@@ -153,6 +153,8 @@ export default function WebsitePage() {
   const say = useCallback((text: string, undo = false) => setToast(t => ({ text, undo, n: (t?.n ?? 0) + 1 })), []);
   const editorCtx = useMemo(() => ({ slot, say }), [slot, say]);
   const reopen = useRef(false);
+  /** The place of the logo being changed: the preview goes there. */
+  const lookAt = useRef<string | null>(null);
   const [library, setLibrary] = useState<"all" | "unused">("all");
   const [allPhotos, setAllPhotos] = useState(false);
   /** Time the page opened, for "days left" on unused photos. */
@@ -318,7 +320,9 @@ export default function WebsitePage() {
   const setBrand = (brand: SiteContent["brand"], key: string) => {
     if (!live.current) return;
     remember(key, true);
-    if (key === "brand.show.opening") reopen.current = true;
+    if (/^brand\.(show|sizes)\.opening/.test(key)) reopen.current = true;
+    const place = /^brand\.(?:show|sizes)\.(header|bar|footer)/.exec(key)?.[1];
+    if (place) lookAt.current = place;
     const site = live.current;
     const content = { ...site.content, brand };
     if (!brand) delete content.brand;
@@ -402,7 +406,7 @@ export default function WebsitePage() {
     return { type: "sg-draft", brand: brandView(st.content.brand, st.logos ?? [], st.styleAllowed !== false), theme: st.theme, content: { ...st.content, team, crop }, photos, fonts: st.fontsAllowed ? st.fonts ?? [] : [], styleOk: st.styleAllowed !== false, edit: mode.current.edit, pick: mode.current.pick };
   }, []);
   useEffect(() => {
-    const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage(reopen.current ? { ...m, reopen: true } : m, window.location.origin); reopen.current = false; }, 60);
+    const t = setTimeout(() => { const m = draftMsg(); if (m) frameRef.current?.contentWindow?.postMessage({ ...m, ...(reopen.current ? { reopen: true } : {}), ...(lookAt.current ? { look: lookAt.current } : {}) }, window.location.origin); reopen.current = false; lookAt.current = null; }, reopen.current ? 300 : 60);
     return () => clearTimeout(t);
   }, [site?.content, site?.theme, site?.photos, site?.people, site?.logos, site?.fonts, tab, over, draftMsg]);
   /** A text of the website opened right where it stands (computers). */

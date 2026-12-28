@@ -11,7 +11,7 @@ import { waLink } from "@/lib/portal-session";
 const leftText = (n: number) => (n <= 0 ? "Today is the last day" : n === 1 ? "Tomorrow is the last day" : `${n} days left`);
 
 /** A calm line; in the last week it stands out, because then it is easy to lose everything. */
-export function UntilNote({ until, onSave }: { until?: string | null; onSave?: () => void }) {
+export function UntilNote({ until, onSave, saveWord = "Save everything" }: { until?: string | null; onSave?: () => void; saveWord?: string }) {
   const [now] = useState(() => localDateStr());
   if (!until) return null;
   const n = daysLeft(until, now), soon = n <= 7;
@@ -24,7 +24,7 @@ export function UntilNote({ until, onSave }: { until?: string | null; onSave?: (
           <span className={cn("block text-[14px] leading-snug", soon ? "text-[#704A08]" : "text-[#4A6762]")}>{soon ? `After ${fmtDate(until)} they can no longer be opened or saved here.` : "Save your own copy before that. After that day they are gone from here."}</span>
         </span>
       </span>
-      {onSave && soon && <button type="button" onClick={onSave} className={"h-11 px-5 rounded-full text-[14px] font-bold flex-shrink-0 transition active:scale-[.98] bg-[#5C3A00] hover:bg-[#452B00] text-white"}>Save everything</button>}
+      {onSave && soon && <button type="button" onClick={onSave} className={"h-11 px-5 rounded-full text-[14px] font-bold flex-shrink-0 transition active:scale-[.98] bg-[#5C3A00] hover:bg-[#452B00] text-white"}>{saveWord}</button>}
     </div>
   );
 }

@@ -20,6 +20,8 @@ export function StoredFiles({ files, title, headClass }: { files: StoredFile[]; 
   for (const f of files) { const k = f.folderName ?? ""; if (!folders.has(k)) folders.set(k, []); folders.get(k)!.push(f); }
   // Files outside a folder come last.
   const groups = [...folders].sort(([a], [b]) => Number(!a) - Number(!b));
+  // By name, as in the photo albums (IMG_2 before IMG_10).
+  for (const [, l] of groups) l.sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true }));
   return (
     <section aria-label={title} className="space-y-4 sm:space-y-5">
       <h2 className={headClass}>{title}</h2>

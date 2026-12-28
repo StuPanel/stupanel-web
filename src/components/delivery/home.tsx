@@ -49,7 +49,9 @@ export function DeliveryHome({ files, look, links = [], stored = [], note, until
   const flat = rest.filter(f => !f.tall), tall = rest.filter(f => f.tall);
   const more = d.films.length > FILMS && !allFilms;
   const showFlat = more ? flat.slice(0, 4) : flat, showTall = more ? tall.slice(0, Math.max(2, 6 - showFlat.length)) : tall;
-  const everything = () => setMany({ photos: d.albums.flatMap(a => a.photos), whole: true, title: "Save everything" });
+  // Files in StuPanel's own storage are saved one by one, so the button does not promise them too.
+  const saveWord = !stored.length ? "Save everything" : d.films.length && d.photos ? "Save photos and films" : d.films.length ? "Save the films" : "Save all photos";
+  const everything = () => setMany({ photos: d.albums.flatMap(a => a.photos), whole: true, title: saveWord });
   const canSave = d.photos > 0 || d.films.length > 0;
   // The studio's cover; without one, a photo of the delivery itself (never a film's still with text on it).
   const own = !cover && d.albums[0] ? d.albums[0].cover : null;
@@ -79,13 +81,13 @@ export function DeliveryHome({ files, look, links = [], stored = [], note, until
               {d.albums.length > 0
                 ? <button type="button" onClick={() => setOpen({ k: "album", key: d.albums[0].key })} className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}>See the photos</button>
                 : <button type="button" onClick={() => setOpen({ k: "film", id: main.id })} className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}>Watch the film{d.films.length > 1 ? "s" : ""}</button>}
-              <button type="button" onClick={everything} className={cn(PILL, "h-[50px] sm:h-[54px] px-7 text-[15px] sm:text-[16px] bg-white/15 hover:bg-white/25 backdrop-blur text-white")}><Download className="w-5 h-5" aria-hidden="true" />Save everything</button>
+              <button type="button" onClick={everything} className={cn(PILL, "h-[50px] sm:h-[54px] px-7 text-[15px] sm:text-[16px] bg-white/15 hover:bg-white/25 backdrop-blur text-white")}><Download className="w-5 h-5" aria-hidden="true" />{saveWord}</button>
             </div>
           )}
         </div>
       </div>
 
-        <UntilNote until={until} onSave={canSave ? everything : undefined} />
+        <UntilNote until={until} onSave={canSave ? everything : undefined} saveWord={saveWord} />
         <StudioNote note={note} studio={studio} />
       </div>
 
@@ -150,10 +152,10 @@ export function DeliveryHome({ files, look, links = [], stored = [], note, until
         {canSave && (
           <section aria-labelledby="keep" className="rounded-[28px] bg-[#0B1F1B] text-white p-6 sm:p-9 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-8">
             <div className="flex-1 min-w-0">
-              <h2 id="keep" className={cn(displayClass, "text-[34px] sm:text-[44px] leading-none")}>Keep it all</h2>
+              <h2 id="keep" className={cn(displayClass, "text-[34px] sm:text-[44px] leading-none")}>{stored.length ? "Keep your copy" : "Keep it all"}</h2>
               <p className="mt-2.5 max-w-[560px] text-[15px] leading-relaxed text-white/80">{whatIsIn({ ...d, others: [] })}, {bytesText(d.photoBytes + d.filmBytes)}. Keep your own copy on your phone or computer.</p>
             </div>
-            <button type="button" onClick={everything} className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}><Download className="w-5 h-5" aria-hidden="true" />Save everything</button>
+            <button type="button" onClick={everything} className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}><Download className="w-5 h-5" aria-hidden="true" />{saveWord}</button>
           </section>
         )}
         {children}

@@ -127,7 +127,7 @@ function Portal({ token }: { token: string }) {
     if (t.href) { window.location.href = t.href; return; }
     if (t.view) { goView(t.view); return; }
     // Paying unlocks the files, so "pay to get your files" opens the Files tab (the lock shows how to pay).
-    if (t.bookingId && t.kind === "pay") { go(`p=${t.bookingId}&t=files`); return; }
+    if (t.bookingId && t.part === "files") { go(`p=${t.bookingId}&t=files`); return; }
     if (t.bookingId) { openProgram(t.bookingId, t.part === "photos" && t.galleryId ? `photos:${t.galleryId}` : t.part); return; }
     // A photo selection with no program (client only): it opens right on Home
     if (t.part === "photos" && t.galleryId) go(`open=${encodeURIComponent(`photos:${t.galleryId}`)}`);
@@ -146,6 +146,9 @@ function Portal({ token }: { token: string }) {
   const wa = data.company.phone ? waLink(data.company.phone, `Hi ${data.company.name}, `) : null;
   const program = pid ? data.bookings.find(b => b.id === pid) : undefined;
   const only = data.bookings.length === 1 ? data.bookings[0] : undefined;
+  // Reading the messages, or opening files, changes what Home shows: kept in step without loading again.
+  const readChat = () => setData(d => (d && d.unread ? { ...d, unread: 0 } : d));
+  const sawFiles = (id: string) => setData(d => (d ? { ...d, bookings: d.bookings.map(b => (b.id === id && b.delivery ? { ...b, delivery: { ...b.delivery, seenAt: new Date().toISOString(), added: 0 } } : b)) } : d));
   const afterChange = () => { loadExtras(); if (openPart) window.history.replaceState(null, "", pid ? `?p=${pid}` : window.location.pathname); };
   // Photo selections made with just the client, no program (Faisal 6-DEC-2026): shown on Home
   const loosePhotos = photos.filter(g => !g.bookingId);
@@ -179,9 +182,9 @@ function Portal({ token }: { token: string }) {
       )}
       {view && view !== "home" && <h1 className="mb-4 text-[24px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#17151F]">{TITLE[view]}</h1>}
 
-      <PortalNav view={view ?? "programs"} onView={v => (v === "programs" && only ? openProgram(only.id) : goView(v))} chat={chat} badge={todos.length} one={!!only} />
+      <PortalNav view={view ?? "programs"} onView={v => (v === "programs" && only ? openProgram(only.id) : goView(v))} chat={chat} badge={todos.length} unread={view === "chat" ? 0 : data.unread ?? 0} one={!!only} />
 
-      {view === "home" && <HomeView data={data} todos={todos} onTodo={onTodo} onOpen={id => openProgram(id)} onView={goView} />}
+      {view === "home" && <HomeView data={data} todos={todos} onTodo={onTodo} onOpen={(id, t) => (t ? go(`p=${id}&t=${t}`) : openProgram(id))} onView={goView} />}
       {view === "home" && loosePhotos.length > 0 && (
         <section className="mt-6 max-w-[820px]">
           <h2 className="px-1 mb-2 text-[17px] font-extrabold text-[#17151F]">Album photos</h2>
@@ -202,7 +205,7 @@ function Portal({ token }: { token: string }) {
       )}
       {view === "programs" && <ProgramsView data={data} todos={todos} onOpen={id => openProgram(id)} />}
       {view === "money" && <MoneyView data={data} onOpen={openProgram} />}
-      {view === "chat" && <div className="max-w-[820px]"><PortalChat token={token} brand={brand} companyName={data.company.name} /></div>}
+      {view === "chat" && <div className="max-w-[820px]"><PortalChat token={token} brand={brand} companyName={data.company.name} onRead={readChat} /></div>}
 
       {pid && (program ? (
         <ProgramPage key={program.id} b={program} token={token} brand={brand} studio={studio}
@@ -213,7 +216,7 @@ function Portal({ token }: { token: string }) {
           contracts={(data.contracts ?? []).filter(c => c.bookingId === program.id)}
           photos={photos.filter(g => g.bookingId === program.id)} music={music.find(m => m.bookingId === program.id)}
           tab={tab} onTab={onTab}
-          open={openPart} only={!!only} onBack={() => goView(only ? "home" : "programs")} onChanged={afterChange} onTodo={onTodo} />
+          open={openPart} onSeen={sawFiles} only={!!only} onBack={() => goView(only ? "home" : "programs")} onChanged={afterChange} onTodo={onTodo} />
       ) : (
         <div className={cn("bg-white rounded-[22px] p-7 text-center", CARD_SHADOW)}>
           <p className="text-[17px] font-extrabold text-[#17151F]">Program not found</p>

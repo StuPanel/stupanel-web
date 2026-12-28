@@ -23,7 +23,8 @@ interface DMMessage {
   senderClientId: string | null;
 }
 
-export function PortalChat({ token, brand, companyName }: { token: string; brand: string; companyName: string }) {
+export function PortalChat({ token, brand, companyName, onRead }: { token: string; brand: string; companyName: string; onRead?: () => void }) {
+  const [failed, setFailed] = useState(false);
   const [messages, setMessages] = useState<DMMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
@@ -35,9 +36,11 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
     if (withSpinner) setLoading(true);
     try {
       const res = await fetch(`${API}/public/portal/${token}/messages`, { headers: portalHeaders(token) });
+      if (!res.ok) return; // what is on the screen stays
       const data = await res.json();
       setMessages(Array.isArray(data) ? data : []);
-    } finally {
+      onRead?.();
+    } catch { /* no connection: the next look brings them */ } finally {
       if (withSpinner) {
         setLoading(false);
         setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
@@ -53,16 +56,17 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
 
   async function sendMessage() {
     if (!text.trim() || sending) return;
-    setSending(true);
+    setSending(true); setFailed(false);
     try {
-      await fetch(`${API}/public/portal/${token}/messages`, {
+      const r = await fetch(`${API}/public/portal/${token}/messages`, {
         method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: JSON.stringify({ content: text.trim() }),
       });
+      if (!r.ok) throw new Error();
       setText("");
       textareaRef.current?.focus();
       await load(false);
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } finally { setSending(false); }
+    } catch { setFailed(true); /* the words stay in the box */ } finally { setSending(false); }
   }
 
   const groupedMessages: { date: string; msgs: DMMessage[] }[] = [];
@@ -123,6 +127,7 @@ export function PortalChat({ token, brand, companyName }: { token: string; brand
       </div>
 
       <div className="px-3 py-3 border-t border-[#F1EFF6] bg-white flex-shrink-0">
+        {failed && <p role="alert" className="mb-2 px-1 text-[13px] font-semibold text-[#B42347]">Not sent. Check your internet and try again.</p>}
         <div className="flex items-end gap-2">
           <textarea
             ref={textareaRef}

@@ -19,7 +19,7 @@ type Loaded = { files: DeliveryFile[]; look?: DeliveryLook | null; shareToken: s
 const kept = new Map<string, Loaded>();
 const NONE: DeliveryFile[] = [];
 
-export function ProgramFiles({ b, token, studio }: { b: PortalBooking; token: string; studio: Studio }) {
+export function ProgramFiles({ b, token, studio, onSeen }: { b: PortalBooking; token: string; studio: Studio; onSeen?: () => void }) {
   const url = `${API}/public/portal/${token}/files/${b.id}`;
   const [d, setD] = useState<Loaded | null>(() => kept.get(url) ?? null);
   const [bad, setBad] = useState(false);
@@ -45,6 +45,13 @@ export function ProgramFiles({ b, token, studio }: { b: PortalBooking; token: st
   useEffect(() => { if (had !== undefined && now > 0 && now !== had) void load(true); /* once for each new number */ }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const links = b.delivery?.links ?? [];
+  // The files are on the screen: from now on they are not new, and a newer program may come first on Home.
+  const shows = drive ? !!d && (d.files.length > 0 || links.length > 0) : links.length > 0;
+  useEffect(() => {
+    if (!shows) return;
+    void fetch(`${url}/seen`, { method: "POST", headers: portalHeaders(token) }).then(r => { if (r.ok) onSeen?.(); }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shows, now, url]);
   if (drive && (bad || (d && !d.files.length && !links.length))) return <FilesFailed onRetry={() => void load()} drive={b.delivery?.driveFolderUrl} />;
   if (drive && !d) return <FilesLoading />;
   return (

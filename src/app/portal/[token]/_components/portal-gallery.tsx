@@ -6,7 +6,6 @@
  */
 import { HowToPay } from "@/components/pay-accounts/how-to-pay";
 import { Lock, MessageCircle } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { waLink } from "@/lib/portal-session";
 import { Cover, CoverTitle } from "./portal-cover";
 import { money, programName, type PortalBooking, type Studio } from "./portal-data";

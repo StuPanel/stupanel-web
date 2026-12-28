@@ -35,7 +35,7 @@ export default function DeliveryLinkPage({ params }: { params: Promise<{ token: 
   const load = useCallback(async () => {
     setBad("");
     try {
-      const r = await fetch(`${API}/public/delivery/${encodeURIComponent(token)}`);
+      const r = await fetch(`${API}/public/delivery/${encodeURIComponent(token)}${new URLSearchParams(window.location.search).get("preview") === "1" ? "?preview=1" : ""}`);
       if (r.ok) { const v = await r.json() as Data; setStudioCountry(v.studio.country); setD(v); }
       else if (r.status === 403) setBad((await r.json().catch(() => null))?.code === "DELIVERY_OVER" ? "over" : "closed");
       else setBad(r.status === 404 ? "off" : "retry");

@@ -25,7 +25,7 @@ import { FilesOver } from "@/components/delivery/until";
 import { ProgramFiles } from "./portal-program-files";
 import { CARD, NextStep } from "./portal-todo";
 import {
-  INV_STATUS, STEPS, deliveryStatus, dueOf, filesOpen, inDrive, money, programName, stepOf, workDone,
+  INV_STATUS, STEPS, chipOf, deliveryStatus, dueOf, filesLocked, filesOpen, hasPrice, inDrive, isUpcoming, money, programName, stepOf, whenText, workDone,
   type PortalBooking, type PortalContract, type PortalInvoice, type PortalPayment, type PortalRefund, type Studio, type Todo,
 } from "./portal-data";
 import { DocRow, PaymentBar, RowList, StatusChip } from "./portal-ui";
@@ -41,14 +41,32 @@ const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Bo
 
 // ─── Card in the list ────────────────────────────────────────────────────────
 
-export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; todos: Todo[]; studio: string; onOpen: () => void }) {
+/** Booked → Event day → Editing → Files ready, as a thin line with its words. */
+export function StepLine({ b }: { b: PortalBooking }) {
+  const step = stepOf(b);
+  if (step < 0) return null;
+  return (
+    <span role="img" className="grid grid-cols-4 gap-1.5" aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
+      {STEPS.map((s, i) => (
+        <span key={s} className="flex flex-col gap-1.5">
+          <span className={cn("h-1 rounded-full", i <= step ? "bg-[#17151F]" : "bg-[#E2DFE8]")} />
+          <span className={cn("text-[11.5px] font-semibold", i <= step ? "text-[#17151F]" : "text-[#6B6680]")}>{s}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function ProgramCard({ b, todos, studio, steps, onOpen }: { b: PortalBooking; todos: Todo[]; studio: string; /** Home: also how far the work is. */ steps?: boolean; onOpen: () => void }) {
   const due = dueOf(b);
   const ds = deliveryStatus(b);
-  const days = [...new Set(dayNames(b))]; // "Holud, Wedding" — a Holud at two places is one name here
-  const money_ = Number(b.grandTotal) > 0 && ds !== "cancelled"
-    ? (due > 0 ? <span className="font-bold text-[#B42347] tabular-nums">{money(due, b.currency)} due</span>
+  const days = [...new Set(dayNames(b))].filter(n => n !== programName(b)); // "Holud, Wedding" — a Holud at two places is one name here
+  const money_ = hasPrice(b)
+    // Red only when something waits for it (files, or a date that is close); a program months ahead is not late.
+    ? (due > 0 ? <span className={cn("font-bold tabular-nums", filesLocked(b) || todos.some(t => t.kind === "pay") ? "text-[#B42347]" : "text-[#4A4658]")}>{money(due, b.currency)} to pay</span>
       : <span className="font-bold text-[#17754D] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>)
     : null;
+  const when = isUpcoming(b) ? whenText(b) : "";
   const body = (
     <div className="px-4 py-3.5 flex items-center gap-3">
       <span className="flex-1 min-w-0">
@@ -66,12 +84,13 @@ export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; to
     <button type="button" onClick={onOpen} className={cn(CARD, "w-full text-left overflow-hidden transition-transform hover:-translate-y-0.5 active:scale-[.995]")}>
       {b.cover || ds === "ready" || ds === "delivered" ? (
         <Cover cover={b.cover} studio={studio} dim="none" className="h-[120px] sm:h-[140px]">
-          <span className="absolute left-3 bottom-3"><StatusChip status={ds} /></span>
+          <span className="absolute left-3 bottom-3"><StatusChip status={chipOf(b)} /></span>
         </Cover>
       ) : (
-        <div className="px-4 pt-3.5 -mb-1.5 flex items-center gap-2"><StatusChip status={ds} /></div>
+        <div className="px-4 pt-3.5 -mb-1.5 flex items-center gap-2"><StatusChip status={chipOf(b)} />{when && <span className="ml-auto text-[12.5px] font-semibold text-[#4A4658] tabular-nums">{when}</span>}</div>
       )}
       {body}
+      {steps && stepOf(b) >= 0 && <span className="block px-4 pb-4"><StepLine b={b} /></span>}
     </button>
   );
 }
@@ -79,11 +98,13 @@ export function ProgramCard({ b, todos, studio, onOpen }: { b: PortalBooking; to
 // ─── The program page ────────────────────────────────────────────────────────
 
 export function ProgramPage({
-  b, token, brand, studio, todos, invoices, payments, refunds = [], contracts, photos, music: chosen, tab, open, only, onTab, onBack, onChanged, onTodo,
+  b, token, brand, studio, todos, invoices, payments, refunds = [], contracts, photos, music: chosen, tab, open, only, onSeen, onTab, onBack, onChanged, onTodo,
 }: {
   b: PortalBooking; token: string; brand: string; studio: Studio; todos: Todo[];
   invoices: PortalInvoice[]; payments: PortalPayment[]; refunds?: PortalRefund[]; contracts: PortalContract[];
   photos: ClientGalleryCard[]; music?: ClientMusic;
+  /** The client is looking at the files now. */
+  onSeen?: (bookingId: string) => void;
   /** null = the page picks: the files when they are open, else the overview. */
   tab: ProgramTab | null;
   /** The client's only program: back goes Home. */
@@ -95,7 +116,7 @@ export function ProgramPage({
   const due = dueOf(b);
   const ds = deliveryStatus(b);
   const cancelled = ds === "cancelled";
-  const hasMoney = Number(b.grandTotal) > 0 || invoices.length > 0 || payments.length > 0;
+  const hasMoney = (Number(b.grandTotal) > 0 && ds !== "not_started") || invoices.length > 0 || payments.length > 0;
   const kinds = new Set(todos.map(t => t.kind));
   const done = workDone(b), ready = filesOpen(b);
   // The work is finished: the songs are only something to look back at, and nothing is left to choose.
@@ -103,7 +124,8 @@ export function ProgramPage({
   const tabs: { id: ProgramTab; label: string; dot?: boolean }[] = [
     ...(!cancelled && ready ? [{ id: "files" as const, label: "Files" }] : []),
     { id: "overview", label: "Overview" },
-    ...(!cancelled && !ready ? [{ id: "files" as const, label: "Files", dot: !!b.delivery && !b.delivery.over }] : []),
+    // Nothing to see before the event: the tab comes when there is something behind it.
+    ...(!cancelled && !ready && (b.delivery || !isUpcoming(b)) ? [{ id: "files" as const, label: "Files", dot: !!b.delivery && !b.delivery.over }] : []),
     ...(photos.length ? [{ id: "album" as const, label: "Album", dot: kinds.has("photos") }] : []),
     ...(music ? [{ id: "music" as const, label: "Music", dot: kinds.has("music") }] : []),
     ...(hasMoney ? [{ id: "payment" as const, label: "Payment", dot: due > 0 && !cancelled }] : []),
@@ -124,7 +146,7 @@ export function ProgramPage({
         {/* The Files tab opens with its own large cover, so the small one steps aside there. */}
         <Cover cover={b.cover} studio={studioName} className={cn("h-[230px] sm:h-[260px] lg:h-[300px] rounded-[26px]", current === "files" && !b.delivery?.over && "hidden")}>
           <div className="absolute inset-x-0 bottom-0 p-5 text-white">
-            <StatusChip status={ds} />
+            <span className="flex items-center gap-2"><StatusChip status={chipOf(b)} />{isUpcoming(b) && whenText(b) && <span className="text-[13px] font-semibold text-white">{whenText(b)}</span>}</span>
             <h1 className="mt-2 text-[25px] sm:text-[28px] font-extrabold tracking-[-0.02em] leading-tight">{programName(b)}</h1>
             <p className="mt-0.5 text-[13px] text-white/85 tabular-nums">
               {dateRange(b)}{b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}
@@ -165,10 +187,11 @@ export function ProgramPage({
               </div>
               <Days b={b} />
               {cancelled && <p className={cn(CARD, "p-4 text-[14px] text-[#4A4658]")}>This program was cancelled.</p>}
+              {ds === "not_started" && <p className={cn(CARD, "p-4 text-[14px] text-[#4A4658]")}>{studio.name} has not confirmed this program yet. When it is confirmed, it shows here.</p>}
             </>
           )}
 
-          {current === "files" && <Files b={b} due={due} token={token} brand={brand} studio={studio} />}
+          {current === "files" && <Files b={b} due={due} token={token} brand={brand} studio={studio} onSeen={() => onSeen?.(b.id)} />}
 
           {current === "album" && (
             <section className={cn(CARD, "p-3 sm:p-4")} aria-label="Album photos">
@@ -211,7 +234,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
   const album = g ? (g.status === "open" ? (g.picked ? "Choosing — finish when you are ready" : "Choose the photos for your album") : "Sent to the studio") : "";
   const songs = music ? (music.status === "open" ? (music.counts.total ? `${music.counts.total} chosen — finish when you are ready` : "Choose songs for your videos") : "Sent to the studio") : "";
   const rows: { key: string; icon: React.ElementType; name: string; sub: string; tone?: string; tab?: ProgramTab; href?: string }[] = [
-    ...(!cancelled ? [{ key: "f", icon: Package, name: "Files", sub: files, tab: "files" as const }] : []),
+    ...(!cancelled && (d || !isUpcoming(b)) ? [{ key: "f", icon: Package, name: "Files", sub: files, tab: "files" as const }] : []),
     ...(g ? [{ key: "a", icon: Images, name: "Album photos", sub: album, tone: g.status === "open" ? "text-[#5B3FD0]" : undefined, tab: "album" as const }] : []),
     ...(music ? [{ key: "m", icon: Music2, name: "Music", sub: songs, tone: music.status === "open" ? "text-[#5B3FD0]" : undefined, tab: "music" as const }] : []),
     ...(hasMoney ? [{
@@ -228,16 +251,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
   return (
     <section className={cn(CARD, "overflow-hidden")} aria-label="This program">
       {step >= 0 && !done && (
-        <div className="px-4 pt-4 pb-3" aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
-          <div className="grid grid-cols-4 gap-1.5">
-            {STEPS.map((s, i) => (
-              <span key={s} className="flex flex-col gap-1.5">
-                <span className={cn("h-1 rounded-full", i <= step ? "bg-[#17151F]" : "bg-[#E2DFE8]")} />
-                <span className={cn("text-[11.5px] font-semibold", i <= step ? "text-[#17151F]" : "text-[#8A8599]")}>{s}</span>
-              </span>
-            ))}
-          </div>
-        </div>
+        <div className="px-4 pt-4 pb-3"><StepLine b={b} /></div>
       )}
       <ul className={cn("px-4", step >= 0 && !done && "border-t border-[#F0EEF3]")}>
         {rows.map((r, i) => {
@@ -285,7 +299,7 @@ function Days({ b }: { b: PortalBooking }) {
   );
 }
 
-function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number; token: string; brand: string; studio: Studio }) {
+function Files({ b, due, token, brand, studio, onSeen }: { b: PortalBooking; due: number; token: string; brand: string; studio: Studio; onSeen?: () => void }) {
   const d = b.delivery;
   if (!d) return <FilesSoon b={b} studio={studio} />;
   if (d.over) return <FilesOver until={d.until} studio={studio.name} phone={studio.phone} program={programName(b)} />;
@@ -294,7 +308,8 @@ function Files({ b, due, token, brand, studio }: { b: PortalBooking; due: number
   const drive = inDrive(b) > 0 || d.drive === null;
   return (
     <div className="space-y-4">
-      {(drive || d.links.length > 0) && <ProgramFiles b={b} token={token} studio={studio} />}
+      {(drive || d.links.length > 0) && <ProgramFiles b={b} token={token} studio={studio} onSeen={onSeen} />}
+      {!workDone(b) && <p className={cn(CARD, "px-5 py-4 text-[14.5px] leading-relaxed text-[#4A4658]")}><b className="text-[#17151F]">More is on its way.</b> {studio.name} is still working on the rest. New files come here by themselves.</p>}
       {(d.r2Files.length > 0 || (!drive && !d.links.length && d.driveFolderUrl)) && (
         <DeliverySection delivery={{ ...d, driveFiles: [], links: [], note: null }} dueAmount={0} currency={b.currency} brand={brand} token={token} bookingId={b.id}
           studio={studio} programName={programName(b)} hidePay />

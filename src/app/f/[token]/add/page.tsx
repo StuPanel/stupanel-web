@@ -67,6 +67,8 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       const s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size }) });
       const d = await s.json().catch(() => ({}));
       if (!s.ok) {
+        // It got there before; only the answer was lost on the way.
+        if (d?.code === "ALREADY_SENT") { remember(it.file); patch(it.id, { state: "done", pct: 100, why: undefined }); return; }
         const why = s.status === 429 ? "Too fast. Tap Try again in a moment." : (d?.message || "Could not start. Try again.");
         patch(it.id, { state: d?.code === "CLIENT_LIMIT" ? "skip" : "fail", why });
         if (d?.code === "CLIENT_LIMIT") setInfo(i => (i ? { ...i, left: 0 } : i));

@@ -754,10 +754,9 @@
 }
 @media (hover:none){.sg .tmi>img{filter:none}.sg.t-editorial .tmi>img{filter:grayscale(1)}}
 
-/* ── team as one drifting row (23-NOV): the row loops slowly sideways; soft fade at both edges ── */
+/* ── team as one drifting row (23-NOV): the row loops slowly sideways; the edges are clean, no fade ── */
 .sg .trow{position:relative;margin-top:clamp(40px,5vw,70px);overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .sg .trow .tgrid{margin:0;flex-wrap:nowrap;justify-content:center;gap:0;padding:6px 0 10px;width:100%}
-.sg .trow.moving{-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
 .sg .trow.moving .tm{cursor:grab}
 .sg .trow.moving .tm:active{cursor:grabbing}
 .sg .trow.moving .tgrid{justify-content:flex-start;width:max-content;will-change:transform}

@@ -10,6 +10,7 @@
 import { useStudioLook } from "@/lib/use-studio-look";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, CheckCircle2, ImagePlus, Loader2, RotateCw, ShieldCheck, X } from "lucide-react";
+import { photoId } from "@/lib/same-photo";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1";
 const MAX_BYTES = 40 * 1024 * 1024;
@@ -40,6 +41,8 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   const [note, setNote] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const running = useRef(0);
+  /** Photos being sent right now, by content. */
+  const onWay = useRef(new Set<string>());
   const queue = useRef<Item[]>([]);
   const seq = useRef(0);
   const sentKey = `sp.faceClient.${token}`;
@@ -63,8 +66,11 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
 
   async function sendOne(it: Item): Promise<void> {
     patch(it.id, { state: "up", pct: 0, why: undefined });
+    const uploadId = await photoId(it.file);
+    if (uploadId && onWay.current.has(uploadId)) { patch(it.id, { state: "skip", why: "The same photo, chosen twice" }); return; }
+    if (uploadId) onWay.current.add(uploadId);
     try {
-      const s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size }) });
+      const s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size, uploadId }) });
       const d = await s.json().catch(() => ({}));
       if (!s.ok) {
         // It got there before; only the answer was lost on the way.
@@ -90,7 +96,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       if (r) setInfo(i => (i ? { ...i, sent: r.sent, left: r.left, limit: r.limit } : i));
     } catch {
       patch(it.id, { state: "fail", why: navigator.onLine ? "Did not finish. Tap Try again." : "No internet. Tap Try again when you are back online." });
-    }
+    } finally { if (uploadId) onWay.current.delete(uploadId); }
   }
 
   /** A few photos go at once; when one ends, the next one starts. */

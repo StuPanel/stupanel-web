@@ -17,9 +17,17 @@ export type SameCheck = {
   back: Map<File, string>;
 };
 
-async function sha256(f: File) {
+export async function sha256(f: File) {
   const d = await crypto.subtle.digest("SHA-256", await f.arrayBuffer());
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The photo's own id for an upload, made from its content: the same photo again (a lost signal, picked twice) has the
+ * same id, another photo of the same name and size never has it. Undefined when this browser can't make one.
+ */
+export async function photoId(f: File): Promise<string | undefined> {
+  try { return `sha256-${await sha256(f)}`; } catch { return undefined; }
 }
 
 /** Throws when the gallery could not be checked. */

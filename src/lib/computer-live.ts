@@ -11,6 +11,7 @@
  * The sender lives here, outside React: it keeps running while the person moves between tabs of StuPanel.
  * Files go straight from the folder to Google (our server only opens the upload), two at a time.
  */
+import { photoId } from "@/lib/same-photo";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { forgetLive, keepLive, keptLive, type Kept } from "@/lib/live-keep";
 
@@ -344,16 +345,21 @@ class Sender {
   private async send(job: { key: string; file: File }) {
     const f = job.file;
     try {
-      const s = await apiFetch(`${API}/live/${this.galleryId}/session`, { method: "POST", headers: this.headers(), body: JSON.stringify({ fileName: f.name, mimeType: "image/jpeg", size: f.size, folder: "Live" }) });
+      const uploadId = await photoId(f);
+      const s = await apiFetch(`${API}/live/${this.galleryId}/session`, { method: "POST", headers: this.headers(), body: JSON.stringify({ fileName: f.name, mimeType: "image/jpeg", size: f.size, folder: "Live", uploadId }) });
       if (!s.ok) {
         const j = (await s.json().catch(() => null)) as { message?: string } | null;
         if (s.status === 403) { this.set({ error: j?.message ?? "This computer may not send to this event." }); this.pause(); this.queue.unshift(job); return; }
         throw new Error("session");
       }
-      const { uploadUrl } = (await s.json()) as { uploadUrl: string };
-      const put = await fetch(uploadUrl, { method: "PUT", body: f, headers: { "Content-Type": "image/jpeg" } });
-      if (!put.ok) throw new Error("upload");
-      const { id } = (await put.json()) as { id: string };
+      // `already`: it reached Drive before and only the answer got lost, so it is not sent again.
+      const to = (await s.json()) as { uploadUrl?: string; already?: boolean; fileId?: string };
+      let id = to.already ? to.fileId : undefined;
+      if (!id) {
+        const put = await fetch(to.uploadUrl!, { method: "PUT", body: f, headers: { "Content-Type": "image/jpeg" } });
+        if (!put.ok) throw new Error("upload");
+        id = ((await put.json()) as { id: string }).id;
+      }
       const c = await apiFetch(`${API}/live/${this.galleryId}/complete`, { method: "POST", headers: this.headers(), body: JSON.stringify({ fileId: id }) });
       if (!c.ok) throw new Error("complete");
       this.seen.add(job.key); this.saveSeen();

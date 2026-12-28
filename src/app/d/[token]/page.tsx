@@ -10,6 +10,7 @@ import { daysText, type DeliveryFile, type DeliveryLook } from "@/lib/delivery";
 import { setStudioCountry } from "@/lib/phone";
 import { waLink } from "@/lib/portal-session";
 import type { DeliveryLink } from "@/components/delivery/links";
+import type { StoredFile } from "@/components/delivery/stored";
 import { FilesOver } from "@/components/delivery/until";
 import { BUTTON_WORDS, buttonHref, StudioButtons, type StudioButton } from "@/components/public/studio-buttons";
 import { DeliveryHome } from "@/components/delivery/home";
@@ -25,7 +26,7 @@ type Data = {
   shut?: "over" | "due" | null;
   studio: { name: string; logoUrl?: string | null; noBrand?: boolean; backdrop?: string | null; country?: string | null; phone?: string | null; buttons?: StudioButton[] };
   program: { name: string; eventDate?: string | null; eventEndDate?: string | null; cover: { url: string; x: number; y: number } | null };
-  files: DeliveryFile[]; look?: DeliveryLook | null; links?: DeliveryLink[]; note?: string | null; until?: string | null;
+  files: DeliveryFile[]; look?: DeliveryLook | null; links?: DeliveryLink[]; /** own only: files in StuPanel's own storage */ r2Files?: StoredFile[]; note?: string | null; until?: string | null;
 };
 
 export default function DeliveryLinkPage({ params }: { params: Promise<{ token: string }> }) {
@@ -59,8 +60,8 @@ export default function DeliveryLinkPage({ params }: { params: Promise<{ token: 
       </>}>
       {d.shut === "over" ? <div className="max-w-[640px] mx-auto"><FilesOver until={d.until} studio={studio.name} phone={studio.phone} program={program.name} /></div>
         : d.shut === "due" ? <Waiting studio={studio.name} phone={studio.phone} program={program.name} />
-        : d.files.length || d.links?.length
-          ? <DeliveryHome files={d.files} look={d.look} links={d.links} note={d.note} until={d.kind === "own" ? d.until : null} studio={studio.name} name={program.name} dates={daysText(program.eventDate, program.eventEndDate, fmtDate)} cover={program.cover} store={`d:${token.slice(0, 12)}`} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")} />
+        : d.files.length || d.links?.length || d.r2Files?.length
+          ? <DeliveryHome files={d.files} look={d.look} links={d.links} stored={d.r2Files} note={d.note} until={d.kind === "own" ? d.until : null} studio={studio.name} name={program.name} dates={daysText(program.eventDate, program.eventEndDate, fmtDate)} cover={program.cover} store={`d:${token.slice(0, 12)}`} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")} />
           : d.kind === "own" ? <PublicNote title="Your files are on their way" text={`${studio.name} is working on them. They open right here, on this same link.`} />
           : <FilesFailed onRetry={load} />}
       {/* A phone has room for one button at the top; the others stand here */}

@@ -14,18 +14,21 @@ import { AlbumPage } from "./photos";
 import { FilmPage } from "./film";
 import { SaveAllPage } from "./save-all";
 import { DeliveryLinks, type DeliveryLink } from "./links";
+import { StoredFiles, type StoredFile } from "./stored";
 import { StudioNote, UntilNote } from "./until";
 
 type Open = { k: "album"; key: string } | { k: "film"; id: string } | null;
 type Many = { photos: DeliveryFile[]; whole: boolean; title: string; size?: Size } | null;
 const FILMS = 7;
 
-export function DeliveryHome({ files, look, links = [], note, until, studio, name, dates, cover, store, displayClass, children }: {
+export function DeliveryHome({ files, look, links = [], stored = [], note, until, studio, name, dates, cover, store, displayClass, children }: {
   files: DeliveryFile[];
   /** The studio's order and names. */
   look?: DeliveryLook | null;
   /** Files that came as a link (another Drive, YouTube…). */
   links?: DeliveryLink[];
+  /** Files kept in StuPanel's own storage. */
+  stored?: StoredFile[];
   note?: string | null; until?: string | null;
   studio: string; name: string; dates?: string;
   cover?: { url: string; x: number; y: number } | null;
@@ -56,7 +59,7 @@ export function DeliveryHome({ files, look, links = [], note, until, studio, nam
     <>
       <p className="text-[13px] sm:text-[14px] font-semibold text-white/85">{studio}</p>
       <h1 className={cn(displayClass, "mt-2 text-[46px] sm:text-[72px] lg:text-[88px] leading-[.95] tracking-[-0.015em] text-balance [overflow-wrap:anywhere]")}>{name}</h1>
-      <p className="mt-3 text-[14px] sm:text-[15px] text-white/85 tabular-nums">{[dates, whatIsIn(canSave ? { ...d, others: [] } : d) || (linked ? "Your files are ready" : "")].filter(Boolean).join(". ")}</p>
+      <p className="mt-3 text-[14px] sm:text-[15px] text-white/85 tabular-nums">{[dates, whatIsIn(canSave ? { ...d, others: [] } : d) || (linked || stored.length ? "Your files are ready" : "")].filter(Boolean).join(". ")}</p>
     </>
   );
   return (
@@ -140,6 +143,8 @@ export function DeliveryHome({ files, look, links = [], note, until, studio, nam
           </ul>
         </section>
       )}
+
+      <StoredFiles files={stored} title={files.length || linked ? "More files" : "Your files"} headClass={h2} />
 
       <div className="space-y-4">
         {canSave && (

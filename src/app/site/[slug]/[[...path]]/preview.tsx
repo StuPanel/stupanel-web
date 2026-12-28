@@ -150,6 +150,14 @@ export function SitePreview({ page, albumId, storyId, offerId }: { page: SitePag
         try { sessionStorage.removeItem("sg-in"); } catch { /* storage off */ }
         setOpened(n => n + 1);
       }
+      // The logo of one place is being changed: bring that place into view. The bar comes when a visitor scrolls up a little.
+      const look = e.data.look as unknown;
+      if (look === "header") window.scrollTo({ top: 0, behavior: "instant" });
+      else if (look === "footer") setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }), 60);
+      else if (look === "bar" && !document.querySelector(".sg .stk.on")) {
+        window.scrollTo({ top: 900, behavior: "instant" });
+        setTimeout(() => window.scrollTo({ top: 860, behavior: "instant" }), 80);
+      }
       const m = e.data as { brand?: SiteData["brand"]; theme: string; content: SiteData["content"]; photos: SiteData["photos"]; fonts?: SiteData["fonts"]; styleOk: boolean; edit?: boolean; pick?: boolean };
       setEdit(!!m.edit); setPick(!!m.pick);
       setData(d => {

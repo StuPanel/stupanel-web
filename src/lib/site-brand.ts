@@ -52,22 +52,23 @@ export function logoFor(b: { light?: ShownLogo; dark?: ShownLogo } | undefined, 
  * and the limits of the one older size for all places. The editor's sliders use it, so a slider never has a part that
  * does nothing, and begins at the size that is really seen.
  */
-type Box = { w: number; h: number; max: [number, number]; old: [number, number]; top: number };
+type Box = { w: number; h: number; max: [number, number]; old: [number, number]; /** The older size never changed its width */ still?: boolean; top: number };
 export function logoBox(place: LogoPlace, side: boolean, foot: string, headH = 54): Box {
   if (place === "header") return { w: side ? 200 : 220, h: headH, max: [side ? 245 : 374, 200], old: [side ? 245 : 374, 200], top: 300 };
-  if (place === "bar") return { w: 150, h: 38, max: [240, 68], old: [150, 46], top: 200 };
+  if (place === "bar") return { w: 150, h: 38, max: [side ? 216 : 240, 68], old: [150, 46], still: true, top: 200 };
   if (place === "opening") return { w: 360, h: 120, max: [1000, 480], old: [1000, 270], top: 300 };
-  if (foot === "plain") return { w: 200, h: 44, max: [420, 150], old: [200, 150], top: 300 };
+  if (foot === "plain") return { w: 200, h: 44, max: [420, 150], old: [200, 150], still: true, top: 300 };
   if (foot === "center" || foot === "slim") return { w: 220, h: 54, max: [foot === "slim" ? 374 : 560, 200], old: [374, 200], top: 300 };
   return side ? { w: 90, h: 64, max: [120, 192], old: [120, 192], top: 300 } : { w: 200, h: 64, max: [290, 192], old: [270, 192], top: 300 };
 }
 /** The slider of one place: its end, and where it stands now. */
 export function logoSlide(b: SiteBrand, place: LogoPlace, box: Box, logo?: { w: number; h: number }): { value: number; max: number } {
   const five = (n: number) => Math.round(n / 5) * 5, a = logo && logo.h ? logo.w / logo.h : box.w / box.h;
-  /** The % at which a logo of this shape reaches a limit. */
-  const at = ([w, h]: [number, number]) => Math.min(w, a * h) / Math.min(box.w, a * box.h) * 100;
-  const max = Math.max(100, Math.min(box.top, five(at(box.max)))), own = b.sizes?.[place];
-  return { max, value: Math.min(max, Math.max(50, own ?? five(Math.min(b.size ?? 100, Math.max(100, at(box.old)))))) };
+  /** The % at which a logo of this shape fills a box. */
+  const at = (w: number, h: number) => Math.min(w, a * h) / Math.min(box.w, a * box.h) * 100;
+  const max = Math.max(100, Math.min(box.top, five(at(...box.max)))), own = b.sizes?.[place], k = (b.size ?? 100) / 100;
+  const seen = at(Math.min(box.w * (box.still ? 1 : k), box.old[0]), Math.min(box.h * k, box.old[1]));
+  return { max, value: Math.min(max, Math.max(50, own ?? five(seen))) };
 }
 export const TURN: Record<"white" | "black", string> = { white: "brightness(0) invert(1)", black: "brightness(0)" };
 

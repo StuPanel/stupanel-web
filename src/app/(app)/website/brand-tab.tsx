@@ -48,13 +48,13 @@ export function Seg<T extends string>({ value, options, onPick, label }: { value
     </div>
   );
 }
-export function Slide({ label, value, min, max, step = 1, unit = "%", onChange, onReset }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; onReset?: () => void }) {
+export function Slide({ label, say = label, value, min, max, step = 1, unit = "%", onChange, onReset }: { label: string; /** Its full name, when several have the same label */ say?: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; onReset?: () => void }) {
   return (
     <div className="flex items-center gap-3 px-4 py-2 min-h-[56px]">
       <span className="w-[84px] flex-shrink-0 text-[14px] font-semibold text-[#17151F]">{label}</span>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 min-w-0 h-11 cursor-pointer accent-[#7D5CEF]" />
+      <input type="range" aria-label={say} min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} className="flex-1 min-w-0 h-11 cursor-pointer accent-[#7D5CEF]" />
       <span className="w-12 text-right text-[13px] tabular-nums text-[#5F5A72]">{value}{unit}</span>
-      <button type="button" onClick={onReset} aria-label={`${label}: back to the usual`} className={cn("w-9 h-9 rounded-full flex items-center justify-center text-[#5F5A72] hover:bg-[#F1EEF8]", !onReset && "invisible")}><RotateCcw className="w-4 h-4" /></button>
+      <button type="button" onClick={onReset} aria-label={`${say}: back to the usual`} className={cn("w-9 h-9 rounded-full flex items-center justify-center text-[#5F5A72] hover:bg-[#F1EEF8]", !onReset && "invisible")}><RotateCcw className="w-4 h-4" /></button>
     </div>
   );
 }
@@ -154,7 +154,7 @@ export function BrandTab({ brand, logos, studio, theme, style, showLogo, styled,
     const { value, max } = logoSlide(b, p, box, logoFor({ light, dark }, !!onDark)?.logo);
     // 100 is only written down where an older size for all places would show instead.
     const put = (v: number | undefined, key: string) => save({ ...b, sizes: { ...b.sizes, [p]: v } }, `brand.sizes.${p}${key}`);
-    return <Slide label="Logo size" value={value} min={50} max={max} step={5} onChange={v => put(v === 100 && !b.size ? undefined : v, "")} onReset={value !== 100 ? () => put(b.size ? 100 : undefined, ".off") : undefined} />;
+    return <Slide label="Logo size" say={`Logo size, ${{ header: "top of the page", bar: "bar while scrolling", footer: "bottom of the page", opening: "when it opens" }[p]}`} value={value} min={50} max={max} step={5} onChange={v => put(v === 100 && !b.size ? undefined : v, "")} onReset={value !== 100 ? () => put(b.size ? 100 : undefined, ".off") : undefined} />;
   };
 
   const text = b.name?.text || studio.name, bn = hasBangla(text), n = b.name ?? {};

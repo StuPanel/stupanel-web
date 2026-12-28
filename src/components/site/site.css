@@ -975,18 +975,22 @@
 .sg.noopen{--d:0s}
 /* A place with a size of its own (Logo & name): the same boxes, with room to grow. lib/site-brand.ts logoBox has the same numbers. */
 .sg .stk .blogo.sz{max-height:min(calc(38px*var(--blz)),68px);max-width:min(calc(150px*var(--blz)),240px,28vw)}
+.sg .stk .mk.side .blogo.sz{max-width:min(calc(150px*var(--blz)),15vw)}
 .sg .fcols .blogo.sz{max-width:min(calc(200px*var(--blz)),100%)}
 .sg .mft .blogo.sz{max-width:min(calc(200px*var(--blz)),420px,80vw)}
 .sg .ft-n .blogo.sz{max-width:min(calc(220px*var(--blz)),calc(26vw*var(--blz)),560px,80vw)}.sg .ft-slim .ft-n .blogo.sz{max-width:min(calc(220px*var(--blz)),26vw)}
 .sg .cur.own .blogo.sz{max-height:min(calc(120px*var(--blz)),60vh);max-width:min(calc(360px*var(--blz)),84vw)}
 .sg.st-l-left .hd .blogo,.sg.t-mono .hd .blogo{margin:0}
+/* A small computer window: the menu beside the bar needs the room. */
+@media (min-width:861px) and (max-width:1120px){.sg .mk-bar.side{--nw:12vw}.sg .stk .mk.side .blogo:is(.blogo,.sz){max-width:11vw}}
 @media (max-width:860px){
 .sg .mk{gap:9px}
 .sg .mk-header{--nb:clamp(18px,5vw,24px);--nw:44vw}.sg .mk-header.side{--nw:30vw}.sg .mk-header.side .nm small{display:none}
 .sg .hd .blogo{max-width:min(calc(150px*var(--blz,1)),44vw);max-height:min(calc(var(--logoh,54px)*var(--blz,1)*.8),84px)}
 .sg .hd .mk.side .blogo{max-width:min(calc(48px*var(--blz,1)),15vw)}
 .sg .hd .blogo.sz{max-height:min(calc(var(--logoh,54px)*var(--blz)*.8),120px)}
-.sg .stk .blogo.sz{max-height:min(calc(38px*var(--blz)),56px);max-width:min(calc(150px*var(--blz)),38vw)}
+.sg .stk .blogo.sz{max-height:min(calc(38px*var(--blz)),56px);max-width:min(calc(150px*var(--blz)),calc(28vw*var(--blz)),40vw)}
+.sg .stk .mk.side .blogo.sz{max-width:min(calc(14vw*var(--blz)),18vw)}
 .sg .ft-slim .ft-n .blogo.sz{max-width:min(calc(220px*var(--blz)),calc(26vw*var(--blz)),80vw)}
 .sg .mk-header.side.long{flex-direction:column;gap:6px;--nw:44vw}.sg .mk-bar,.sg .mk-bar.side{--nw:42vw}.sg .mk-bar .nm{font-size:max(11px,min(calc(var(--nb)*min(var(--nmz,1),1.15)),calc(var(--nw)/var(--n2,1))))}
 .sg .mk-bar.side{--nw:30vw}.sg .stk .mk.side .blogo{max-width:14vw}

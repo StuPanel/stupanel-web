@@ -19,11 +19,11 @@ type Where = "drive" | "computer";
 const canPickFolder = () => typeof window !== "undefined" && "showDirectoryPicker" in window;
 
 /** One page to Google: an upload session from our API, then the bytes straight from the browser. Tries twice. */
-async function toDrive(albumId: string, name: string, blob: Blob) {
+async function toDrive(albumId: string, exportId: string, name: string, blob: Blob) {
   let last: unknown = null;
   for (let i = 0; i < 2; i++) {
     try {
-      const { uploadUrl } = await albumApi.driveFile(albumId, name, blob.size);
+      const { uploadUrl } = await albumApi.driveFile(albumId, exportId, name, blob.size);
       const r = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
       if (r.ok) return;
       last = new Error(`Google Drive said ${r.status}`);
@@ -32,15 +32,17 @@ async function toDrive(albumId: string, name: string, blob: Blob) {
   throw new Error(`Page ${name} could not be saved to Google Drive. Check the internet and try again. (${(last as Error)?.message ?? ""})`);
 }
 
-export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }: {
+export function ExportDialog({ album, spreads, byId, checks, getRev, onClose, onSaved }: {
   album: AlbumDetail; spreads: Spread[]; byId: Map<string, APhoto>; checks: number; onClose: () => void;
+  /** Saves what is waiting, and gives the revision of the pages on this screen */
+  getRev: () => Promise<number>;
   onSaved?: (f: NonNullable<AlbumDetail["printFolder"]>) => void;
 }) {
   const [where, setWhere] = useState<Where>("drive");
   const [kind, setKind] = useState<"jpeg" | "pdf">("jpeg");
   const [dpi, setDpi] = useState(300);
   const [bleed, setBleed] = useState(3);
-  const [run, setRun] = useState<{ at: number; done: boolean; missing: number; folder?: { url: string; email: string } } | null>(null);
+  const [run, setRun] = useState<{ at: number; done: boolean; missing: number; folder?: { id: string; url: string; email: string } } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [shared, setShared] = useState(album.printFolder?.shared ?? false);
   const [sharing, setSharing] = useState(false);
@@ -52,14 +54,14 @@ export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }:
   async function go() {
     setErr(null); stop.current = false;
     let dir: DirHandle | null = null;
-    let folder: { url: string; email: string } | undefined;
+    let folder: { id: string; url: string; email: string } | undefined;
     if (where === "computer" && canPickFolder()) {
       try { dir = await (window as unknown as { showDirectoryPicker: (o: { mode: string }) => Promise<DirHandle> }).showDirectoryPicker({ mode: "readwrite" }); }
       catch { return; } // the studio closed the folder window
     }
     setRun({ at: 0, done: false, missing: 0 });
     if (where === "drive") {
-      try { const f = await albumApi.driveStart(album.id); folder = { url: f.url, email: f.email }; setShared(false); }
+      try { const f = await albumApi.driveStart(album.id, await getRev()); folder = { id: f.id, url: f.url, email: f.email }; setShared(false); }
       catch (e) { setErr((e as Error).message); setRun(null); return; }
     }
     const canvas = document.createElement("canvas");
@@ -81,7 +83,7 @@ export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }:
           pdf.addImage(new Uint8Array(await blob.arrayBuffer()), "JPEG", 0, 0, pw, ph, undefined, "NONE");
           saved++; continue;
         }
-        if (where === "drive") await toDrive(album.id, name, blob);
+        if (where === "drive") await toDrive(album.id, folder!.id, name, blob);
         else if (dir) {
           const fh = await dir.getFileHandle(name, { create: true });
           const w = await fh.createWritable(); await w.write(blob); await w.close();
@@ -97,13 +99,14 @@ export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }:
         setRun({ at: spreads.length - 1, done: false, missing, folder });
         const blob = pdf.output("blob");
         const name = pageName(0, album.title).replace(/-01\.jpg$/, ".pdf");
-        if (where === "drive") await toDrive(album.id, name, blob);
+        if (where === "drive") await toDrive(album.id, folder!.id, name, blob);
         else if (dir) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
         else { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
       }
       if (where === "drive" && folder) {
-        await albumApi.driveDone(album.id, saved).catch(() => null);
-        onSaved?.({ url: folder.url, email: folder.email, at: new Date().toISOString(), pages: saved, shared: false });
+        const f = await albumApi.driveDone(album.id, folder.id, saved).catch(() => null);
+        // Another export was started meanwhile: that one stays the album's last.
+        if (f?.latest) onSaved?.(f);
       }
       setRun({ at: spreads.length, done: !stop.current, missing, folder });
     } catch (e) {
@@ -112,11 +115,11 @@ export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }:
     } finally { canvas.width = canvas.height = 1; }
   }
 
-  async function labLink(url: string) {
+  async function labLink(folder: { id: string; url: string }) {
     setSharing(true);
     try {
-      if (!shared) { await albumApi.driveShare(album.id); setShared(true); }
-      await navigator.clipboard.writeText(url).catch(() => null);
+      if (!shared) { const f = await albumApi.driveShare(album.id, folder.id); setShared(true); if (f.latest) onSaved?.(f); }
+      await navigator.clipboard.writeText(folder.url).catch(() => null);
       notify("Link copied. Anyone with it can see the pages.");
     } catch (e) { notify((e as Error).message, { error: true }); } finally { setSharing(false); }
   }
@@ -178,7 +181,7 @@ export function ExportDialog({ album, spreads, byId, checks, onClose, onSaved }:
             {run.done && run.folder && (
               <div className="grid grid-cols-2 gap-2">
                 <a href={run.folder.url} target="_blank" rel="noopener noreferrer" className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold inline-flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" />Open in Drive</a>
-                <button onClick={() => labLink(run.folder!.url)} disabled={sharing} className="h-11 rounded-full bg-[#1F8A5B] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-1.5">{sharing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}Copy link for the lab</button>
+                <button onClick={() => labLink(run.folder!)} disabled={sharing} className="h-11 rounded-full bg-[#1F8A5B] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-1.5">{sharing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}Copy link for the lab</button>
               </div>
             )}
             {busy ? <button onClick={() => { stop.current = true; }} className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold">Stop</button>

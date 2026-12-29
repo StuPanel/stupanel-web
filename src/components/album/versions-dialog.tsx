@@ -7,7 +7,7 @@ import { notify } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
 import type { Spread } from "@/lib/album/types";
 
-export function VersionsDialog({ albumId, onClose, onRestored }: { albumId: string; onClose: () => void; onRestored: (spreads: Spread[], rev: number) => void }) {
+export function VersionsDialog({ albumId, getRev, onClose, onRestored }: { albumId: string; /** Saves what is waiting, and gives the revision on this screen */ getRev: () => Promise<number>; onClose: () => void; onRestored: (spreads: Spread[], rev: number) => void }) {
   const [list, setList] = useState<{ at: string; pages: number; by: string | null }[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { albumApi.versions(albumId).then(setList).catch(e => { notify(e.message, { error: true }); setList([]); }); }, [albumId]);
@@ -15,7 +15,7 @@ export function VersionsDialog({ albumId, onClose, onRestored }: { albumId: stri
   async function restore(at: string) {
     if (!confirm("Put this version back? The pages as they are now are kept as a version too, so you can come back.")) return;
     setBusy(at);
-    try { const r = await albumApi.restore(albumId, at); onRestored(r.spreads, r.rev); notify("Earlier version put back"); onClose(); }
+    try { const r = await albumApi.restore(albumId, at, await getRev()); onRestored(r.spreads, r.rev); notify("Earlier version put back"); onClose(); }
     catch (e) { notify((e as Error).message, { error: true }); } finally { setBusy(null); }
   }
   return (

@@ -85,7 +85,7 @@ export default function AlbumProofPage({ params }: { params: Promise<{ token: st
   }
   async function approve() {
     setBusy(true);
-    try { const r = await proofApi.approve(token, data?.rev); setData(d => (d ? { ...d, approvedAt: r.approvedAt, status: "approved" } : d)); setAsking(false); setToast(w.thanks); }
+    try { const r = await proofApi.approve(token, data?.rev, data?.edition); setData(d => (d ? { ...d, approvedAt: r.approvedAt, status: "approved" } : d)); setAsking(false); setToast(w.thanks); }
     catch (e) {
       // The studio changed the pages meanwhile: show the new ones from the start, with the reason.
       if ((e as { status?: number }).status === 409) { setAsking(false); setToast(w.changed); proofApi.view(token).then(d => { setData(d); setPage(0); }).catch(() => undefined); }

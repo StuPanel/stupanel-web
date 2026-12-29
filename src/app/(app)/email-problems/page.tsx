@@ -112,7 +112,8 @@ function Card({ p, first }: { p: EmailProblem; first: boolean }) {
   const now = p.person?.email ?? "";
   // The person's address was corrected already: only sending is left.
   const fixed = !!now && !/\.internal$/i.test(now) && now.toLowerCase() !== p.address;
-  const mustChange = (p.reason === "address" || p.reason === "spam") && !fixed;
+  // `aboutAddress` is off when later emails did arrive there: then this one may simply go again.
+  const mustChange = (p.reason === "address" || p.reason === "spam") && p.aboutAddress && !fixed;
   const [mail, setMail] = useState(p.address);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");

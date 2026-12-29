@@ -111,13 +111,13 @@ export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: 
             {mode === "" && <>
               <button type="button" onClick={() => { setMode("change"); setAmount(String(c.amount)); }} className="col-span-2 sm:mr-auto h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold">Change amount</button>
               <button type="button" disabled={!!busy} onClick={() => setMode("decline")} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><X className="w-4 h-4" />Decline</button>
-              <button type="button" disabled={!!busy} onClick={() => act("approve")} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+              <button type="button" disabled={!!busy} onClick={() => act("approve", { asked: c.amount })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
                 {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Approve {formatCurrency(c.amount)}
               </button>
             </>}
             {mode === "change" && <>
               <button type="button" onClick={() => setMode("")} className="sm:mr-auto h-10 px-4 rounded-full bg-[#F1EFF6] text-[#17151F] text-[13px] font-semibold">Back</button>
-              <button type="button" disabled={!!busy || !(money(amount) > 0) || (changed && !note.trim())} onClick={() => act("approve", { amount: money(amount), note: note.trim() || undefined })}
+              <button type="button" disabled={!!busy || !(money(amount) > 0) || (changed && !note.trim())} onClick={() => act("approve", { asked: c.amount, amount: money(amount), note: note.trim() || undefined })}
                 className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
                 {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Approve {money(amount) > 0 ? formatCurrency(money(amount)) : ""}
               </button>

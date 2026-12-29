@@ -93,7 +93,7 @@ export default function PublicQuotePage({ params }: { params: Promise<{ token: s
     setSubmitting(true); setFailed("");
     const r = await fetch(`${API}/public/quotes/${token}/reject`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: rejectReason }),
+      body: JSON.stringify({ reason: rejectReason, version: quote?.version }),
     }).catch(() => null);
     setSubmitting(false);
     setShowRejectModal(false);

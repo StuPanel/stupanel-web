@@ -89,7 +89,7 @@ export type Source = {
   photos: APhoto[];
 };
 export type AlbumDetail = AlbumRow & { spreads: Spread[]; source: Source | null; notes: AlbumNote[]; proofUrl: string | null; approvedAt: string | null; sentAt: string | null;
-  printFolder: { url: string; email: string; at: string; pages: number | null; shared: boolean } | null;
+  printFolder: { id?: string; url: string; email: string; at: string; pages: number | null; shared: boolean } | null;
   /** The pages were changed after the client approved them. */
   changedAfterApproval?: boolean;
   versions?: number; faces?: Faces | null; studio?: { name: string; logoUrl: string | null } };
@@ -100,6 +100,8 @@ export type ProofView = {
   title: string; size: AlbumSize; names: Names | null; spreads: Spread[]; status: AlbumStatus; approvedAt: string | null;
   /** Which version of the pages this is; sent back with the approval. */
   rev?: number;
+  /** The same with the pictures counted in. */
+  edition?: string;
   notes: { id: string; spread: string; text: string; at: string }[];
   photos: { id: string; d: string | null; w: number | null; h: number | null }[];
   studio: { name: string; logoUrl: string | null; phone: string | null };

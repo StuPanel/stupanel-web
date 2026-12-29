@@ -15,6 +15,9 @@ async function json<T>(r: Response | null): Promise<T> {
   return body as T;
 }
 
+/** One print export; `latest` = it is the album's newest. */
+export type DriveExport = { id: string; url: string; email: string; at: string; pages: number | null; shared: boolean; latest: boolean };
+
 export const albumApi = {
   list: () => apiFetch(`${API}/album-studio`).then(json<AlbumListRow[]>),
   ready: () => apiFetch(`${API}/album-studio/ready`).then(json<ReadySel[]>),
@@ -28,15 +31,17 @@ export const albumApi = {
     apiFetch(`${API}/album-studio/${id}/proof`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset }) }).then(json<{ on: boolean; url: string | null; status: string }>),
   noteDone: (id: string, noteId: string, done: boolean) =>
     apiFetch(`${API}/album-studio/${id}/notes/${noteId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }).then(json<{ notes: AlbumNote[] }>),
-  driveStart: (id: string) => apiFetch(`${API}/album-studio/${id}/drive/start`, { method: "POST" }).then(json<{ id: string; url: string; email: string }>),
-  driveFile: (id: string, name: string, size: number) =>
-    apiFetch(`${API}/album-studio/${id}/drive/file`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, size }) }).then(json<{ uploadUrl: string }>),
-  driveDone: (id: string, pages: number) =>
-    apiFetch(`${API}/album-studio/${id}/drive/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pages }) }).then(json<{ url: string }>),
-  driveShare: (id: string) => apiFetch(`${API}/album-studio/${id}/drive/share`, { method: "POST" }).then(json<{ url: string; shared: boolean }>),
+  /** `rev` = the revision of the pages being exported. The answer's `id` names this export in the calls below. */
+  driveStart: (id: string, rev: number) => apiFetch(`${API}/album-studio/${id}/drive/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev }) }).then(json<{ id: string; url: string; email: string }>),
+  driveFile: (id: string, exportId: string, name: string, size: number) =>
+    apiFetch(`${API}/album-studio/${id}/drive/file`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, name, size }) }).then(json<{ uploadUrl: string }>),
+  driveDone: (id: string, exportId: string, pages: number) =>
+    apiFetch(`${API}/album-studio/${id}/drive/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, pages }) }).then(json<DriveExport>),
+  driveShare: (id: string, exportId: string) =>
+    apiFetch(`${API}/album-studio/${id}/drive/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId }) }).then(json<DriveExport>),
   versions: (id: string) => apiFetch(`${API}/album-studio/${id}/versions`).then(json<{ at: string; pages: number; by: string | null }[]>),
-  restore: (id: string, at: string) =>
-    apiFetch(`${API}/album-studio/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ at }) }).then(json<{ id: string; updatedAt: string; spreads: Spread[]; rev: number }>),
+  restore: (id: string, at: string, base: number) =>
+    apiFetch(`${API}/album-studio/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ at, base }) }).then(json<{ id: string; updatedAt: string; spreads: Spread[]; rev: number }>),
   layouts: () => apiFetch(`${API}/album-studio/layouts`).then(json<SavedLayout[]>),
   saveLayout: (body: { name: string; look: string; bg: string; items: Item[] }) =>
     apiFetch(`${API}/album-studio/layouts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<SavedLayout>),
@@ -63,5 +68,5 @@ export const proofApi = {
   note: (token: string, spread: string, text: string) =>
     fetch(`${API}/public/album/${encodeURIComponent(token)}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spread, text }) }).catch(() => null)
       .then(json<{ id: string; spread: string; text: string; at: string }>),
-  approve: (token: string, rev?: number) => fetch(`${API}/public/album/${encodeURIComponent(token)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(typeof rev === "number" ? { rev } : {}) }).catch(() => null).then(json<{ ok: boolean; approvedAt: string }>),
+  approve: (token: string, rev?: number, edition?: string) => fetch(`${API}/public/album/${encodeURIComponent(token)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(typeof rev === "number" ? { rev } : {}), ...(edition ? { edition } : {}) }) }).catch(() => null).then(json<{ ok: boolean; approvedAt: string }>),
 };

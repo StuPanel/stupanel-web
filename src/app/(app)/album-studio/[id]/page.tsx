@@ -83,7 +83,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   }
 
   // ── saving ──
-  const flush = useCallback(async () => {
+  const saveOnce = useCallback(async () => {
     if (!pending.current) return;
     const body = pending.current; pending.current = null;
     setSave("saving");
@@ -94,6 +94,10 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
       setSave("error"); notify((e as Error).message, { error: true });
     }
   }, [id]);
+  /** One save after the other: a slow one still on its way must not make the next look like someone else's change. */
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const flush = useCallback(() => (chain.current = chain.current.then(saveOnce)), [saveOnce]);
+  const getRev = useCallback(async () => { await flush(); return rev.current; }, [flush]);
   /** Someone else saved first: take their pages, or save ours over them. */
   async function loadTheirs() {
     try {
@@ -103,6 +107,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     } catch (e) { notify((e as Error).message, { error: true }); }
   }
   async function keepMine() {
+    await chain.current;
     const body = pending.current ?? spreadsRef.current; pending.current = null; setSave("saving");
     try { const r = await albumApi.save(id, { spreads: body }); rev.current = r.rev; setSave("saved"); }
     catch (e) { pending.current = body; setSave("error"); notify((e as Error).message, { error: true }); }
@@ -497,9 +502,9 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
         </aside>
       </div>
 
-      {versionsOpen && <VersionsDialog albumId={id} onClose={() => setVersionsOpen(false)} onRestored={(sp, r) => { pending.current = null; setSpreads(sp); spreadsRef.current = sp; rev.current = r; setHist({ past: [], future: [] }); setSave("saved"); setSel(null); setCur(0); }} />}
+      {versionsOpen && <VersionsDialog albumId={id} getRev={getRev} onClose={() => setVersionsOpen(false)} onRestored={(sp, r) => { pending.current = null; setSpreads(sp); spreadsRef.current = sp; rev.current = r; setHist({ past: [], future: [] }); setSave("saved"); setSel(null); setCur(0); }} />}
       {sharing && <ShareDialog album={album} onClose={() => setSharing(false)} onChange={(url, status) => setAlbum(a => (a ? { ...a, proofUrl: url, status } : a))} />}
-      {exporting && <ExportDialog album={album} spreads={spreads} byId={byId} checks={checks.length} onClose={() => setExporting(false)} onSaved={f => setAlbum(a => (a ? { ...a, printFolder: f } : a))} />}
+      {exporting && <ExportDialog album={album} spreads={spreads} byId={byId} checks={checks.length} getRev={getRev} onClose={() => setExporting(false)} onSaved={f => setAlbum(a => (a ? { ...a, printFolder: f } : a))} />}
     </div>
   );
 }

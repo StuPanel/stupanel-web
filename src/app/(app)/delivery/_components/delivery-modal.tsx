@@ -62,6 +62,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   const [driveFolderUrl, setDriveFolderUrl] = useState("");
   const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
   const [driveFilesLoading, setDriveFilesLoading] = useState(false);
+  /** Why the folder could not be read; an unread folder is not an empty one. */
+  const [driveUnread, setDriveUnread] = useState("");
   const [driveUploadsStarted, setDriveUploadsStarted] = useState(false);
   const [driveDragOver, setDriveDragOver] = useState(false);
   const [driveExpandedFolders, setDriveExpandedFolders] = useState<Record<string, boolean>>({});
@@ -111,6 +113,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       setStatus(booking.status);
       setDriveFolderUrl(booking.driveFolderUrl ?? "");
       setLinkError(""); setDriveError("");
+      setDriveFiles([]); setDriveUnread("");
       setUploads([]);
       setTab("home");
       loadFiles();
@@ -160,8 +163,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setDeletingFolder(null);
     try {
       const res = await apiFetch(`${API}/deliveries/${booking!.id}/folder/${encodeURIComponent(folderName)}`, { method: "DELETE" });
-      if (!res.ok) { notify("Delete failed", { error: true }); return; }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { notify(d.message || "Delete failed", { error: true }); return; }
       setR2Files(prev => prev.filter(f => (f.folderName ?? "Other Files") !== folderName));
+      if (d.pending) notify(d.message || "Some files are still being deleted.");
     } catch { notify("Delete failed", { error: true }); }
   }
 
@@ -170,16 +175,29 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setDriveFilesLoading(true);
     try {
       const r = await apiFetch(`${API}/google-drive/files/${booking.id}`);
-      if (r.ok) { const d = await r.json(); setDriveFiles(d.driveFiles ?? []); }
-    } finally { setDriveFilesLoading(false); }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setDriveFiles(d.driveFiles ?? []); setDriveUnread(""); }
+      else setDriveUnread(d.message || "The files in Google Drive could not be read.");
+    } catch { setDriveUnread("The files in Google Drive could not be read. Check your internet."); } finally { setDriveFilesLoading(false); }
   }
 
-  async function createDriveFolder() {
+  /** The program's folder: the one it has, or a new one. Another Google account only after a yes. */
+  async function createDriveFolder(connectionId?: string) {
     setDriveLoading(true); setDriveError("");
     try {
-      const r = await apiFetch(`${API}/google-drive/deliver/${booking!.id}`, { method: "POST" });
+      const r = await apiFetch(`${API}/google-drive/deliver/${booking!.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(connectionId ? { connectionId } : {}) });
       const d = await r.json();
+      const other = d.other as { id: string; googleEmail: string } | null | undefined;
+      if (!connectionId && other && (d.existing || r.status === 409)) {
+        const yes = await askConfirm({
+          title: `Make a new folder in ${other.googleEmail}?`,
+          message: `This program's folder is in ${d.googleEmail ?? d.folderIn}. That folder and its files stay there, but the client will see the new, empty folder instead.`,
+          confirmLabel: "Make a new folder",
+        });
+        if (yes) return await createDriveFolder(other.id);
+      }
       if (!r.ok) { setDriveError(d.message || "Failed to create Drive folder."); return; }
+      if (d.existing) { notify("The program already has its folder"); await loadDriveFiles(); return; }
       setDriveFolderUrl(d.driveFolderUrl ?? "");
       onSaved({ ...booking!, driveFolderUrl: d.driveFolderUrl, driveDeliveredAt: new Date().toISOString() });
       await loadDriveFiles();
@@ -213,7 +231,14 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (!how) return;
     try {
       const res = await apiFetch(`${API}/google-drive/folder/${booking!.id}/${encodeURIComponent(folderName)}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
-      if (!res.ok) { notify("Delete failed", { error: true }); return; }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { notify(d.message || "Delete failed", { error: true }); return; }
+      if (d.failed) {
+        // Some of it is still in Drive: show what is really there.
+        notify(d.message || "Some files could not be deleted. Try again.", { error: true });
+        await loadDriveFiles();
+        return;
+      }
       notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
       if (folderName === "Other Files") {
         setDriveFiles(prev => prev.filter(f => f.folderName !== null));
@@ -258,7 +283,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (!how) return;
     try {
       const r = await apiFetch(`${API}/google-drive/file/${booking!.id}/${fileId}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
-      if (!r.ok) { notify("Delete failed", { error: true }); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d.message || "Delete failed", { error: true }); return; }
       setDriveFiles(prev => prev.filter(f => f.id !== fileId));
       notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
     } catch { notify("Delete failed", { error: true }); }
@@ -318,12 +343,13 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setDriveUploadsStarted(true);
   }
 
-  // Same folder + same name + same size = duplicate.
+  // Same folder, same name and the same contents = duplicate.
   const driveDuplicateCount = (() => {
     const seen = new Set<string>();
     let n = 0;
     for (const f of driveFiles) {
-      const k = `${f.folderName ?? ""}|${f.fileName}|${f.fileSize}`;
+      if (!f.sum) continue; // can't be told: never counted
+      const k = `${f.path ?? f.folderName ?? ""}|${f.fileName}|${f.fileSize}|${f.sum}`;
       if (seen.has(k)) n++; else seen.add(k);
     }
     return n;
@@ -332,7 +358,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   async function removeDriveDuplicates() {
     const ok = await askConfirm({
       title: `Remove ${driveDuplicateCount} duplicate${driveDuplicateCount > 1 ? "s" : ""}?`,
-      message: "Extra copies (same name and size in the same folder) move to Google Drive's trash. The first copy of each file stays. You can restore them from Drive's trash for 30 days.",
+      message: "Exact copies (same name and same contents in the same folder) move to Google Drive's trash. The first copy of each file stays. You can restore them from Drive's trash for 30 days.",
       confirmLabel: "Remove duplicates",
     });
     if (!ok) return;
@@ -343,7 +369,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       if (!r.ok) throw new Error(d.message || "Couldn't remove duplicates");
       const gone = new Set<string>(d.removedIds ?? []);
       setDriveFiles(prev => prev.filter(f => !gone.has(f.id)));
-      notify(d.removed ? `Removed ${d.removed} duplicate${d.removed > 1 ? "s" : ""}` : "No duplicates found");
+      const done = d.removed ? `Removed ${d.removed} duplicate${d.removed > 1 ? "s" : ""}` : "No exact copies found";
+      notify(d.failed ? `${done}. ${d.failed} could not be removed, try again.` : done, d.failed ? { error: true } : undefined);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Couldn't remove duplicates", { error: true });
     } finally {
@@ -534,8 +561,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     const name = r2Files.find(f => f.id === fileId)?.fileName;
     if (!(await askConfirm({ title: name ? `Delete "${name}"?` : "Delete this file?", message: "It is deleted for good, and the client can't download it any more.", confirmLabel: "Delete", danger: true }))) return;
     const r = await apiFetch(`${API}/deliveries/file/${fileId}`, { method: "DELETE" }).catch(() => null);
-    if (!r?.ok) { notify("Couldn't delete the file", { error: true }); return; }
+    const d = await r?.json().catch(() => ({}));
+    if (!r?.ok) { notify(d?.message || "Couldn't delete the file", { error: true }); return; }
     setR2Files(prev => prev.filter(f => f.id !== fileId));
+    if (d?.pending) notify(d.message || "The file is still being deleted.");
   }
 
   return (
@@ -594,7 +623,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                           <Tile icon={Folder} color="green" size={38} />
                           <span className="flex-1 min-w-0">
                             <span className="block text-[14.5px] font-semibold text-[#17151F] truncate">Google Drive folder</span>
-                            <span className="block text-[12.5px] text-[#6B6680] truncate">{driveFilesLoading ? "Reading the folder…" : driveFiles.length ? `${driveFiles.length} file${driveFiles.length > 1 ? "s" : ""} · ${fmtBytes(sizeOf(driveFiles))}` : "Empty, add files"}</span>
+                            <span className="block text-[12.5px] text-[#6B6680] truncate">{driveFilesLoading ? "Reading the folder…" : driveUnread ? "Could not be read" : driveFiles.length ? `${driveFiles.length} file${driveFiles.length > 1 ? "s" : ""} · ${fmtBytes(sizeOf(driveFiles))}` : "Empty, add files"}</span>
                           </span>
                           <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
                         </button>
@@ -916,7 +945,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
                 {!driveFolderUrl ? (
                   <button
-                    onClick={createDriveFolder}
+                    onClick={() => createDriveFolder()}
                     disabled={driveLoading}
                     className="w-full flex flex-col items-center gap-3 py-8 rounded-2xl border-2 border-dashed border-[#E4E0EC] hover:border-green-300 hover:bg-[#F0FAF4] transition-all">
                     {driveLoading ? <Loader2 className="w-8 h-8 animate-spin text-[#1F8A5B]" /> : <HardDrive className="w-8 h-8 text-[#B5B0C4]" />}
@@ -939,9 +968,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                           <ExternalLink className="w-3 h-3" />Open
                         </a>
                         <span className="text-[#B5B0C4]">·</span>
-                        <button onClick={createDriveFolder} disabled={driveLoading}
-                          className="text-xs text-[#8A8599] hover:text-[#7D5CEF] font-medium disabled:opacity-50">
-                          {driveLoading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : "New"}
+                        <button onClick={() => createDriveFolder()} disabled={driveLoading}
+                          title="Checks that the folder is still in Google Drive. If it is gone, a new one is made."
+                          className="text-xs text-[#6B6680] hover:text-[#7D5CEF] font-medium disabled:opacity-50">
+                          {driveLoading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : "Check folder"}
                         </button>
                       </div>
                     </div>
@@ -1033,6 +1063,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
                     {driveFilesLoading ? (
                       <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-green-400" /></div>
+                    ) : driveUnread ? (
+                      <div role="alert" className="flex items-center gap-3 rounded-[14px] bg-[#FDECEF] px-3.5 py-3">
+                        <p className="min-w-0 flex-1 text-[13px] font-semibold text-[#C2304F]">{driveUnread}</p>
+                        <button type="button" onClick={loadDriveFiles} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] flex-shrink-0">Try again</button>
+                      </div>
                     ) : driveFiles.length > 0 ? (() => {
                       return (
                         <div className="space-y-2">

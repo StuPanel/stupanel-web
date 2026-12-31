@@ -95,6 +95,8 @@ export type SiteData = {
   domain?: string | null;
   /** When the published copy was made (sitemap date). */
   publishedAt?: string | null;
+  /** The website is not published: only the ID card check, without menu and footer (their pages do not exist). */
+  checkOnly?: boolean;
   slug: string; theme: string; studio: { name: string; logoUrl: string | null }; /** The studio's money */ currency?: string;
   /** Logos, tab icon and lettering of the name (Design → Brand). */
   brand?: BrandView;
@@ -522,7 +524,7 @@ type SiteViewProps = { data: SiteData; preview?: boolean; /** In the editor with
 
 function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, offerId, member, scan }: SiteViewProps) {
   const { w, s, t, k, fit, type, lang } = useWords();
-  const { content: c, photos, studio, packages } = data;
+  const { content: c, photos, studio, packages, checkOnly: only } = data;
   const root = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
@@ -802,6 +804,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         </svg>
       </div>}
 
+      {only ? <header className="wrap" style={{ textAlign: "center", padding: "30px 0 24px" }}><SiteMark data={data} place="header" /></header> : <>
       <header className={`wrap hd${name.split(/\s+/).some(x => [...x].length > 7) ? " lng" : ""}`}>
         <button type="button" className="mbtn" aria-label="Open the menu" aria-expanded={menu} onClick={() => setMenu(true)}><Ic d={ICON.menu} size={26} /></button>
         <nav className="cap hnav" aria-label="Main" style={{ display: "flex", gap: 34 }}>{left.map(([h, x]) => <Link key={h} className="navl" href={h} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}</nav>
@@ -822,6 +825,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         {/* The one thing a visitor came for, right in the menu. */}
         <Link href={bookHref} onClick={() => setMenu(false)} tabIndex={menu ? 0 : -1} className="cap mbook" style={{ ["--i" as string]: more.length + 1, marginTop: 18, fontFamily: "var(--fm,var(--fb))", padding: "15px 30px", border: "1px solid currentColor", fontSize: "calc(12px*var(--zm,1))", letterSpacing: ".2em" }}>{w("bookDate")}</Link>
       </div>
+      </>}
 
       <main>
         {!home ? <InnerPage page={page} data={data} preview={preview} L={L} openAlbum={openAlbum} wa={wa} thanks={thanks} storyId={storyId} offerId={offerId} member={member} scan={scan} /> : mono ? <MonoHome data={data} L={L} openAlbum={openAlbum} hero={lay.hero === "slides" ? undefined : heroOther || heroFrame} /> : <>
@@ -837,7 +841,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         </>}
       </main>
 
-      {lay.foot === "center" || lay.foot === "slim" ? <OtherFoot kind={lay.foot} data={data} L={L} more={more.map(([h, x]) => [h, nv(h, x)])} wa={wa} cta={page !== "contact" && page !== "thank-you" ? bookHref : null} />
+      {only ? null : lay.foot === "center" || lay.foot === "slim" ? <OtherFoot kind={lay.foot} data={data} L={L} more={more.map(([h, x]) => [h, nv(h, x)])} wa={wa} cta={page !== "contact" && page !== "thank-you" ? bookHref : null} />
       : lay.foot === "plain" ? (
         <footer className="wrap mft">
           <div>
@@ -932,7 +936,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
         </div>
       )}
       {album && shot !== null && shots[shot] && <PhotoViewer shots={shots} at={shot} title={album.title} onStep={step} onClose={closeShot} />}
-      <div className={`stk${stuck ? " on" : ""}`} aria-hidden={!stuck}>
+      {!only && <div className={`stk${stuck ? " on" : ""}`} aria-hidden={!stuck}>
         {/* Phone: the menu button. Computer: the same links as the top of the page (Faisal, 1-DEC). */}
         <button type="button" className="mbtn2" aria-label="Open the menu" onClick={() => setMenu(true)} tabIndex={stuck ? 0 : -1}><Ic d={ICON.menu} size={24} /></button>
         <nav className="cap snav" aria-label="Main">{left.map(([h, x]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}</nav>
@@ -941,7 +945,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
           {right.map(([h, x]) => <Link key={h} className="navl" href={h} tabIndex={stuck ? 0 : -1} aria-current={h === L(`/${page}`) ? "page" : undefined}>{nv(h, x)}</Link>)}
           <Link href={bookHref} className="gold" tabIndex={stuck ? 0 : -1} style={{ padding: "11px 18px", fontSize: "calc(10px*var(--zm,1))" }}>{w("book")}</Link>
         </div>
-      </div>
+      </div>}
       {wa && !album && <a className="waf" href={wa} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp"><Ic d={ICON.wa} size={26} w={1.6} /></a>}
       {/* Not inside the editor's phone frame (the studio knows it is a preview there); only on the full preview page. */}
       {preview && typeof window !== "undefined" && window.self === window.top && <div className="pvb" role="status">Preview: only you can see this</div>}
@@ -1067,9 +1071,9 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
       else if (res.status === 429) setErr(s("eMany"));
       else {
         // The server says what is wrong (for example the phone number); otherwise a plain message.
-        const j = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+        const j = (await res.json().catch(() => null)) as { message?: string | string[]; code?: string } | null;
         const m = Array.isArray(j?.message) ? j?.message[0] : j?.message;
-        setErr(res.status === 400 && m && lang !== "bn" ? m : s("eFail"));
+        setErr(j?.code === "offer_gone" ? s("eOffer") : res.status === 400 && m && lang !== "bn" ? m : s("eFail"));
       }
     } catch {
       setErr(s("eNet"));

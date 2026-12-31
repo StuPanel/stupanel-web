@@ -37,7 +37,7 @@ export function MemberPage({ m, data, L, scan }: { m: SiteMember; data: SiteData
         <h1 className="pf">This ID card is no longer valid</h1>
         <p className="mbmeta"><span>ID {m.memberId}</span></p>
         <p>The person with this card does not work for {studio} now. Please don&apos;t let them shoot or take payment in the studio&apos;s name.</p>
-        {phone ? <a className="cap gold shine btn" href={`tel:${phone.replace(/[^\d+]/g, "")}`}>Call {studio}</a> : <Link className="cap gold shine btn" href={L("/contact")}>Contact {studio}</Link>}
+        {phone ? <a className="cap gold shine btn" href={`tel:${phone.replace(/[^\d+]/g, "")}`}>Call {studio}</a> : data.checkOnly ? null : <Link className="cap gold shine btn" href={L("/contact")}>Contact {studio}</Link>}
       </section>
     </>
   );

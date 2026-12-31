@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 export type StorageStatus = {
   enabled: boolean; limitBytes: number; usedBytes: number;
   endsAt: string | null; lastDay: string | null; daysLeft: number | null; ended: boolean;
+  /** After the end: what is not deleted yet. */
+  cleaning?: { files: number; previews: number };
 };
 
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(b >= 10 * 1024 ** 3 ? 0 : 1)} GB` : `${Math.max(0, Math.round(b / 1024 ** 2))} MB`);
@@ -18,11 +20,12 @@ export const fmtLastDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocale
 
 export function StoragePlanCard({ s }: { s: StorageStatus }) {
   if (s.ended) {
+    const left = !!s.cleaning && s.cleaning.files + s.cleaning.previews > 0;
     return (
       <div className="rounded-[18px] bg-[#FDECEF] px-4 py-3.5 flex gap-3">
         <AlertTriangle className="w-4 h-4 text-[#B32A49] flex-shrink-0 mt-0.5" />
         <div className="text-[13px] leading-relaxed text-[#7A1B31]">
-          <b>Your StuPanel Storage has ended</b>{s.lastDay ? ` (last day ${fmtLastDay(s.lastDay)})` : ""}. Its files were deleted and uploads are off.
+          <b>Your StuPanel Storage has ended</b>{s.lastDay ? ` (last day ${fmtLastDay(s.lastDay)})` : ""}. {left ? "Its files are being deleted, clients can no longer download them" : "Its files were deleted"} and uploads are off.
           <Link href="/support" className="ml-1 font-semibold underline">Message StuPanel to start again</Link>
         </div>
       </div>

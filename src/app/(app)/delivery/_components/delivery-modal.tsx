@@ -182,10 +182,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   }
 
   /** The program's folder: the one it has, or a new one. Another Google account only after a yes. */
-  async function createDriveFolder(connectionId?: string) {
+  async function createDriveFolder(connectionId?: string, again?: boolean) {
     setDriveLoading(true); setDriveError("");
     try {
-      const r = await apiFetch(`${API}/google-drive/deliver/${booking!.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(connectionId ? { connectionId } : {}) });
+      const r = await apiFetch(`${API}/google-drive/deliver/${booking!.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(connectionId ? { connectionId } : {}), ...(again ? { again: true } : {}) }) });
       const d = await r.json();
       const other = d.other as { id: string; googleEmail: string } | null | undefined;
       if (!connectionId && other && (d.existing || r.status === 409)) {
@@ -195,6 +195,14 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
           confirmLabel: "Make a new folder",
         });
         if (yes) return await createDriveFolder(other.id);
+      }
+      if (r.status === 409 && d.unseen && !again) {
+        const yes = await askConfirm({
+          title: "Make a new folder?",
+          message: `${d.message} First check in Google Drive. With a new folder, the client sees that one, and it is empty at first.`,
+          confirmLabel: "Make a new folder",
+        });
+        if (yes) return await createDriveFolder(connectionId, true);
       }
       if (!r.ok) { setDriveError(d.message || "Failed to create Drive folder."); return; }
       if (d.existing) { notify("The program already has its folder"); await loadDriveFiles(); return; }
@@ -969,7 +977,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                         </a>
                         <span className="text-[#B5B0C4]">·</span>
                         <button onClick={() => createDriveFolder()} disabled={driveLoading}
-                          title="Checks that the folder is still in Google Drive. If it is gone, a new one is made."
+                          title="Checks that the folder is still in Google Drive. If it is in the trash, a new one is made."
                           className="text-xs text-[#6B6680] hover:text-[#7D5CEF] font-medium disabled:opacity-50">
                           {driveLoading ? <Loader2 className="w-3 h-3 animate-spin inline" /> : "Check folder"}
                         </button>

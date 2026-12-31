@@ -124,8 +124,8 @@ export function InvoicesPane() {
       </Group>
 
       <Group title="Payment">
-        <Row id="invoiceDueDays" label="Payment due" hint="Days after the program's last event day">
-          <NumberField label="Payment due" value={Number(data.invoiceDueDays ?? 60)} min={1} max={365} suffix="days" onCommit={v => patch({ invoiceDueDays: v })} />
+        <Row id="invoiceDueDays" label="Payment due" hint="Days after the program's last event day. 0 = that day itself">
+          <NumberField label="Payment due" value={Number(data.invoiceDueDays ?? 60)} min={0} max={365} suffix="days" onCommit={v => patch({ invoiceDueDays: v })} />
         </Row>
       </Group>
 

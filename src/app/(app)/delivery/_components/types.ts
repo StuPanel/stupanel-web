@@ -38,6 +38,8 @@ export interface DriveFile {
   fileSize: number;
   /** Drive thumbnail (photos / videos), short-lived. */
   thumb?: string | null;
+  /** The same for two files only when their contents are the same. */
+  sum?: string | null;
   folderName: string | null;
   /** Full folder path inside the program folder ("Holud/Camera A"); "" = main folder. */
   path?: string;

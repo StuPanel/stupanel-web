@@ -44,7 +44,7 @@ type Overview = {
   files: RawFile[];
   totals: { count: number; bytes: number };
   truncated: boolean;
-  shares?: { userId: string; email: string; name: string }[];
+  shares?: { userId: string; email: string; name: string; /** Google has not confirmed the removal yet */ pending?: boolean }[];
   backup?: BackupState;
 };
 type Member = { id: string; firstName: string; lastName?: string };
@@ -166,7 +166,7 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
     const how = await askDriveDelete(`"${f.name}"`);
     if (!how) return;
     const r = await apiFetch(`${API}/google-drive/raw/${booking.id}/file/${f.id}?conn=${encodeURIComponent(f.conn)}${how === "forever" ? "&permanent=1" : ""}`, { method: "DELETE" });
-    if (!r.ok) { notify("Delete failed", { error: true }); return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d.message || "Delete failed", { error: true }); return; }
     notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
     load();
   }
@@ -174,7 +174,7 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
     const how = await askDriveDelete(`the folder "${path}" and everything in it`);
     if (!how) return;
     const r = await apiFetch(`${API}/google-drive/raw/${booking.id}/folder?path=${encodeURIComponent(path)}&conn=${encodeURIComponent(conn)}${how === "forever" ? "&permanent=1" : ""}`, { method: "DELETE" });
-    if (!r.ok) { notify("Delete failed", { error: true }); return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d.message || "Delete failed", { error: true }); return; }
     notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
     load();
   }
@@ -195,8 +195,10 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
     const ok = await askConfirm({ title: `Remove ${x.name}'s access?`, message: "They won't be able to open this program's raw folder any more.", confirmLabel: "Remove", danger: true });
     if (!ok) return;
     const r = await apiFetch(`${API}/google-drive/raw/${booking.id}/share/${x.userId}`, { method: "DELETE" });
-    if (!r.ok) { notify("Couldn't remove", { error: true }); return; }
-    notify("Access removed");
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { notify(d.message || "Couldn't remove", { error: true }); return; }
+    if (d.pending) notify(d.message || "Google has not removed all of the access yet. StuPanel keeps trying.", { error: true });
+    else notify("Access removed");
     load();
   }
 
@@ -490,12 +492,12 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
                 <span className="text-[11.5px] text-[#6B6680] flex-shrink-0">always</span>
               </div>
               {(data.shares ?? []).map(x => (
-                <div key={x.userId} className="flex items-center gap-2 rounded-xl bg-[#F7F5FB] px-3 py-2">
+                <div key={`${x.userId}-${x.email}`} className="flex items-center gap-2 rounded-xl bg-[#F7F5FB] px-3 py-2">
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-semibold text-[#17151F] truncate">{x.name}</span>
-                    <span className="block text-[11.5px] text-[#6B6680] truncate">{x.email} · view and download</span>
+                    <span className="block text-[11.5px] text-[#6B6680] truncate">{x.email} · {x.pending ? "being removed, can still open it" : "view and download"}</span>
                   </span>
-                  <button type="button" onClick={() => revoke(x)} className="h-8 px-3 rounded-full text-[12px] font-semibold text-[#C2304F] hover:bg-[#FDECEF] flex-shrink-0">Remove</button>
+                  <button type="button" onClick={() => revoke(x)} className="h-8 px-3 rounded-full text-[12px] font-semibold text-[#C2304F] hover:bg-[#FDECEF] flex-shrink-0">{x.pending ? "Try again" : "Remove"}</button>
                 </div>
               ))}
               {!data.shares?.length && <p className="text-[12.5px] text-[#8A8599] px-1 pt-1">No editor has access yet. Editors get it when you assign them in the Editing tab.</p>}

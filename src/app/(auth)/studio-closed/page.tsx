@@ -25,7 +25,7 @@ export default function StudioClosedPage() {
     try {
       const r = await apiFetch(`${API}/studio-data/delete/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(creds) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't stop it", { error: true }); return; }
+      if (!r.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't stop it", { error: true }); if (r.status === 409) setS(p => (p ? { ...p, deleting: true } : p)); return; }
       notify("The deletion is stopped — your studio is open again");
       window.location.href = "/dashboard";
     } finally { setBusy(false); }
@@ -34,6 +34,13 @@ export default function StudioClosedPage() {
   if (!s) return <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF] mx-auto" />;
   if (!s.scheduledFor) return (
     <div className="text-center"><p className="text-[16px] text-[#17151F] font-semibold">{s.studioName} is open.</p><Link href="/dashboard" className="mt-4 inline-flex h-12 px-6 rounded-full bg-[#17151F] text-white font-semibold items-center">Open StuPanel</Link></div>
+  );
+  if (s.deleting) return (
+    <div className="w-full max-w-md mx-auto">
+      <span className="w-14 h-14 rounded-full bg-[#FDECEF] text-[#C2304F] inline-flex items-center justify-center"><ShieldAlert className="w-7 h-7" /></span>
+      <h1 className="mt-4 text-[24px] font-bold text-[#17151F]">{s.studioName} is being deleted now</h1>
+      <p className="mt-2 text-[15px] text-[#4A4658] leading-relaxed">It can no longer be stopped, and the data can no longer be downloaded. You get an email when it is finished.</p>
+    </div>
   );
   const ready = !!creds.password || (creds.code ?? "").length === 6;
   return (

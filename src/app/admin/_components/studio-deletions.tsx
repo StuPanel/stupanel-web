@@ -20,8 +20,10 @@ type Waiting = {
   requestedAt: string | null; deletesOn: string; daysLeft: number; remindersSent: number;
   dataDownloadedAt: string | null; subscriptionStatus: string;
   counts: { users: number; bookings: number; clients: number };
+  /** The deletion has begun: it can't be stopped any more. */
+  working?: boolean; problem?: string | null;
 };
-type Done = { id: string; name: string; requestedAt: string | null; deletedAt: string };
+type Done = { id: string; name: string; requestedAt: string | null; deletedAt: string; /** What is not confirmed yet outside StuPanel */ open?: string | null };
 type Former = {
   id: string; studioName: string; ownerName: string | null; ownerEmail: string | null; ownerPhone: string | null; studioPhone: string | null;
   joinedAt: string | null; deletedAt: string; deletedBy: string;
@@ -121,7 +123,7 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                   </div>
                   <span className={cn("shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full border",
                     s.daysLeft <= 3 ? "bg-red-900/40 text-red-300 border-red-700" : "bg-amber-900/30 text-amber-300 border-amber-700/60")}>
-                    {s.daysLeft === 0 ? "Today" : `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left`}
+                    {s.working ? "Deleting now" : s.daysLeft === 0 ? "Today" : `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left`}
                   </span>
                 </div>
 
@@ -139,12 +141,13 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                 </dl>
 
                 {s.ownerPhone && <p className="text-xs text-slate-300 inline-flex items-center gap-1.5"><Phone className="w-3 h-3 text-slate-500" />{s.ownerPhone}</p>}
+                {s.working && <p className="text-xs text-amber-200 bg-amber-900/20 border border-amber-800/40 rounded-lg px-3 py-2 break-words">It can no longer be stopped.{s.problem ? ` Not finished yet: ${s.problem}. Tried again every 10 minutes.` : ""}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <ContactButtons email={s.ownerEmail} phone={s.ownerPhone} />
-                  <Button size="sm" variant="ghost" onClick={() => setTarget(s)}
+                  {!s.working && <Button size="sm" variant="ghost" onClick={() => setTarget(s)}
                     className="h-8 px-3 text-emerald-400 hover:bg-emerald-900/20 gap-1.5 text-xs">
                     <RotateCcw className="w-3.5 h-3.5" />Stop the deletion
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             ))}
@@ -166,9 +169,10 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                 <div className="min-w-0">
                   <p className="text-slate-200 truncate">{s.name}</p>
                   <p className="text-xs text-slate-500">Asked {day(s.requestedAt)}</p>
+                  {s.open && <p className="text-xs text-amber-300">Data deleted. Still being closed outside StuPanel: {s.open}. The owner gets the last email when all of it is confirmed.</p>}
                 </div>
                 <span className="shrink-0 inline-flex items-center gap-1 text-xs text-slate-400">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />Deleted {day(s.deletedAt)}
+                  {s.open ? <Clock className="w-3.5 h-3.5 text-amber-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />}{s.open ? "Finishing" : `Deleted ${day(s.deletedAt)}`}
                 </span>
               </div>
             ))}

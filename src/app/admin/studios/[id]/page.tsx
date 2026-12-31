@@ -134,13 +134,13 @@ export default function Studio360Page() {
     if (!loginAs) return;
     let stop = false;
     const look = async () => {
-      const r = await fetch(`${API}/admin/studios/${id}/support-request`, { headers: H() }).catch(() => null);
+      const r = await fetch(`${API}/admin/studios/${id}/support-request?mode=${visitMode}`, { headers: H() }).catch(() => null);
       if (!stop && r?.ok) setAsk(await r.json());
     };
     void look();
     const t = setInterval(look, 5000);
     return () => { stop = true; clearInterval(t); };
-  }, [loginAs, id]);
+  }, [loginAs, id, visitMode]);
 
   if (error) return <div className="p-8"><Msg error={error} /></div>;
   if (!d) return <div className="p-8 text-slate-500 text-sm">Loading…</div>;

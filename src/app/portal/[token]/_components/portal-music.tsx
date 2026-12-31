@@ -23,7 +23,7 @@ const T = {
     done: (a: number, b: number) => `${a} of ${b} videos done`, sent: "Sent to the studio", sentOn: (d: string) => `Sent on ${d}`,
     yours: "Your choices", upTo: (n: number) => (n === 1 ? "One song for this video." : n ? `Up to ${n} songs. The first one is your first choice.` : "Choose as many songs as you like. The first one is your first choice."), none: "No song yet. Add one from below.",
     note: "Your own note — e.g. start from 1:20", addNote: "Add a note", moreNote: "Edit note", closeNote: "Close", saveNote: "Save note", noteHelp: "Tap what fits. The studio's editor will see it.", removeNote: (n: string) => `Remove the note: ${n}`,
-    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "Link or song name", noteFor: "Note",
+    own: "Add your own song", ownHint: "Not in the list? Paste its YouTube link, or just write the song's name.", ownHow: "Open the song on YouTube → Share → Copy link → paste here", ownByName: "Add by name", ownNameHelp: "No link? Add it by its name and the singer. A link is better: the studio then knows the exact song.", ownFind: "Find it on YouTube", notAdded: "This song is not added yet", addIt: "Add it", leaveOut: "Leave it out", manyFound: (n: number) => `This looks like ${n} songs. Each song needs its own place, so the editor gets every one right.`, addMany: (n: number) => `Add as ${n} songs`, oneSong: "It’s one song", manyAdded: (n: number, left: number, cap: number) => left ? `${n} added. ${left} more did not fit: this video takes up to ${cap} song${cap === 1 ? "" : "s"}. ${left === 1 ? "It is" : "They are"} still in the box: remove a song first to add ${left === 1 ? "it" : "them"}.` : `${n} song${n === 1 ? "" : "s"} added, each in its own place.`, manyFailed: (n: number) => `${n} link${n === 1 ? "" : "s"} could not be added. Check ${n === 1 ? "it" : "them"} and try again.`, byName: "You wrote this name", paste2: "Link or song name", noteFor: "Note",
     paste: "Paste a YouTube link", add: "Add", ideas: "Suggested by the studio", studioPick: "From the suggestions", srcPicks: "StuPanel pick", fromStudio: "From the studio", srcCommunity: "Popular with other couples", srcClients: "Chosen by other clients", findIdea: "Search these songs", all: "All", sung: "With singing", inst: "Instrumental", soundLabel: "Show songs", noSound: "No song of this kind here. Choose All to see every song.", noIdea: "No song with that name here. You can paste your own YouTube link above.", added: "Added", listen: "Listen",
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} of ${n} chosen`, dup: "This song is already in this part.",
     usedIn: (p: string) => `Already chosen for ${p}`, alsoIn: (p: string) => `Also in ${p}`, moveHere: "Move it here", keepThere: "Keep it there", movedFrom: (p: string, n: number, cap: number) => `Moved here from ${p}${cap ? ` · ${n} of ${cap}` : ""}`,
@@ -161,6 +161,8 @@ function MusicSheet({ api, music, brand, onClose }: {
   const [same, setSame] = useState<Record<string, string>>(music.same ?? {});
   /** A song that another video already has: move it here, or leave it there? */
   const [ask, setAsk] = useState<{ song: MusicPick; typed: boolean } | null>(null);
+  /** Moving on with a song typed but not added yet: the step it was going to, asked first so the song is not lost. */
+  const [going, setGoing] = useState<number | null>(null);
   const addedSeq = useRef(0);
   useEffect(() => { if (!added) return; const id = setTimeout(() => setAdded(null), added.full ? 6000 : 2600); return () => clearTimeout(id); }, [added]);
   const [save, setSave] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -192,8 +194,10 @@ function MusicSheet({ api, music, brand, onClose }: {
   const full = !!cap && (picks[part.key]?.length ?? 0) >= cap;
   // A message goes away by itself after a while.
   useEffect(() => { if (!msg) return; const id = setTimeout(() => setMsg(""), 6000); return () => clearTimeout(id); }, [msg]);
-  const goTo = (i: number) => {
+  const goTo = (i: number, leave = false) => {
     if (i === step || i < 0 || i > parts.length) return;
+    if (!leave && !locked && step < parts.length && link.trim().length >= 2) { setMsg(""); setAsk(null); setAdded(null); setGoing(i); return; }
+    setGoing(null); setLink("");
     setDir(i > step ? "l" : "r"); setStep(i); setMsg(""); setAsk(null); setAdded(null); setOpened([]); setFind("");
     // A new video starts at its top, not halfway down where the last one was left.
     scroller.current?.scrollTo({ top: 0 });
@@ -690,7 +694,7 @@ function MusicSheet({ api, music, brand, onClose }: {
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <input value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !adding) { if (many.length) addMany(many); else if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
+                      <input value={link} onChange={e => { setGoing(null); setLink(e.target.value); }} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !adding) { if (many.length) addMany(many); else if (youtubeIdOf(link)) addOwn(); else addByName(); } }} placeholder={t.paste2} aria-label={t.paste2}
                         className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white text-[16px] sm:text-sm outline-none focus:ring-2 focus:ring-[#B5B0C4]" />
                       {/* A name or a list gets its own buttons below, so this one shows only for a link (or an empty box). */}
                       {!many.length && (link.trim().length < 2 || youtubeIdOf(link)) && (
@@ -866,6 +870,23 @@ function MusicSheet({ api, music, brand, onClose }: {
             <div className="mt-2.5 sm:mt-0 flex gap-2 sm:flex-shrink-0">
               <button type="button" onClick={() => { if (ask.typed) setLink(""); setAsk(null); }} className="flex-1 sm:flex-none h-11 px-4 rounded-full bg-white/15 hover:bg-white/20 text-white text-[13.5px] font-bold">{t.keepThere}</button>
               <button type="button" onClick={moveHere} className="flex-1 sm:flex-none h-11 px-4 rounded-full bg-white text-[#17151F] text-[13.5px] font-bold">{t.moveHere}</button>
+            </div>
+          </div>
+        )}
+
+        {/* A song typed in the box and not added: add it or leave it out, before going on (31-DEC-2026). */}
+        {going !== null && !msg && !ask && !added && !locked && !review && (
+          <div role="alertdialog" aria-label={t.notAdded} className="mx-3 sm:mx-4 mb-2 rounded-2xl bg-[#17151F] text-white px-3.5 py-3 shadow-[0_16px_40px_-16px_rgba(0,0,0,.55)] sp-pop sm:flex sm:items-center sm:gap-4">
+            <div className="flex items-start gap-3 sm:flex-1 sm:min-w-0">
+              <span className="w-8 h-8 rounded-full bg-[#F2B84B] text-[#17151F] flex items-center justify-center flex-shrink-0"><Music2 className="w-4 h-4" aria-hidden /></span>
+              <div className="flex-1 min-w-0">
+                <p className="text-[14px] font-bold leading-snug">{t.notAdded}</p>
+                <p className="text-[12.5px] text-white/75 truncate">{link.trim()}</p>
+              </div>
+            </div>
+            <div className="mt-2.5 sm:mt-0 flex gap-2 sm:flex-shrink-0">
+              <button type="button" onClick={() => goTo(going, true)} disabled={adding} className="flex-1 sm:flex-none h-11 px-4 rounded-full bg-white/15 hover:bg-white/20 text-white text-[13.5px] font-bold">{t.leaveOut}</button>
+              <button type="button" onClick={() => { setGoing(null); if (many.length) void addMany(many); else if (youtubeIdOf(link)) void addOwn(); else addByName(); }} disabled={adding} className="flex-1 sm:flex-none h-11 px-4 rounded-full bg-white text-[#17151F] text-[13.5px] font-bold">{t.addIt}</button>
             </div>
           </div>
         )}

@@ -17,6 +17,8 @@ export type DataStatus = {
   studioName: string; ownerEmail: string; hasPassword: boolean;
   scheduledFor: string | null; requestedAt: string | null; requestedBy: string | null; daysLeft: number | null; deleteAfterDays: number;
   counts: Record<"clients" | "programs" | "team" | "invoices" | "payments" | "quotes" | "contracts" | "photoSelections" | "songs" | "gear", number>;
+  /** The deletion has begun: nothing can be downloaded or stopped any more. */
+  deleting?: boolean;
   /** When all the data was last downloaded (null = never). */
   lastExportAt?: string | null;
 };
@@ -159,7 +161,7 @@ export function DeleteDrawer({ status, onClose }: { status: DataStatus; onClose:
               <p className="text-[13px] font-bold text-[#4A4658] mb-2">What will be deleted</p>
               {lines.length ? <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[14px] text-[#17151F]">{lines.map(l => <li key={l} className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#C2304F]" />{l}</li>)}</ul>
                 : <p className="text-[14px] text-[#6B6680]">The studio and its settings.</p>}
-              <p className="text-[12.5px] text-[#6B6680] mt-3">Plus settings, team prices, expenses, salary slips, leads, deliveries and chats. Files in your own Google Drive are not touched.</p>
+              <p className="text-[12.5px] text-[#6B6680] mt-3">Plus settings, team prices, expenses, salary slips, leads, deliveries and chats. The files in your own Google Drive stay; the links StuPanel opened for your clients and editors are closed.</p>
             </div>
             <div className="bg-white rounded-[20px] p-4">
               <p className="text-[13px] font-bold text-[#4A4658] mb-1">What we keep</p>

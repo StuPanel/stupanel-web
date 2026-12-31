@@ -98,9 +98,9 @@ export function SupportVisit({ impersonating }: { impersonating: boolean }) {
     const q = s.request;
     const answer = async (allow: boolean) => {
       setBusy(true);
-      const r = await apiFetch(`${API}/support-session/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ allow }) }).catch(() => null);
+      const r = await apiFetch(`${API}/support-session/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: q.id, mode: q.mode, allow }) }).catch(() => null);
       setBusy(false);
-      if (!r?.ok) { notify("Couldn't save your answer — try again", { error: true }); return; }
+      if (!r?.ok) { const d = await r?.json().catch(() => null); notify((typeof d?.message === "string" && d.message) || "Couldn't save your answer — try again", { error: true }); void load(); return; }
       notify(allow ? "Allowed — support can open your studio now" : "Not allowed");
       void load();
     };

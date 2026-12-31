@@ -4,7 +4,7 @@
  * Pay (split oldest first, like team pay) and earlier payments with Undo.
  * Data: GET /referrers/:id, PATCH /referrers/:id/rate, POST/DELETE /referrers/:id/payouts.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, HandCoins, Loader2, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, API_URL as API } from "@/lib/api";
@@ -46,6 +46,8 @@ export function ReferralPayDrawer({ referrerId, onClose, onChanged }: { referrer
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  /** One press of Save payment. Pressed again after a lost answer with the same details, it is the same pay. */
+  const press = useRef<{ what: string; id: string } | null>(null);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`${API}/referrers/${referrerId}`).catch(() => null);
@@ -85,11 +87,15 @@ export function ReferralPayDrawer({ referrerId, onClose, onChanged }: { referrer
     if (amt > d.owed + 0.009) { setError(`Only ${formatCurrency(d.owed)} can be paid now.`); jumpToField("ref-amount"); return; }
     if (!walletId) { setError("Pick the account the money was paid from."); return; }
     setSaving(true); setError("");
+    const body = { amount: amt, walletId, method, date, note: note.trim() || undefined }, what = JSON.stringify(body);
+    if (press.current?.what !== what) press.current = { what, id: crypto.randomUUID() };
     try {
       const r = await apiFetch(`${API}/referrers/${d.id}/payouts`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amt, walletId, method, date, note: note.trim() || undefined }),
-      });
+        body: JSON.stringify({ ...body, requestId: press.current.id }),
+      }).catch(() => null);
+      if (!r || r.status >= 500) { setError("No answer from the server. Press Save payment again: it is never paid twice."); return; }
+      press.current = null;
       if (!r.ok) { setError(errText(await r.json().catch(() => ({})))); return; }
       notify(`Paid ${formatCurrency(amt)} to ${d.name}`);
       setNote("");
@@ -147,7 +153,7 @@ export function ReferralPayDrawer({ referrerId, onClose, onChanged }: { referrer
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{currencySymbol().trim()}</span>
                     <input style={{ paddingLeft: currencyPad() }} id={id} type="number" inputMode="numeric" min="0" value={amount}
-                      onChange={e => setAmount(e.target.value)} className={cn(inputCls, "h-12 text-lg font-bold tabular-nums", amt > d.owed + 0.009 && "ring-2 ring-[#F2B04B]")} />
+                      onChange={e => setAmount(e.target.value)} className={cn(inputCls, "h-12 pl-8 text-lg font-bold tabular-nums", amt > d.owed + 0.009 && "ring-2 ring-[#F2B04B]")} />
                   </div>
                 )}
               </Field>

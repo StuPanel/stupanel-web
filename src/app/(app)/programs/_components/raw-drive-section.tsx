@@ -443,7 +443,7 @@ export function RawDriveSection({ booking, teamMembers }: { booking: Booking; te
                   </div>
                 )}
                 {loc && !loc.reachable ? (
-                  <p className="text-[12.5px] text-[#6B6680] px-1 py-2">Account disconnected — reconnect it to see these files.</p>
+                  <p className="text-[12.5px] text-[#6B6680] px-1 py-2">StuPanel can&apos;t open this folder now. Connect the account again, or look for the folder in Google Drive.</p>
                 ) : (
                   <RawBrowser
                     files={data.files.filter(f => !conn || f.conn === conn)}

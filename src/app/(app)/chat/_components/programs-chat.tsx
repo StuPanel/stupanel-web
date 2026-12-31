@@ -66,21 +66,30 @@ export function ProgramsChat() {
       auth: cb => cb({ token: localStorage.getItem("access_token") ?? "" }),
       transports: ["websocket"],
     });
-    let again: ReturnType<typeof setTimeout> | null = null, tries = 0;
+    let again: ReturnType<typeof setTimeout> | null = null, tries = 0, since = 0;
+    // The sign-in key changes every few minutes: the connection is told, so it goes on without a break.
+    let key = localStorage.getItem("access_token");
+    const renew = setInterval(() => {
+      const now = localStorage.getItem("access_token");
+      if (sock.connected && now && now !== key) { key = now; sock.emit("renew", { token: now }); }
+    }, 5_000);
     sock.on("connect", () => {
       setConnected(true);
+      since = Date.now(); key = localStorage.getItem("access_token");
       // Back after a break: open the program's chat again (this also brings the messages missed meanwhile).
       if (openIdRef.current) sock.emit("join_booking", { bookingId: openIdRef.current });
     });
     sock.on("history", () => { tries = 0; });
     sock.on("disconnect", why => {
       setConnected(false);
+      // It worked for a while, so this is a new break, not one more failed try.
+      if (since && Date.now() - since > 30_000) tries = 0;
       // The server closed it (an old key): any API call gets a fresh one, then connect again, a few times at most.
       if (why !== "io server disconnect" || tries >= 5) return;
       again = setTimeout(() => { apiFetch(`${API}/auth/me`).catch(() => null).finally(() => sock.connect()); }, 1000 * 2 ** tries++);
     });
     setSocket(sock);
-    return () => { if (again) clearTimeout(again); sock.disconnect(); };
+    return () => { clearInterval(renew); if (again) clearTimeout(again); sock.disconnect(); };
   }, []);
 
   // The list: programs with messages first. Typing in the search looks through every program of the studio.
@@ -114,7 +123,7 @@ export function ProgramsChat() {
 
     socket.on("new_message", (msg: Message) => {
       // The chat is open, so this message is seen.
-      if (msg.bookingId && msg.bookingId === openIdRef.current) { socket.emit("mark_read", { bookingId: msg.bookingId }); chatRead(); }
+      if (msg.bookingId && msg.bookingId === openIdRef.current) { socket.emit("mark_read", { bookingId: msg.bookingId, messageIds: [msg.id] }); chatRead(); }
       if (msg.bookingId && msg.bookingId !== openIdRef.current) return;
       setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
@@ -124,7 +133,9 @@ export function ProgramsChat() {
     });
 
     socket.on("more_messages", (msgs: Message[]) => {
-      setMessages(prev => [...msgs, ...prev]);
+      // Older ones of a program that is no longer the open one; or the same page asked for twice.
+      if (msgs[0]?.bookingId && msgs[0].bookingId !== openIdRef.current) return;
+      setMessages(prev => { const have = new Set(prev.map(m => m.id)); return [...msgs.filter(m => !have.has(m.id)), ...prev]; });
       setHasMore(msgs.length >= 40);
     });
 
@@ -184,7 +195,7 @@ export function ProgramsChat() {
 
   function loadMore() {
     if (!selBooking || !socket || messages.length === 0) return;
-    socket.emit("load_more", { bookingId: selBooking.id, before: messages[0].createdAt });
+    socket.emit("load_more", { bookingId: selBooking.id, before: messages[0].createdAt, beforeId: messages[0].id });
   }
 
   const filtered = bookings;

@@ -8,7 +8,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { isRec, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { formatCurrency, fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -28,36 +30,33 @@ export function toPickProgram(b: any): PickProgram {
   };
 }
 
+const readFound: Read<PickProgram[]> = v => (isRec(v) && Array.isArray(v.data) ? v.data.map(toPickProgram) : null);
+const NONE: PickProgram[] = [];
+
 const due = (p: PickProgram) => Math.max(0, p.grandTotal - p.paidAmount);
 const words = (p: PickProgram) => [p.clientName, p.clientPhone, p.eventName, p.bookingNumber].filter(Boolean).join(" ").toLowerCase();
 
-export function ProgramPicker({ programs, value, onChange, id, disabled }: {
+export function ProgramPicker({ programs, value, onChange, id, disabled, state, onRetry }: {
   programs: PickProgram[]; value: string; onChange: (p: PickProgram) => void; id?: string; disabled?: boolean;
+  /** How the list itself is doing: a list that did not come is not "no programs". */ state?: "idle" | "loading" | "error" | "ready"; onRetry?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<PickProgram[]>([]);
-  const [searching, setSearching] = useState(false);
+  // Search the server too, so programs beyond the first page are found. Only the answer to the word typed now counts.
+  const [term, setTerm] = useState("");
+  const typed = q.trim().length < 2 ? "" : q.trim();
+  useEffect(() => { const t = setTimeout(() => setTerm(typed), typed ? 300 : 0); return () => clearTimeout(t); }, [typed]);
+  const search = useSection(typed && term === typed ? `${API}/bookings?limit=30&search=${encodeURIComponent(term)}` : "", readFound);
+  const found = search.data ?? NONE, searching = !!typed && (term !== typed || search.state === "loading");
+  /** One found by searching stays known after the search box is emptied. */
+  const [chosen, setChosen] = useState<PickProgram | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const all = useMemo(() => {
     const m = new Map<string, PickProgram>();
-    for (const p of [...programs, ...found]) if (!m.has(p.id)) m.set(p.id, p);
+    for (const p of [...programs, ...found, ...(chosen ? [chosen] : [])]) if (!m.has(p.id)) m.set(p.id, p);
     return [...m.values()];
-  }, [programs, found]);
+  }, [programs, found, chosen]);
   const selected = all.find(p => p.id === value);
-
-  // Search the server too, so programs beyond the first page are found.
-  useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) return;
-    const t = setTimeout(() => {
-      setSearching(true);
-      apiFetch(`${API}/bookings?limit=30&search=${encodeURIComponent(term)}`).then(r => (r.ok ? r.json() : null))
-        .then(d => setFound((d?.data ?? []).map(toPickProgram)))
-        .catch(() => {}).finally(() => setSearching(false));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [q]);
 
   useEffect(() => { if (open) setTimeout(() => input.current?.focus(), 50); }, [open]);
 
@@ -70,7 +69,7 @@ export function ProgramPicker({ programs, value, onChange, id, disabled }: {
     return { owing, paid };
   }, [all, q]);
 
-  function pick(p: PickProgram) { onChange(p); setOpen(false); setQ(""); }
+  function pick(p: PickProgram) { setChosen(p); onChange(p); setOpen(false); setQ(""); }
 
   const row = (p: PickProgram) => {
     const d = due(p);
@@ -126,7 +125,11 @@ export function ProgramPicker({ programs, value, onChange, id, disabled }: {
             {q && !searching && <button type="button" onClick={() => setQ("")} aria-label="Clear" className="p-1 rounded-full hover:bg-[#EEEBF4]"><X className="w-4 h-4 text-[#6B6680]" /></button>}
           </label>
           <div className="mt-2 max-h-[340px] overflow-y-auto overscroll-contain">
-            {list.owing.length === 0 && list.paid.length === 0 ? (
+            {state === "error" && onRetry && <NotLoaded what={all.length ? "Some programs did not load." : "Your programs did not load."} onRetry={onRetry} className="py-5" />}
+            {search.state === "error" && <NotLoaded what="The search did not go through." onRetry={search.retry} className="py-5" />}
+            {list.owing.length === 0 && list.paid.length === 0 ? (state === "error" || search.state === "error") ? null : (state === "loading" || searching) ? (
+              <p role="status" className="px-3 py-6 text-center text-[13.5px] text-[#6B6680]">{searching ? "Searching…" : "Loading your programs…"}</p>
+            ) : (
               <p className="px-3 py-6 text-center text-[13.5px] text-[#6B6680]">{q.trim() ? "No program matches. Try the client's phone or the program code." : "No programs yet."}</p>
             ) : (
               <>

@@ -4,10 +4,12 @@
  * invoice. The studio checks its account, then "Got it — record" (the normal payment, so program, invoice, receipt
  * and Accounts follow) or "Not received" (the client is asked to check, by email). Nothing counts until recorded.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { BellRing, Check, Loader2, Wallet, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { listOf, nums, useSection } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
 import { askMail, notify } from "@/components/feedback";
 import { AccountPicker } from "@/components/account-picker";
@@ -26,6 +28,10 @@ type Claim = {
   wallet: { id: string; name: string; type: string } | null;
 };
 
+const NONE: Claim[] = [];
+/** The API sends the amount as a number or as its text. */
+const readClaims = listOf<Claim>(x => nums({ n: Number((x as Claim | null)?.amount ?? NaN) }, ["n"]) && typeof (x as Claim).id === "string");
+
 const who = (c: Claim) => [c.client?.firstName, c.client?.lastName].filter(Boolean).join(" ") || "A client";
 const ago = (d: string) => {
   const m = Math.round((Date.now() - new Date(d).getTime()) / 60000);
@@ -43,17 +49,12 @@ function forLine(c: Claim) {
 }
 
 export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: number; focus?: string | null; onRecorded: () => void }) {
-  const [list, setList] = useState<Claim[]>([]);
   const [recording, setRecording] = useState<Claim | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [tick, setTick] = useState(0);
-  const load = useCallback(() => setTick(t => t + 1), []);
-  useEffect(() => {
-    let on = true;
-    apiFetch(`${API}/pay-claims`).then(r => (r.ok ? r.json() : null)).then(d => { if (on && Array.isArray(d)) setList(d); }).catch(() => {});
-    return () => { on = false; };
-  }, [tick, refreshKey]);
+  const load = () => setTick(t => t + 1);
+  const claims = useSection(`${API}/pay-claims`, readClaims, tick + refreshKey), list = claims.data ?? NONE;
   useEffect(() => {
     if (!focus || !list.some(c => c.id === focus)) return;
     document.getElementById(`claim-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -84,6 +85,8 @@ export function ClaimsToCheck({ refreshKey, focus, onRecorded }: { refreshKey: n
     load();
   }
 
+  // A manager without Accounts may not see these (403): nothing is missing for them.
+  if (claims.state === "error" && claims.status !== 403) return <div className="mb-6 bg-white rounded-[20px]"><NotLoaded what="Payments clients say they made did not load." onRetry={claims.retry} className="py-6" /></div>;
   if (!list.length) return null;
   return (
     <section aria-label="Payments to check" className="mb-6">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { NotLoaded } from "@/components/ui/section-state";
 import { Banknote, Building2, Landmark, Smartphone, Wallet } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -40,15 +41,18 @@ export function AccountPicker({ value, onChange, method, label = "Money went int
   const [list, setList] = useState<AccountOption[]>(cache ?? []);
   const [balances, setBalances] = useState<Record<string, number> | null>(null);
   const touched = useRef(!!value);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    apiFetch(`${API}/accounts/options`).then(r => r.ok ? r.json() : []).then((d: AccountOption[]) => {
-      if (!alive || !Array.isArray(d)) return;
-      cache = d; setList(d);
-    }).catch(() => {});
+    apiFetch(`${API}/accounts/options`).then(r => r.ok ? r.json() : null).then((d: AccountOption[] | null) => {
+      if (!alive) return;
+      if (!Array.isArray(d)) { setFailed(true); return; }
+      cache = d; setList(d); setFailed(false);
+    }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, []);
+  }, [tries]);
 
   // Balances are only for people who can see Accounts; others just don't get them.
   const wantBalance = payOut !== undefined;
@@ -74,7 +78,9 @@ export function AccountPicker({ value, onChange, method, label = "Money went int
   return (
     <div data-field="wallet" className={cn("space-y-1.5", className)}>
       <p className="text-xs font-medium text-[#4A4658] flex items-center gap-1"><Landmark className="w-3.5 h-3.5" />{label} *</p>
-      {list.length === 0 ? (
+      {list.length === 0 && failed ? (
+        <NotLoaded what="Your accounts did not load." onRetry={() => { setFailed(false); setTries(t => t + 1); }} className="py-3" />
+      ) : list.length === 0 ? (
         <div className="h-10 rounded-lg bg-[#F1EFF6] animate-pulse" />
       ) : (
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>

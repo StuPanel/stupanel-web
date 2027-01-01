@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients and Leads as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs and the Calendar as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -31,6 +31,10 @@ import Quotes from "../src/app/(app)/quotes/page";
 import Clients from "../src/app/(app)/clients/page";
 import ClientPage from "../src/app/(app)/clients/[id]/page";
 import Leads from "../src/app/(app)/leads/page";
+import Calendar from "../src/app/(app)/calendar/page";
+import Programs from "../src/app/(app)/programs/page";
+import ProgramPage from "../src/app/(app)/programs/[id]/page";
+import { dueOf, leftOf } from "../src/lib/program-money";
 import { placeIn } from "../src/app/(app)/leads/_components/lead-kit";
 import { goTo, useSearchParams, went } from "./fake-navigation";
 
@@ -642,4 +646,151 @@ test("Leads: a link to a lead that is gone, or that did not load, says so; the n
   await press("Try again"); const x = waiting("/leads/X");
   await act(async () => goTo("/leads?open=Y")); await waiting("/leads/Y").answer(lead("Y", { name: "Lead Y" })); has("Lead Y");
   await x.answer(lead("X", { name: "Lead X" })); has("Lead Y"); not("Lead X");
+});
+
+// ─── Calendar ────────────────────────────────────────────────────────────────
+
+const shoot = (id: string, more: object = {}) => ({ id, bookingNumber: id, eventName: id, status: "confirmed", eventDate: null, eventEndDate: null, eventDays: [], client: { id: "c", firstName: "Rina", lastName: null }, ...more });
+const onDays = (...dates: string[]) => ({ eventDate: `${dates[0]}T00:00:00.000Z`, eventDays: dates.map(date => ({ date, eventType: "", shifts: [] })) });
+const month = (rows: object[], total = rows.length) => ({ data: rows, meta: { total } });
+const dayCell = (label: string) => { const b = [...document.querySelectorAll("button")].find(e => (e.getAttribute("aria-label") ?? "").startsWith(label)); assert.ok(b, `no day ${label}`); return b as HTMLButtonElement; };
+
+test("Calendar: days of a program that began months ago stand on their own dates, and a range on each of its dates", async () => {
+  goTo("/calendar"); w.history.replaceState(null, "", "/?date=2031-05-20"); await open(<Calendar />); w.history.replaceState(null, "", "/");
+  const a = waiting("/bookings/calendar", { from: "2031-04-27", to: "2031-06-07" }); // the whole sheet of May 2031
+  has("Loading"); not("Free day", "No programs this month");
+  await a.answer(month([shoot("Long one", onDays("2031-01-10", "2031-05-20", "2031-08-01")), shoot("Trip", { eventDate: "2031-04-29T00:00:00.000Z", eventEndDate: "2031-05-02T00:00:00.000Z" })]));
+  has("3 program days"); // 20 May, and 1 and 2 May of the trip
+  for (const d of ["20 May", "1 May", "2 May", "30 April"]) assert.match(dayCell(d).getAttribute("aria-label")!, /, 1 program$/);
+  for (const d of ["3 May", "19 May", "10 May"]) assert.doesNotMatch(dayCell(d).getAttribute("aria-label")!, /program/);
+  await act(async () => dayCell("19 May").click()); has("Free day");
+});
+
+test("Calendar: a month that failed, or came in part, is never free; Retry brings it", async () => {
+  w.history.replaceState(null, "", "/?date=2031-05-20"); await open(<Calendar />); w.history.replaceState(null, "", "/");
+  const ask = () => waiting("/bookings/calendar");
+  // `openDay` has the panel of 20 May open.
+  await ask().answer({}, 500); has("did not load", "not known to be free", "Not loaded"); not("Free day", "No programs this month", "0 program days");
+  await press("Load it again"); not("not known to be free", "Free day"); has("Loading");
+  await ask().answer(month([shoot("One", onDays("2031-05-02"))], 150)); has("not known to be free"); not("Free day", "No programs this month", "One");
+  await press("Load it again"); await ask().answer(month([shoot("One", onDays("2031-05-02"))])); has("Free day", "1 program day"); not("not known to be free", "did not load");
+});
+
+test("Calendar: quick month changes end on the month shown", async () => {
+  w.history.replaceState(null, "", "/?date=2031-05-20"); await open(<Calendar />); w.history.replaceState(null, "", "/");
+  const may = waiting("/bookings/calendar"); await press("Next month"); const june = waiting("/bookings/calendar", { from: "2031-06-01" });
+  await press("Next month"); await waiting("/bookings/calendar", { from: "2031-06-29" }).answer(month([shoot("In July", onDays("2031-07-07"))])); has("July 2031", "In July");
+  await june.answer(month([shoot("In June", onDays("2031-06-07"))])); await may.answer(month([shoot("In May", onDays("2031-05-07"))])); has("In July"); not("In June", "In May");
+});
+
+// ─── Programs ────────────────────────────────────────────────────────────────
+
+const booking = (id: string, more: object = {}) => ({
+  ...shoot(id, onDays("2031-05-20")), currency: "BDT", totalAmount: "1000", discountAmount: "0", taxAmount: "0", grandTotal: "1000", paidAmount: "0", advanceAmount: "0", transportCost: "0", otherCost: "0", albumCost: "0", equipCost: "0",
+  teamBillTotal: "0", spentCost: "0", profitAmount: "1000", costEntries: [], payments: [], refunds: [], team: [], editorAssignments: [], ...more,
+});
+const progList = (names: string[], total = names.length, statusCounts: object = { confirmed: 4, editing: 2 }) => ({ data: names.map(n => booking(n)), meta: { total, totalPages: Math.ceil(total / 20), statusCounts } });
+const quiet = (a: Ask) => (a.path.startsWith("/drafts/") ? {} : a.path === "/quotes/loose" ? [] : undefined);
+
+test("Programs: a failed load is not an empty studio; words, filter and pages end on the last choice", async () => {
+  auto = quiet; await open(<Programs />);
+  await waiting("/bookings").answer({}, 500); has("Your programs did not load."); not("No programs yet");
+  await press("Load it again"); await waiting("/bookings").cut(); has("did not load"); not("No programs yet");
+  await press("Load it again"); await waiting("/bookings").answer(progList(["First"], 45)); has("First", "1 of 3", "45 programs"); not("did not load");
+  await press("Next"); const two = waiting("/bookings", { page: "2" });
+  await press(/^Editing/); const ed = waiting("/bookings", { status: "editing", page: "1" }); not("No programs here");
+  await put(searchBox(), "rina"); await tick(320); await waiting("/bookings", { search: "rina", status: "editing", page: "1" }).answer(progList(["Rina edit"], 1)); has("Rina edit");
+  await ed.answer(progList([], 0)); await two.answer(progList(["Page two"], 45)); has("Rina edit"); not("Page two", "No programs");
+  assert.equal(asks.filter(a => a.q.get("status") === "editing" && a.q.get("page") !== "1").length, 0);
+});
+
+test("Programs: the list does not wait for the form's parts, and ?status= opens on it", async () => {
+  auto = quiet; goTo("/programs?status=editing"); await open(<Programs />);
+  assert.deepEqual(asks.map(a => a.path), ["/bookings"]); assert.equal(asks[0].q.get("status"), "editing");
+});
+
+test("Programs: a new program for a client that did not load does not open empty", async () => {
+  auto = quiet; goTo("/programs?newFor=c9&lead=l9"); await open(<Programs />);
+  await waiting("/leads/l9").answer({ id: "l9", eventType: "Holud", eventDates: [], budget: 500 }); await waiting("/clients/c9").cut();
+  has("The client for the new program did not load."); not("Fill top to bottom");
+  await press("Load it again"); await waiting("/leads/l9").answer({ id: "l9", eventType: "Holud", eventDates: [], budget: 500 }); await waiting("/clients/c9").answer({ id: "c9", firstName: "Sumi" });
+  has("Fill top to bottom", "Sumi"); not("did not load");
+});
+
+const studioSet = { workTypes: [{ id: "wed", name: "Wedding type", active: true, events: [] }], shifts: [], studioRates: [], teamPay: { mode: "per_shift" }, booking: {} };
+const openForm = async () => { await open(<Programs />); await waiting("/bookings").answer(progList([])); await press(/^New program$/); };
+
+test("Program form: each part that did not come is named and asked again alone; Save waits for what the sum needs", async () => {
+  auto = quiet; meLate = () => asks.some(a => a.path === "/bookings") && !!document.querySelector('[aria-label="New program"]'); await openForm();
+  await waiting("/companies/settings").answer({}, 500); await waiting("/team").cut(); await waiting("/packages").answer([{ id: "k1", name: "Gold pack", basePrice: 500, isActive: true }]); await waiting("/companies/me").answer({}, 503);
+  has("program types, shifts and prices", "VAT", "Gold pack"); not("Wedding type");
+  const n = asks.length; await press("Load again: team"); assert.deepEqual(asks.slice(n).map(a => a.path), ["/team"]); await waiting("/team").answer([]);
+  await press(/^Create program$/); has("Did not load: program types, shifts and prices. Load it again");
+  await press("Load again: program types, shifts and prices"); await waiting("/companies/settings").answer(studioSet); not("Did not load: program types"); await press(/^Choose a type/); has("Wedding type"); await press(/^Choose a type/);
+  await press(/^Create program$/); has("Did not load: VAT. Load it again");
+  await press("Load again: VAT"); await waiting("/companies/me").answer({ name: "S", currency: "BDT", invoiceDesign: { vat: { on: true, percent: 15, label: "VAT" } } });
+  assert.equal(document.querySelectorAll('[aria-label^="Load again"]').length, 0);
+  await press(/^Create program$/); has("Pick a client");
+});
+
+test("Program form: a package or price changed meanwhile comes in when the person is back; what was typed stays", async () => {
+  auto = quiet; await openForm();
+  await waiting("/companies/settings").answer(studioSet); await waiting("/team").answer([]); await waiting("/packages").answer([{ id: "k1", name: "Gold pack", isActive: true }]);
+  await put(document.querySelector('input[placeholder="e.g. Wedding at the community hall"]'), "My own name");
+  await act(async () => { document.dispatchEvent(new w.Event("visibilitychange")); });
+  has("Gold pack"); await waiting("/packages").answer([{ id: "k1", name: "Gold pack", isActive: true }, { id: "k2", name: "New pack", isActive: true }]); has("New pack");
+  await waiting("/team").answer({}, 500); has("Did not load: team"); // the old team stays usable
+  assert.equal((document.querySelector('input[placeholder="e.g. Wedding at the community hall"]') as HTMLInputElement).value, "My own name");
+  await waiting("/companies/settings").answer(studioSet); await press(/^Create program$/); not("Did not load: team. Load it again");
+});
+
+const pageOfProgram = (id: string) => <ProgramPage params={Object.assign(Promise.resolve({ id }), { status: "fulfilled", value: { id } }) as Promise<{ id: string }>} />;
+const around = (a: Ask) => (a.path === "/team" ? [] : a.path === "/companies/settings" ? { ...studioSet, delivery: { lockWhenDue: true } } : a.path.startsWith("/bookings/") && a.path.split("/").length > 3 ? [] : a.path.startsWith("/my-work") || a.path.startsWith("/expense") || a.path.startsWith("/email") || a.path.startsWith("/wallets") ? [] : undefined);
+const lineOf = (label: string) => { const l = [...document.querySelectorAll("#program-summary ~ * span")].find(e => e.textContent === label); assert.ok(l, `no line "${label}" in ${text().slice(-900)}`); return l.nextElementSibling?.textContent; };
+
+test("Program: offline or a server error is not \"not found\"; a retry that works shows it; a failed refresh keeps it", async () => {
+  auto = around; await open(pageOfProgram("P1")); await waiting("/bookings/P1").cut(); has("This program did not load."); not("Program not found");
+  await press("Load it again"); not("did not load"); await waiting("/bookings/P1").answer({}, 502); has("This program did not load."); not("not found");
+  await press("Load it again"); await waiting("/bookings/P1").answer(booking("P1", { eventName: "Rina wedding" })); has("Rina wedding"); not("did not load", "not found");
+});
+test("Program: one that is gone says so; another program drops the answer of the one before", async () => {
+  auto = around; const Both = () => pageOfProgram(useSearchParams().get("p")!); goTo("/x?p=Gone"); await open(<Both />);
+  await waiting("/bookings/Gone").answer({}, 404); has("Program not found"); not("did not load");
+  await act(async () => goTo("/x?p=A")); not("not found"); const late = waiting("/bookings/A");
+  await act(async () => goTo("/x?p=B")); await waiting("/bookings/B").answer(booking("B", { eventName: "Program B" })); await late.answer(booking("A", { eventName: "Program A" })); has("Program B"); not("Program A");
+});
+test("Program: team or settings that did not load are named and asked again alone", async () => {
+  auto = a => (a.path === "/team" || a.path === "/companies/settings" ? undefined : around(a)); await open(pageOfProgram("P1")); await waiting("/bookings/P1").answer(booking("P1"));
+  await waiting("/team").answer({}, 500); await waiting("/companies/settings").answer({ message: "NO_ACCESS" }, 403); has("Your team did not load"); not("Your studio settings did not load");
+  const n = asks.length; await press("Load it again"); assert.deepEqual(asks.slice(n).map(a => a.path), ["/team"]); await waiting("/team").answer([]); not("did not load");
+});
+
+test("Program: an inquiry or a quote is an estimate, not owed; an advance can still be taken", async () => {
+  for (const status of ["inquiry", "quote_sent"]) {
+    auto = around; goTo("/"); await open(pageOfProgram("P1")); await waiting("/bookings/P1").answer(booking("P1", { status, advanceAmount: "300" }));
+    has("Estimate", "৳1,000", "Not booked yet, so nothing is due.", "Estimated profit", "Take the advance to book it"); not("Client due", "৳1,000 due", "to collect");
+    assert.equal(button("Payment").disabled, false); await press(/^Record payment$/); has("Not booked yet. A payment confirms the program."); not("Still to pay"); await press("Cancel");
+    await act(async () => { ([...document.querySelectorAll('[role="tab"]')].find(e => /^Money/.test(e.textContent ?? "")) as HTMLButtonElement).click(); });
+    has("Estimated costs and profit", "Due৳0"); await act(async () => root.unmount()); document.body.innerHTML = "";
+  }
+  await open(pageOfProgram("P1"));
+});
+test("Program: a booked one is owed, a cancelled one is not", async () => {
+  auto = around; const Both = () => pageOfProgram(useSearchParams().get("p")!); goTo("/x?p=A"); await open(<Both />);
+  await waiting("/bookings/A").answer(booking("A", { paidAmount: "400" })); has("Client due", "৳600"); not("Estimate");
+  await act(async () => goTo("/x?p=B")); await waiting("/bookings/B").answer(booking("B", { status: "cancelled", paidAmount: "400", profitAmount: "9999" })); has("৳400 kept"); not("Client due", "৳600", "৳9,999", "Estimate"); assert.equal(button("Payment").disabled, true);
+});
+
+test("Program: VAT stands apart from income and profit, and the lines add up", async () => {
+  auto = around; await open(pageOfProgram("P1"));
+  // 1,000 − 100 = 900, + 15% VAT 135 = 1,035; costs 300 + 50; profit 900 − 350 = 550, as the server saved it.
+  await waiting("/bookings/P1").answer(booking("P1", { discountAmount: "100", taxAmount: "135", grandTotal: "1035", transportCost: "50", profitAmount: "550", teamBillTotal: "300", costEntries: [{ id: "e", memberId: "m", memberName: "M", totalBill: 300, paidAmount: 0, lines: [] }] }));
+  await act(async () => { ([...document.querySelectorAll('[role="tab"]')].find(e => /^Money/.test(e.textContent ?? "")) as HTMLButtonElement).click(); });
+  assert.deepEqual(["Price", "Discount", "VAT", "Client pays, with VAT", "VAT, goes to the government", "Income without VAT", "Team pay", "Transport", "Profit · 61%"].map(lineOf), ["৳1,000", "− ৳100", "+ ৳135", "৳1,035", "− ৳135", "৳900", "− ৳300", "− ৳50", "৳550"]);
+});
+
+test("Money rule: what is owed by status", () => {
+  const b = (status: string, grandTotal: unknown = "1000", paidAmount: unknown = "400") => ({ status, grandTotal, paidAmount });
+  assert.deepEqual(["inquiry", "quote_sent", "confirmed", "delivered", "cancelled", "refunded"].map(s => dueOf(b(s))), [0, 0, 600, 600, 0, 0]);
+  assert.equal(leftOf(b("inquiry")), 600); assert.equal(dueOf(b("confirmed", "100", "150")), 0); assert.equal(dueOf(b("confirmed", null, null)), 0);
 });

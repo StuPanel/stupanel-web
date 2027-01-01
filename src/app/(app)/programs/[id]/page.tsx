@@ -12,7 +12,7 @@ import { emailAsks } from "@/lib/ask-email";
 import { askStatusChange } from "@/lib/who-gets-email";
 import { SideBadge, cleanSide, daySide } from "@/lib/coverage-side";
 import { useAuth } from "@/context/auth-context";
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -20,6 +20,9 @@ import {
   ListMusic, Lock, LockOpen, MessageCircle, MoreHorizontal, Plus, RotateCcw, Trash2, User, Users, Wallet, XCircle,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { calledOff, dueOf, leftOf, notBooked } from "@/lib/program-money";
+import { isRec, useLast, useRecord, useSection, type Read, type Rec } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { cn } from "@/lib/utils";
 import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
 import { isMapLink, timeRange } from "@/lib/shifts";
@@ -47,7 +50,7 @@ import { RecordHistory } from "@/components/activity/record-history";
 import { CreativeBriefSection, DeliveryOverview, EditorsSection, PrivateNotes, ROLE_LABEL, SETUP_LABEL } from "../_components/sections";
 import { DeliveryModal } from "../../delivery/_components/delivery-modal";
 import { PortalCoverCard } from "../_components/portal-cover-card";
-import type { Booking, Package, ShiftAssignment, TeamMember } from "../_components/types";
+import type { Booking, ShiftAssignment, TeamMember } from "../_components/types";
 import { managerPeople, notePeople } from "../_components/types";
 import { LEVEL_LABELS, crewLabel } from "../../packages/_components/summary";
 import { shiftSeats } from "../_components/seats";
@@ -70,8 +73,19 @@ function MoneyLine({ l, v, strong, tone }: { l: React.ReactNode; v: React.ReactN
   );
 }
 
+const readBooking: Read<Booking> = v => (isRec(v) && typeof v.id === "string" && typeof v.status === "string" && isRec(v.client) ? v as unknown as Booking : null);
+const readTeam: Read<TeamMember[]> = v => (Array.isArray(v) && v.every(m => isRec(m) && typeof m.id === "string") ? v as TeamMember[] : null);
+const readSettings: Read<Rec> = v => (isRec(v) ? v : null);
+type StudioRules = { features?: { musicSelection?: boolean }; booking?: { askBeforeConfirm?: boolean; autoStatus?: boolean }; delivery?: { lockWhenDue?: boolean; managerCanUnlock?: boolean }; workTypes?: { id: string; name: string }[] };
+const NO_TEAM: TeamMember[] = [];
+
 export default function ProgramPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // Another program is another page: nothing of the one before (an open form, an answer on its way) is carried over.
+  return <ProgramProfile key={id} id={id} />;
+}
+
+function ProgramProfile({ id }: { id: string }) {
   const router = useRouter();
   // "/programs/new" (emails) is not a program: open a new one on the list.
   useEffect(() => { if (id === "new") router.replace("/programs?new=1"); }, [id, router]);
@@ -80,19 +94,22 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   /** Editing tab: the editors' list and the client's change requests read again when the other one changed. */
   const [editVer, setEditVer] = useState({ editors: 0, changes: 0 });
 
-  const [b, setB] = useState<Booking | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [team, setTeam] = useState<TeamMember[]>([]);
+  const record = useRecord(id === "new" ? "" : `${API}/bookings/${id}`, readBooking), { data: b, load, patch } = record;
+  const missing = record.failed && record.status === 404;
+  /** Goes up when the form was saved or closed: the team (someone added there) is read again. */
+  const [gen, setGen] = useState(0);
+  const ofTeam = useSection(id === "new" ? "" : `${API}/team`, readTeam, gen), team = useLast(ofTeam) ?? NO_TEAM;
   /** Open the form at this person's pay. */
   const [payFor, setPayFor] = useState<string | null>(sp.get("pay"));
-  const [packages, setPackages] = useState<Package[]>([]);
-  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
-  const [musicOn, setMusicOn] = useState(false);
-  const [askBeforeConfirm, setAskBeforeConfirm] = useState(false);
+  const ofRules = useSection(id === "new" ? "" : `${API}/companies/settings`, readSettings), rules = useLast(ofRules) as StudioRules | null;
+  const typeNames = useMemo(() => Object.fromEntries((rules?.workTypes ?? []).map(w => [w.id, w.name])) as Record<string, string>, [rules]);
+  const musicOn = !!rules?.features?.musicSelection, askBeforeConfirm = !!rules?.booking?.askBeforeConfirm;
   // Settings → Programs → "Move status by itself".
-  const [autoStatus, setAutoStatus] = useState(true);
+  const autoStatus = rules?.booking?.autoStatus !== false;
   // Settings → Delivery: files stay locked for the client while money is due; who may open one program.
-  const [lockRule, setLockRule] = useState({ lock: false, managerCan: false });
+  const lockRule = { lock: !!rules && rules.delivery?.lockWhenDue !== false, managerCan: !!rules?.delivery?.managerCanUnlock };
+  // 403: a manager without that part of the studio; nothing failed.
+  const notHere = [{ name: "team", s: ofTeam }, { name: "studio settings", s: ofRules }].filter(x => x.s.state === "error" && x.s.status !== 403);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const { user } = useAuth();
   const [more, setMore] = useState(false);
@@ -111,33 +128,11 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   /** Invoice or receipt shown in the in-app viewer */
   const [sheet, setSheet] = useState<{ kind: "invoice" | "receipt"; token: string } | null>(null);
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/bookings/${id}`).catch(() => null);
-    if (!r || r.status === 404) { setMissing(true); return; }
-    if (r.ok) setB(await r.json());
-  }, [id]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
-    apiFetch(`${API}/team`).then(r => (r.ok ? r.json() : [])).then(d => { if (Array.isArray(d)) setTeam(d); }).catch(() => {});
-    apiFetch(`${API}/packages`).then(r => (r.ok ? r.json() : [])).then(d => setPackages(d?.data ?? d ?? [])).catch(() => {});
-    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
-      if (!d) return;
-      setMusicOn(!!d.features?.musicSelection);
-      setAskBeforeConfirm(!!d.booking?.askBeforeConfirm);
-      setAutoStatus(d.booking?.autoStatus !== false);
-      setLockRule({ lock: d.delivery?.lockWhenDue !== false, managerCan: !!d.delivery?.managerCanUnlock });
-      setTypeNames(Object.fromEntries((d.workTypes ?? []).map((w: { id: string; name: string }) => [w.id, w.name])));
-    }).catch(() => {});
-  }, [load]);
-
   // "?pay=<member>" (Team pay → Pay not written): the form opens at that person's amount, once.
   const payLink = useRef(!!payFor);
   useEffect(() => {
     if (!payLink.current || !b || !team.length) return;
     payLink.current = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setEditing(true);
     const u = new URL(window.location.href); u.searchParams.delete("pay");
     window.history.replaceState(null, "", u.pathname + u.search);
@@ -150,7 +145,12 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
       <Empty icon={CalendarX} title="Program not found" text="It may have been deleted."><Link href="/programs" className={softBtn}><ArrowLeft className="w-4 h-4" />All programs</Link></Empty>
     </div>
   );
-  if (!b) return <ProfileSkeleton label="Loading program" />;
+  if (!b) return record.failed ? (
+    <div className="max-w-md mx-auto pt-16">
+      <div className={card}><NotLoaded what="This program did not load. Check your internet and try again." onRetry={record.retry} className="py-12" /></div>
+      <div className="mt-4 flex justify-center"><Link href="/programs" className={softBtn}><ArrowLeft className="w-4 h-4" />All programs</Link></div>
+    </div>
+  ) : <ProfileSkeleton label="Loading program" />;
 
   // Money tab, straight at "Costs and profit" (waits for the tab to draw).
   const seeSummary = () => {
@@ -163,8 +163,12 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   // ── Numbers ──
   const net = Number(b.grandTotal);
   const paid = Number(b.paidAmount);
-  // A cancelled program asks for nothing (same rule as the dashboard and Payments → Due).
-  const due = b.status === "cancelled" || b.status === "refunded" ? 0 : Math.max(0, net - paid);
+  // One rule everywhere (lib/program-money.ts): an inquiry or a quote is an estimate and not owed, a cancelled program asks for nothing.
+  const due = dueOf(b), early = notBooked(b.status);
+  /** Not paid of the price, also before it is booked (an advance taken then confirms the program). */
+  const left = calledOff(b.status) ? 0 : leftOf(b);
+  // The VAT inside the price is the government's: never the studio's income or profit.
+  const tax = Number((b as { taxAmount?: number | string }).taxAmount ?? 0) || 0, beforeVat = net - tax;
   const entries = b.costEntries ?? [];
   // Cancelled: the money kept minus what the team was really paid (same rule as Reports).
   // Expenses entered in Accounts for this program (Faisal 22-DEC-2026) stay a cost even when it is cancelled.
@@ -217,7 +221,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   async function setUnlocked(unlocked: boolean) {
     if (unlocked && !(await askConfirm({
       title: "Unlock delivery for this client?", confirmLabel: "Unlock",
-      message: `They will be able to open and download their files although ${formatCurrency(due, b!.currency)} is still due. You can lock it again any time.`,
+      message: `They will be able to open and download their files although ${formatCurrency(left, b!.currency)} is still due. You can lock it again any time.`,
     }))) return;
     setUnlockBusy(true);
     try {
@@ -244,8 +248,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
       title: "This program hasn't happened yet", message: `Its date is ${fmtDate(firstDate)}. Mark it ${label} anyway? It will not move by itself after that.`, confirmLabel: `Mark ${label}`,
     }))) return;
     // Completed with money still due from the client: say so (it never blocks; "Completed" usually means all settled).
-    if (s === "completed" && due > 0.009 && !(await askConfirm({
-      title: "Money is still due", message: `${b!.client ? `${b!.client.firstName} still owes` : "The client still owes"} ${formatCurrency(due, b!.currency)}. Mark it Completed anyway? The due stays on the program and in Payments → Due.`, confirmLabel: "Mark Completed",
+    if (s === "completed" && left > 0.009 && !(await askConfirm({
+      title: "Money is still due", message: `${b!.client ? `${b!.client.firstName} still owes` : "The client still owes"} ${formatCurrency(left, b!.currency)}. Mark it Completed anyway? The due stays on the program and in Payments → Due.`, confirmLabel: "Mark Completed",
     }))) return;
     // Settings → Notifications → "Ask before emailing a client".
     const q = s === "cancelled" ? asked ?? null : await askStatusChange(b!, s, cancelled ? { label: "Open again", title: "Open this program again?" } : { label: `Mark ${label}` });
@@ -284,7 +288,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
   // ── What to do next ──
   const todos: Todo[] = [];
   if (!cancelled) {
-    const early = ["inquiry", "quote_sent", "confirmed", "advance_received"].includes(b.status);
+    const before = ["inquiry", "quote_sent", "confirmed", "advance_received"].includes(b.status);
     const done = ["delivered", "completed"].includes(b.status);
     const undated = days.filter(d => !d.date).length;
     const empty = days.filter(d => peopleOf(d).length === 0);
@@ -302,8 +306,10 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
     for (const e of done ? [] : b.editorAssignments ?? []) if (team.length && editorPayMissing(b.costEntries, e.userId, e.role, team))
       todos.push({ tone: "amber", icon: Wallet, title: `Pay not set for ${`${e.user?.firstName ?? "an editor"} ${e.user?.lastName ?? ""}`.trim()}`, sub: `${e.role === "photo_editor" ? "Photo" : "Video"} editor, not on this program's team bill yet`, run: () => { setPayFor(e.userId); setEditing(true); } });
     if (early && Number(b.advanceAmount) > 0 && paid + 0.009 < Number(b.advanceAmount))
+      todos.push({ tone: "violet", icon: Wallet, title: "Take the advance to book it", sub: `${formatCurrency(Number(b.advanceAmount) - paid, b.currency)} advance. A payment confirms the program`, run: () => setPaymentOpen(true) });
+    else if (before && Number(b.advanceAmount) > 0 && paid + 0.009 < Number(b.advanceAmount))
       todos.push({ tone: "violet", icon: Wallet, title: "Advance not received yet", sub: `${formatCurrency(Number(b.advanceAmount) - paid, b.currency)} of ${formatCurrency(Number(b.advanceAmount), b.currency)} to collect`, run: () => setPaymentOpen(true) });
-    if (early && lastDate && lastDate < today()) {
+    if (before && lastDate && lastDate < today()) {
       if (b.status === "inquiry" || b.status === "quote_sent")
         todos.push({ tone: "violet", icon: ArrowRight, title: "The date has passed — confirm or cancel?", sub: "It was never confirmed. Confirm it if it happened", run: () => setStatus("confirmed") });
       else if (!autoStatus)
@@ -428,6 +434,9 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         </Link>
       </div>
 
+      {record.failed && <div className={cn(card, "mb-4")}><NotLoaded what="The newest version of this program did not load. What you see may be old." onRetry={record.retry} className="py-5" /></div>}
+      {notHere.map(x => <div key={x.name} className={cn(card, "mb-4")}><NotLoaded what={`Your ${x.name} did not load, so parts of this page are missing.`} onRetry={x.s.retry} className="py-5" /></div>)}
+
       <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-5 lg:items-start">
         {/* ── Left: what + where it stands + money ──────────────────────── */}
         <aside className="lg:sticky lg:top-20 space-y-4 mb-4 lg:mb-0">
@@ -454,7 +463,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
               : <CameThrough lead="Client " referrer={b.clientReferrer} legacyName={b.client.referredByName} source={b.client.source} className="mt-3 pt-3 border-t border-[#EEEBF4]" />}
             <RecordHistory type="booking" id={b.id} version={b.updatedAt} className="mt-3 pt-2 border-t border-[#EEEBF4]" />
             <div ref={moreRef} className="grid grid-cols-4 gap-1 mt-5 relative">
-              <QuickAction icon={Wallet} label="Payment" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setPaymentOpen(true)} disabled={due <= 0} />
+              <QuickAction icon={Wallet} label="Payment" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setPaymentOpen(true)} disabled={left <= 0} />
               <QuickAction icon={MessageCircle} label="WhatsApp" tone="bg-[#E7F5EE] text-[#1F8A5B]" onClick={() => setWaOpen(true)} disabled={!b.client.phone} />
               <QuickAction icon={Edit3} label="Edit" tone="bg-[#EEE8FD] text-[#5B3FD0]" onClick={() => setEditing(true)} />
               <QuickAction icon={MoreHorizontal} label="Options" tone="bg-[#F1EFF6] text-[#17151F]" onClick={() => setMore(v => !v)} />
@@ -526,15 +535,16 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
           {/* Money at a glance */}
           {(net > 0 || paid > 0) && <div className={cn(card, "p-5")}>
             <div className="flex items-baseline justify-between gap-3">
-              <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">{cancelled ? "Cancelled" : due > 0 ? "Client due" : "Money"}</p>
-              <p className="text-[12.5px] text-[#6B6680]">Profit <span className={cn("font-bold tabular-nums", profit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{formatCurrency(profit, b.currency)}</span></p>
+              <p className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#8A8599]">{cancelled ? "Cancelled" : early ? "Estimate" : due > 0 ? "Client due" : "Money"}</p>
+              <p className="text-[12.5px] text-[#6B6680]">{early ? "Estimated profit" : "Profit"} <span className={cn("font-bold tabular-nums", profit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{formatCurrency(profit, b.currency)}</span></p>
             </div>
             <p className={cn("text-[30px] font-extrabold tracking-[-0.02em] tabular-nums leading-tight mt-0.5", due > 0 ? "text-[#C2304F]" : "text-[#17151F]")}>
-              {cancelled ? `${formatCurrency(paid, b.currency)} kept` : due > 0 ? formatCurrency(due, b.currency) : net > 0 ? "All paid" : formatCurrency(0, b.currency)}
+              {cancelled ? `${formatCurrency(paid, b.currency)} kept` : early ? formatCurrency(net, b.currency) : due > 0 ? formatCurrency(due, b.currency) : net > 0 ? "All paid" : formatCurrency(0, b.currency)}
             </p>
             <div className="mt-3 h-2 rounded-full bg-[#F1EFF6] overflow-hidden" role="progressbar" aria-label="Paid so far" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
               <div className="h-full rounded-full bg-[#1F8A5B] transition-[width] duration-500" style={{ width: `${pct}%` }} />
             </div>
+            {early && <p className="mt-2 text-[12.5px] text-[#6B6680]">Not booked yet, so nothing is due.</p>}
             {refunded > 0.009 && <p className="mt-2 text-[12.5px] text-[#6B6680]">{formatCurrency(refunded, b.currency)} given back to the client</p>}
             <div className="mt-2.5 flex justify-between text-[13px]">
               <span className="text-[#6B6680]">{cancelled ? "Kept" : "Paid"} <span className="font-bold text-[#1F8A5B] tabular-nums">{formatCurrency(paid, b.currency)}</span></span>
@@ -544,7 +554,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             <button type="button" onClick={seeSummary} className="mt-3 w-full h-11 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-sm font-semibold inline-flex items-center justify-center gap-1.5">
               See costs and profit<ChevronRight className="w-4 h-4" />
             </button>
-            {due > 0 && (
+            {left > 0 && (
               <button type="button" onClick={() => setPaymentOpen(true)} className="mt-2 w-full h-11 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-sm font-semibold inline-flex items-center justify-center gap-2">
                 <Wallet className="w-4 h-4" />Record payment
               </button>
@@ -582,8 +592,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   <List>{pays.slice(0, 3).map(payRow)}</List>
                 </Section>
               )}
-              <PrivateNotes key={`t${b.id}`} field="teamNotes" booking={b} people={notePeople(team, b.eventDays)} onSaved={notes => setB(cur => (cur ? { ...cur, teamNotes: notes } : cur))} />
-              <PrivateNotes key={b.id} booking={b} people={managerPeople(team)} onSaved={notes => setB(cur => (cur ? { ...cur, internalNotes: notes } : cur))} />
+              <PrivateNotes key={`t${b.id}`} field="teamNotes" booking={b} people={notePeople(team, b.eventDays)} onSaved={notes => patch(cur => ({ ...cur, teamNotes: notes }))} />
+              <PrivateNotes key={b.id} booking={b} people={managerPeople(team)} onSaved={notes => patch(cur => ({ ...cur, internalNotes: notes }))} />
             </>
           )}
 
@@ -591,7 +601,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             <>
               <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
                 {[
-                  { label: "Total", value: net, cls: "text-[#17151F]" },
+                  { label: early ? "Estimate" : "Total", value: net, cls: "text-[#17151F]" },
                   { label: "Paid", value: paid, cls: "text-[#1F8A5B]" },
                   { label: "Due", value: due, cls: due > 0 ? "text-[#C2304F]" : "text-[#17151F]" },
                 ].map(x => (
@@ -601,7 +611,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                   </div>
                 ))}
               </div>
-              <Section title="Payments from the client" action={due > 0 && !cancelled ? <button type="button" onClick={() => setPaymentOpen(true)} className={linkBtn}><Plus className="w-3.5 h-3.5" />Record payment</button> : undefined}>
+              <Section title="Payments from the client" action={left > 0 ? <button type="button" onClick={() => setPaymentOpen(true)} className={linkBtn}><Plus className="w-3.5 h-3.5" />Record payment</button> : undefined}>
                 {pays.length ? <List>{pays.map(payRow)}</List> : <Empty icon={Wallet} title="No payments yet" text="Money the client pays shows here, newest first." />}
               </Section>
               {(refunds.length > 0 || paid > 0.009) && (
@@ -613,15 +623,19 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
               )}
               <div id="program-summary" className="scroll-mt-24" />
               <OwnPayCard booking={b} userId={user?.role === "owner" ? user.id : undefined} net={net} profit={profit} onSaved={load} onWrite={() => { setPayFor(user?.id ?? null); setEditing(true); }} />
-              <Section title="Costs and profit" action={changeBtn}>
+              <Section title={early ? "Estimated costs and profit" : "Costs and profit"} action={changeBtn}>
                 <div className={cn(card, "divide-y divide-[#EEEBF4]")}>
                   <MoneyLine l="Price" v={formatCurrency(Number(b.totalAmount), b.currency)} />
                   {Number(b.discountAmount) > 0 && <MoneyLine l="Discount" v={`− ${formatCurrency(Number(b.discountAmount), b.currency)}`} />}
-                  <MoneyLine l="Total" v={formatCurrency(net, b.currency)} strong />
+                  {tax > 0 && <MoneyLine l="VAT" v={`+ ${formatCurrency(tax, b.currency)}`} />}
+                  <MoneyLine l={isCancelled ? "Total (not asked for any more)" : tax > 0 ? `${early ? "Client would pay" : "Client pays"}, with VAT` : "Total"} v={formatCurrency(net, b.currency)} strong={!isCancelled} />
+                  {isCancelled && <MoneyLine l="Kept from the client" v={formatCurrency(paid, b.currency)} strong />}
+                  {/* Client pays − VAT = the studio's income; income − costs = profit. */}
+                  {tax > 0 && !isCancelled && <MoneyLine l="VAT, goes to the government" v={`− ${formatCurrency(tax, b.currency)}`} />}
+                  {tax > 0 && !isCancelled && <MoneyLine l={early ? "Estimated income without VAT" : "Income without VAT"} v={formatCurrency(beforeVat, b.currency)} strong />}
                   {costs.map(([l, v]) => <MoneyLine key={l} l={l} v={`− ${formatCurrency(v, b.currency)}`} />)}
                   {costs.length === 0 && <MoneyLine l="Costs" v={<span className="text-[#8A8599] font-medium">None yet</span>} />}
-                  {isCancelled && <MoneyLine l="Kept from the client" v={formatCurrency(paid, b.currency)} strong />}
-                  <MoneyLine l={net > 0 && !isCancelled ? `Profit · ${Math.round((profit / net) * 100)}%` : "Profit"} v={formatCurrency(profit, b.currency)} strong tone={profit >= 0 ? "green" : "red"} />
+                  <MoneyLine l={`${early ? "Estimated profit" : "Profit"}${beforeVat > 0 && !isCancelled ? ` · ${Math.round((profit / beforeVat) * 100)}%` : ""}`} v={formatCurrency(profit, b.currency)} strong tone={profit >= 0 ? "green" : "red"} />
                 </div>
                 {profit < 0 && b.status !== "cancelled" && (
                   <p role="note" className="mt-2 text-[13px] text-[#9C2340] bg-[#FDECEF] rounded-[12px] px-3.5 py-2.5">
@@ -682,7 +696,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
             <Section>
               <div className={cn(card, "p-3 space-y-3")}>
                 <DeliveryOverview booking={b} />
-                {lockRule.lock && due > 0.009 && !["cancelled", "refunded"].includes(b.status) && (() => {
+                {lockRule.lock && left > 0.009 && (() => {
                   const open = !!b.deliveryUnlocked;
                   const may = user?.role !== "manager" || lockRule.managerCan;
                   return (
@@ -693,8 +707,8 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
                           {open ? "Open for the client" : "Locked for the client"}
                         </p>
                         <p className="mt-0.5 text-[13px] text-[#4A4658]">
-                          {open ? `The client can open the files although ${formatCurrency(due, b.currency)} is still due.`
-                            : `${formatCurrency(due, b.currency)} is still due, so the client can't open the files yet.`}
+                          {open ? `The client can open the files although ${formatCurrency(left, b.currency)} is still due.`
+                            : `${formatCurrency(left, b.currency)} is still due, so the client can't open the files yet.`}
                           {!may && " Only the studio owner can change this."}
                         </p>
                       </div>
@@ -731,7 +745,7 @@ export default function ProgramPage({ params }: { params: Promise<{ id: string }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         booking={deliveryOpen ? (b as any) : null}
         onClose={() => { setDeliveryOpen(false); void load(); }} onSaved={() => { load(); setDeliveryOpen(false); }} />
-      <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); setPayFor(null); }} onSaved={() => { setEditing(false); setSeatFill(null); setPayFor(null); load(); }} payFor={payFor} packages={packages} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
+      <ProgramDrawer open={editing} onClose={() => { setEditing(false); setSeatFill(null); setPayFor(null); setGen(g => g + 1); }} onSaved={() => { setEditing(false); setSeatFill(null); setPayFor(null); load(); }} payFor={payFor} teamMembers={team} initialBooking={editing ? b : null} seat={seatFill} />
       <DeleteDialog booking={deleting ? b : null} onClose={() => setDeleting(false)} onDeleted={() => router.replace("/programs")} />
       {sheet && <DocSheet kind={sheet.kind} token={sheet.token} clientPhone={b.client.phone} onClose={() => setSheet(null)} />}
     </div>

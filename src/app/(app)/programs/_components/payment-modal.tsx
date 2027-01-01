@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { apiFetch } from "@/lib/api";
 import { API_URL as API } from "@/lib/api";
+import { notBooked } from "@/lib/program-money";
 import { PAYMENT_METHODS } from "./constants";
 import type { Booking } from "./types";
 import { currencyPad, currencySymbol, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
@@ -41,7 +42,7 @@ export function PaymentModal({ booking, onClose, onSaved }: {
   if (!booking) return null;
   const bk = booking;
   const sym = currencySymbol(bk.currency).trim();
-  const due = Number(bk.grandTotal) - Number(bk.paidAmount);
+  const due = Number(bk.grandTotal) - Number(bk.paidAmount), early = notBooked(bk.status);
 
   async function submit() {
     const amt = parseFloat(amount);
@@ -93,9 +94,9 @@ export function PaymentModal({ booking, onClose, onSaved }: {
         </>
       }>
       {due > 0 && (
-        <div className="mb-4 flex items-center justify-between rounded-[16px] bg-[#FDECEF] px-4 py-3">
-          <span className="text-[13px] font-semibold text-[#9C2340]">Still to pay</span>
-          <span className="text-[17px] font-extrabold text-[#C2304F] tabular-nums">{formatCurrency(due, bk.currency)}</span>
+        <div className={cn("mb-4 flex items-center justify-between gap-3 rounded-[16px] px-4 py-3", early ? "bg-[#F1EFF6]" : "bg-[#FDECEF]")}>
+          <span className={cn("text-[13px] font-semibold", early ? "text-[#4A4658]" : "text-[#9C2340]")}>{early ? "Not booked yet. A payment confirms the program." : "Still to pay"}</span>
+          <span className={cn("text-[17px] font-extrabold tabular-nums", early ? "text-[#17151F]" : "text-[#C2304F]")}>{formatCurrency(due, bk.currency)}</span>
         </div>
       )}
       {error && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{error}</p>}

@@ -17,30 +17,33 @@ const STATUS_HEX: Record<string, string> = {
 };
 import { ProgramRow, DeleteDialog } from "./_components/program-card";
 import { ProgramDrawer, type ProgramDraft } from "./_components/program-drawer";
-import type { Booking, Client, Package, TeamMember } from "./_components/types";
+import type { Booking, Client } from "./_components/types";
+import { askFor, isRec, nums, useListAsk, useSection, type Read, type Rec } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 
-// Module-level cache: packages/team/company rarely change, no need to re-fetch on every filter/page change
-let _cachedPackages: Package[] = [];
-let _cachedTeam: TeamMember[] = [];
-let _cachedR2Enabled = false;
-let _staticLoaded = false;
+type Meta = { total: number; totalPages: number; statusCounts: Record<string, number> };
+const readList: Read<{ rows: Booking[]; meta: Meta }> = v => (isRec(v) && Array.isArray(v.data) && v.data.every(b => isRec(b) && typeof b.id === "string" && typeof b.status === "string" && isRec(b.client)) && nums(v.meta, ["total", "totalPages"])
+  ? { rows: v.data as unknown as Booking[], meta: { ...v.meta, statusCounts: isRec(v.meta.statusCounts) ? v.meta.statusCounts : {} } as unknown as Meta } : null);
+const readOne: Read<Rec> = v => (isRec(v) && typeof v.id === "string" ? v : null);
 
 export default function ProgramsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1, statusCounts: {} as Record<string, number>, sideCounts: {} as Record<string, number> });
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
   // ?status=editing (a step picked on the dashboard) opens the list on that status.
-  const [statusFilter, setStatusFilter] = useState(() => {
-    const s = searchParams.get("status");
-    return s && STATUS_CFG[s] ? s : "all";
-  });
-  const [page, setPage] = useState(1);
-  const [packages, setPackages] = useState<Package[]>(_cachedPackages);
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(_cachedTeam);
-  const [r2Enabled, setR2Enabled] = useState(_cachedR2Enabled);
+  const ask = useListAsk((() => { const s = searchParams.get("status"); return s && STATUS_CFG[s] ? s : ""; })());
+  /** Goes up when something was saved: the list is asked for again. */
+  const [gen, setGen] = useState(0);
+  const saved = () => setGen(g => g + 1);
+  const [phone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  // Phone: latest date on top, older ones below. Computer keeps soonest first.
+  const list = useSection(`${API}/bookings?${new URLSearchParams({ page: String(ask.page), limit: "20", ...(phone && { sort: "newest" }), ...(ask.search && { search: ask.search }), ...(ask.filter && { status: ask.filter }) })}`, readList, gen);
+  // The counts are the whole studio's, whatever the list is filtered by: they stay while another page loads.
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  if (list.data && list.data.meta.statusCounts !== counts) setCounts(list.data.meta.statusCounts);
+  const total = list.data?.meta.total ?? 0, pages = list.data?.meta.totalPages ?? 1;
+  // The last one of the last page is gone: show the page before it.
+  const beyond = !!list.data && !list.busy && pages > 0 && ask.page > pages;
+  if (beyond) ask.setPage(pages);
 
   const [newOpen, setNewOpen] = useState(false);
   const [newForClient, setNewForClient] = useState<Client | null>(null);
@@ -67,42 +70,6 @@ export default function ProgramsPage() {
   const [editTarget, setEditTarget] = useState<Booking | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Booking | null>(null);
 
-  const [phone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: "20" });
-      // Phone: latest date on top, older ones below. Computer keeps soonest first.
-      if (phone) params.set("sort", "newest");
-      if (search) params.set("search", search);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-
-      // Only fetch static data once per session
-      const staticFetches = _staticLoaded ? [] : [
-        apiFetch(`${API}/packages`),
-        apiFetch(`${API}/team`),
-        apiFetch(`${API}/companies/me`),
-      ];
-
-      const [bRes, ...staticRes] = await Promise.all([
-        apiFetch(`${API}/bookings?${params}`),
-        ...staticFetches,
-      ]);
-
-      if (bRes.ok) { const d = await bRes.json(); setBookings(d.data ?? []); setMeta(d.meta); }
-
-      if (!_staticLoaded && staticRes.length === 3) {
-        const [pkgRes, tmRes, compRes] = staticRes;
-        if (pkgRes.ok) { const d = await pkgRes.json(); _cachedPackages = d.data ?? d ?? []; setPackages(_cachedPackages); }
-        if (tmRes.ok) { _cachedTeam = await tmRes.json(); setTeamMembers(_cachedTeam); }
-        if (compRes.ok) { const d = await compRes.json(); _cachedR2Enabled = !!d.r2Enabled; setR2Enabled(_cachedR2Enabled); }
-        _staticLoaded = true;
-      }
-    } finally { setLoading(false); }
-  }, [page, search, statusFilter, phone]);
-
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-
   // Old links (?view=id) go to the program's own page
   useEffect(() => {
     const viewId = searchParams.get("view");
@@ -122,42 +89,52 @@ export default function ProgramsPage() {
     setTimeout(() => setNewOpen(true), 0);
   }, [searchParams, router]);
 
-  // "Create a program for them" from the Clients page (?newFor=clientId)
+  // "Create a program for them" from the Clients page (?newFor=clientId), or from a lead (&lead=). Without the client
+  // (or the lead) the form does not open empty: it says so and can be asked again.
+  const [startFor, setStartFor] = useState<{ client: string; lead: string | null } | null>(null);
+  const [startTry, setStartTry] = useState(0), [startFailed, setStartFailed] = useState(false);
   useEffect(() => {
-    const clientId = searchParams.get("newFor");
-    if (!clientId) return;
-    const leadId = searchParams.get("lead");
+    const client = searchParams.get("newFor");
+    if (!client) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStartFor({ client, lead: searchParams.get("lead") }); setStartFailed(false);
     router.replace("/programs", { scroll: false });
-    Promise.all([
-      apiFetch(`${API}/clients/${clientId}`).then(r => (r.ok ? r.json() : null)),
-      leadId ? apiFetch(`${API}/leads/${leadId}`).then(r => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
-    ]).then(([client, lead]) => {
-      if (!client) return;
-      setNewForClient(client);
-      setNewDraft(lead ? {
-        eventName: lead.eventType ?? "", dates: Array.isArray(lead.eventDates) ? lead.eventDates : [],
-        location: lead.venue ?? "", total: lead.budget != null ? Number(lead.budget) : undefined, notes: lead.notes ?? "",
-      } : null);
-      setNewOpen(true);
-    }).catch(() => {});
   }, [searchParams, router]);
+  useEffect(() => {
+    if (!startFor) return;
+    const stop = new AbortController();
+    let live = true;
+    Promise.all([askFor(`${API}/clients/${startFor.client}`, readOne, stop), startFor.lead ? askFor(`${API}/leads/${startFor.lead}`, readOne, stop) : null]).then(([client, got]) => {
+      if (!live) return;
+      // A lead that was deleted meanwhile leaves the form without its words; the client is needed.
+      if (!client.data || (got && !got.data && got.status !== 404)) { setStartFailed(true); return; }
+      const lead = got?.data ?? null, words = (v: unknown) => (typeof v === "string" ? v : "");
+      setNewForClient(client.data as unknown as Client);
+      setNewDraft(lead ? {
+        eventName: words(lead.eventType), dates: Array.isArray(lead.eventDates) ? lead.eventDates : [],
+        location: words(lead.venue), total: lead.budget != null ? Number(lead.budget) : undefined, notes: words(lead.notes),
+      } : null);
+      setStartFor(null); setNewOpen(true);
+    });
+    return () => { live = false; stop.abort(); };
+  }, [startFor, startTry]);
 
-  const allStatuses = Object.entries(meta.statusCounts ?? {}).filter(([, c]) => c > 0);
+  const allStatuses = Object.entries(counts).filter(([, c]) => c > 0);
 
 
   return (
     <div>
       <PageHeader icon={Camera} color="deep" title="Programs"
-        sub={meta.total ? `${meta.total} program${meta.total === 1 ? "" : "s"}` : "All your shoots and events"}>
-        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} placeholder="Search programs"
-          onChange={v => { setSearch(v); setPage(1); }} />
+        sub={total ? `${total} program${total === 1 ? "" : "s"}` : "All your shoots and events"}>
+        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={ask.typed} placeholder="Search programs"
+          onChange={ask.setTyped} busy={ask.typing || (!!ask.search && list.busy)} />
         <MainButton icon={Plus} onClick={() => setNewOpen(true)}>New program</MainButton>
       </PageHeader>
 
       {allStatuses.length > 0 && (
-        <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
+        <Chips label="Filter by status" value={ask.filter || "all"} onChange={v => ask.setFilter(v === "all" ? "" : v)}
           options={[
-            { value: "all", label: "All", count: Object.values(meta.statusCounts ?? {}).reduce((a, b) => a + b, 0) },
+            { value: "all", label: "All", count: Object.values(counts).reduce((a, b) => a + b, 0) },
             ...allStatuses.filter(([s]) => STATUS_CFG[s]).map(([s, c]) => ({ value: s, label: STATUS_CFG[s].label, count: c, dot: STATUS_HEX[s] })),
           ]} />
       )}
@@ -176,18 +153,24 @@ export default function ProgramsPage() {
         </div>
       )}
 
-      {loading ? (
+      {startFor && startFailed && (
+        <div className="mb-4 bg-white rounded-[20px]"><NotLoaded what="The client for the new program did not load." onRetry={() => { setStartFailed(false); setStartTry(n => n + 1); }} className="py-6" /></div>
+      )}
+
+      {list.state === "error" ? (
+        <div className="bg-white rounded-[20px]"><NotLoaded what="Your programs did not load." onRetry={list.retry} className="py-14" /></div>
+      ) : !list.data || beyond ? (
         <RowsSkeleton n={6} />
-      ) : bookings.length === 0 ? (
-        search || statusFilter !== "all" ? (
-          <EmptyState icon={Search} title={search ? `No programs match "${search}"` : "No programs here"} text="Try another word or filter." />
+      ) : list.data.rows.length === 0 ? (
+        ask.search || ask.filter ? (
+          <EmptyState icon={Search} title={ask.search ? `No programs match "${ask.search}"` : "No programs here"} text="Try another word or filter." />
         ) : (
           <EmptyState icon={CalendarDays} title="No programs yet" text="Add your first wedding, event or shoot."
             action={<MainButton icon={Plus} onClick={() => setNewOpen(true)}>New program</MainButton>} />
         )
       ) : (
         <Group>
-          {bookings.map(b => (
+          {list.data.rows.map(b => (
             <ProgramRow key={b.id} b={b}
               onView={() => router.push(`/programs/${b.id}`)}
               onEdit={() => setEditTarget(b)}
@@ -196,19 +179,17 @@ export default function ProgramsPage() {
         </Group>
       )}
 
-      <Pager page={page} pages={meta.totalPages} onChange={setPage} />
+      {list.data && !beyond && <Pager page={ask.page} pages={pages} onChange={ask.setPage} />}
 
-      <ProgramDrawer open={newOpen} onClose={() => { setNewOpen(false); setNewForClient(null); setNewDraft(null); setResume(false); }} onSaved={fetchAll} packages={packages} teamMembers={teamMembers}
+      <ProgramDrawer open={newOpen} onClose={() => { setNewOpen(false); setNewForClient(null); setNewDraft(null); setResume(false); }} onSaved={saved}
         initialClient={newForClient} initialDraft={newDraft} resume={resume} />
       <ProgramDrawer
         open={!!editTarget}
         onClose={() => setEditTarget(null)}
-        onSaved={() => { fetchAll(); setEditTarget(null); }}
-        packages={packages}
-        teamMembers={teamMembers}
+        onSaved={() => { saved(); setEditTarget(null); }}
         initialBooking={editTarget}
       />
-      <DeleteDialog booking={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={fetchAll} />
+      <DeleteDialog booking={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={saved} />
     </div>
   );
 }

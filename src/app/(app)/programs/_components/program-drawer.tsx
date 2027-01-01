@@ -51,11 +51,22 @@ import { dayOrderHint } from "./day-order";
 import { LooseInvoiceCard, type LooseInvoice } from "./loose-invoice-card";
 import { SIDES, SidePicker, cleanSide, dayCount, dayTitles, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { Hint } from "@/components/ui/hint";
+import { isRec, useSection, type Read, type Rec } from "@/lib/use-section";
+import { calledOff, notBooked } from "@/lib/program-money";
+import { RotateCw } from "lucide-react";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
 
 type WorkType = { id: string; name: string; active: boolean; events?: { id: string; name: string }[]; sides?: boolean };
 type ShiftTemplate = { id: string; name: string; shifts: { id: string; name: string }[] };
 type StudioSetup = { workTypes: WorkType[]; shiftTemplates: ShiftTemplate[]; studioRates: Rate[]; payMode: string; shifts: StudioShift[] };
+
+const readRec: Read<Rec> = v => (isRec(v) ? v : null);
+const rowsWithId = (v: unknown) => (Array.isArray(v) && v.every(x => isRec(x) && typeof x.id === "string") ? v : null);
+const readTeam: Read<TeamMember[]> = v => rowsWithId(v) as TeamMember[] | null;
+const readPackages: Read<Package[]> = v => rowsWithId(isRec(v) ? v.data : v) as Package[] | null;
+type SavedEditor = EditorDraft & { submissions?: unknown[] };
+const readEditors: Read<SavedEditor[]> = v => (Array.isArray(v) && v.every(x => isRec(x) && typeof x.userId === "string") ? v as SavedEditor[] : null);
+const NO_PEOPLE: TeamMember[] = [];
 
 const METHODS = [{ v: "cash", l: "Cash" }, { v: "mobile_banking", l: "Mobile wallet" }, { v: "bank_transfer", l: "Bank" }, { v: "other", l: "Other" }];
 const role = (id: string) => TEAM_ROLES.find(r => r.id === id) ?? { id, label: id.replace(/_/g, " "), icon: Camera, tile: "violet" };
@@ -622,9 +633,9 @@ function AssignDrawer({ open, onClose, days, start, team, studio, editing, busyI
 /** A new program started from a lead: event, dates, place and price filled in. */
 export type ProgramDraft = { eventName?: string; dates?: string[]; location?: string; total?: number; notes?: string };
 
-export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, initialBooking, initialClient, initialDraft, resume, seat, payFor }: {
+export function ProgramDrawer({ open, onClose, onSaved, teamMembers = NO_PEOPLE, initialBooking, initialClient, initialDraft, resume, seat, payFor }: {
   open: boolean; onClose: () => void; onSaved: () => void;
-  packages: Package[]; teamMembers: TeamMember[];
+  /** The team the page already has; the form asks for the newest itself. */ teamMembers?: TeamMember[];
   initialBooking?: Booking | null;
   /** Open at this person's pay (an editor whose pay is not on the bill yet). */
   payFor?: string | null;
@@ -702,7 +713,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   /** The "What's included" sheet for the chosen package. */
   const [pkgInfo, setPkgInfo] = useState(false);
   /** Packages fresh each time the drawer opens (a package made a minute ago shows too). */
-  const [pkgs, setPkgs] = useState<Package[]>(packages);
+  const [pkgs, setPkgs] = useState<Package[]>([]);
   const [days, setDays] = useState<EventDay[]>([]);
   const [advanceWallet, setAdvanceWallet] = useState("");
   const [money, setMoney] = useState({ total: "", discount: "", advance: "", method: "cash", transport: "", album: "", equipExtra: "", other: "" });
@@ -794,30 +805,58 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     setEditors(Array.isArray(o.editors) ? o.editors : []); setKept(Array.isArray(o.kept) ? o.kept : []);
   }
 
-  useEffect(() => { setTeam(teamMembers); }, [teamMembers]);
+  useEffect(() => { if (teamMembers.length) setTeam(teamMembers); }, [teamMembers]);
 
-  // Fresh team (with prices + gear) and studio settings each time it opens
+  // What the form needs from the studio, each asked for by itself: one that does not come is named and asked again alone.
+  // Fresh at every opening, and again when the person comes back to this tab (a price or a package changed meanwhile).
+  const [opens, setOpens] = useState(0), [looks, setLooks] = useState(0), [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) { setWasOpen(open); if (open) setOpens(n => n + 1); }
   useEffect(() => {
     if (!open) return;
-    apiFetch(`${API}/companies/settings`).then(r => r.ok ? r.json() : null).then(d => {
-      if (!d) return;
-      setStudio({
-        workTypes: (d.workTypes ?? []).filter((w: WorkType) => w.active), shiftTemplates: d.shiftTemplates ?? [],
-        studioRates: d.studioRates ?? [], payMode: d.teamPay?.mode ?? "per_shift",
-        shifts: Array.isArray(d.shifts) && d.shifts.length ? d.shifts : DEFAULT_SHIFTS,
-      });
-      setWarnClash(d.booking?.warnDoubleBooking !== false);
-      setRefRules(d.referrals ?? null);
-    }).catch(() => {});
-    // VAT the studio charges on programs (Settings → Invoice design) — the invoice adds the same.
-    apiFetch(`${API}/companies/me`).then(r => r.ok ? r.json() : null).then(d => {
-      const v = d?.invoiceDesign?.vat;
-      const pct = v?.on ? Number(v.percent) || 0 : 0;
-      setVat(pct > 0 && pct <= 100 ? { pct, label: v.label || "VAT" } : null);
-    }).catch(() => {});
-    apiFetch(`${API}/team`).then(r => r.ok ? r.json() : null).then(d => Array.isArray(d) && setTeam(d)).catch(() => {});
-    apiFetch(`${API}/packages`).then(r => r.ok ? r.json() : null).then(d => Array.isArray(d) && setPkgs(d)).catch(() => {});
+    const back = () => { if (document.visibilityState === "visible") setLooks(n => n + 1); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, [open]);
+  const from = (path: string) => (open ? `${API}${path}` : ""), turn = opens + looks;
+  const ofSettings = useSection(from("/companies/settings"), readRec, turn), ofStudio = useSection(from("/companies/me"), readRec, turn);
+  const ofTeam = useSection(from("/team"), readTeam, turn), ofPackages = useSection(from("/packages"), readPackages, turn);
+  // The saved editors are asked for once per opening: coming back to the tab must not undo what was picked here.
+  const ofEditors = useSection(isEdit && initialBooking ? from(`/bookings/${initialBooking.id}/editors`) : "", readEditors, opens);
+  /** Parts that came at least once: without the prices, the team and the VAT the sum would be wrong, so Save waits for them. */
+  const [came, setCame] = useState<ReadonlySet<string>>(new Set());
+  const arrived = (key: string) => {
+    setCame(c => (c.has(key) ? c : new Set(c).add(key)));
+    // What Save was waiting for is here: its message goes.
+    setError(e => (/^(Did not load|Still loading): /.test(e) ? "" : e));
+  };
+  useEffect(() => {
+    const d = ofSettings.data as { workTypes?: WorkType[]; shiftTemplates?: ShiftTemplate[]; studioRates?: Rate[]; teamPay?: { mode?: string }; shifts?: StudioShift[]; booking?: { warnDoubleBooking?: boolean }; referrals?: typeof refRules } | null;
+    if (!d) return;
+    arrived("settings");
+    setStudio({
+      workTypes: (d.workTypes ?? []).filter(w => w.active), shiftTemplates: d.shiftTemplates ?? [],
+      studioRates: d.studioRates ?? [], payMode: d.teamPay?.mode ?? "per_shift",
+      shifts: Array.isArray(d.shifts) && d.shifts.length ? d.shifts : DEFAULT_SHIFTS,
+    });
+    setWarnClash(d.booking?.warnDoubleBooking !== false);
+    setRefRules(d.referrals ?? null);
+  }, [ofSettings.data]);
+  // VAT the studio charges on programs (Settings → Invoice design) — the invoice adds the same.
+  useEffect(() => {
+    if (!ofStudio.data) return;
+    arrived("studio");
+    const v = (ofStudio.data as { invoiceDesign?: { vat?: { on?: boolean; percent?: number | string; label?: string } } }).invoiceDesign?.vat;
+    const pct = v?.on ? Number(v.percent) || 0 : 0;
+    setVat(pct > 0 && pct <= 100 ? { pct, label: v?.label || "VAT" } : null);
+  }, [ofStudio.data]);
+  useEffect(() => { if (ofTeam.data) { arrived("team"); setTeam(ofTeam.data); } }, [ofTeam.data]);
+  useEffect(() => { if (ofPackages.data) setPkgs(ofPackages.data); }, [ofPackages.data]);
+  const needs = [
+    { key: "settings", name: "program types, shifts and prices", s: ofSettings, needed: true }, { key: "studio", name: "VAT", s: ofStudio, needed: true }, { key: "team", name: "team", s: ofTeam, needed: true },
+    { key: "packages", name: "packages", s: ofPackages, needed: false }, { key: "editors", name: "editors of this program", s: ofEditors, needed: false },
+  ] as const;
+  // 403: a manager without that part of the studio. Nothing failed, and asking again would not help.
+  const lost = needs.filter(x => x.s.state === "error" && x.s.status !== 403);
 
   // Fill the form
   useEffect(() => {
@@ -850,10 +889,6 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
       setPlaceCostsOpen(placeTravel + placeFood > 0);
       setNotes(b.internalNotes ?? ""); setTeamNote(b.teamNotes ?? "");
       editorsBefore.current = null;
-      apiFetch(`${API}/bookings/${b.id}/editors`).then(r => r.ok ? r.json() : Promise.reject()).then((rows: (EditorDraft & { submissions?: unknown[] })[]) => {
-        editorsBefore.current = rows.map(r => ({ userId: r.userId, role: r.role, sent: r.submissions?.length ?? 0 }));
-        setEditors(rows.map(r => ({ userId: r.userId, role: r.role })));
-      }).catch(() => {});
     } else {
       const dr = initialDraft;
       setReferrer(null); setRefTouched(false); setOfferNo(null);
@@ -876,6 +911,14 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
     }
     return () => { alive = false; };
   }, [open, initialBooking, initialClient, initialDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const savedEditors = ofEditors.busy ? null : ofEditors.data;
+  // After the form is filled: the picks start from the editors as they are saved.
+  useEffect(() => {
+    if (!open || !savedEditors) return;
+    editorsBefore.current = savedEditors.map(r => ({ userId: r.userId, role: r.role, sent: r.submissions?.length ?? 0 }));
+    setEditors(savedEditors.map(r => ({ userId: r.userId, role: r.role })));
+  }, [open, savedEditors, initialBooking]);
 
   // Who is busy on each date
   useEffect(() => {
@@ -1104,6 +1147,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   const payable = Math.round((Math.max(0, net) + tax) * 100) / 100;
   const paidSoFar = isEdit ? Number(initialBooking?.paidAmount ?? 0) : advance + linkedPaid;
   const due = payable - paidSoFar;
+  // An inquiry or a quote is not owed yet, a cancelled program not any more (lib/program-money.ts).
+  const early = isEdit && notBooked(initialBooking?.status), off = isEdit && calledOff(initialBooking?.status);
+  const dueName = early ? "Left to pay if booked" : "Balance due", owed = off ? 0 : Math.max(0, due), dueTone = early ? undefined : owed > 0 ? "red" as const : "green" as const;
   // A finished program's team bill is locked: show what was saved, unless the owner unlocks it.
   const billLocked = isEdit && BILL_LOCKED_STATUSES.includes(initialBooking?.status ?? "") && !unlocked;
   const entries = billLocked ? kept : bill.entries;
@@ -1182,6 +1228,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
   async function submit() {
     setError("");
     const stop = (msg: string, field?: string) => { setError(msg); jumpToField(field); };
+    const wait = needs.find(x => x.needed && !came.has(x.key) && x.s.status !== 403);
+    if (wait) return stop(wait.s.state === "error" ? `Did not load: ${wait.name}. Load it again at the top of the form, then save.` : `Still loading: ${wait.name}. Save again in a moment.`);
+    if (isEdit && !editorsBefore.current && editors.length) return stop("Did not load: editors of this program. Load it again at the top of the form, then pick.");
     if (!step1) return stop("Pick a client, or add a new one with name and phone.", clientMode === "new" ? undefined : "client");
     if (!step2) return stop("Give the program a name.", "eventName");
     if (!days.length) return stop("Add at least one day.", "days");
@@ -1312,14 +1361,17 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
         {vat && tax > 0 && <Row l={`${vat.label} ${vat.pct}%`} v={`+ ${formatCurrency(tax)}`} />}
         {vat && tax > 0 && <Row l="Total" v={formatCurrency(payable)} />}
         <Row l={isEdit ? "Paid so far" : "Advance"} v={formatCurrency(paidSoFar)} />
-        <Row l="Balance due" v={formatCurrency(Math.max(0, due))} strong tone={due > 0 ? "red" : "green"} />
+        <Row l={dueName} v={formatCurrency(owed)} strong tone={dueTone} />
       </div>
       <div className="mt-4 pt-3 border-t border-[#EEEBF4] space-y-1.5 text-sm">
+        {/* From what the client pays to the profit: the VAT goes to the government, so it is taken off first. */}
+        {vat && tax > 0 && <Row l="Client pays" v={formatCurrency(payable)} />}
+        {vat && tax > 0 && <Row l={`${vat.label} (goes to the government)`} v={`− ${formatCurrency(tax)}`} />}
         <Row l="Team pay" v={`− ${formatCurrency(teamCost)}`} />
         {equip > 0 && <Row l="Equipment rent" v={`− ${formatCurrency(equip)}`} />}
         {otherCosts - equip > 0 && <Row l="Other costs" v={`− ${formatCurrency(otherCosts - equip)}`} />}
         {spentFromAccounts > 0 && <Row l="Paid from Accounts" v={`− ${formatCurrency(spentFromAccounts)}`} />}
-        <Row l="Profit" v={formatCurrency(profit)} strong tone={profit >= 0 ? "green" : "red"} sub={net > 0 ? `${Math.round((profit / net) * 100)}%` : undefined} />
+        <Row l={early ? "Estimated profit" : "Profit"} v={formatCurrency(profit)} strong tone={profit >= 0 ? "green" : "red"} sub={net > 0 ? `${Math.round((profit / net) * 100)}%` : undefined} />
         {profit < 0 && net > 0 && <p role="note" className="text-[12.5px] text-[#9C2340] bg-[#FDECEF] rounded-[10px] px-3 py-2 mt-1">Costs are more than the price: a loss of {formatCurrency(-profit)}.</p>}
       </div>
     </Card>
@@ -1343,6 +1395,16 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
             <div className="min-w-0">
               {error && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}
+              {lost.length > 0 && (
+                <div role="alert" className="mb-4 rounded-[16px] bg-white divide-y divide-[#EEEBF4]">
+                  {lost.map(x => (
+                    <div key={x.key} className="flex items-center gap-3 px-4 py-2.5">
+                      <p className="flex-1 min-w-0 text-[13.5px] text-[#4A4658]">Did not load: <b className="text-[#17151F]">{x.name}</b></p>
+                      <button type="button" onClick={x.s.retry} aria-label={`Load again: ${x.name}`} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E8E4F2] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0"><RotateCw className="w-3.5 h-3.5" aria-hidden />Load again</button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <Section n={1} title="Client" done={step1} name="client">
                 <ClientPicker client={client} onPick={c => setClient(c)} mode={clientMode} setMode={setClientMode} newClient={newClient} setNewClient={setNewClient} />
@@ -1389,7 +1451,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                 <Card>
                   <div className="p-4">
                     <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Type</p>
-                    <TypePicker types={studio.workTypes} value={programType} onChange={pickType} />
+                    {studio.workTypes.length || ofSettings.data ? <TypePicker types={studio.workTypes} value={programType} onChange={pickType} />
+                      : <p className="text-[13px] text-[#6B6680]">{ofSettings.state === "error" ? "The types did not load. Load them again above." : "Loading the types…"}</p>}
                   </div>
                   {askSide && (
                     <div className="p-4 border-t border-[#EEEBF4]">
@@ -1404,6 +1467,9 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                         <select id={id} value={packageId} onChange={e => choosePackage(e.target.value)}
                           className={cn(inputCls, "cursor-pointer")}>
                           <option value="">No package</option>
+                          {/* The program's own package stays picked, also while the packages are not here. */}
+                          {packageId && !chosenPkg && <option value={packageId}>{initialBooking?.program?.id === packageId ? initialBooking.program.name : "Its package"}</option>}
+                          {!pkgs.length && ofPackages.state !== "ready" && <option value="" disabled>{ofPackages.state === "error" ? "The packages did not load" : "Loading the packages…"}</option>}
                           {packageGroups(offered, typeName, studio.workTypes.map(w => w.name)).map(g => <optgroup key={g.label} label={g.label}>{g.list.map(pkgOption)}</optgroup>)}
                         </select>
                         {chosenPkg && (
@@ -1669,8 +1735,8 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
                       )}</Field>
                     ) : (
                       <div className="px-4 py-3.5 flex flex-col justify-center">
-                        <p className="text-[13px] font-semibold text-[#4A4658]">Balance due{vat && tax > 0 && <span className="font-normal text-[#8A8599]"> · with {vat.label} {formatCurrency(tax)}</span>}</p>
-                        <p className={cn("text-xl font-extrabold tabular-nums", due > 0 ? "text-[#C2304F]" : "text-[#1F8A5B]")}>{formatCurrency(Math.max(0, due))}</p>
+                        <p className="text-[13px] font-semibold text-[#4A4658]">{dueName}{vat && tax > 0 && <span className="font-normal text-[#8A8599]"> · with {vat.label} {formatCurrency(tax)}</span>}</p>
+                        <p className={cn("text-xl font-extrabold tabular-nums", dueTone === "red" ? "text-[#C2304F]" : dueTone ? "text-[#1F8A5B]" : "text-[#17151F]")}>{formatCurrency(owed)}</p>
                       </div>
                     )}
                   </div>
@@ -1851,7 +1917,7 @@ export function ProgramDrawer({ open, onClose, onSaved, packages, teamMembers, i
 
         <div className="px-4 sm:px-5 py-4 bg-white/80 backdrop-blur border-t border-[#EEEBF4] flex items-center gap-3">
           <div className="hidden sm:block flex-1 min-w-0">
-            <p className="text-xs text-[#6B6680]">Client due <strong className="text-[#17151F]">{formatCurrency(Math.max(0, due))}</strong> · Profit <strong className={profit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]"}>{formatCurrency(profit)}</strong></p>
+            <p className="text-xs text-[#6B6680]">{early ? dueName : "Client due"} <strong className="text-[#17151F]">{formatCurrency(owed)}</strong> · {early ? "Estimated profit" : "Profit"} <strong className={profit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]"}>{formatCurrency(profit)}</strong></p>
           </div>
           <button type="button" onClick={requestClose} className="flex-1 sm:flex-none sm:w-32 h-12 rounded-full bg-[#EEEBF4] text-[15px] font-semibold text-[#17151F]">Cancel</button>
           <button type="button" onClick={submit} disabled={saving}

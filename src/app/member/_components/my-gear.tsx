@@ -6,9 +6,11 @@
  * Rent prices are the studio's; the member only decides whether to rent it out and marks it in service.
  */
 import { Hint } from "@/components/ui/hint";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { askFor, isRec, useRecord, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { timeRange } from "@/lib/shifts";
@@ -29,21 +31,26 @@ const when = (u: Use) => {
   return [d, u.shift, timeRange(u.start, u.end)].filter(Boolean).join(" · ");
 };
 
+const readGear: Read<Item[]> = v => (isRec(v) && Array.isArray(v.items) && v.items.every(x => isRec(x) && typeof x.itemId === "string" && typeof x.lend === "boolean" && typeof x.state === "string" && Array.isArray(x.coming) && isRec(x.rent)) ? v.items as unknown as Item[] : null);
+const TOO_LONG = 30_000;
+
 /** `category` of the saved gear (camera, lens, kit…) → icon; the server's kind is only used for counting. */
 /** `own`: the studio owner's own gear (My work). */
 export function MyGearCards({ categories, reloadKey, own }: { categories: Record<string, string>; reloadKey: number; own?: boolean }) {
-  const [items, setItems] = useState<Item[] | null>(null);
+  const url = `${API}/member/gear`, gear = useRecord(url, readGear), { data: items, failed, load, patch: put } = gear;
+  /** A change that got no answer, and what there is could not be read either: it is not known if it was saved. */
+  const [unsure, setUnsure] = useState("");
+  /** What is shown is from before: nothing is changed on it. */
+  const old = gear.busy || failed || !!unsure;
   const [busy, setBusy] = useState("");
   /** The one card that is open (its switches, where it goes, what it earned). */
   const [open, setOpen] = useState("");
-  const load = useCallback(() => {
-    apiFetch(`${API}/member/gear`).then(r => (r.ok ? r.json() : null)).then(d => d && setItems(d.items)).catch(() => {});
-  }, []);
-  useEffect(() => { load(); }, [load, reloadKey]);
+  const read = useRef(reloadKey);
+  useEffect(() => { if (read.current !== reloadKey) { read.current = reloadKey; void load(); } }, [load, reloadKey]);
 
   const shortDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   async function set(it: Item, patch: Partial<Pick<Item, "lend" | "state">>) {
-    if (busy) return;
+    if (busy || old) return;
     // Booked on shifts ahead: say so before marking it unusable or stopping rent (audit 22-DEC-2026).
     const ahead = it.coming.filter(c => (patch.lend === false ? !c.byMe : true));
     if (ahead.length && (patch.state === "service" || patch.state === "out" || patch.lend === false)) {
@@ -56,20 +63,38 @@ export function MyGearCards({ categories, reloadKey, own }: { categories: Record
       if (!ok) return;
     }
     setBusy(it.itemId);
-    setItems(list => list?.map(x => (x.itemId === it.itemId ? { ...x, ...patch } : x)) ?? list);
+    // The card shows what is saved; the new choice comes when the server has confirmed it.
+    const confirm = (lend: boolean, state: Item["state"]) => put(list => list.map(x => (x.itemId === it.itemId ? { ...x, lend, state } : x)));
+    const good = () => notify(patch.lend !== undefined ? (patch.lend ? "Others can now rent it" : "Only you use it now") : "Saved");
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), TOO_LONG);
     try {
-      const r = await apiFetch(`${API}/member/gear/${encodeURIComponent(it.itemId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
-      if (!r.ok) { const d = await r.json().catch(() => ({})); notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't save", { error: true }); load(); return; }
-      notify(patch.lend !== undefined ? (patch.lend ? "Others can now rent it" : "Only you use it now") : "Saved");
-    } catch { notify("Couldn't save — check your internet", { error: true }); load(); }
-    finally { setBusy(""); }
+      const r = await apiFetch(`${url}/${encodeURIComponent(it.itemId)}`, { method: "PATCH", signal: stop.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }).catch(() => null);
+      const d = await r?.json().catch(() => null);
+      if (r?.ok && isRec(d?.gear)) { confirm(d.gear.lend === true, d.gear.state === "service" || d.gear.state === "out" ? d.gear.state : "ok"); good(); return; }
+      // A clear "no", or no clear answer at all: look at what is saved now.
+      const { data } = await askFor(url, readGear, new AbortController());
+      if (data) put(() => data);
+      if (r && r.status >= 400 && r.status < 500) { notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't save", { error: true }); if (!data) void load(); return; }
+      if (!data) { setUnsure(it.name); return; }
+      const now = data.find(x => x.itemId === it.itemId);
+      if (now && (patch.lend === undefined || now.lend === patch.lend) && (patch.state === undefined || now.state === patch.state)) good();
+      else notify("It was not saved. Check your internet and try again.", { error: true });
+    }
+    finally { clearTimeout(late); setBusy(""); }
   }
 
-  if (!items) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>;
-  if (!items.length) return null;
+  const again = async () => {
+    const { data } = await askFor(url, readGear, new AbortController());
+    if (data) { put(() => data); setUnsure(""); } else notify("Still no answer. Check your internet.", { error: true });
+  };
+  if (!items) return failed ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your gear did not load." onRetry={gear.retry} /></div>
+    : <div role="status" aria-label="Loading" className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>;
+  if (!items.length && !failed) return null;
   const earned = items.reduce((n, x) => n + x.rent.total, 0), unpaid = items.reduce((n, x) => n + x.rent.unpaid, 0);
   return (
     <div className="space-y-2.5">
+      {unsure ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what={`No answer came, so it is not known if the change to ${unsure} was saved. Below is how it was before.`} onRetry={again} className="py-5" /></div>
+        : failed && <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="The newest list did not load. Below is how it was before, so it can't be changed yet." onRetry={gear.retry} className="py-5" /></div>}
       {earned > 0 && (
         <p className="px-1 text-[13px] text-[#4A4658]">Rent earned <b className="text-[#1F8A5B] tabular-nums">{formatCurrency(earned)}</b>{unpaid > 0 && <> · not paid yet <b className="text-[#7A4800] tabular-nums">{formatCurrency(unpaid)}</b></>}</p>
       )}
@@ -97,14 +122,14 @@ export function MyGearCards({ categories, reloadKey, own }: { categories: Record
             </button>
             {open === it.itemId && <div className="sp-pane-in">
             <div className="border-t border-[#EEEBF4]">
-              <SwitchRow label="Can be rented to others" on={it.lend} onChange={v => set(it, { lend: v })}
+              <SwitchRow label="Can be rented to others" disabled={!!busy || old} on={it.lend} onChange={v => set(it, { lend: v })}
                 hint={it.lend ? own ? "Your team can take it for a program. The rent goes to you." : "Other members can take it for a program; the studio pays you the rent." : "Only goes out when you work with it."} />
             </div>
             <div className="px-4 py-3 border-t border-[#EEEBF4] flex items-center gap-2 flex-wrap">
               <span className="text-[13px] font-semibold text-[#4A4658] mr-1">State</span>
               {STATES.map(([v, l]) => (
-                <button key={v} type="button" aria-pressed={it.state === v} onClick={() => it.state !== v && set(it, { state: v })}
-                  className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold", it.state === v ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>{l}</button>
+                <button key={v} type="button" disabled={!!busy || old} aria-pressed={it.state === v} onClick={() => it.state !== v && set(it, { state: v })}
+                  className={cn("h-8 px-3 rounded-full text-[12.5px] font-semibold disabled:opacity-60", it.state === v ? "bg-[#17151F] text-white" : "bg-[#F5F3FA] text-[#4A4658]")}>{l}</button>
               ))}
             </div>
             <div className="px-4 py-3 border-t border-[#EEEBF4]">

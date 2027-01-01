@@ -4,9 +4,12 @@
  * "Do you also shoot or edit?": the owner puts themselves on the team (Team page), or changes it later. The same parts as a
  * team member's form (Who, Rates, Setup); no login part, they already have one.
  */
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Aperture, Loader2, Plus, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { isRec, listOf, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded, Waiting } from "@/components/ui/section-state";
+import { NO_PAY_SETTINGS, readPaySettings } from "./pay-settings";
 import { cn } from "@/lib/utils";
 import { currencyPad, currencySymbol } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
@@ -21,17 +24,26 @@ import { PayChoice } from "./pay-choice";
 import { saveMyWork, setMyWork, type MyWorkStatus, type PayTo } from "@/lib/my-work";
 
 type Tab = "who" | "pay" | "setup";
-type Work = { id: string; name: string; active?: boolean };
 type Form = MyWorkStatus & { lastRoles: string[]; roleRates: SavedRate[]; setup: SavedGear[] };
 const NOBODY = { firstName: "", lastName: "", phone: "", bio: "" };
-const getJson = async (path: string) => { const r = await apiFetch(`${API}${path}`); if (!r.ok) throw new Error(path); return r.json(); };
+const readForm: Read<Form> = v => (isRec(v) && typeof v.on === "boolean" && ["memberRoles", "lastRoles", "roleRates", "setup"].every(k => Array.isArray(v[k])) ? v as unknown as Form : null);
+type Person = Partial<typeof NOBODY> & { email?: string };
+const readPerson: Read<Person> = v => (isRec(v) && typeof v.firstName === "string" ? v as unknown as Person : null);
+const readNames = listOf<string>(x => typeof x === "string");
 
-export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; status: MyWorkStatus | null; onClose: () => void; onSaved: () => void }) {
+type Props = { status: MyWorkStatus | null; onClose: () => void; onSaved: () => void };
+/** Each time it opens it starts from what is saved. */
+export function JoinDrawer({ open, ...p }: Props & { open: boolean }) { return open ? <Join {...p} /> : null; }
+
+function Join({ status, onClose, onSaved }: Props) {
   const [tab, setTab] = useState<Tab>("who");
-  const [ready, setReady] = useState<"" | "yes" | "failed">("");
-  const [tries, setTries] = useState(0);
+  const form = useSection(`${API}/my-work/form`, readForm), person = useSection(`${API}/profile`, readPerson);
+  /** These two can be asked for again while the form is being filled: what was written stays. */
+  const names = useSection(`${API}/team/custom-roles`, readNames), settings = useSection(`${API}/companies/settings`, readPaySettings);
+  const { types, payMode, studio } = settings.data ?? NO_PAY_SETTINGS;
+  const [filled, setFilled] = useState(false);
   const [me, setMe] = useState(NOBODY);
-  const was = useRef(NOBODY);
+  const [was, setWas] = useState(NOBODY);
   const [email, setEmail] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
   const [levels, setLevels] = useState<Record<string, string>>({});
@@ -42,36 +54,23 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
   const [web, setWeb] = useState(true);
   /** null = no monthly salary */
   const [salary, setSalary] = useState<string | null>(null);
-  const [custom, setCustom] = useState<string[]>([]);
-  const [types, setTypes] = useState<Work[]>([]);
-  const [payMode, setPayMode] = useState("per_shift");
-  const [studio, setStudio] = useState<SavedRate[]>([]);
+  /** The studio's own kinds of work after one was added here. */
+  const [added, setAdded] = useState<string[] | null>(null);
+  const custom = added ?? names.data ?? [];
   const [other, setOther] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "leave">("");
   const [err, setErr] = useState("");
-  const on = !!status?.on;
+  const on = form.data ? form.data.on : !!status?.on;
 
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTab("who"); setErr(""); setOther(null); setReady("");
-    Promise.all([getJson("/my-work/form"), getJson("/profile"), getJson("/team/custom-roles").catch(() => []), getJson("/companies/settings").catch(() => null)]).then(([f, p, c, s]: [Form, Partial<typeof NOBODY> & { email?: string }, string[], { workTypes?: Work[]; studioRates?: SavedRate[]; teamPay?: { mode?: string } } | null]) => {
-      if (!live) return;
-      const person = { firstName: p.firstName ?? "", lastName: p.lastName ?? "", phone: p.phone ?? "", bio: p.bio ?? "" };
-      was.current = person; setMe(person); setEmail(p.email ?? "");
-      setRoles(f.on ? f.memberRoles : f.lastRoles); setLevels(f.roleLevels ?? {}); setPayTo(f.payTo); setWeb(f.on ? f.showOnWebsite : true);
-      setSalary(Number(f.monthly) > 0 ? String(f.monthly) : null);
-      setLines(ratesToLines(f.roleRates)); setGear(setupToItems(f.setup)); setSeen(f.setup.map(g => g.id).filter(Boolean));
-      if (Array.isArray(c)) setCustom(c);
-      if (Array.isArray(s?.workTypes)) setTypes(s.workTypes);
-      if (s?.teamPay?.mode) setPayMode(s.teamPay.mode);
-      if (Array.isArray(s?.studioRates)) setStudio(s.studioRates);
-      setReady("yes");
-    }).catch(() => { if (live) setReady("failed"); });
-    return () => { live = false; };
-  }, [open, tries]);
+  // Filled once, from what is saved.
+  if (!filled && form.data && person.data) {
+    const f = form.data, p = person.data, mine = { firstName: p.firstName ?? "", lastName: p.lastName ?? "", phone: p.phone ?? "", bio: p.bio ?? "" };
+    setFilled(true); setWas(mine); setMe(mine); setEmail(p.email ?? "");
+    setRoles(f.on ? f.memberRoles : f.lastRoles); setLevels(f.roleLevels ?? {}); setPayTo(f.payTo); setWeb(f.on ? f.showOnWebsite : true);
+    setSalary(Number(f.monthly) > 0 ? String(f.monthly) : null);
+    setLines(ratesToLines(f.roleRates)); setGear(setupToItems(f.setup)); setSeen(f.setup.map(g => g.id).filter(Boolean));
+  }
 
   const all = [...DEFAULT_ROLES, ...[...new Set([...custom, ...roles])].filter(c => !DEFAULT_ROLES.some(d => d.id === c)).map(c => roleConfig(c, [c]))];
   const picked = roles.map(id => { const c = roleConfig(id, [id]); return { id, label: c.label, icon: c.icon, tile: c.tile }; });
@@ -89,11 +88,13 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
     const d = await r?.json().catch(() => null);
     setAdding(false);
     if (!r?.ok || !Array.isArray(d)) { setErr(d?.message || "Couldn't add it. Please try again."); return; }
-    setCustom(d); setRoles(x => [...x, name]); setOther(null);
+    setAdded(d); setRoles(x => [...x, name]); setOther(null);
   }
 
   async function save() {
     const fail = (msg: string, t: Tab, field?: string) => { setErr(msg); setTab(t); jumpToField(field); };
+    if (!names.data && !added) return fail("Your other kinds of work did not load. Load them again first; what you wrote stays.", "who");
+    if (!settings.data) return fail("Your studio's pay settings did not load. Load them again first; what you wrote stays.", "pay");
     if (!me.firstName.trim()) return fail("Please write your name.", "who");
     if (!roles.length) return fail("Choose at least one thing you do.", "who", "roles");
     if (lines.some(l => roles.includes(l.roleId) && l.unit === "custom" && !l.label.trim() && (l.rate || l.withSetup))) return fail("Please name each \"Other\" price.", "pay");
@@ -101,11 +102,11 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
     if (salary !== null && !(Number(salary) > 0)) return fail("Write your monthly salary, or switch it off.", "pay", "salary");
     setBusy("save"); setErr("");
     // Name, phone and note are the owner's own profile (the same as Settings → My profile): only what changed is sent.
-    const diff = Object.fromEntries((Object.keys(NOBODY) as (keyof typeof NOBODY)[]).filter(k => me[k].trim() !== was.current[k].trim()).map(k => [k, me[k].trim()]));
+    const diff = Object.fromEntries((Object.keys(NOBODY) as (keyof typeof NOBODY)[]).filter(k => me[k].trim() !== was[k].trim()).map(k => [k, me[k].trim()]));
     if (Object.keys(diff).length) {
       const p = await apiFetch(`${API}/profile`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(diff) }).catch(() => null);
       if (!p?.ok) { const d = await p?.json().catch(() => null); setBusy(""); const m = Array.isArray(d?.message) ? d.message[0] : d?.message; fail(m || "Couldn't save your name or phone. Please try again.", "who"); return; }
-      was.current = me;
+      setWas(me);
     }
     const r = await saveMyWork(on ? "/settings" : "/join", {
       memberRoles: roles, roleLevels: Object.fromEntries(Object.entries(levels).filter(([k, v]) => roles.includes(k) && v)), payTo, showOnWebsite: web,
@@ -129,16 +130,15 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
   }
 
   return (
-    <FormDrawer open={open} onClose={() => { if (!busy) onClose(); }} icon={Aperture} color="ink" title={on ? "Your work on the team" : "Do you also shoot or edit?"} sub={on ? "What you do, your prices and your setup" : "Add yourself once. Same login, no second account."}
+    <FormDrawer open onClose={() => { if (!busy) onClose(); }} icon={Aperture} color="ink" title={on ? "Your work on the team" : "Do you also shoot or edit?"} sub={on ? "What you do, your prices and your setup" : "Add yourself once. Same login, no second account."}
       footer={<>
         <button type="button" onClick={onClose} disabled={!!busy} className="h-12 px-6 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[15px] font-semibold">Cancel</button>
-        <button type="button" onClick={save} disabled={!!busy || ready !== "yes"} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">
+        <button type="button" onClick={save} disabled={!!busy || !filled} className="flex-1 h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">
           {busy === "save" && <Loader2 className="w-4 h-4 animate-spin" />}{on ? "Save" : "Add me to the team"}
         </button>
       </>}>
-      {ready !== "yes" ? (ready === "failed" ? (
-        <div role="alert" className="rounded-[18px] bg-white p-5 text-[14px] text-[#4A4658]">Couldn&rsquo;t open your details. Check your internet.
-          <button type="button" onClick={() => setTries(n => n + 1)} className="mt-3 block h-10 px-4 rounded-full bg-[#EEE8FD] text-[14px] font-semibold text-[#5B3FD0]">Try again</button></div>
+      {!filled ? (form.state === "error" || person.state === "error" ? (
+        <div className="rounded-[18px] bg-white"><NotLoaded what="Your details did not load. Check your internet." onRetry={() => { if (form.state === "error") form.retry(); if (person.state === "error") person.retry(); }} className="py-10" /></div>
       ) : <div className="py-16 flex justify-center" role="status" aria-label="Loading"><Loader2 className="w-6 h-6 animate-spin text-[#A29DB3]" /></div>) : <>
       {err && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{err}</div>}
       <div role="tablist" aria-label="Sections" className="sticky top-0 z-10 -mx-1 px-1 pt-1 pb-3 bg-[#F5F3FA]">
@@ -185,9 +185,10 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
                   <button type="button" aria-label="Cancel other work" onClick={() => setOther(null)} className="w-10 h-10 rounded-full bg-[#F5F3FA] text-[#6B6680] flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
                 </div>
               ) : (
-                <button type="button" onClick={() => setOther("")} className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-dashed border-[#D8D3E3] text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA]"><Plus className="w-3.5 h-3.5" />Other work</button>
+                <button type="button" disabled={!names.data && !added} onClick={() => setOther("")} className="disabled:opacity-50 inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full border border-dashed border-[#D8D3E3] text-[13px] font-semibold text-[#5B3FD0] hover:bg-[#F5F3FA]"><Plus className="w-3.5 h-3.5" />Other work</button>
               )}
             </div>
+            {!names.data && !added && (names.state === "error" ? <NotLoaded what="Your studio's other kinds of work did not load." onRetry={() => { setErr(""); names.retry(); }} className="py-4" /> : <p role="status" className="mt-3 text-[13px] text-[#6B6680]">Loading your other kinds of work…</p>)}
             {picked.length > 0 && (
               <div className="mt-4 pt-3.5 border-t border-[#F1EFF6]">
                 <p className="text-[13px] font-bold text-[#17151F]"><Hint text="How experienced you are at each kind of work. A package can ask for a Lead or Senior on a seat; the people with that level come first when someone is chosen. You can leave it empty." example="Photographer: Lead. Video Editor: no level.">Level</Hint> <span className="font-medium text-[#6B6680]">(optional)</span></p>
@@ -229,7 +230,8 @@ export function JoinDrawer({ open, status, onClose, onSaved }: { open: boolean; 
 
       {tab === "pay" && <>
         <FormGroup title={<Hint text="A price for each kind of work, counted per shift, day or program, and it can differ by program type. It fills in by itself when you are put on a program; it can still be changed there." example="Photographer, per day, Muslim wedding: 5,000.">Your prices</Hint>} note={roles.length ? <><strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay).</> : undefined}>
-          <RateEditor payMode={payMode} roles={picked} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} emptyText="Pick what you do first, then set a price for each." />
+          {settings.data ? <RateEditor payMode={payMode} roles={picked} lines={lines} onChange={setLines} workTypes={types.filter(t => t.active !== false)} allTypes={types} fallback={studio} emptyText="Pick what you do first, then set a price for each." />
+            : settings.state === "error" ? <NotLoaded what="Your studio's pay settings did not load, so prices can't be changed yet. What you wrote stays." onRetry={() => { setErr(""); settings.retry(); }} className="py-10" /> : <Waiting s={settings} tall />}
           {!roles.length && <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what you do</button></div>}
         </FormGroup>
         <FormGroup title="Monthly salary" note={salary !== null ? "Each month's salary waits in My money. It is a cost of the studio, so the real profit is less by this much." : undefined}>

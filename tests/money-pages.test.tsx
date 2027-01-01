@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay and Equipment as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work and the member panel as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -19,7 +19,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 
 type Ask = { method: string; body: unknown; url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { act } = require("react") as typeof import("react");
+const { act, useState } = require("react") as typeof import("react");
 const { createRoot } = require("react-dom/client") as typeof import("react-dom/client");
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { AuthProvider, useAuth } from "../src/context/auth-context";
@@ -42,6 +42,11 @@ import ProgramPage from "../src/app/(app)/programs/[id]/page";
 import { dueOf, leftOf } from "../src/lib/program-money";
 import { placeIn } from "../src/app/(app)/leads/_components/lead-kit";
 import Equipment, { readPrice } from "../src/app/(app)/equipment/page";
+import MyWork from "../src/app/(app)/my-work/page";
+import MyPrograms from "../src/app/member/programs/page";
+import MyEditing from "../src/app/member/editing/page";
+import MyDashboard from "../src/app/member/dashboard/page";
+import { MyGearCards } from "../src/app/member/_components/my-gear";
 import { goTo, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
@@ -1048,4 +1053,145 @@ test("Equipment: the chosen day and shift stay after gear is changed, and on the
   await press(/^Add studio gear/); await put(gearBox("Name"), "Camera b"); await press("Add gear"); await change("POST").answer({});
   has("Night person", "Getting what is free now"); await waiting("/equipment/board", { date: "2031-01-06", label: "Night", start: "18:00" }).answer(board("2031-01-06", "Newest person")); has("Newest person", "Monday, 6 January 2031");
   await press(/^All gear/); await press(/^Free on a date/); await waiting("/equipment/board", { date: "2031-01-06", label: "Night" }).answer(board("2031-01-06", "Newest person")); has("Newest person");
+});
+
+// ─── My work ─────────────────────────────────────────────────────────
+
+const job = (id: string, status: string, more: object = {}) => ({ id, role: "video_editor", status, due: null, finishedAt: status === "delivered" ? "2031-01-01T00:00:00Z" : null, items: [`Film ${id}.`], start: { open: true, from: null }, bookingId: `b${id}`, program: `Wedding ${id}`, number: "P", programStatus: "editing", ...more });
+const workOf = (ready: number, more: object = {}) => ({ on: true, wasOn: true, payTo: "me", memberRoles: ["photographer"], roleLevels: {}, showOnWebsite: false, monthly: 0, name: "Made", avatarUrl: null, today: "2031-01-05", shoots: { coming: [], past: [], pastTotal: 0 }, editing: [],
+  money: { ready, later: 0, takenThisMonth: 0, rows: [], taken: [{ id: "t1", date: "2031-01-02", amount: 300, account: "Cash", parts: [] }] }, setup: [], roleRates: [], daysOff: [], workTypes: {}, ...more });
+const settingsOf = (more: object = {}) => ({ workTypes: [{ id: "w1", name: "Made-up type" }], studioRates: [], teamPay: { mode: "per_program" }, ...more });
+const off = (name: string | RegExp) => (button(name) as HTMLButtonElement).disabled;
+
+test("My work: what did not load is not no work; an answer with parts missing is not taken", async () => {
+  await open(<MyWork />); await waiting("/my-work").answer({}, 500); has("Couldn't load your work"); not("Do you also shoot or edit?");
+  await press("Try again"); await waiting("/my-work").answer({ on: true, wasOn: true }); has("Couldn't load your work");
+  await press("Try again"); await waiting("/my-work").answer(workOf(700)); has("৳700");
+});
+
+test("My work: after a change only the newest answer counts; until it is here nothing is taken or undone", async () => {
+  w.confirm = () => true; goTo("/my-work?tab=money"); await open(<MyWork />); await waiting("/my-work").answer(workOf(700)); await press(/^My money/); assert.ok(!off("Take my pay"));
+  await press(/^Undo the payment/); await tick(5); await change("DELETE").answer({}); has("Getting your newest work and pay"); assert.ok(off("Take my pay") && off(/^Undo the payment/));
+  await waiting("/my-work").cut(); has("Your newest work and pay did not load."); assert.ok(off("Take my pay") && off(/^Undo the payment/));
+  await press("Load it again"); const slow = waiting("/my-work"); assert.ok(off("Take my pay"));
+  await slow.answer(workOf(1000)); has("৳1,000"); not("did not load"); assert.ok(!off("Take my pay"));
+});
+
+test("My work: an undo that got no answer is not called failed; the newest state is read", async () => {
+  w.confirm = () => true; goTo("/my-work?tab=money"); await open(<MyWork />); await waiting("/my-work").answer(workOf(700)); await press(/^My money/);
+  await press(/^Undo the payment/); await tick(5); await change("DELETE").cut(); assert.ok(off(/^Undo the payment/));
+  const d = workOf(1000); await waiting("/my-work").answer({ ...d, money: { ...d.money, taken: [] } }); has("৳1,000"); not("What you took");
+});
+
+test("My work: an old open job is there beside 400 finished ones, and every finished one can be reached", async () => {
+  const done = (p: number) => ({ rows: Array.from({ length: p === 14 ? 10 : 30 }, (_, i) => job(`d${(p - 1) * 30 + i}`, "delivered")), total: 400, page: p, pages: 14 });
+  goTo("/my-work?tab=editing"); await open(<MyWork />); await waiting("/my-work").answer(workOf(0, { editing: [job("old", "revision_requested"), ...done(1).rows], editingDone: 400 })); await press(/^Editing/);
+  has("Film old.", "Mark done"); await waiting("/my-work/editing/done", { page: "1" }).answer(done(1)); has("Film d0.", "Show more (30 of 400)");
+  await press(/^Show more/); await waiting("/my-work/editing/done", { page: "2" }).cut(); has("The older ones did not load.", "Film d0.", "Film old.");
+  for (let p = 2; p <= 14; p++) { await press(p === 2 ? "Load it again" : /^Show more/); await waiting("/my-work/editing/done", { page: String(p) }).answer(done(p)); }
+  has("Film d399.", "Film old."); not("Show more");
+});
+
+test("My work: finished editing that did not load says so; the open jobs stay", async () => {
+  goTo("/my-work?tab=editing"); await open(<MyWork />); await waiting("/my-work").answer(workOf(0, { editing: [job("a", "assigned")] })); await press(/^Editing/);
+  await waiting("/my-work/editing/done").answer({}, 500); has("The editing you finished did not load.", "Film a."); await press("Load it again"); await waiting("/my-work/editing/done").answer({ rows: [], total: 0, pages: 1 }); not("did not load");
+});
+
+test("My work setup: prices wait for the studio's pay settings; trying again keeps them", async () => {
+  goTo("/my-work?tab=setup"); await open(<MyWork />); await waiting("/my-work").answer(workOf(0, { roleRates: [{ roleId: "photographer", rate: 4000, rateType: "per_shift" }] })); await press(/^Setup/);
+  const prices = () => act(async () => { const b = [...document.querySelectorAll('section[aria-label="Your prices"] button')][0] as HTMLButtonElement; assert.ok(!b.disabled); b.click(); });
+  await prices(); assert.ok(off("Save")); not("did not load"); await waiting("/companies/settings").answer({ workTypes: [] }); has("so prices can't be changed yet."); assert.ok(off("Save"));
+  await press("Load it again"); await waiting("/companies/settings").answer(settingsOf()); not("did not load"); const box = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].find(x => x.value === "4000"); assert.ok(box, "the saved price is there");
+  await put(box, "4500"); await press("Save"); assert.ok(JSON.stringify(change("PATCH").body).includes("4500"));
+});
+
+const openJoin = async (form: object = {}) => {
+  await open(<MyWork />); await waiting("/my-work").answer({ on: false, wasOn: false, payTo: "me", memberRoles: [], roleLevels: {}, showOnWebsite: false });
+  await press("Add me to the team"); await waiting("/my-work/form").answer({ on: false, wasOn: false, payTo: "me", memberRoles: [], roleLevels: {}, showOnWebsite: false, lastRoles: ["photographer"], roleRates: [], setup: [], ...form });
+  await waiting("/profile").answer({ firstName: "Made", lastName: "Up", email: "a@b.test" });
+};
+const inDrawer = (name: string | RegExp) => act(async () => { const b = [...document.querySelector('[role="dialog"]')!.querySelectorAll("button")].find(x => (typeof name === "string" ? (x.textContent ?? "").trim() === name : name.test((x.textContent ?? "").trim()))); assert.ok(b, `no ${name} in the window`); b.click(); });
+const nameBox = () => document.querySelector('input[aria-label="First name"]') as HTMLInputElement;
+
+test("Joining the team: without the pay settings or the studio's own kinds of work nothing is saved, and what was written stays", async () => {
+  await openJoin(); await put(nameBox(), "Renamed"); await waiting("/team/custom-roles").answer({}, 500); await waiting("/companies/settings").cut();
+  has("Your studio's other kinds of work did not load."); await inDrawer("Add me to the team"); assert.equal(changes("PATCH") + changes("POST"), 0);
+  await inDrawer("Load it again"); await waiting("/team/custom-roles").answer(["Made-up role"]); has("Made-up role"); assert.equal(nameBox().value, "Renamed");
+  await inDrawer("Add me to the team"); assert.equal(changes("PATCH") + changes("POST"), 0); has("Your studio's pay settings did not load, so prices can't be changed yet.");
+  await inDrawer("Load it again"); await waiting("/companies/settings").answer(settingsOf({ teamPay: {} })); has("so prices can't be changed yet");
+  await inDrawer("Load it again"); await waiting("/companies/settings").answer(settingsOf()); not("did not load"); await inDrawer("Who"); assert.equal(nameBox().value, "Renamed");
+  await inDrawer("Add me to the team"); assert.deepEqual(change("PATCH").body, { firstName: "Renamed" });
+});
+
+test("Joining the team: details that did not load can be asked for again", async () => {
+  await open(<MyWork />); await waiting("/my-work").answer({ on: false, wasOn: false, payTo: "me", memberRoles: [], roleLevels: {}, showOnWebsite: false });
+  await press("Add me to the team"); await waiting("/profile").cut(); has("Your details did not load."); await inDrawer("Load it again");
+  await waiting("/profile").answer({ firstName: "Made" }); await waiting("/my-work/form").answer({ on: false, payTo: "me", memberRoles: [], lastRoles: [], roleRates: [], setup: [] }); assert.equal(nameBox().value, "Made");
+});
+
+// ─── Member panel ────────────────────────────────────────────────────
+
+const mine = (name: string) => ({ id: name, bookingNumber: "P-1", eventName: name, status: "confirmed", client: { id: "c", firstName: "Rina" } });
+const edit = (name: string) => ({ id: name, role: "video_editor", status: "assigned", booking: { id: "b", bookingNumber: "P", eventName: name, client: { firstName: "Rina" } } });
+const listed = (rows: object[], counts: object, pages = 1, total = rows.length) => ({ data: rows, meta: { total, totalPages: pages, statusCounts: counts } });
+
+for (const [what, Page, path, row, first, second, states] of [
+  ["My programs", MyPrograms, "/member/programs", mine, /^Confirmed/, /^Editing/, ["confirmed,advance_received", "editing"]],
+  ["My editing", MyEditing, "/member/editing", edit, /^Assigned/, /^In progress/, ["assigned", "in_progress"]],
+] as const) test(`${what}: the newest filter and page win; counts come with the list; a failed page is not an empty one`, async () => {
+  const counts = { confirmed: 20, editing: 3, assigned: 20, in_progress: 3 };
+  await open(<Page />); await waiting(path).answer(listed([row("All one")], counts, 2, 23)); has("All one", "20", "3"); assert.equal(asks.filter(a => a.path === "/member/dashboard").length, 0);
+  await press("Next"); const two = waiting(path, { page: "2" }); not("All one"); await press(first); const one = waiting(path, { status: states[0], page: "1" }); await press(second);
+  await waiting(path, { status: states[1], page: "1" }).answer(listed([row("Right row")], counts, 1, 3)); await one.answer(listed([row("Old filter")], counts)); await two.answer(listed([row("Old page")], counts));
+  has("Right row"); not("Old filter", "Old page");
+  await press("All"); await waiting(path).answer({}, 500); has("Couldn't load"); not("Right row", "shows up here"); await press("Try again"); await waiting(path).answer({ data: [], meta: { total: 0 } }); has("Couldn't load");
+  await press("Try again"); await waiting(path).answer(listed([row("Back")], counts, 2, 23)); await press("Next"); await waiting(path, { page: "2" }).answer(listed([], counts, 1, 9)); await waiting(path, { page: "1" }).answer(listed([row("Last page there is")], counts, 1, 9)); has("Last page there is");
+});
+
+const dashOf = { total: 4, upcoming: 2, statusCounts: { confirmed: 4 }, recentUpcoming: [] }, earnOf = { stats: { totalEarned: 900, pendingAmount: 300, thisMonthEarned: 100, totalPaid: 600 } };
+const homeOf = (todos: object[] = []) => ({ todos, editing: { active: 0, notStarted: 0, inProgress: 0, waiting: 0, changes: 0, approved: 0, nextDeadline: null }, messages: { unread: 0, last: null } });
+const weekOf = { today: "2031-01-05", days: Array.from({ length: 7 }, (_, i) => ({ date: `2031-01-${String(5 + i).padStart(2, "0")}`, off: null, items: [] })) };
+
+test("Member dashboard: every part fails and comes back on its own, and a failed one never reads as no work", async () => {
+  const parts: [string, string, unknown][] = [
+    ["/member/dashboard", "Your programs did not load.", dashOf], ["/member/earnings", "Your pay did not load.", earnOf], ["/member/week", "Your week did not load", weekOf],
+    ["/member/home", "what to do now and your studio messages did not load", homeOf()], ["/member/home/raw", "Your raw files could not be checked", { todos: [], unknown: 0 }], ["/member/claims", "Your costs did not load", []],
+  ];
+  for (const [path, says, good] of parts) {
+    asks = []; await open(<MyDashboard />); await waiting("/member/prefs").answer({ daysOff: [] });
+    for (const [p, , g] of parts) if (p !== path) await waiting(p).answer(g);
+    await waiting(path).answer({}, 500); has(says); for (const [p, s] of parts) if (p !== path) not(s);
+    if (path === "/member/dashboard") { not("No programs coming up.", "All programs"); has("My week", "Still to get"); } if (path === "/member/week") not("No work — you"); if (path === "/member/earnings") not("Still to get");
+    await press("Load it again"); assert.equal(asks.filter(a => !a.done).length, 1); await waiting(path).answer(good); not(says); has("My week", "Still to get", "No programs coming up.");
+    await act(async () => root.unmount()); document.body.innerHTML = "";
+  }
+  await open(<MyDashboard />);
+});
+
+test("Member dashboard: the parts that are there show while others are on their way; raw files nobody could check are said", async () => {
+  await open(<MyDashboard />); await waiting("/member/earnings").answer(earnOf); has("Still to get", "Checking what you have to do"); not("No programs coming up.");
+  await waiting("/member/home/raw").answer({ todos: [{ id: "b1", program: "Seen", date: "2031-01-01" }], unknown: 2 }); has("Upload your raw files — Seen", "The raw files of 2 programs could not be checked");
+});
+
+const card1 = (more: object = {}) => ({ itemId: "g1", name: "Made-up camera", kind: "camera", state: "ok", lend: false, inside: "", rents: {}, coming: [], past: [], timesOut: 0, rentedOut: 0, rent: { total: 0, unpaid: 0, programs: [] }, ...more });
+const lent = () => document.querySelector('[role="switch"]')!.getAttribute("aria-checked");
+const gearOpen = async () => { await open(<MyGearCards categories={{ g1: "camera" }} reloadKey={0} />); await waiting("/member/gear").answer({ items: [card1()] }); await press(/^Made-up camera/); };
+
+test("My gear: a list that did not load says so, first and later", async () => {
+  const Box = () => { const [n, set] = useState(0); return <><button type="button" onClick={() => set(1)}>List changed</button><MyGearCards categories={{}} reloadKey={n} /></>; };
+  await open(<Box />); await waiting("/member/gear").cut(); has("Your gear did not load."); await press("Load it again"); await waiting("/member/gear").answer({ items: [card1()] }); has("Made-up camera"); await press(/^Made-up camera/);
+  await press("List changed"); await waiting("/member/gear").answer({}, 500); has("The newest list did not load.", "Made-up camera"); assert.ok(off("In service"));
+  await press("Load it again"); await waiting("/member/gear").answer({ items: [card1({ state: "service" })] }); not("did not load"); assert.ok(!off("In service"));
+});
+
+test("My gear: a choice shows only once the server confirmed it, as the server has it", async () => {
+  await gearOpen(); await press("Can be rented to others"); assert.equal(lent(), "false"); assert.ok(off("In service")); await change("PATCH").answer({ ok: true, gear: { id: "g1", lend: true, state: "service" } }); assert.equal(lent(), "true"); assert.equal(button("In service").getAttribute("aria-pressed"), "true");
+  await press("Can be rented to others"); await change("PATCH").answer({ message: "No" }, 400); await waiting("/member/gear").answer({ items: [card1({ lend: true })] }); assert.equal(lent(), "true");
+});
+
+test("My gear: no answer: what is saved is read again; when that fails too, it is said and nothing more is changed", async () => {
+  await gearOpen(); await press("Can be rented to others"); await change("PATCH").cut(); await waiting("/member/gear").answer({ items: [card1({ lend: true })] }); assert.equal(lent(), "true"); not("not known");
+  await press("In service"); await change("PATCH").answer({}, 502); await waiting("/member/gear").answer({ items: [card1({ lend: true })] }); assert.equal(button("In service").getAttribute("aria-pressed"), "false"); not("not known");
+  await press("In service"); await change("PATCH").cut(); await waiting("/member/gear").cut(); has("it is not known if the change to Made-up camera was saved"); assert.ok(off("In service"));
+  await press("Load it again"); await waiting("/member/gear").answer({ items: [card1({ lend: true, state: "service" })] }); not("not known"); assert.equal(button("In service").getAttribute("aria-pressed"), "true");
 });

@@ -19,7 +19,7 @@ const send = async (path: string, method: string, body: unknown) => {
   return r?.ok ? { data: d } : { error: String((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't save. Please try again.") };
 };
 
-export function Salary({ d, me, reload }: { d: MyWork; me: { id: string; firstName: string }; reload: () => Promise<void> }) {
+export function Salary({ d, old, me, reload }: { d: MyWork; /** What is shown is from before. */ old: boolean; me: { id: string; firstName: string }; reload: () => Promise<void> }) {
   const [paying, setPaying] = useState<SalaryToPay | null>(null);
   const [busy, setBusy] = useState("");
   const [all, setAll] = useState(false);
@@ -34,14 +34,16 @@ export function Salary({ d, me, reload }: { d: MyWork; me: { id: string; firstNa
     setBusy("new");
     const r = await send("", "POST", { teamMemberId: me.id, month, year, baseSalary: monthly });
     if ("error" in r) notify(r.error!, { error: true });
-    else { pay({ id: r.data.id, month, year, amount: Number(r.data.netSalary) }); await reload(); }
+    else pay({ id: r.data.id, month, year, amount: Number(r.data.netSalary) });
+    await reload();
     setBusy("");
   }
   async function undo(s: SalaryRow) {
     if (!(await askConfirm({ title: "Undo this salary?", message: `${formatCurrency(s.amount)} goes back into ${s.account ?? "the account"} and waits for you again.`, confirmLabel: "Undo", danger: true }))) return;
     setBusy(s.id);
     const r = await send(`/${s.id}`, "PATCH", { status: "draft" });
-    if ("error" in r) notify(r.error!, { error: true }); else { notify("Salary undone"); await reload(); }
+    if ("error" in r) notify(r.error!, { error: true }); else notify("Salary undone");
+    await reload();
     setBusy("");
   }
   const take = "sp-press h-11 px-5 rounded-full bg-[#7D5CEF] hover:bg-[#6B4AE0] disabled:opacity-60 text-white text-[14px] font-semibold inline-flex items-center gap-2 flex-shrink-0";
@@ -54,7 +56,7 @@ export function Salary({ d, me, reload }: { d: MyWork; me: { id: string; firstNa
           <li className="flex items-center gap-3 px-5 py-3">
             <span className="flex-1 min-w-0"><span className="block text-[15px] font-semibold text-[#17151F]">{MONTHS[month - 1]} {year}</span><span className="block text-[13px] text-[#6B6680]">Not taken yet</span></span>
             <span className="text-[15px] font-bold text-[#17151F] tabular-nums">{formatCurrency(monthly)}</span>
-            <button type="button" onClick={start} disabled={!!busy} className={take}>{busy === "new" && <Loader2 className="w-4 h-4 animate-spin" />}Take</button>
+            <button type="button" onClick={start} disabled={!!busy || old} className={take}>{busy === "new" && <Loader2 className="w-4 h-4 animate-spin" />}Take</button>
           </li>
         )}
         {(all ? rows : rows.slice(0, FIRST)).map(s => (
@@ -65,13 +67,13 @@ export function Salary({ d, me, reload }: { d: MyWork; me: { id: string; firstNa
             </span>
             <span className={cn("text-[15px] font-bold tabular-nums", s.paid ? "text-[#14613F]" : "text-[#17151F]")}>{formatCurrency(s.amount)}</span>
             {s.paid
-              ? <button type="button" onClick={() => undo(s)} disabled={!!busy} aria-label={`Undo the salary of ${MONTHS[s.month - 1]} ${s.year}`} className="w-11 h-11 rounded-full text-[#6B6680] hover:bg-[#F1EFF6] flex items-center justify-center flex-shrink-0">{busy === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}</button>
-              : <button type="button" onClick={() => pay(s)} disabled={!!busy || !(s.amount > 0)} className={take}>Take</button>}
+              ? <button type="button" onClick={() => undo(s)} disabled={!!busy || old} aria-label={`Undo the salary of ${MONTHS[s.month - 1]} ${s.year}`} className="w-11 h-11 rounded-full text-[#6B6680] hover:bg-[#F1EFF6] flex items-center justify-center flex-shrink-0">{busy === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}</button>
+              : <button type="button" onClick={() => pay(s)} disabled={!!busy || old || !(s.amount > 0)} className={take}>Take</button>}
           </li>
         ))}
       </ul>
       {rows.length > FIRST && !all && <button type="button" onClick={() => setAll(true)} className="w-full h-12 border-t border-[#EEEBF4] text-[14px] font-semibold text-[#5B3FD0] hover:bg-[#F7F5FB]">Show {rows.length - FIRST} more</button>}
-      {paying && <SalaryPayDrawer own slip={paying} onClose={() => setPaying(null)} onSaved={reload} />}
+      {paying && <SalaryPayDrawer own slip={paying} onClose={() => { setPaying(null); void reload(); }} onSaved={() => {}} />}
     </section>
   );
 }

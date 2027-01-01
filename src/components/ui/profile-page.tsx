@@ -33,7 +33,7 @@ export function Section({ title, action, children, className }: { title?: React.
     </section>
   );
 }
-export const linkBtn = "inline-flex items-center gap-1 text-[13px] font-semibold text-[#5B3FD0] hover:text-[#4630A8]";
+export const linkBtn = "inline-flex items-center gap-1 text-[13px] font-semibold text-[#5B3FD0] hover:text-[#4630A8] disabled:opacity-50";
 
 /** A row in a list card: tile, two lines of text, something on the right, chevron. */
 export function Row({ href, external, onClick, icon, color, lead, title, sub, right }: {
@@ -71,7 +71,7 @@ export function Empty({ icon: Icon, title, text, children }: { icon: React.Eleme
   );
 }
 
-export const softBtn = "h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center gap-1.5";
+export const softBtn = "h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50";
 
 export function QuickAction({ icon: Icon, label, tone, href, onClick, disabled }: {
   icon: React.ElementType; label: string; tone: string; href?: string; onClick?: () => void; disabled?: boolean;

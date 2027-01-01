@@ -29,7 +29,7 @@ type Rate = { roleId: string; rate: number; rateType: string; withSetup?: number
 type Gear = { id: string; category: string; name: string; rent: number; rentUnit: string; rents?: Record<string, number>; lend?: boolean; state?: string; inside?: string };
 export type MyWork = MyWorkStatus & {
   name: string; avatarUrl: string | null; today: string; memberId?: string; lastRoles?: string[];
-  shoots: { coming: Shoot[]; past: Shoot[]; pastTotal: number }; editing: EditJob[];
+  shoots: { coming: Shoot[]; past: Shoot[]; pastTotal: number }; /** Every job still to do, and the newest finished ones. */ editing: EditJob[];
   money: { ready: number; salaryReady?: number; salary?: SalaryRow[]; later: number; takenThisMonth: number; rows: MoneyRow[]; taken: Taken[] };
   setup: Gear[]; roleRates: Rate[]; daysOff: DayOff[]; workTypes: Record<string, string>;
 };
@@ -49,7 +49,7 @@ export function useMyWork(): MyWorkStatus | null {
     sync();
     if (!cache && !loading) {
       loading = true;
-      apiFetch(`${API}/my-work/me`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setMyWork(d); }).catch(() => {}).finally(() => { loading = false; });
+      apiFetch(`${API}/my-work/me`).then(r => (r.ok ? r.json() : null)).then(d => { if (d && !cache) setMyWork(d); }).catch(() => {}).finally(() => { loading = false; });
     }
     return () => window.removeEventListener(EVENT, sync);
   }, [owner]);

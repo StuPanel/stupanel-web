@@ -2,11 +2,11 @@
 
 import { ProgramTypeText } from "@/components/program-type";
 import { SideBadge } from "@/lib/coverage-side";
-import { useState, useEffect, useCallback } from "react";
 import { Camera, MapPin, Phone } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
 import { Chips, DateBox, EmptyState, PageHeader, Pager, RowsSkeleton } from "@/components/ui/apple";
 import { Card, LoadFailed, StatusBadge } from "../_components/kit";
+import { readListed, useListed } from "../_components/lists";
+import { isRec } from "@/lib/use-section";
 import Link from "next/link";
 
 // No "Mark editing" / "Mark ready" here (Faisal 5-DEC-2026): any member saw them, a cinematographer too, and they
@@ -32,43 +32,18 @@ const FILTERS = [
   { value: "cancelled,refunded", label: "Cancelled" },
 ];
 
+const readPrograms = readListed<Booking>(b => typeof b.status === "string" && isRec(b.client));
+
 export default function MemberProgramsPage() {
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  // How many of my programs are in each state: filters with none are hidden.
-  const [counts, setCounts] = useState<Record<string, number> | null>(null);
-  useEffect(() => {
-    apiFetch(`${API}/member/dashboard`).then(r => (r.ok ? r.json() : null)).then(d => { if (d?.statusCounts) setCounts(d.statusCounts); }).catch(() => {});
-  }, []);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const qs = new URLSearchParams({ page: String(page), limit: "15" });
-    if (statusFilter !== "all") qs.set("status", statusFilter);
-    try {
-      const res = await apiFetch(`${API}/member/programs?${qs}`);
-      if (!res.ok) throw new Error();
-      const d = await res.json();
-      setBookings(d.data ?? []);
-      setTotalPages(d.meta?.totalPages ?? 1);
-      setFailed(false);
-    } catch { setFailed(true); }
-    finally { setLoading(false); }
-  }, [page, statusFilter]);
-
-  useEffect(() => { load(); }, [load]);
+  const { list, count, filter, page, setFilter, setPage } = useListed("/member/programs", readPrograms), bookings = list.data?.rows ?? [];
 
   return (
     <div>
       <PageHeader icon={Camera} color="deep" title="My programs" sub="Every program you shoot" />
-      <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : f.value.split(",").reduce((a, s) => a + (counts[s] ?? 0), 0) }))} />
+      <Chips label="Filter by status" value={filter} onChange={setFilter} options={FILTERS.map(f => ({ ...f, count: count(f.value) }))} />
 
-      {loading ? <RowsSkeleton /> : failed ? <LoadFailed what="your programs" onRetry={load} /> : bookings.length === 0 ? (
-        <EmptyState icon={Camera} title="No programs here" text={statusFilter === "all" ? "When the studio adds you to a program, it shows up here." : "Try another filter."} />
+      {list.state === "error" ? <LoadFailed what="your programs" onRetry={list.retry} /> : !list.data ? <div role="status" aria-label="Loading"><RowsSkeleton /></div> : bookings.length === 0 ? (
+        <EmptyState icon={Camera} title="No programs here" text={filter === "all" ? "When the studio adds you to a program, it shows up here." : "Try another filter."} />
       ) : (
         <div className="space-y-3">
           {bookings.map(b => {
@@ -102,7 +77,7 @@ export default function MemberProgramsPage() {
           })}
         </div>
       )}
-      {!failed && <div className="mt-4"><Pager page={page} pages={totalPages} onChange={setPage} /></div>}
+      {list.data && <div className="mt-4"><Pager page={page} pages={list.data.pages} onChange={setPage} /></div>}
     </div>
   );
 }

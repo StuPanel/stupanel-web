@@ -88,8 +88,8 @@ export function Field({ label, hint, required, name, children, className, action
 }
 
 /** A row with a label on the left and a switch on the right. */
-export function SwitchRow({ label, hint, on, onChange }: {
-  label: string; hint?: React.ReactNode; on: boolean; onChange: (v: boolean) => void;
+export function SwitchRow({ label, hint, on, onChange, disabled }: {
+  disabled?: boolean; label: string; hint?: React.ReactNode; on: boolean; onChange: (v: boolean) => void;
 }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3.5">
@@ -97,8 +97,8 @@ export function SwitchRow({ label, hint, on, onChange }: {
         <p className="text-[15px] font-medium text-[#17151F]">{label}</p>
         {hint && <p className="text-xs text-[#6B6680] mt-0.5">{hint}</p>}
       </div>
-      <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-        className={cn("relative w-[51px] h-[31px] rounded-full transition-colors flex-shrink-0", on ? "bg-[#7D5CEF]" : "bg-[#E4E0EC]")}>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+        className={cn("relative w-[51px] h-[31px] rounded-full transition-colors flex-shrink-0 disabled:opacity-50", on ? "bg-[#7D5CEF]" : "bg-[#E4E0EC]")}>
         <span className={cn("absolute top-[2px] left-[2px] w-[27px] h-[27px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,.18)] transition-transform",
           on && "translate-x-[20px]")} />
       </button>

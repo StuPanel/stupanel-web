@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Download, ExternalLink, Folder, Link2, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { downloadOf, linkFrame, linkKind, linkStill, type LinkKind } from "@/lib/delivery";
-import { BackButton, FullPage, PILL } from "./kit";
+import { BackButton, FilmBox, FullPage, PILL, SaveTop } from "./kit";
 
 export type DeliveryLink = { id: string; title: string; url: string | null };
 type Item = { id: string; title: string; url: string; k: LinkKind };
@@ -75,10 +75,10 @@ function LinkPage({ i, onClose }: { i: Item; onClose: () => void }) {
   return (
     <FullPage label={i.title} dark onClose={onClose}>
       <div className={cn("max-w-[1120px] mx-auto sm:px-6", folder ? "h-full flex flex-col pb-4" : "pb-16")}>
-        <div className="px-4 sm:px-0 py-3 flex items-center gap-3"><BackButton dark onClick={onClose} /><p className="min-w-0 flex-1 truncate text-[15px] font-bold">{i.title}</p></div>
-        <div className={cn("relative overflow-hidden sm:rounded-[24px]", folder ? "flex-1 min-h-[320px] bg-white" : "w-full aspect-video bg-black")}>
+        <div className="px-4 sm:px-0 py-3 flex items-center gap-3"><BackButton dark onClick={onClose} /><p className="min-w-0 flex-1 truncate text-[15px] font-bold">{i.title}</p>{i.k.kind === "file" && !i.k.key && <SaveTop href={downloadOf(i.k.id)} label={`Save ${i.title}`} />}</div>
+        {!folder ? <FilmBox src={frame} title={i.title} still={i.k.kind === "file" ? i.k.id : undefined} /> : <div className="relative overflow-hidden sm:rounded-[24px] flex-1 min-h-[320px] bg-white">
           <iframe src={frame} title={i.title} allow="autoplay; fullscreen; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 w-full h-full border-0" />
-        </div>
+        </div>}
         <div className={cn("px-4 sm:px-0 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 flex-shrink-0", folder ? "mt-4" : "mt-6")}>
           <p className="flex-1 min-w-0 text-[14px] leading-relaxed text-white/75">
             {folder ? "Tap a file to see it and save it. To save the whole folder at once, open it in Google Drive." : i.k.kind === "file" ? "The saved file has the full quality; here it plays a little lighter." : ""}

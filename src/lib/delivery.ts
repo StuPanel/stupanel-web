@@ -21,6 +21,8 @@ export const originalOf = (id: string) => `https://lh3.googleusercontent.com/d/$
 /** Google's own download of any file (films, PDFs): the browser's normal download, which can go on after a break. */
 export const downloadOf = (id: string) => `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
 export const playerOf = (id: string) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+/** A film's shape (width / height), held between a tall reel and a wide cinema film. No size known: an ordinary wide film. */
+export const filmShape = (w?: number, h?: number) => (w && h ? Math.min(2.4, Math.max(0.5, w / h)) : 16 / 9);
 export const drivePageOf = (id: string) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 
 const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });

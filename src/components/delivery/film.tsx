@@ -6,7 +6,7 @@ import { Download, ExternalLink } from "lucide-react";
 import { bytesText, downloadOf, drivePageOf, filmLine, playerOf, type Film } from "@/lib/delivery";
 import { isTouch } from "@/lib/delivery-save";
 import { cn } from "@/lib/utils";
-import { BackButton, FilmTile, FullPage, Pic, PILL } from "./kit";
+import { BackButton, FilmBox, FilmTile, FullPage, PILL, SaveTop } from "./kit";
 
 export function FilmPage({ films, start, onClose }: { films: Film[]; start: string; onClose: () => void }) {
   const [id, setId] = useState(start);
@@ -15,23 +15,21 @@ export function FilmPage({ films, start, onClose }: { films: Film[]; start: stri
   return (
     <FullPage label={f.title} dark onClose={onClose}>
       <div className="max-w-[1120px] mx-auto sm:px-6 pb-16">
-        <div className="px-4 sm:px-0 py-3 flex items-center gap-3"><BackButton dark onClick={onClose} /><p className="min-w-0 truncate text-[15px] font-bold">{f.title}</p></div>
-        <div className={cn("relative bg-black overflow-hidden sm:rounded-[24px]", f.tall ? "mx-auto h-[min(72dvh,760px)] aspect-[9/16] max-w-full" : "w-full aspect-video")}>
-          {/* The still shows until Google's player is there. One tap on its button plays the film. */}
-          <Pic id={f.id} px={1600} film eager className="absolute inset-0 w-full h-full !bg-[#16201E] opacity-60" />
-          <iframe key={f.id} src={playerOf(f.id)} title={f.title} allow="autoplay; fullscreen; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 w-full h-full border-0" />
-        </div>
+        <div className="px-4 sm:px-0 py-3 flex items-center gap-3"><BackButton dark onClick={onClose} /><p className="min-w-0 flex-1 truncate text-[15px] font-bold">{f.title}</p><SaveTop href={downloadOf(f.id)} label={`Save ${f.title}`} /></div>
+        <FilmBox key={f.id} src={playerOf(f.id)} title={f.title} still={f.id} w={f.w} h={f.h} />
         <div className="px-4 sm:px-0 mt-6 flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex-1 min-w-0">
             <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.01em] leading-tight [overflow-wrap:anywhere]">{f.title}</h1>
             <p className="mt-1 text-[14px] text-white/75 tabular-nums">{filmLine(f)}</p>
           </div>
-          <a href={downloadOf(f.id)} target="_blank" rel="noopener noreferrer" className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}><Download className="w-5 h-5" aria-hidden="true" />Save film, {bytesText(f.size)}</a>
+          <div className="flex flex-col sm:flex-row-reverse gap-2.5">
+            <a href={downloadOf(f.id)} target="_blank" rel="noopener noreferrer" className={cn(PILL, "h-[54px] px-7 text-[16px] bg-white hover:bg-white/90 text-[#0F2E2A]")}><Download className="w-5 h-5" aria-hidden="true" />Save film, {bytesText(f.size)}</a>
+            <a href={drivePageOf(f.id)} target="_blank" rel="noopener noreferrer" className={cn(PILL, "h-[54px] px-6 text-[15px] bg-white/15 hover:bg-white/25 text-white")}><ExternalLink className="w-4 h-4" aria-hidden="true" />Watch in Google Drive</a>
+          </div>
         </div>
         <p className="px-4 sm:px-0 mt-4 max-w-[640px] text-[14px] leading-relaxed text-white/75">
           The saved film has the full quality; here it plays a little lighter. {f.size > 1.5 * 1024 ** 3 && isTouch() ? "It is large for a phone: use Wi-Fi and check your free space, or open this page on a computer. " : ""}
-          Not playing yet? A new film can need some time at Google first.{" "}
-          <a href={drivePageOf(f.id)} target="_blank" rel="noopener noreferrer" className="font-bold text-white underline underline-offset-4 whitespace-nowrap">Open in Google Drive<ExternalLink className="inline w-3.5 h-3.5 ml-1 -mt-0.5" aria-hidden="true" /></a>
+          Not playing yet? A new film can need some time at Google first.
         </p>
         {rest.length > 0 && (
           <section className="px-4 sm:px-0 mt-9" aria-label="More films">

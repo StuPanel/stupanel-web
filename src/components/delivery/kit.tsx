@@ -3,10 +3,10 @@
 /** Small shared pieces of the delivery pages: buttons, a picture that fades in, the full-screen page. */
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Film as FilmIcon, ImageIcon, Play } from "lucide-react";
+import { ArrowLeft, Download, Film as FilmIcon, ImageIcon, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBackClose } from "@/lib/back-stack";
-import { picOf, type Film, filmLine } from "@/lib/delivery";
+import { picOf, type Film, filmLine, filmShape } from "@/lib/delivery";
 
 export const INK = "text-[#0F2E2A]", SOFT = "text-[#4A6762]", TEAL = "bg-[#0B7F60]";
 export const PILL = "inline-flex items-center justify-center gap-2 rounded-full font-bold transition active:scale-[.98] disabled:opacity-60 disabled:active:scale-100 whitespace-nowrap";
@@ -14,7 +14,7 @@ export const MAIN = cn(PILL, "h-[54px] px-7 text-[16px] bg-[#0B7F60] hover:bg-[#
 export const QUIET = cn(PILL, "h-11 px-5 text-[14px] bg-white hover:bg-[#EEF4F2] text-[#0F2E2A] shadow-[0_1px_2px_rgba(15,46,42,.08)]");
 
 /** A picture from Google. While it loads its place is a calm grey; if it never comes, a small mark. */
-export function Pic({ id, px, alt = "", className, film, eager, style }: { id: string; px: number; alt?: string; className?: string; film?: boolean; eager?: boolean; style?: React.CSSProperties }) {
+export function Pic({ id, px, alt = "", className, film, eager, style, onSize }: { id: string; px: number; alt?: string; className?: string; film?: boolean; eager?: boolean; style?: React.CSSProperties; onSize?: (w: number, h: number) => void }) {
   const [state, setState] = useState<"" | "ok" | "again" | "none">("");
   const Icon = film ? FilmIcon : ImageIcon;
   // Google sometimes refuses a picture when very many are asked for at once: ask once more a little later.
@@ -25,7 +25,7 @@ export function Pic({ id, px, alt = "", className, film, eager, style }: { id: s
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={picOf(id, px)} alt={alt} referrerPolicy="no-referrer" decoding="async" loading={eager ? "eager" : "lazy"} draggable={false} style={style}
-      onLoad={() => setState("ok")} onError={() => { setTries(tries + 1); setState(tries < 2 ? "again" : "none"); }}
+      onLoad={e => { setState("ok"); onSize?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight); }} onError={() => { setTries(tries + 1); setState(tries < 2 ? "again" : "none"); }}
       className={cn("bg-[#DCE6E3] object-cover transition-opacity duration-300", state === "ok" ? "opacity-100" : "opacity-0", className)} />
   );
 }
@@ -45,6 +45,31 @@ export function FilmTile({ f, onOpen, big, className }: { f: Film; onOpen: () =>
       </span>
     </button>
   );
+}
+
+/**
+ * The place a film plays in, in the film's own shape: as large as the screen allows and never taller than it, so a
+ * tall reel fills a phone and a wide film fits a phone held sideways. The player's buttons keep their size, so the
+ * larger the film, the less they cover. On an upright screen a little of what is below stays in sight.
+ */
+export function FilmBox({ src, title, still, w, h }: { src: string; title: string; still?: string; w?: number; h?: number }) {
+  // The still has the film as it is seen; the file's own numbers can be from before a phone's film was turned.
+  // (A small or square one may be only Google's sign for a film it has not worked through yet.)
+  const [seen, setSeen] = useState<[number, number] | null>(null);
+  const turned = !!seen && !!w && !!h && (seen[0] > seen[1]) !== (w > h);
+  const shape = w && h ? (turned ? filmShape(h, w) : filmShape(w, h)) : filmShape(seen?.[0], seen?.[1]);
+  return (
+    <div data-film-box className="relative mx-auto bg-black overflow-hidden sm:rounded-[24px] [--room:68px] portrait:[--room:124px]" style={{ aspectRatio: shape, width: `min(100%, calc((100dvh - var(--room)) * ${shape.toFixed(4)}))` }}>
+      {/* The still shows until the player is there. One tap on the player's button plays the film. */}
+      {still && <Pic id={still} px={1600} film eager onSize={(a, b) => { if (a !== b && Math.max(a, b) > 256) setSeen([a, b]); }} className="absolute inset-0 w-full h-full !bg-[#16201E] opacity-60" />}
+      <iframe src={src} title={title} allow="autoplay; fullscreen; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="absolute inset-0 w-full h-full border-0" />
+    </div>
+  );
+}
+
+/** Save, at the top of a film's page: in sight however tall the film is. The same address as the large button below it. */
+export function SaveTop({ href, label }: { href: string; label: string }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cn(PILL, "h-11 px-5 text-[14px] bg-white hover:bg-white/90 text-[#0F2E2A] flex-shrink-0")}><Download className="w-4 h-4" aria-hidden="true" />Save</a>;
 }
 
 /** A page of its own over everything; the phone's Back closes it. */

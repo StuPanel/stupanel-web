@@ -27,12 +27,15 @@ export default function TrialSettingsPage() {
   );
 }
 
-type Launch = { prelaunch: boolean; since?: string; launchedAt?: string; trialStudios: number; trialDays: number };
+type Launch = { prelaunch: boolean; since?: string; launchedAt?: string; trialStudios: number; trialDays: number; fresh?: number; kept?: number; paidPending?: number | null; complete?: boolean };
+const plans = (n: number) => `${n} plan${n === 1 ? "" : "s"} bought before launch`;
 
 /** Removing the data of studios that never paid: on or off. */
 function RemoveOldTrials() {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState<{ removing?: number; removed?: number }>({});
+  useEffect(() => { get("/stats").then(setGone).catch(() => {}); }, []);
   useEffect(() => { get("/settings").then((s: Settings) => setOn(s.autoRemove)).catch(() => {}); }, []);
   if (on === null) return null;
   async function flip() {
@@ -50,6 +53,7 @@ function RemoveOldTrials() {
         </button>
         <span className="text-sm text-white">{on ? "On. Studios past their time are removed for good" : "Off. Nothing is removed"}</span>
       </div>
+      {!!(gone.removing || gone.removed) && <p className="text-xs text-slate-400 mt-3">{[gone.removing ? `${gone.removing} being removed, not finished yet` : "", gone.removed ? `${gone.removed} removed` : ""].filter(Boolean).join(" · ")}</p>}
     </Panel>
   );
 }
@@ -63,7 +67,10 @@ function LaunchCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
   const load = useCallback(() => { get("/launch").then(setL).catch(() => {}); }, []);
+  const waiting = !!l && !l.prelaunch && !!l.launchedAt && (l.paidPending ?? 0) > 0;
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
+  // Still finishing: look again until it is done.
+  useEffect(() => { if (!waiting) return; const t = setInterval(load, 30_000); return () => clearInterval(t); }, [waiting, load]);
   if (!l) return null;
 
   async function toggle(on: boolean) {
@@ -74,7 +81,7 @@ function LaunchCard() {
   }
   async function launch() {
     if (!l) return;
-    const ok = await askConfirm({
+    const ok = waiting || await askConfirm({
       title: "Launch StuPanel now?",
       message: `${l.trialStudios} studio${l.trialStudios === 1 ? "" : "s"} on a free trial start a fresh ${l.trialDays}-day trial from today (a studio that already has a later end keeps it), and can take the 7 extra days again. A plan bought before launch starts its paid time after the same free days; other paying studios are not touched. Before launch turns off. This can't be undone.`,
       confirmLabel: "Launch",
@@ -83,19 +90,24 @@ function LaunchCard() {
     setBusy(true); setMsg({});
     try {
       const r = await post("/launch/start", {});
-      setMsg({ ok: `Launched. ${r.fresh} fresh trial${r.fresh === 1 ? "" : "s"} until ${day(r.trialEndsAt)}${r.kept ? `, ${r.kept} kept a later end` : ""}. Remember to end the "not launched yet" notice.` });
+      const left: number | null = r.paidPending === undefined ? 0 : r.paidPending;
+      if (left !== 0) setMsg({ error: `Launched, but not finished: ${left === null ? "it is not known yet if every plan bought before launch has its dates" : `${plans(left)} still wait${left === 1 ? "s" : ""} for the right dates`}. It is tried again every 5 minutes, counted from launch day.` });
+      else if (r.already) setMsg({ ok: `Launched on ${day(r.launchedAt)}. Everything is finished.` });
+      else setMsg({ ok: `Launched. ${r.fresh} fresh trial${r.fresh === 1 ? "" : "s"} until ${day(r.trialEndsAt)}${r.kept ? `, ${r.kept} kept a later end` : ""}. Remember to end the "not launched yet" notice.` });
       load();
     } catch (e) { setMsg({ error: (e as Error).message }); } finally { setBusy(false); }
   }
 
   return (
-    <div className={cn("rounded-xl border px-5 py-4 space-y-3", l.prelaunch ? "bg-amber-500/10 border-amber-500/40" : "bg-slate-800 border-slate-700")}>
+    <div className={cn("rounded-xl border px-5 py-4 space-y-3", l.prelaunch || waiting ? "bg-amber-500/10 border-amber-500/40" : "bg-slate-800 border-slate-700")}>
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex-1 min-w-[260px]">
           <p className="text-sm font-semibold text-white">{l.prelaunch ? "Before launch is on" : l.launchedAt ? `Launched ${day(l.launchedAt)}` : "Before launch is off"}</p>
           <p className="text-xs text-slate-400 mt-1 max-w-[640px]">
             {l.prelaunch
               ? `No free trial runs out, studios see no countdown, and no trial messages go. ${l.trialStudios} studio${l.trialStudios === 1 ? " is" : "s are"} on a free trial now.`
+              : l.launchedAt
+              ? `${l.fresh === undefined ? "" : `${l.fresh} fresh trial${l.fresh === 1 ? "" : "s"}${l.kept ? `, ${l.kept} kept a later end` : ""}. `}${waiting ? `Not finished: ${plans(l.paidPending!)} still wait${l.paidPending === 1 ? "s" : ""} for the right dates. Tried again every 5 minutes.` : "Everything is finished."}`
               : "Turn this on while StuPanel is open but not launched yet: nobody's free trial runs out until you launch."}
           </p>
         </div>
@@ -103,7 +115,7 @@ function LaunchCard() {
           <input type="checkbox" checked={l.prelaunch} disabled={busy} onChange={e => toggle(e.target.checked)} className="accent-amber-500 w-4 h-4" />
           Before launch
         </label>
-        <Btn loading={busy} disabled={busy} onClick={launch}>Launch: start every trial today</Btn>
+        {(l.prelaunch || !l.launchedAt || waiting) && <Btn loading={busy} disabled={busy} onClick={launch}>{waiting ? "Finish now" : "Launch: start every trial today"}</Btn>}
       </div>
       <Msg {...msg} />
     </div>

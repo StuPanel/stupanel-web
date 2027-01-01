@@ -24,6 +24,10 @@ import { jumpToField } from "@/lib/jump-to-field";
 import { MEMBER_LEVELS } from "@/lib/member-levels";
 import { Hint } from "@/components/ui/hint";
 import { confirmTeamMail } from "@/lib/ask-email";
+import { isRec, useSection, type Read, type Rec } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
+
+const readRules: Read<Rec> = v => (isRec(v) ? v : null);
 
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -117,6 +121,7 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
   const [allTypes, setAllTypes] = useState<{ id: string; name: string }[]>([]);
   const [studioRates, setStudioRates] = useState<SavedRate[]>([]);
   const [lines, setLines] = useState<RateLine[]>([]);
+  const [levels, setLevels] = useState<Record<string, string>>({});
   const [setup, setSetup] = useState<SetupItem[]>([]);
   const [tab, setTab] = useState<"who" | "pay" | "setup" | "login">("who");
   const { user: me } = useAuth();
@@ -149,15 +154,18 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
   const sendInvite = !isEdit && memberType === "staff" && hasEmail && (!!known?.hasAccount || loginMode === "invite");
 
   // Rates follow Settings → Team & Pay (per shift or per program); program types from Settings → Work types
+  const [opens, setOpens] = useState(0), [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) { setWasOpen(open); if (open) setOpens(n => n + 1); }
+  const rules = useSection(open ? `${API}/companies/settings` : "", readRules, opens);
   useEffect(() => {
-    if (!open) return;
-    apiFetch(`${API}/companies/settings`).then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (d?.teamPay?.mode) setDefaultUnit(d.teamPay.mode);
-        if (Array.isArray(d?.workTypes)) { setAllTypes(d.workTypes); setWorkTypes(d.workTypes.filter((w: { active?: boolean }) => w.active !== false)); }
-        if (Array.isArray(d?.studioRates)) setStudioRates(d.studioRates);
-      }).catch(() => {});
-  }, [open]);
+    const d = rules.data as { teamPay?: { mode?: string }; workTypes?: { id: string; name: string; active?: boolean }[]; studioRates?: SavedRate[] } | null;
+    if (!d) return;
+    if (d.teamPay?.mode) setDefaultUnit(d.teamPay.mode);
+    if (Array.isArray(d.workTypes)) { setAllTypes(d.workTypes); setWorkTypes(d.workTypes.filter(w => w.active !== false)); }
+    if (Array.isArray(d.studioRates)) setStudioRates(d.studioRates);
+  }, [rules.data]);
+  /** Without the studio's program types and prices a saved price would read as "Deleted program type". 403: a manager without Settings. */
+  const noRules = rules.status !== 403 && !allTypes.length && !rules.data;
 
   useEffect(() => {
     if (!open) return;
@@ -227,7 +235,6 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
       setForm(p => ({ ...p, [k]: e.target.value }));
   }
 
-  const [levels, setLevels] = useState<Record<string, string>>({});
   function toggleRole(rid: string) {
     const hasRole = form.memberRoles.includes(rid);
     setForm(p => ({ ...p, memberRoles: hasRole ? p.memberRoles.filter(r => r !== rid) : [...p.memberRoles, rid] }));
@@ -455,7 +462,8 @@ export function MemberDrawer({ open, onClose, onSaved, editing, customRoles, onC
         <FormGroup title={<Hint text="A price for each kind of work. It can differ by program type. It fills in by itself when you put this person on a program; you can still change it there." example="Photographer, one shift of a Muslim wedding: 3,000. Two shifts: 6,000. Their own price “Full day”: 5,000.">Prices</Hint>} note={form.memberRoles.length
           ? <><strong>Leave a box empty to use the studio price</strong> (shown in grey, set in Settings → Team &amp; Pay).</>
           : undefined}>
-          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} payMode={defaultUnit} />
+          {noRules ? <div className="bg-white rounded-[20px]">{rules.state === "error" ? <NotLoaded what="Your program types and usual prices did not load." onRetry={rules.retry} className="py-8" /> : <p role="status" className="py-8 text-center text-[13.5px] text-[#6B6680]">Loading your prices…</p>}</div> :
+          <RateEditor roles={pickedRoles} lines={lines} onChange={setLines} workTypes={workTypes} allTypes={allTypes} fallback={studioRates} payMode={defaultUnit} />}
           {!form.memberRoles.length && (
             <div className="px-4 pb-4"><button type="button" onClick={() => setTab("who")} className="text-[13px] font-semibold text-[#5B3FD0]">← Pick what they do</button></div>
           )}

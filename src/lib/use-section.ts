@@ -49,21 +49,59 @@ export function useLast<T>(s: Section<T>): T | null {
  */
 export function useRecord<T>(url: string, read: Read<T>) {
   const [got, setGot] = useState<{ data: T | null; failed: boolean; status: number }>({ data: null, failed: false, status: 0 });
+  /** Asked for again and not here yet: what is shown is from before. */
+  const [busy, setBusy] = useState(true);
   const asking = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
     if (!url) return;
     asking.current?.abort();
     const mine = new AbortController();
-    asking.current = mine;
+    asking.current = mine; setBusy(true);
     const { data, status } = await askFor(url, read, mine);
     if (asking.current !== mine) return;
-    asking.current = null;
+    asking.current = null; setBusy(false);
     setGot(g => ({ data: data ?? g.data, failed: data === null, status }));
   }, [url, read]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); return () => { asking.current?.abort(); asking.current = null; }; }, [load]);
   const patch = useCallback((change: (d: T) => T) => setGot(g => (g.data === null ? g : { ...g, data: change(g.data) })), []);
   const retry = useCallback(() => { setGot(g => ({ ...g, failed: false })); void load(); }, [load]);
-  return { ...got, load, patch, retry };
+  return { ...got, busy, load, patch, retry };
+}
+
+/**
+ * Every row of a list the API gives in pages, or nothing: one page that did not come, or a count that does not add up
+ * (something was added while the pages were read; then it is read again), is never shown as the whole.
+ */
+export function useAllPages<T extends { id: string }>(url: string, read: Read<{ rows: T[]; total: number; pages: number }>, gen = 0): Section<T[]> {
+  const [tries, setTries] = useState(0);
+  const [got, setGot] = useState<{ asked: string; url: string; data: T[] | null; status: number } | null>(null);
+  const asked = `${gen}|${tries}|${url}`;
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    const stop = new AbortController(), at = (n: number) => `${url}${url.includes("?") ? "&" : "?"}page=${n}`;
+    (async () => {
+      let status = 0;
+      for (let round = 0; round < 3 && live; round++) {
+        const first = await askFor(at(1), read, stop);
+        const rest = first.data ? await Promise.all(Array.from({ length: Math.max(0, first.data.pages - 1) }, (_, i) => askFor(at(i + 2), read, stop))) : [];
+        const all = [first, ...rest], bad = all.find(p => !p.data);
+        status = (bad ?? first).status;
+        if (bad) break;
+        const rows = [...new Map(all.flatMap(p => p.data!.rows).map(r => [r.id, r])).values()];
+        if (rows.length === first.data!.total && all.every(p => p.data!.total === first.data!.total)) { if (live) setGot({ asked, url, data: rows, status }); return; }
+      }
+      if (live) setGot({ asked, url, data: null, status });
+    })();
+    return () => { live = false; stop.abort(); };
+  }, [asked, url, read]);
+  const retry = useCallback(() => setTries(t => t + 1), []);
+  const now = got?.asked === asked ? got : null, before = !now && got?.url === url ? got.data : null;
+  return {
+    state: !url ? "idle" : now ? (now.data === null ? "error" : "ready") : before !== null ? "ready" : "loading",
+    data: url ? now?.data ?? before : null, busy: !!url && !now, status: now?.status ?? 0, retry,
+  };
 }
 
 /** `url` "" asks nothing. A higher `gen` asks the same again (something was saved). */

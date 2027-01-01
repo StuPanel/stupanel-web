@@ -11,6 +11,8 @@ import { AccountPicker } from "@/components/account-picker";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { jumpToField } from "@/lib/jump-to-field";
 import { MONTHS } from "@/lib/team-money";
+import { amounts, isRec, nums, useAllPages, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 
 export type SalaryToPay = { id: string; name: string; month: number; year: number; amount: number };
 const cancelCls = "flex-1 h-12 rounded-full bg-[#EEEBF4] text-[15px] font-semibold text-[#17151F] hover:bg-[#E4E0EC]";
@@ -57,11 +59,13 @@ export interface Slip {
   id: string; month: number; year: number; baseSalary: number | string; programBonus: number | string; deductions: number | string; netSalary: number | string;
   status: string; notes?: string | null; paidAt?: string | null; teamMember: { id: string; firstName: string; lastName?: string | null };
 }
+export const readSlips: Read<{ rows: Slip[]; total: number; pages: number }> = v => (nums(v, ["total", "totalPages"]) && Array.isArray(v.data) && v.data.every(s => amounts(s, ["netSalary", "month", "year"]) && typeof s.id === "string" && isRec(s.teamMember))
+  ? { rows: v.data as unknown as Slip[], total: v.total as number, pages: v.totalPages as number } : null);
 export const monthlyOf = (m?: SalaryMember) => (m?.payRateType === "monthly" && Number(m.payRate) > 0 ? Number(m.payRate) : 0);
 
 /** Make a slip, or change one. A slip already made for that person and month opens for changing instead of being written over. */
-export function SlipDrawer({ slip, members, slips, start, onClose, onSaved }: {
-  slip: Slip | null; members: SalaryMember[]; slips: Slip[]; start: { month: number; year: number }; onClose: () => void; onSaved: () => void;
+export function SlipDrawer({ slip, members, slips, slipsYear, start, onClose, onSaved }: {
+  slip: Slip | null; members: SalaryMember[]; /** Every slip of `slipsYear`. */ slips: Slip[]; slipsYear: number; start: { month: number; year: number }; onClose: () => void; onSaved: () => void;
 }) {
   const now = new Date(), cy = now.getFullYear();
   const [edit, setEdit] = useState<Slip | null>(slip);
@@ -72,7 +76,10 @@ export function SlipDrawer({ slip, members, slips, start, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const set = (k: "base" | "bonus" | "cut" | "notes") => (e: { target: { value: string } }) => setF(p => ({ ...p, [k]: e.target.value }));
-  const there = !edit ? slips.find(s => s.teamMember.id === f.memberId && s.month === f.month && s.year === f.year) : undefined;
+  // A slip of another year: that year is asked for, so one that is already there is not written over.
+  const other = useAllPages(!edit && f.year !== slipsYear ? `${API}/salary?year=${f.year}&limit=100` : "", readSlips);
+  const known = f.year === slipsYear ? slips : other.data;
+  const there = !edit ? known?.find(s => s.teamMember.id === f.memberId && s.month === f.month && s.year === f.year) : undefined;
   const net = Math.round(((parseFloat(f.base) || 0) + (parseFloat(f.bonus) || 0) - (parseFloat(f.cut) || 0)) * 100) / 100;
   const paid = edit?.status === "paid";
   const name = (m?: { firstName: string; lastName?: string | null }) => `${m?.firstName ?? ""} ${m?.lastName ?? ""}`.trim();
@@ -88,6 +95,7 @@ export function SlipDrawer({ slip, members, slips, start, onClose, onSaved }: {
   }
   async function save() {
     if (!f.memberId) { setErr("Choose the team member."); jumpToField("member"); return; }
+    if (!edit && !known) { setErr(`The slips of ${f.year} are not here yet, so it is not known whether there is one already.`); return; }
     if (there) { setErr("There is already a slip for this month. Open it to change it."); return; }
     if (!(net > 0)) { setErr(net < 0 ? "The cut is more than the salary." : "Write the salary."); jumpToField(net < 0 ? "cut" : "base"); return; }
     setSaving(true); setErr("");
@@ -132,6 +140,7 @@ export function SlipDrawer({ slip, members, slips, start, onClose, onSaved }: {
             <Field label="Month">{id => <select id={id} value={f.month} onChange={e => setF(p => ({ ...p, month: +e.target.value }))} className={inputCls}>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>}</Field>
             <Field label="Year">{id => <select id={id} value={f.year} onChange={e => setF(p => ({ ...p, year: +e.target.value }))} className={inputCls}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>}</Field>
           </div>
+          {other.state === "error" && <NotLoaded what={`The slips of ${f.year} did not load.`} onRetry={other.retry} className="py-4" />}
           {there && (
             <div role="status" className="px-4 py-3 flex flex-wrap items-center gap-3 bg-[#FFF3E0]">
               <p className="flex-1 min-w-[180px] text-[13.5px] text-[#7A4800]">{name(there.teamMember)} already has a slip for {MONTHS[there.month - 1]}: {formatCurrency(Number(there.netSalary))}{there.status === "paid" ? ", paid" : ""}.</p>

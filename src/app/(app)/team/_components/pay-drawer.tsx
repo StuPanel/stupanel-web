@@ -11,6 +11,7 @@ import { payoutLine, type Payout } from "@/lib/member-prefs";
 import { askConfirm, notify } from "@/components/feedback";
 import { AccountPicker } from "@/components/account-picker";
 import { jumpToField } from "@/lib/jump-to-field";
+import { NotLoaded } from "@/components/ui/section-state";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 export interface Member {
@@ -97,16 +98,20 @@ export function PayDrawer({ member, onClose, onSaved, payout, own }: { /** The o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const [tries, setTries] = useState(0);
   useEffect(() => {
+    let live = true;
     apiFetch(`${API}/team/${member.id}/dues`).then(r => r.ok ? r.json() : null).then(d => {
+      if (!live) return;
       if (!d) { setFailed(true); return; }
       const list: Due[] = d.programs ?? [];
       setDues(list);
       // Starts on what is due today; work still to come is paid ahead only when the studio asks for it.
       const now = Number(d.now ?? d.totalDue ?? 0);
       if (now > 0) { setAmount(String(now)); setSplit(autoSplit(list, now)); }
-    }).catch(() => setFailed(true));
-  }, [member.id]);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [member.id, tries]);
 
   const total = r2((dues ?? []).reduce((s, p) => s + p.due, 0));
   const now = r2((dues ?? []).reduce((s, p) => s + p.now, 0)), later = r2(total - now);
@@ -155,7 +160,7 @@ export function PayDrawer({ member, onClose, onSaved, payout, own }: { /** The o
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}Save payment
         </button>
       </>}>
-      {failed && !dues && <p role="alert" className="px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">Couldn&apos;t load what is due. Close this and try again.</p>}
+      {failed && !dues && <div className="bg-white rounded-[16px]"><NotLoaded what="What is due did not load." onRetry={() => { setFailed(false); setTries(t => t + 1); }} /></div>}
       {nothing && <p className="px-4 py-3 rounded-[14px] bg-[#E7F5EE] text-[#14613F] text-sm">{own ? "Nothing is left for you to take. New pay shows here when you work on a program." : `${member.firstName} has nothing left to get for programs. A new bill shows here when they work on a program.`}</p>}
       <form id="pay-form" onSubmit={submit} noValidate hidden={!dues?.length}>
         {error && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}

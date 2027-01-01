@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs and the Calendar as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team and Team pay as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -31,6 +31,11 @@ import Quotes from "../src/app/(app)/quotes/page";
 import Clients from "../src/app/(app)/clients/page";
 import ClientPage from "../src/app/(app)/clients/[id]/page";
 import Leads from "../src/app/(app)/leads/page";
+import { PaidView } from "../src/components/team-pay/paid-view";
+import { ToPayView } from "../src/components/team-pay/to-pay-view";
+import { SalaryView } from "../src/components/team-pay/salary-view";
+import Team from "../src/app/(app)/team/page";
+import MemberPage from "../src/app/(app)/team/[id]/page";
 import Calendar from "../src/app/(app)/calendar/page";
 import Programs from "../src/app/(app)/programs/page";
 import ProgramPage from "../src/app/(app)/programs/[id]/page";
@@ -793,4 +798,145 @@ test("Money rule: what is owed by status", () => {
   const b = (status: string, grandTotal: unknown = "1000", paidAmount: unknown = "400") => ({ status, grandTotal, paidAmount });
   assert.deepEqual(["inquiry", "quote_sent", "confirmed", "delivered", "cancelled", "refunded"].map(s => dueOf(b(s))), [0, 0, 600, 600, 0, 0]);
   assert.equal(leftOf(b("inquiry")), 600); assert.equal(dueOf(b("confirmed", "100", "150")), 0); assert.equal(dueOf(b("confirmed", null, null)), 0);
+});
+
+// ─── Team pay ────────────────────────────────────────────────────────────────
+
+const YEAR = new Date().getFullYear(), slip = (id: string, year: number, more: object = {}) => ({ id, month: 1, year, baseSalary: "100", programBonus: "0", deductions: "0", netSalary: "100", status: "draft", teamMember: { id: `m${id}`, firstName: id, lastName: null }, ...more });
+const slipsOf = (rows: object[], total = rows.length, totalPages = Math.max(1, Math.ceil(total / 100))) => ({ data: rows, total, totalPages });
+const choose = (label: string, option: string) => { const el = document.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement, o = [...el.options].find(x => x.textContent === option); assert.ok(o, `no option ${option}`); return put(el, o.value); };
+const people1 = (a: Ask) => (a.path === "/salary/team-members" ? [] : a.path === "/expense-claims/count" ? { pending: 0 } : undefined);
+
+test("Salary: quick year changes end on the last one", async () => {
+  auto = people1; await open(<SalaryView />); const now = waiting("/salary", { year: String(YEAR) });
+  await choose("Year", String(YEAR - 1)); const last = waiting("/salary", { year: String(YEAR - 1) });
+  await choose("Year", String(YEAR - 2)); await waiting("/salary", { year: String(YEAR - 2) }).answer(slipsOf([slip("Oldest", YEAR - 2)])); has("Oldest");
+  await last.answer(slipsOf([slip("Last", YEAR - 1)])); await now.answer(slipsOf([slip("Now", YEAR)])); has("Oldest"); not("No salary slips", "Now", "Last");
+});
+
+test("Salary: a year is whole or it says so; a page that failed is not a smaller sum", async () => {
+  auto = people1; await open(<SalaryView />); const q = { year: String(YEAR) };
+  const all = Array.from({ length: 130 }, (_, i) => slip(`S${i}`, YEAR)), page = (n: number) => slipsOf(all.slice((n - 1) * 100, n * 100), 130);
+  await waiting("/salary", { ...q, page: "1" }).answer(page(1)); not("৳10,000"); await waiting("/salary", { ...q, page: "2" }).answer({}, 500);
+  has(`The salary slips of ${YEAR} did not load`); not("No salary slips", "৳0", "৳10,000");
+  await press("Try again"); not("did not load"); await waiting("/salary", { ...q, page: "1" }).answer(page(1)); await waiting("/salary", { ...q, page: "2" }).answer(page(2)); has("Not paid৳13,000", "S129");
+});
+
+test("Salary: pages that do not add up (a slip was made meanwhile) are read again", async () => {
+  auto = people1; await open(<SalaryView />); const all = Array.from({ length: 101 }, (_, i) => slip(`S${i}`, YEAR));
+  await waiting("/salary", { page: "1" }).answer(slipsOf(all.slice(0, 100), 101)); await waiting("/salary", { page: "2" }).answer(slipsOf([all[99]], 101)); // the last of page 1 came twice
+  not("৳10,000"); await waiting("/salary", { page: "1" }).answer(slipsOf(all.slice(0, 100), 101)); await waiting("/salary", { page: "2" }).answer(slipsOf([all[100]], 101)); has("৳10,100");
+});
+
+test("Salary: a search that is on stays in sight when a smaller month is picked", async () => {
+  auto = people1; await open(<SalaryView />);
+  await waiting("/salary").answer(slipsOf([...Array.from({ length: 7 }, (_, i) => slip(`Jan${i}`, YEAR)), slip("Mitu", YEAR, { month: 2 })]));
+  await put(searchBox(), "Jan3"); has("Jan3"); not("Jan4");
+  await choose("Month", "February"); assert.equal((searchBox() as HTMLInputElement).value, "Jan3"); has('No slips match "Jan3"', "1 slip in February"); not("No salary slips");
+  await press("Clear the search"); has("Mitu"); assert.equal(searchBox(), null);
+});
+
+test("Salary: the team that did not load is named, and a slip of another year is not written over unseen", async () => {
+  auto = a => (a.path === "/accounts/options" ? [] : undefined); await open(<SalaryView />); await waiting("/salary").answer(slipsOf([slip("A", YEAR)]));
+  await waiting("/salary/team-members").answer({}, 500); has("Your team did not load", "A"); assert.equal(button("New slip").disabled, true);
+  await press("Load it again"); await waiting("/salary/team-members").answer([{ id: "mR", firstName: "Rina" }]);
+  await press("New slip"); const [who, , yr] = [...document.querySelectorAll("form select, .sp-drawer select")]; await put(who, "mR"); await put(yr, String(YEAR - 1));
+  const other = waiting("/salary", { year: String(YEAR - 1) }); await put(document.querySelector('.sp-drawer input[type="number"]'), "500"); await press("Make slip"); has("not known whether there is one already"); assert.equal(asks.some(a => a.method === "POST"), false);
+  await other.answer(slipsOf([slip("R", YEAR - 1, { month: new Date().getMonth() + 1, teamMember: { id: "mR", firstName: "Rina" } })])); has("already has a slip"); assert.equal(button("Make slip").disabled, true);
+});
+
+const paidItem = (name: string) => ({ id: name, kind: "program", memberId: "m", name, date: "2031-01-02", amount: 70, account: "Cash", note: null, parts: [{ id: "b", number: "P-1", name: "Holud", amount: 70 }] });
+const monthAt = (back: number) => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth() - back, 1)).toISOString().slice(0, 7); };
+test("Paid: quick month changes end on the month shown, and never load for ever", async () => {
+  await open(<PaidView />); const m0 = waiting("/team/paid", { month: monthAt(0) });
+  await press("Month before"); const m1 = waiting("/team/paid", { month: monthAt(1) }); await press("Month before");
+  await waiting("/team/paid", { month: monthAt(2) }).answer({ month: monthAt(2), items: [paidItem("Rina")], total: 70 }); has("Rina", "৳70");
+  await m0.answer({ month: monthAt(0), items: [paidItem("Now")], total: 1 }); await m1.cut(); has("Rina"); not("Now", "did not load");
+  // The server answering for another month is not this month.
+  await press("Month before"); await waiting("/team/paid", { month: monthAt(3) }).answer({ month: monthAt(0), items: [], total: 0 }); has("did not load"); not("No payments in");
+  await press("Try again"); await waiting("/team/paid", { month: monthAt(3) }).answer({ month: monthAt(3), items: [], total: 0 }); has("No payments in");
+});
+test("Paid: when the month does not load again after an undo, it says so", async () => {
+  auto = a => (a.method === "DELETE" ? {} : undefined); w.confirm = () => true; await open(<PaidView />); await waiting("/team/paid").answer({ month: monthAt(0), items: [paidItem("Rina")], total: 70 });
+  await press("Undo payment to Rina"); await tick(5); await waiting("/team/paid").answer({}, 500); has("did not load"); not("Rina৳", "৳70");
+});
+
+const owedTo = (id: string, now: number, more: object = {}) => ({ id, name: id, firstName: id, avatarUrl: null, known: true, removed: false, payout: null, now, later: 0, programs: [{ id: "b", number: "P-1", name: "Holud", date: "2031-01-01", now, later: 0 }], salary: [], ...more });
+const toPay = (list: ReturnType<typeof owedTo>[]) => ({ people: list, now: list.reduce((n, p) => n + p.now, 0), later: 0, owedPeople: list.length });
+test("To pay: after a payment the old amounts are marked old and nobody can be paid twice from them", async () => {
+  auto = a => (a.path === "/team/Rina/dues" ? { programs: [{ id: "b", bookingNumber: "P-1", eventName: "Holud", date: "2031-01-01", bill: 500, paid: 0, due: 500, now: 500, later: 0 }], now: 500 } : a.method === "POST" && a.path === "/team/Rina/payments" ? {} : undefined);
+  const was = globalThis.fetch; globalThis.fetch = ((u: string, i?: RequestInit) => (u.includes("/accounts/options") ? Promise.resolve(new Response(JSON.stringify([{ id: "w1", name: "Cash box", type: "cash", isDefault: true, balance: 9999 }]))) : was(u, i))) as typeof fetch;
+  await open(<ToPayView />); await waiting("/team/to-pay").answer(toPay([owedTo("Rina", 500), owedTo("Mitu", 300)])); has("To pay now৳800");
+  await press("Pay Rina"); await tick(20); await act(async () => { (document.querySelector("#pay-form") as HTMLFormElement).dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); }); await tick(20);
+  globalThis.fetch = was;
+  const again = waiting("/team/to-pay"); has("Getting the newest amounts", "To pay, before"); not("To pay now"); assert.equal(button("Pay Rina").disabled, true);
+  await again.cut(); has("The newest amounts did not load"); assert.equal(button("Pay Rina").disabled, true); assert.equal(button("Pay Mitu").disabled, true); not("Everyone is paid");
+  await press("Load it again"); await waiting("/team/to-pay").answer(toPay([owedTo("Mitu", 300)])); has("To pay now৳300"); not("Rina", "did not load", "before"); assert.equal(button("Pay Mitu").disabled, false);
+});
+test("To pay: a failed first load is not \"everyone is paid\"", async () => {
+  await open(<ToPayView />); await waiting("/team/to-pay").answer({}, 500); has("What you owe your team did not load"); not("Everyone is paid", "৳0");
+  await press("Try again"); not("did not load"); await waiting("/team/to-pay").answer(toPay([])); has("Everyone is paid");
+});
+
+// ─── Team ────────────────────────────────────────────────────────────────────
+
+const mate = (id: string, more: object = {}) => ({ id, memberId: `ID-${id}`, firstName: id, lastName: null, memberRoles: ["photographer"], isActive: true, roleRates: [{ roleId: "photographer", rate: 700, rateType: "per_shift" }], createdAt: "2031-01-01", ...more });
+const teamRest = (a: Ask) => (a.path === "/expense-claims/count" ? { pending: 0 } : a.path === "/my-work/me" ? { on: false, wasOn: false, payTo: "me", memberRoles: [], roleLevels: {}, showOnWebsite: false } : undefined);
+
+test("Team: the team, what is owed, roles and settings each stand for themselves", async () => {
+  auto = teamRest; await open(<Team />); not("0 active", "No team members yet");
+  await waiting("/companies/settings").answer({}, 500); await waiting("/team/owed").cut(); await waiting("/team/custom-roles").answer(["Editor boss"]);
+  await waiting("/team").answer([mate("Rina", { memberRoles: ["Editor boss"] }), mate("Mitu")]); // not held back by the ones that failed
+  has("Rina", "Mitu", "2 active", "What you owe your team did not load", "Your pay settings did not load"); not("to pay", "৳700");
+  const n = asks.length; await act(async () => { ([...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again")[0]).click(); });
+  assert.deepEqual(asks.slice(n).map(a => a.path), ["/team/owed"]); await waiting("/team/owed").answer({ Rina: 450 }); has("৳450 to pay"); not("What you owe");
+  await press("Load it again"); await waiting("/companies/settings").answer({ teamPay: { mode: "per_shift" } }); has("৳700"); not("did not load");
+});
+test("Team: a failed team is not an empty one", async () => {
+  auto = a => (a.path === "/team" ? undefined : a.path.startsWith("/team/") || a.path === "/companies/settings" ? (a.path === "/team/custom-roles" ? [] : {}) : teamRest(a));
+  await open(<Team />); await waiting("/team").answer({}, 503); has("Your team did not load."); not("No team members yet", "0 total");
+  await press("Load it again"); await waiting("/team").answer([mate("Rina")]); has("Rina"); not("did not load");
+});
+
+const memberData = (id: string, more: object = {}, notes = "") => ({ member: { ...mate(id), email: "", adminNotes: notes, ...more }, stats: { totalPrograms: 1, lifetimeEarned: 500, totalPaid: 200, pendingAmount: 300, programsOwed: 300 }, programs: [], salarySlips: [], upcoming: [] });
+const memberAt = (id: string) => <MemberPage params={Object.assign(Promise.resolve({ id }), { status: "fulfilled", value: { id } }) as Promise<{ id: string }>} />;
+const memberRest = (a: Ask) => (a.path.startsWith("/referrers/") ? { clients: 0, programs: 0 } : a.path === "/team/custom-roles" ? [] : a.path === "/companies/settings" ? { workTypes: [] } : a.path.endsWith("/payments") && a.method === "GET" ? [] : teamRest(a));
+const noteBox = () => document.querySelector('textarea[aria-label="Private notes"]') as HTMLTextAreaElement;
+const noteSaves = () => asks.filter(a => a.method === "PATCH" && a.path.endsWith("/admin-notes"));
+
+test("Team member: offline or a server error is not \"not found\"; a retry that works shows them; the payments say when they fail", async () => {
+  auto = a => (a.path.endsWith("/payments") ? undefined : memberRest(a)); await open(memberAt("Rina")); await waiting("/team/Rina/profile").cut(); has("This team member did not load."); not("not found");
+  await press("Load it again"); await waiting("/team/Rina/profile").answer({}, 500); has("did not load"); not("not found");
+  await waiting("/team/Rina/payments").answer({}, 500);
+  await press("Load it again"); await waiting("/team/Rina/profile").answer(memberData("Rina")); has("Due to Rina", "৳300", "Their payments did not load.");
+  await act(async () => { ([...document.querySelectorAll('[role="tab"]')].find(e => /^Payments/.test(e.textContent ?? "")) as HTMLButtonElement).click(); }); not("No payments yet");
+  await press("Load it again"); await waiting("/team/Rina/payments").answer([]); has("No payments yet");
+});
+test("Team member: gone is gone, no access is no access", async () => {
+  auto = memberRest; const Both = () => memberAt(useSearchParams().get("m")!); goTo("/x?m=Gone"); await open(<Both />); await waiting("/team/Gone/profile").answer({}, 404); has("Team member not found");
+  await act(async () => goTo("/x?m=Shut")); not("not found"); await waiting("/team/Shut/profile").answer({ message: "NO_ACCESS" }, 403); has("You can't open this page"); not("not found");
+});
+
+test("Member note: saved one after the other, newest last; \"Saved\" only when the server has it", async () => {
+  auto = memberRest; await open(memberAt("N1")); await waiting("/team/N1/profile").answer(memberData("N1", {}, "Old note")); assert.equal(noteBox().value, "Old note");
+  await put(noteBox(), "one"); has("Not saved yet"); await tick(1050); assert.deepEqual(noteSaves().map(a => a.body), [{ notes: "one" }]);
+  await put(noteBox(), "one two"); await tick(1050); assert.equal(noteSaves().length, 1); // the first is still on its way
+  await noteSaves()[0].answer({}); assert.deepEqual(noteSaves().map(a => a.body), [{ notes: "one" }, { notes: "one two" }]); not("Saved");
+  await noteSaves()[1].answer({}); has("Saved"); assert.equal(noteBox().value, "one two");
+});
+test("Member note: leaving the page at once still saves it; what failed waits there, closing the tab asks", async () => {
+  auto = memberRest; const Both = () => { const m = useSearchParams().get("m"); return m ? memberAt(m) : <p>Elsewhere</p>; };
+  const closing = () => { const e = new w.Event("beforeunload", { cancelable: true }); w.dispatchEvent(e); return e.defaultPrevented; };
+  goTo("/x?m=N2"); await open(<Both />); await waiting("/team/N2/profile").answer(memberData("N2", {}, "Old")); assert.equal(closing(), false);
+  await put(noteBox(), "typed and left"); assert.equal(closing(), true); await act(async () => goTo("/x")); has("Elsewhere");
+  assert.deepEqual(noteSaves().map(a => a.body), [{ notes: "typed and left" }]); await noteSaves()[0].cut(); assert.equal(closing(), true);
+  // Back again, with the server still on the old text: what was typed is there, and can be sent again.
+  await act(async () => goTo("/x?m=N2")); await waiting("/team/N2/profile").answer(memberData("N2", {}, "Old")); assert.equal(noteBox().value, "typed and left"); has("Not saved");
+  await press("Try again"); await noteSaves()[1].answer({}); has("Saved"); assert.equal(closing(), false);
+  await act(async () => goTo("/x")); await act(async () => goTo("/x?m=N2")); await waiting("/team/N2/profile").answer(memberData("N2", {}, "typed and left")); assert.equal(noteBox().value, "typed and left"); assert.equal(noteSaves().length, 2);
+});
+test("Member note: one person's note never goes to another", async () => {
+  auto = memberRest; const Both = () => memberAt(useSearchParams().get("m")!); goTo("/x?m=N3"); await open(<Both />); await waiting("/team/N3/profile").answer(memberData("N3"));
+  await put(noteBox(), "about N3"); await act(async () => goTo("/x?m=N4")); await waiting("/team/N4/profile").answer(memberData("N4", {}, "N4 note")); assert.equal(noteBox().value, "N4 note");
+  assert.deepEqual(noteSaves().map(a => a.path), ["/team/N3/admin-notes"]); await noteSaves()[0].answer({}); assert.equal(noteBox().value, "N4 note");
 });

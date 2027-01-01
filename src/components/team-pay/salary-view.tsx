@@ -1,7 +1,7 @@
 "use client";
 
 /** Team pay → Salary: a slip for each person and month, made, changed, paid and undone here. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Banknote, BadgeCheck, Loader2, Plus, Trash2, Undo2, Wand2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { fmtDate, formatCurrency } from "@/lib/format";
@@ -12,16 +12,17 @@ import { PillSelect } from "@/components/ui/pill-select";
 import { askConfirm, notify } from "@/components/feedback";
 import { matches } from "@/components/list-ui";
 import { MONTHS } from "@/lib/team-money";
-import { SalaryPayDrawer, SlipDrawer, monthlyOf, type SalaryMember, type SalaryToPay, type Slip } from "./salary-drawers";
+import { isRec, useAllPages, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
+import { SalaryPayDrawer, SlipDrawer, monthlyOf, readSlips, type SalaryMember, type SalaryToPay, type Slip } from "./salary-drawers";
 import { LoadError } from "./load-error";
 
+const readMembers: Read<SalaryMember[]> = v => (Array.isArray(v) && v.every(m => isRec(m) && typeof m.id === "string") ? v as SalaryMember[] : null);
+const NO_SLIPS: Slip[] = [], NOBODY: SalaryMember[] = [];
 const nameOf = (m?: { firstName: string; lastName?: string | null }) => `${m?.firstName ?? ""} ${m?.lastName ?? ""}`.trim() || "Team member";
 
 export function SalaryView() {
   const now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
-  const [slips, setSlips] = useState<Slip[]>([]);
-  const [members, setMembers] = useState<SalaryMember[]>([]);
-  const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [year, setYear] = useState(cy);
   const [month, setMonth] = useState(0);
   const [q, setQ] = useState("");
@@ -30,18 +31,12 @@ export function SalaryView() {
   const [busy, setBusy] = useState("");
 
   // The whole year is loaded; the month is picked from it (so "already has a slip" is always known).
-  const load = useCallback(async () => {
-    try {
-      const page = (n: number) => apiFetch(`${API}/salary?year=${year}&limit=100&page=${n}`).then(r => (r.ok ? r.json() : Promise.reject()));
-      const [first, m] = await Promise.all([page(1), apiFetch(`${API}/salary/team-members`).then(r => (r.ok ? r.json() : Promise.reject()))]);
-      const rest = await Promise.all(Array.from({ length: Math.max(0, (first.totalPages ?? 1) - 1) }, (_, i) => page(i + 2)));
-      setSlips([first, ...rest].flatMap(d => d.data ?? []));
-      setMembers(Array.isArray(m) ? m : []);
-      setState("ok");
-    } catch { setState("failed"); }
-  }, [year]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); }, [load]);
+  const [gen, setGen] = useState(0);
+  const load = () => setGen(g => g + 1);
+  const all = useAllPages(`${API}/salary?year=${year}&limit=100`, readSlips, gen), slips = all.data ?? NO_SLIPS;
+  const team = useSection(`${API}/salary/team-members`, readMembers, gen), members = team.data ?? NOBODY;
+  /** Asked for again after a change: nothing is paid, undone or made from the numbers of before. */
+  const old = all.busy;
 
   const inMonth = useMemo(() => slips.filter(s => !month || s.month === month), [slips, month]);
   const list = inMonth.filter(s => matches(q, nameOf(s.teamMember), s.notes ?? ""));
@@ -88,12 +83,13 @@ export function SalaryView() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <PillSelect label="Year" value={String(year)} onChange={v => { setState("loading"); setYear(+v); }} options={years.map(y => ({ value: String(y), label: String(y) }))} />
+        <PillSelect label="Year" value={String(year)} onChange={v => setYear(+v)} options={years.map(y => ({ value: String(y), label: String(y) }))} />
         <PillSelect label="Month" value={String(month)} onChange={v => setMonth(+v)} options={[{ value: "0", label: "All months" }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))]} />
-        <div className="ml-auto"><MainButton icon={Plus} onClick={() => setForm({ slip: null })}>New slip</MainButton></div>
+        <div className="ml-auto"><MainButton icon={Plus} onClick={() => setForm({ slip: null })} disabled={!team.data}>New slip</MainButton></div>
       </div>
 
-      {state === "failed" ? <LoadError onRetry={() => { setState("loading"); load(); }} /> : state === "loading" ? <RowsSkeleton n={4} /> : (
+      {team.state === "error" && <div className="mb-4 bg-white rounded-[20px]"><NotLoaded what="Your team did not load, so a new slip can't be made and missing slips are not shown." onRetry={team.retry} className="py-5" /></div>}
+      {all.state === "error" ? <LoadError what={`The salary slips of ${year} did not load`} onRetry={all.retry} /> : !all.data ? <RowsSkeleton n={4} /> : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-5">
             <StatCard icon={Banknote} color="orchid" label="Not paid" value={formatCurrency(sum(open))} sub={period} />
@@ -102,15 +98,16 @@ export function SalaryView() {
           {missing.length > 0 && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[18px] bg-[#FFF3E0] px-4 py-3">
               <p className="flex-1 min-w-[200px] text-[14px] text-[#7A4800]"><b>{missing.length === 1 ? nameOf(missing[0]) : `${missing.length} people`}</b> {missing.length === 1 ? "is" : "are"} paid by the month and {missing.length === 1 ? "has" : "have"} no slip for {MONTHS[forMonth - 1]} yet.</p>
-              <button type="button" onClick={makeAll} disabled={busy === "all"} className="h-10 px-4 rounded-full bg-white text-[13.5px] font-semibold text-[#7A4800] inline-flex items-center gap-1.5">
+              <button type="button" onClick={makeAll} disabled={busy === "all" || old} className="h-10 px-4 rounded-full bg-white text-[13.5px] font-semibold text-[#7A4800] inline-flex items-center gap-1.5">
                 {busy === "all" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}Make {missing.length === 1 ? "slip" : "slips"}
               </button>
             </div>
           )}
-          {inMonth.length > 6 && <SearchField className="mb-4 sm:max-w-xs" value={q} onChange={setQ} placeholder="Search team member" />}
+          {/* A search that is on always shows: it must never hide slips out of sight. */}
+          {(inMonth.length > 6 || q.trim() !== "") && <SearchField className="mb-4 sm:max-w-xs" value={q} onChange={setQ} placeholder="Search team member" />}
           {inMonth.length === 0 ? (
             <EmptyState icon={Banknote} title={`No salary slips in ${period}`} text="For people you pay by the month. Pay for programs is under To pay." action={<MainButton icon={Plus} onClick={() => setForm({ slip: null })}>New slip</MainButton>} />
-          ) : list.length === 0 ? <EmptyState icon={Banknote} title={`No slips match "${q}"`} text="Try another name." /> : (
+          ) : list.length === 0 ? <EmptyState icon={Banknote} title={`No slips match "${q}"`} text={`${inMonth.length} slip${inMonth.length === 1 ? "" : "s"} in ${period}.`} action={<MainButton onClick={() => setQ("")}>Clear the search</MainButton>} /> : (
             <Group>
               {list.map(s => {
                 const isPaid = s.status === "paid", bonus = Number(s.programBonus), cut = Number(s.deductions);
@@ -127,9 +124,9 @@ export function SalaryView() {
                     </button>
                     <span className="flex items-center gap-1 ml-auto">
                       {isPaid
-                        ? <button type="button" onClick={() => act(s, "undo")} disabled={busy === s.id} aria-label="Undo payment" title="Undo payment" className={cn(icon, "hover:bg-[#F1EFF6]")}><Undo2 className="w-4 h-4" /></button>
-                        : <button type="button" onClick={() => setPaying({ id: s.id, name: s.teamMember.firstName, month: s.month, year: s.year, amount: Number(s.netSalary) })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13.5px] font-semibold">Pay</button>}
-                      <button type="button" onClick={() => act(s, "delete")} disabled={busy === s.id} aria-label="Delete slip" title="Delete slip" className={cn(icon, "hover:bg-[#FDECEF] hover:text-[#C2304F]")}>{busy === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}</button>
+                        ? <button type="button" onClick={() => act(s, "undo")} disabled={busy === s.id || old} aria-label="Undo payment" title="Undo payment" className={cn(icon, "hover:bg-[#F1EFF6]")}><Undo2 className="w-4 h-4" /></button>
+                        : <button type="button" disabled={old} onClick={() => setPaying({ id: s.id, name: s.teamMember.firstName, month: s.month, year: s.year, amount: Number(s.netSalary) })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] disabled:opacity-45 text-white text-[13.5px] font-semibold">Pay</button>}
+                      <button type="button" onClick={() => act(s, "delete")} disabled={busy === s.id || old} aria-label="Delete slip" title="Delete slip" className={cn(icon, "hover:bg-[#FDECEF] hover:text-[#C2304F]")}>{busy === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}</button>
                     </span>
                   </div>
                 );
@@ -138,7 +135,7 @@ export function SalaryView() {
           )}
         </>
       )}
-      {form && <SlipDrawer slip={form.slip} members={members} slips={slips} start={{ month: month || cm, year }} onClose={() => setForm(null)} onSaved={load} />}
+      {form && <SlipDrawer slip={form.slip} members={members} slips={slips} slipsYear={year} start={{ month: month || cm, year }} onClose={() => setForm(null)} onSaved={load} />}
       {paying && <SalaryPayDrawer slip={paying} onClose={() => setPaying(null)} onSaved={load} />}
     </div>
   );

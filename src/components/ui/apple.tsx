@@ -298,10 +298,10 @@ export function Pager({ page, pages, onChange }: { page: number; pages: number; 
 }
 
 /** Violet main-action pill (one per screen). */
-export function MainButton({ onClick, children, icon: Icon }: { onClick: () => void; children: React.ReactNode; icon?: React.ElementType }) {
+export function MainButton({ onClick, children, icon: Icon, disabled }: { onClick: () => void; children: React.ReactNode; icon?: React.ElementType; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick}
-      className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] active:scale-[.97] text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-all flex-shrink-0">
+    <button type="button" onClick={onClick} disabled={disabled}
+      className="h-10 px-4 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 active:scale-[.97] text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-all flex-shrink-0">
       {Icon && <Icon className="w-4 h-4" />}{children}
     </button>
   );

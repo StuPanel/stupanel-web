@@ -12,6 +12,7 @@ import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CARD_SHADOW } from "@/components/ui/apple";
+import { NotLoaded } from "@/components/ui/section-state";
 
 export type CalEntry = {
   key: string;
@@ -38,16 +39,21 @@ export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-
 /** First and last day (yyyy-mm-dd) of a month, for asking the server. */
 export const monthRange = (year: number, month: number) => [dayKey(new Date(year, month, 1)), dayKey(new Date(year, month + 1, 0))] as const;
 
+/** First and last day the month's sheet shows: the days of its first and last weeks too. */
+export const sheetRange = (year: number, month: number) => { const g = grid(year, month); return [dayKey(g[0]), dayKey(g[41])] as const; };
+
 function grid(year: number, month: number) {
   const first = new Date(year, month, 1).getDay();
   return Array.from({ length: 42 }, (_, i) => new Date(year, month, 1 - first + i));
 }
 
-export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay, weekendDay = 5, openDay }: {
+export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay, weekendDay = 5, openDay, failed }: {
   year: number; month: number;
   onMonth: (year: number, month: number) => void;
   entries: CalEntry[];
   loading?: boolean;
+  /** The month did not load: no day is called free, and this asks again. */
+  failed?: () => void;
   /** What to show on a day with nothing (e.g. an "Add program" button). */
   emptyDay?: (date: string) => React.ReactNode;
   /** The weekly day off shown in red (Friday in Bangladesh). */
@@ -129,7 +135,7 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
       <div className="flex items-center gap-2 mb-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-[20px] sm:text-[22px] font-bold text-[#17151F] leading-tight">{MONTH_NAMES[month]} {year}</h2>
-          <p className="text-[12.5px] text-[#6B6680]">{loading ? "Loading…" : `${monthCount} program day${monthCount === 1 ? "" : "s"} · swipe to change month`}</p>
+          <p className="text-[12.5px] text-[#6B6680]">{loading ? "Loading…" : failed ? "Not loaded" : `${monthCount} program day${monthCount === 1 ? "" : "s"} · swipe to change month`}</p>
         </div>
         <div className="flex items-center gap-1 bg-white rounded-full p-1 shadow-[0_1px_2px_rgba(22,18,40,.06)] flex-shrink-0">
           <button type="button" onClick={() => go(-1)} aria-label="Previous month" className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-[#F5F3FA] text-[#4A4658]"><ChevronLeft className="w-4 h-4" /></button>
@@ -161,7 +167,7 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
               return (
                 <button key={k} type="button"
                   onClick={() => { if (swiped.current) { swiped.current = false; return; } if (inMonth) setOpen(k); else go(d < new Date(year, month, 1) ? -1 : 1); }}
-                  aria-label={`${d.getDate()} ${MONTH_NAMES[d.getMonth()]}${list.length ? `, ${list.length} program${list.length > 1 ? "s" : ""}` : ""}`}
+                  aria-label={`${d.getDate()} ${MONTH_NAMES[d.getMonth()]}${failed ? ", not loaded" : loading ? "" : list.length ? `, ${list.length} program${list.length > 1 ? "s" : ""}` : ""}`}
                   className={cn("min-h-[64px] sm:min-h-[104px] p-1.5 sm:p-2 text-left border-b border-r border-[#EEEBF4] transition-colors flex flex-col",
                     inMonth ? "hover:bg-[#F7F5FB]" : "bg-[#FBFAFD]", open === k && "bg-[#EEE8FD] hover:bg-[#EEE8FD]", i % 7 === 6 && "border-r-0")}>
                   <span className={cn("w-7 h-7 flex items-center justify-center rounded-full text-[13px] font-semibold mx-auto sm:mx-0 sm:ml-auto tabular-nums",
@@ -186,6 +192,7 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
               );
             })}
           </div>
+          {failed && !loading && <div className="absolute inset-0 bg-white/90 flex items-center justify-center"><NotLoaded what="This month did not load, so its days are not known to be free." onRetry={failed} /></div>}
           {loading && <div className="absolute inset-0 bg-white/50 flex items-center justify-center pointer-events-none"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>}
         </div>
       </div>
@@ -199,14 +206,16 @@ export function MonthCalendar({ year, month, onMonth, entries, loading, emptyDay
             <aside className="sp-drawer sm:max-w-[480px] z-50 flex flex-col bg-[#F5F3FA]" role="dialog" aria-modal="true" aria-label={label}>
               <div className="px-6 pt-6 pb-4 flex items-start justify-between gap-3 border-b border-[#EEEBF4] bg-white">
                 <div>
-                  <p className="text-xs font-semibold text-[#6B6680]">{loading ? "Loading…" : `${openList.length} ${openList.length === 1 ? "program" : "programs"}`}</p>
+                  <p className="text-xs font-semibold text-[#6B6680]">{loading ? "Loading…" : failed ? "Not loaded" : `${openList.length} ${openList.length === 1 ? "program" : "programs"}`}</p>
                   <h2 className="text-lg font-bold text-[#17151F]">{label}</h2>
                 </div>
                 <button type="button" onClick={() => setOpen(null)} aria-label="Close" className="w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA]"><X className="w-4 h-4" /></button>
               </div>
               <div className="overflow-y-auto flex-1 p-4">
                 {loading && openList.length === 0 ? (
-                  <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>
+                  <div role="status" aria-label="Loading" className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>
+                ) : failed ? (
+                  <NotLoaded quiet what="This day did not load, so it is not known to be free." onRetry={failed} className="py-12" />
                 ) : openList.length === 0 ? (
                   <div className="py-12 text-center">
                     <span className="w-12 h-12 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto"><CalendarDays className="w-5 h-5 text-[#5B3FD0]" /></span>

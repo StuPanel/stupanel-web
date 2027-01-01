@@ -36,6 +36,36 @@ export type Section<T> = {
   retry: () => void;
 };
 
+/** The last answer that came, also while a newer one is on its way or did not come. */
+export function useLast<T>(s: Section<T>): T | null {
+  const [last, setLast] = useState<T | null>(null);
+  if (s.data !== null && s.data !== last) setLast(s.data);
+  return s.data ?? last;
+}
+
+/**
+ * One record a page is about, that can be asked for again after each change (`await load()`) and patched in place.
+ * Only the newest question counts; when it does not come, what was there stays and `failed` says so.
+ */
+export function useRecord<T>(url: string, read: Read<T>) {
+  const [got, setGot] = useState<{ data: T | null; failed: boolean; status: number }>({ data: null, failed: false, status: 0 });
+  const asking = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    if (!url) return;
+    asking.current?.abort();
+    const mine = new AbortController();
+    asking.current = mine;
+    const { data, status } = await askFor(url, read, mine);
+    if (asking.current !== mine) return;
+    asking.current = null;
+    setGot(g => ({ data: data ?? g.data, failed: data === null, status }));
+  }, [url, read]);
+  useEffect(() => { void load(); return () => { asking.current?.abort(); asking.current = null; }; }, [load]);
+  const patch = useCallback((change: (d: T) => T) => setGot(g => (g.data === null ? g : { ...g, data: change(g.data) })), []);
+  const retry = useCallback(() => { setGot(g => ({ ...g, failed: false })); void load(); }, [load]);
+  return { ...got, load, patch, retry };
+}
+
 /** `url` "" asks nothing. A higher `gen` asks the same again (something was saved). */
 export function useSection<T>(url: string, read: Read<T>, gen = 0): Section<T> {
   const [tries, setTries] = useState(0);
@@ -115,9 +145,9 @@ export const amounts = (v: unknown, keys: string[]): v is Rec => isRec(v) && key
  * What a list with a search box, one filter and pages is asked for. Another word or filter starts at page 1 in the
  * same step, so no page of the old choice is ever asked for; a word counts a moment after the typing stops.
  */
-export function useListAsk() {
+export function useListAsk(filterAtFirst = "") {
   const [typed, setTyped] = useState("");
-  const [ask, setAsk] = useState({ search: "", filter: "", page: 1 });
+  const [ask, setAsk] = useState({ search: "", filter: filterAtFirst, page: 1 });
   const word = typed.trim();
   useEffect(() => {
     const t = setTimeout(() => setAsk(a => (a.search === word ? a : { ...a, search: word, page: 1 })), word ? 300 : 0);

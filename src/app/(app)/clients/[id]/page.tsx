@@ -15,6 +15,7 @@ import {
   Link2, Mail, MapPin, Loader2, MessageCircle, MoreHorizontal, Music2, Phone, Plus, Receipt, ScrollText, Star, Trash2, UserX, Wallet,
 } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
+import { calledOff, dueOf as ruleDue, notBooked } from "@/lib/program-money";
 import { amounts, isRec, nums, usePages, useSection, type Pages, type Read } from "@/lib/use-section";
 import { NotLoaded, Waiting } from "@/components/ui/section-state";
 import { cn } from "@/lib/utils";
@@ -51,9 +52,7 @@ type Profile = Client & {
   galleries: { id: string; title: string; status: string; picked: number; eventName?: string | null; createdAt: string }[];
   music: { id: string; bookingId: string; status: string; eventName?: string | null; submittedAt?: string | null; clientOnly?: boolean }[];
 };
-/** Not owed in these states: not booked yet, or cancelled. */
-const NOT_OWING = ["inquiry", "quote_sent", "cancelled", "refunded"];
-const dueOf = (b: Program) => b.due ?? (NOT_OWING.includes(b.status) ? 0 : Math.max(0, Number(b.grandTotal) - Number(b.paidAmount)));
+const dueOf = (b: Program) => b.due ?? ruleDue(b);
 const isProgram = (b: unknown) => amounts(b, ["grandTotal", "paidAmount"]) && typeof b.id === "string";
 const readProfile: Read<Profile> = v => (isRec(v) && typeof v.id === "string" && typeof v.firstName === "string" && nums(v.stats, ["programs", "total", "paid", "due"])
   && Array.isArray(v.bookings) && v.bookings.every(isProgram) && ["todos", "ledger", "quotes", "contracts", "galleries", "music", "referrals"].every(k => Array.isArray(v[k])) ? v as unknown as Profile : null);
@@ -188,7 +187,7 @@ function ClientProfile({ id }: { id: string }) {
         sub={<span className="inline-flex items-center gap-1.5"><span className={cn("w-1.5 h-1.5 rounded-full", cfg?.dot ?? "bg-[#B5B0C4]")} />{cfg?.label ?? b.status} · {b.bookingNumber}</span>}
         right={<>
           <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(Number(b.grandTotal), b.currency)}</span>
-          {Number(b.grandTotal) > 0 && !NOT_OWING.includes(b.status) && (due > 0
+          {Number(b.grandTotal) > 0 && !notBooked(b.status) && !calledOff(b.status) && (due > 0
             ? <span className="text-[12px] font-semibold text-[#C2304F] tabular-nums">{formatCurrency(due, b.currency)} due</span>
             : <span className="text-[12px] font-semibold text-[#1F8A5B]">Paid</span>)}
         </>} />

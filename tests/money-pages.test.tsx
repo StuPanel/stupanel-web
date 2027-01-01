@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work and the member panel as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel and the dashboard as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -15,7 +15,7 @@ Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurabl
 class Quiet { observe() {} unobserve() {} disconnect() {} }
 Object.assign(globalThis, { self: w, CSS: { escape: (x: string) => x }, IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: Quiet, IntersectionObserver: Quiet });
 w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-w.HTMLElement.prototype.scrollIntoView = () => {};
+w.HTMLElement.prototype.scrollIntoView = () => {}; w.HTMLElement.prototype.scrollTo = () => {};
 
 type Ask = { method: string; body: unknown; url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -47,11 +47,15 @@ import MyPrograms from "../src/app/member/programs/page";
 import MyEditing from "../src/app/member/editing/page";
 import MyDashboard from "../src/app/member/dashboard/page";
 import { MyGearCards } from "../src/app/member/_components/my-gear";
+import { DashboardHome } from "../src/app/(app)/dashboard/home";
+import { DateCheck } from "../src/components/date-check";
+import { MyWorkCard } from "../src/components/my-work-card";
+import { CURRENCY_OPTIONS, currencySymbol, formatCurrency, hideAmounts } from "../src/lib/format";
 import { goTo, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
 let meLate: () => boolean = () => false;
-let asks: Ask[] = [], auto: (a: Ask) => unknown = () => undefined, root: ReturnType<typeof createRoot>, currency = "BDT";
+let asks: Ask[] = [], auto: (a: Ask) => unknown = () => undefined, root: ReturnType<typeof createRoot>, currency = "BDT", role = "owner";
 const tick = (ms = 0) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 // The server never hears that a request was given up: a late answer always arrives, as it can for real.
 globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej) => {
@@ -60,7 +64,7 @@ globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej
     answer: async (body, status = 200) => { a.done = true; await act(async () => { res(new Response(JSON.stringify(body), { status })); await new Promise(r => setTimeout(r, 0)); }); },
     cut: async () => { a.done = true; await act(async () => { rej(new TypeError("Failed to fetch")); await new Promise(r => setTimeout(r, 0)); }); },
   };
-  const now = a.path === "/auth/me" ? { id: "u1", role: "owner", firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
+  const now = a.path === "/auth/me" ? { id: "u1", role, firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
     : a.path.startsWith("/activity/") || a.path === "/numbering" || a.path === "/studio-invoices/design" ? {} : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
   if (now !== undefined) { a.done = true; res(new Response(JSON.stringify(now), { status: 200 })); return; }
   asks.push(a);
@@ -83,7 +87,7 @@ async function put(el: Element | null, value: string) {
 /** The request still waiting for an answer. */
 const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.method === "GET" && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
 
-beforeEach(() => { went.length = 0; goTo("/"); asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; localStorage.setItem("access_token", "made-up"); });
+beforeEach(() => { went.length = 0; goTo("/"); asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; role = "owner"; localStorage.clear(); localStorage.setItem("access_token", "made-up"); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; });
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -1194,4 +1198,98 @@ test("My gear: no answer: what is saved is read again; when that fails too, it i
   await press("In service"); await change("PATCH").answer({}, 502); await waiting("/member/gear").answer({ items: [card1({ lend: true })] }); assert.equal(button("In service").getAttribute("aria-pressed"), "false"); not("not known");
   await press("In service"); await change("PATCH").cut(); await waiting("/member/gear").cut(); has("it is not known if the change to Made-up camera was saved"); assert.ok(off("In service"));
   await press("Load it again"); await waiting("/member/gear").answer({ items: [card1({ lend: true, state: "service" })] }); not("not known"); assert.equal(button("In service").getAttribute("aria-pressed"), "true");
+});
+
+// ─── Dashboard ───────────────────────────────────────────────────────
+
+const realNow = Date.now;
+/** The clock moves on by this much. */
+const later = (ms: number) => { const t = Date.now() + ms; Date.now = () => t; };
+afterEach(() => { Date.now = realNow; });
+const comeBack = () => act(async () => { w.dispatchEvent(new w.Event("focus")); });
+const dayOf = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const waitLine = (i: number) => ({ id: `w${i}`, type: "payment", title: `Line ${i}.`, body: "Made-up wedding · ৳5,000 due", href: "/programs", level: "normal" });
+const homeWith = (more: object = {}, money: object = {}) => ({ date: dayOf("Asia/Dhaka"), timezone: "Asia/Dhaka", currency: "BDT", missing: [], today: [], next: null, days: [], waiting: [], waitingTotal: 0, pipeline: [{ key: "confirmed", label: "Confirmed", count: 3 }], activity: [], upcoming: [],
+  money: { monthIn: 7000, monthChange: null, due: 900, dueClients: 2, next30: 0, next30Programs: 0, teamOwed: 300, teamMembers: 1, ...money }, chart: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: i * 100 })), newLeads: 0, ...more });
+/** A sign-in the device can keep numbers for. */
+const signIn = () => localStorage.setItem("access_token", `x.${Buffer.from(JSON.stringify({ sub: "u1", companyId: "c1", sid: "s1" })).toString("base64")}.x`);
+const openDash = async (x: object) => { await open(<DashboardHome />); await waiting("/dashboard/home").answer(x); };
+
+test("Dashboard: a first load that failed is said, with a way to try again; nothing reads as zero or done", async () => {
+  await open(<DashboardHome />); await waiting("/dashboard/home").answer({}, 500); has("Your dashboard did not load.", "Nothing is known about them now."); not("A free day", "All caught up", "৳0", "Waiting on you"); assert.equal(document.querySelectorAll(".sp-skel").length, 0);
+  await press("Load it again"); await waiting("/dashboard/home").answer({ date: "2031-01-05" }); has("did not load"); await press("Load it again"); await waiting("/dashboard/home").answer(homeWith()); has("৳7,000", "All caught up", "nothing is waiting on you"); not("did not load");
+});
+
+test("Dashboard: numbers kept from last time are marked; when the newest do not come, it says from when they are", async () => {
+  signIn(); await openDash(homeWith()); await act(async () => root.unmount()); document.body.innerHTML = ""; asks = [];
+  await open(<DashboardHome />); has("৳7,000", "Getting the newest"); await waiting("/dashboard/home").cut(); has("The newest numbers did not load. What you see is from", "৳7,000");
+  await press("Load it again"); await waiting("/dashboard/home").answer(homeWith({}, { monthIn: 8000 })); has("৳8,000"); not("did not load", "৳7,000", "Getting the newest");
+  // Kept numbers of another day are not shown at all.
+  await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!; if (k.startsWith("sp_dash")) localStorage.setItem(k, localStorage.getItem(k)!.split(dayOf("Asia/Dhaka")).join("2020-01-01")); }
+  await open(<DashboardHome />); not("৳8,000");
+});
+
+test("Dashboard: coming back asks again, and only the newest answer counts", async () => {
+  await openDash(homeWith()); later(31_000); await comeBack(); const slow = waiting("/dashboard/home"); later(31_000); await comeBack(); await waiting("/dashboard/home").answer(homeWith({}, { monthIn: 9000 })); await slow.answer(homeWith({}, { monthIn: 1111 })); has("৳9,000"); not("৳1,111");
+});
+
+test("Dashboard: a part that could not be read says so, in its own place, and is never 0", async () => {
+  await openDash(homeWith({ missing: ["month", "chart", "due", "team", "activity", "waiting"], chart: null, activity: [{ id: "p-1", kind: "payment", text: "Seen line", at: new Date().toISOString() }] }, { monthIn: null, due: null, dueClients: null, teamOwed: null, teamMembers: null }));
+  has("What you received this month did not load.", "Some of these numbers did not load.", "Some reminders could not be checked", "Some of the latest did not load", "Seen line", "Confirmed"); not("৳0 ", "nobody owed", "0 clients", "All caught up", "nothing is waiting"); has("What is waiting on you did not load.");
+  await press("Load it again"); await waiting("/dashboard/home").answer(homeWith()); not("did not load", "could not be checked");
+});
+
+test("Dashboard: everything that waits can be reached, and the count is the real one", async () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => waitLine(i)); await openDash(homeWith({ waiting: lines(40), waitingTotal: 93 })); has("93 open", "93 things", "Line 4.", "Show more (5 of 93)"); not("Line 5.");
+  await press(/^Show more/); has("Line 39.", "Show more (40 of 93)"); await press(/^Show more/); has("Line 39.", "Loading"); await waiting("/dashboard/waiting", { limit: "80" }).cut(); has("The rest of the list did not load.", "Line 39.");
+  await press("Load it again"); await waiting("/dashboard/waiting", { limit: "80" }).answer({ waiting: lines(80), waitingTotal: 93, missing: [] }); has("Line 79.", "Show more (80 of 93)"); await press(/^Show more/); await waiting("/dashboard/waiting", { limit: "120" }).answer({ waiting: lines(91), waitingTotal: 91, missing: [] });
+  has("Line 90.", "91 open"); not("Show more"); assert.equal(document.querySelectorAll("#waiting li").length, 91); await press("Show less"); not("Line 5.");
+});
+
+test("Dashboard: two payments that read the same are both there", async () => {
+  const a = (id: string) => ({ id, kind: "payment", text: "Rina paid ৳500 (Cash)", at: new Date().toISOString() }); await openDash(homeWith({ activity: [a("p-1"), a("p-2"), a("p-2")] })); assert.equal(text().split("Rina paid ৳500 (Cash)").length - 1, 2);
+});
+
+test("Dashboard: amounts are in the studio's currency and can be hidden in every one", async () => {
+  currency = "AED"; await openDash(homeWith({ currency: "AED", waiting: [{ ...waitLine(1), body: "Wedding · AED 5,000 still due · program in 3 days" }], waitingTotal: 1 })); has(formatCurrency(7000, "AED"), "AED 5,000 still due"); assert.match(formatCurrency(7000, "AED"), /^AED\s7,000$/); not("৳");
+  await press("Hide amounts"); has("AED ••••", "still due · program in 3 days"); not("7,000", "5,000", "900"); assert.ok(![...document.querySelectorAll("[title]")].some(e => /\d{3}/.test(e.getAttribute("title")!)));
+  for (const { value: c } of CURRENCY_OPTIONS) for (const t of [formatCurrency(12500.5, c), `${currencySymbol(c)}1,25,000`]) if (!/^[A-Za-z]+\d/.test(t)) assert.ok(!/\d/.test(hideAmounts(`Due ${t} now`)), `${c}: ${hideAmounts(`Due ${t} now`)}`);
+  assert.equal(hideAmounts("PRG-1100 · $1.2M due. 3 days, 12 March"), "PRG-1100 · $ •••• due. 3 days, 12 March");
+});
+
+test("Dashboard: the day, the month and the days left are the studio's own, not this device's", async () => {
+  await openDash(homeWith({ date: "2031-02-28", days: [{ date: "2031-02-28", n: 1 }, { date: "2031-03-01", n: 0 }], upcoming: [{ id: "b", name: "Made-up wedding", date: "2031-03-01", client: "Rina" }] }));
+  has("Friday 28 February", "Received in February", "Tomorrow"); assert.ok([...document.querySelectorAll("a")].some(a => a.getAttribute("aria-label") === "Fri 28 Feb, 1 program")); assert.equal([...document.querySelectorAll('[role="img"] .font-semibold')].map(e => e.textContent).join(), "F");
+});
+
+const checked = (date: string, more: object = {}) => ({ today: "2031-01-05", dates: [{ date, programs: [], leads: [], leadCount: 0, shifts: [], views: { "": { roles: [], gear: [] } }, ...more }] });
+const wedding = (name: string) => ({ programs: [{ id: name, name, shifts: [] }] });
+
+test("Date check: each date loads, fails and is tried again on its own; another day's answer is not taken", async () => {
+  await open(<DateCheck today="2031-01-05" />); await press(/^Tomorrow/); await press(/^Saturday/); const six = waiting("/dashboard/date-check", { dates: "2031-01-06" }), sat = waiting("/dashboard/date-check", { dates: "2031-01-11" });
+  await six.answer({}, 500); await sat.answer(checked("2031-01-11", wedding("Saturday wedding"))); has("What is free on 6 Jan did not load.", "Not known", "Saturday wedding"); not("What is free on 11 Jan");
+  await press("Load it again"); assert.equal(asks.filter(a => !a.done).length, 1); await waiting("/dashboard/date-check", { dates: "2031-01-06" }).answer(checked("2031-01-07")); has("What is free on 6 Jan did not load."); await press("Load it again"); await waiting("/dashboard/date-check", { dates: "2031-01-06" }).answer(checked("2031-01-06")); not("did not load", "Not known"); has("Free");
+});
+
+test("Date check: taken away and added again, or after coming back, it is asked again; a failed refresh does not leave the old answer", async () => {
+  await open(<DateCheck today="2031-01-05" />); await press(/^Tomorrow/); await waiting("/dashboard/date-check").answer(checked("2031-01-06")); has("Nothing booked yet.");
+  await press("Remove 6 Jan"); await press(/^Tomorrow/); not("Nothing booked yet."); await waiting("/dashboard/date-check").answer(checked("2031-01-06", wedding("New wedding"))); has("New wedding", "1 booked");
+  later(5_000); await comeBack(); const a = waiting("/dashboard/date-check"); later(5_000); await comeBack(); await waiting("/dashboard/date-check").answer(checked("2031-01-06", wedding("Newest wedding"))); await a.answer(checked("2031-01-06")); has("Newest wedding"); not("Nothing booked yet.");
+  later(5_000); await comeBack(); await waiting("/dashboard/date-check").cut(); has("What is free on 6 Jan did not load."); not("Newest wedding", "1 booked");
+});
+
+test("Date check: every enquiry can be seen, with the real count; quick dates follow the studio's day", async () => {
+  await open(<DateCheck today="2031-01-09" />); has("10 Jan", "11 Jan"); await press(/^Friday|^Tomorrow/); const leads = Array.from({ length: 8 }, (_, i) => ({ id: `l${i}`, name: `Asker ${i}.` }));
+  await waiting("/dashboard/date-check", { dates: "2031-01-10" }).answer(checked("2031-01-10", { leads, leadCount: 8 })); has("8 enquiries", "Asker 4."); not("Asker 5."); await press("Show all 8 enquiries"); has("Asker 7."); await press("Show fewer enquiries"); not("Asker 5.");
+});
+
+test("My own work (manager): each part on its own; a failed one is not nothing or 0", async () => {
+  role = "manager"; await open(<MyWorkCard />); has("My next program", "My editing", "Still to get"); not("Nothing", "৳");
+  await waiting("/member/dashboard").answer({}, 500); await waiting("/member/home").cut(); await waiting("/member/earnings").answer({ stats: { pendingAmount: 0 } }); assert.equal(text().split("Did not load").length - 1, 2); has("৳0"); not("Nothing coming up", "Nothing waiting", "0 in all");
+  await press("Load My next program again"); assert.equal(asks.filter(a => !a.done).length, 1); await waiting("/member/dashboard").answer({ total: 2, recentUpcoming: [{ id: "b", eventName: "Made-up wedding", eventDate: "2031-01-06" }] }); has("Made-up wedding", "Did not load");
+  await press("Load My editing again"); await waiting("/member/home").answer({ todos: [] }); has("Nothing waiting"); not("Did not load");
+});
+
+test("My own work (manager): no card once all three said there is nothing", async () => {
+  role = "manager"; await open(<MyWorkCard />); await waiting("/member/dashboard").answer({ total: 0, recentUpcoming: [] }); await waiting("/member/home").answer({ todos: [] }); has("My own work"); await waiting("/member/earnings").answer({ stats: { pendingAmount: 0 } }); not("My own work");
 });

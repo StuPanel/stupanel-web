@@ -3,17 +3,14 @@
 import { BarChart3 as HeaderIcon } from "lucide-react";
 import { CARD_SHADOW, PageHeader, StatCard as AStat, Tile } from "@/components/ui/apple";
 
-import { apiFetch } from "@/lib/api";
-
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  TrendingUp, TrendingDown, DollarSign, Camera, Users, BarChart2,
-  Loader2, ChevronDown, ChevronUp, ArrowUpRight, ArrowDownRight,
-  Percent, Layers, CreditCard, Package, Truck, Image, Wrench, Handshake, ChevronLeft, ChevronRight, Wallet, PiggyBank,
+  DollarSign, Camera, Users, Loader2, ChevronDown, ChevronUp, Layers, CreditCard, Package, Truck, Image, Wrench, Handshake, ChevronLeft, ChevronRight, Wallet, PiggyBank, RotateCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/format";
+import { readClients, readMonthly, readStatus, readSummary, readTeam, readYears, useSection, type Section } from "./report-data";
 
 
 const MONTHS_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -37,91 +34,42 @@ const STATUS_COLOR: Record<string, string> = {
 
 function fmt(n: number, currency?: string) { return formatCurrencyCompact(n, currency); }
 function fmtFull(n: number, currency?: string) { return formatCurrency(Math.round(n), currency); }
-
-interface Summary {
-  year: number; totalPrograms: number; contractValue: number; netRevenue: number;
-  collected: number; outstanding: number; totalDiscount: number;
-  teamCost: number; transportCost: number; albumCost: number; equipCost: number;
-  otherCost: number; spentCost?: number; totalCost: number; netProfit: number; margin: number;
-  month?: number | null;
-  /** The studio's own money (Faisal 22-DEC-2026): real profit = programs' profit + other income − office − salaries. */
-  studio?: {
-    otherIncome: number; office: number; salaries: number; gear: number; ownerTook: number; ownerPut: number;
-    byCategory: Record<string, number>; invoicesWithoutProgram: number; realProfit: number;
-  };
-  /** Only when the studio pays referrals (Settings → Referrals); counted in totalCost and netProfit. */
-  referralPay?: { earned: number; paid: number; owed: number; waiting: number } | null;
-}
-interface MonthlyData { month: number; programs: number; revenue: number; costs: number; profit: number; realProfit?: number; otherIncome?: number; office?: number; salaries?: number; gear?: number; }
-interface TopClient { client: { id: string; firstName: string; lastName?: string; phone?: string }; revenue: number; programs: number; }
-interface StatusItem { status: string; count: number; revenue: number; }
-interface TeamEarning { memberName: string; totalEarned: number; paid?: number; owed?: number; later?: number; programs: number; }
-
+/** To the last paisa (VAT makes them), so the lines of a sum add up as written. */
+function fmtExact(n: number) { return formatCurrency(Math.round(n * 100) / 100); }
 
 export default function ReportsPage() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   /** 0 = the whole year, 1–12 = one month. */
   const [month, setMonth] = useState(0);
-  const [years, setYears] = useState<number[]>([currentYear]);
   const [officeOpen, setOfficeOpen] = useState(false);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [monthly, setMonthly] = useState<MonthlyData[]>([]);
-  const [topClients, setTopClients] = useState<TopClient[]>([]);
-  const [statusBreakdown, setStatusBreakdown] = useState<StatusItem[]>([]);
-  const [teamEarnings, setTeamEarnings] = useState<TeamEarning[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [chartMetric, setChartMetric] = useState<"revenue" | "profit" | "realProfit" | "programs">("revenue");
   const [costsOpen, setCostsOpen] = useState(false);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      const q = `year=${year}${month ? `&month=${month}` : ""}`;
-      const [s, m, tc, sb, te] = await Promise.all([
-        apiFetch(`${API}/dashboard/reports/summary?${q}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/monthly?year=${year}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/top-clients?${q}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/status-breakdown?${q}`).then(r => r.json()),
-        apiFetch(`${API}/dashboard/reports/team-earnings?${q}`).then(r => r.json()),
-      ]);
-      setSummary(s?.year ? s : null);
-      setMonthly(Array.isArray(m) ? m : []);
-      setTopClients(Array.isArray(tc) ? tc : []);
-      setStatusBreakdown(Array.isArray(sb) ? sb : []);
-      setTeamEarnings(Array.isArray(te) ? te : []);
-    } catch {
-      setError(true);
-    } finally { setLoading(false); }
-  }, [year, month]);
-
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  const at = `${API}/dashboard/reports`, q = `year=${year}${month ? `&month=${month}` : ""}`;
+  const sum = useSection(`${at}/summary?${q}`, readSummary);
+  const byMonth = useSection(`${at}/monthly?year=${year}`, readMonthly);
+  const clients = useSection(`${at}/top-clients?${q}`, readClients);
+  const statuses = useSection(`${at}/status-breakdown?${q}`, readStatus);
+  const team = useSection(`${at}/team-earnings?${q}`, readTeam);
   // Every year with programs or money, next year's bookings included (Faisal 22-DEC-2026).
-  useEffect(() => {
-    apiFetch(`${API}/dashboard/reports/years`).then(r => (r.ok ? r.json() : null)).then((ys: unknown) => {
-      if (Array.isArray(ys) && ys.length) setYears(ys.map(Number).filter(Boolean));
-    }).catch(() => {});
-  }, []);
+  const yearList = useSection(`${at}/years`, readYears);
+  const years = yearList.data ?? [currentYear];
+  const summary = sum.data, monthly = byMonth.data, topClients = clients.data ?? [], statusBreakdown = statuses.data ?? [], teamEarnings = team.data ?? [];
 
-  if (loading && !summary) return (
-    <div className="flex items-center justify-center py-24">
-      <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
-    </div>
-  );
+  const parts: [string, Section<unknown>][] = [["Profit & loss", sum], ["Month by month", byMonth], ["Programs by status", statuses], ["Top clients", clients], ["Team earnings", team], ["The list of years", yearList]];
+  const failed = parts.filter(([, x]) => x.state === "error");
 
-  if (error && !summary) return (
-    <div className="flex flex-col items-center justify-center py-24 gap-3">
-      <p className="text-[#6B6680]">Failed to load reports. Please try again.</p>
-      <button onClick={fetchAll} className="text-sm text-[#7D5CEF] underline">Retry</button>
-    </div>
-  );
-
-  const chartData = monthly.map(m => ({ ...m, value: Number(m[chartMetric] ?? 0) }));
+  // VAT is the government's: with VAT in a year its sales are shown before VAT, so sales − costs = profit.
+  const yearVat = (monthly ?? []).reduce((t, m) => t + m.vat, 0) > 0.004;
+  const salesWord = yearVat ? "Sales before VAT" : "Sales";
+  const chartData = (monthly ?? []).map(m => ({ ...m, value: chartMetric === "revenue" ? m.revenue - m.vat : Number(m[chartMetric] ?? 0) }));
   const chartMax = Math.max(...chartData.map(d => Math.abs(d.value)), 1);
   const periodName = month ? `${MONTHS_LONG[month - 1]} ${year}` : String(year);
   const st = summary?.studio;
+  const vat = summary && summary.vat > 0.004 ? summary.vat : 0;
+  const vatHere = summary?.vat ?? (monthly ?? []).reduce((t, m) => t + (!month || m.month === month ? m.vat : 0), 0);
+  const withVat = vatHere > 0.004 ? <span className="block mt-0.5 text-xs font-normal text-[#6B6680]">Amounts with VAT</span> : null;
   const totalStatusCount = statusBreakdown.reduce((s, i) => s + i.count, 0);
 
   return (
@@ -131,12 +79,24 @@ export default function ReportsPage() {
         <PeriodPicker years={years} year={year} month={month} onYear={y => setYear(y)} onMonth={setMonth} />
       </PageHeader>
 
+      {failed.length > 0 && (
+        <div role="alert" className="rounded-[20px] bg-[#FDECEF] px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <p className="flex-1 min-w-0 text-[14px] text-[#17151F]">
+            <span className="font-bold">{failed.length === parts.length ? "The report did not load." : "Some of this report did not load."}</span>{" "}
+            {failed.length === parts.length ? "Check your internet and try again." : `Missing: ${failed.map(([n]) => n).join(", ")}.`}
+          </p>
+          <button type="button" onClick={() => failed.forEach(([, x]) => x.retry())} className="h-11 px-5 rounded-full bg-[#16141D] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 flex-shrink-0"><RotateCw className="w-4 h-4" aria-hidden />Try again</button>
+        </div>
+      )}
+
+      <Keep ready={!!summary}>
+      {!summary && <section aria-label="Profit and loss"><h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Profit &amp; loss — {periodName}</h2><div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}><Waiting s={sum} tall /></div></section>}
       {summary && (
-        <>
+        <div className="space-y-5">
           {/* Top stat cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <AStat label="Programs" value={String(summary.totalPrograms)} icon={Camera} color="deep" />
-            <AStat label="Programs are worth" value={fmt(summary.netRevenue)} icon={Layers} color="blue" sub={summary.totalDiscount > 0 ? `After ${fmtFull(summary.totalDiscount)} discount` : "No discount given"} />
+            <AStat label="Programs are worth" value={fmt(summary.netRevenue)} icon={Layers} color="blue" sub={[summary.totalDiscount > 0 ? `After ${fmtFull(summary.totalDiscount)} discount` : vat ? "" : "No discount given", vat ? `${fmtFull(vat)} of it is VAT` : ""].filter(Boolean).join(". ")} />
             <AStat label="Received" value={fmt(summary.collected)} icon={CreditCard} color="green" />
             <AStat label="Still due" value={fmt(summary.outstanding)} icon={DollarSign} color="red" sub="From clients" />
           </div>
@@ -148,7 +108,7 @@ export default function ReportsPage() {
             <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
                 {[
-                  { label: "Sales", value: fmt(summary.netRevenue), cls: "text-[#17151F]" },
+                  { label: vat ? "Sales before VAT" : "Sales", value: fmt(summary.netRevenue - vat), cls: "text-[#17151F]" },
                   { label: "Program costs", value: fmt(summary.totalCost), cls: "text-[#C2304F]" },
                   { label: "Program profit", value: fmt(summary.netProfit), cls: summary.netProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" },
                   ...(st ? [{ label: "Real profit", value: fmt(st.realProfit), cls: st.realProfit >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]" }]
@@ -163,7 +123,9 @@ export default function ReportsPage() {
 
               {/* The sum, line by line */}
               <div className="rounded-[16px] bg-[#F7F6FB] divide-y divide-[#ECEAF2]">
-                <Step label="Sales from programs" value={summary.netRevenue} />
+                <Step label="Sales from programs" hint={vat ? "With VAT, as the clients pay it" : undefined} value={summary.netRevenue} />
+                {vat > 0 && <Step label="VAT" hint="Collected for the government, so it is not your income" value={-vat} />}
+                {vat > 0 && <Step label="Sales before VAT" value={summary.netRevenue - vat} plain />}
                 <Step label="Program costs" hint="Team, transport, album, gear rent, referral pay and expenses entered for a program" value={-summary.totalCost}
                   toggle={{ open: costsOpen, onClick: () => setCostsOpen(o => !o) }} />
                 {costsOpen && (
@@ -223,6 +185,9 @@ export default function ReportsPage() {
               </p>
             </div>
           </section>
+        </div>
+      )}
+      </Keep>
 
           {/* Monthly chart */}
           <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
@@ -232,7 +197,7 @@ export default function ReportsPage() {
                 <p className="text-xs text-[#6B6680] mt-0.5">Tap a month to see only that month.</p>
               </div>
               <div className="flex gap-1 flex-wrap">
-                {([["revenue", "Sales"], ["profit", "Program profit"], ["realProfit", "Real profit"], ["programs", "Programs"]] as const).map(([m, l]) => (
+                {([["revenue", salesWord], ["profit", "Program profit"], ["realProfit", "Real profit"], ["programs", "Programs"]] as const).map(([m, l]) => (
                   <button key={m} type="button" onClick={() => setChartMetric(m)} aria-pressed={chartMetric === m}
                     className={cn("h-8 px-3.5 rounded-full text-xs font-semibold transition-all",
                       chartMetric === m ? "bg-[#16141D] text-white" : "bg-[#F5F3FA] text-[#4A4658] hover:text-[#17151F]")}>
@@ -242,6 +207,7 @@ export default function ReportsPage() {
               </div>
             </div>
 
+            {!monthly ? <Waiting s={byMonth} /> : <>
             <div className="flex items-end gap-1.5" style={{ height: "9rem" }}>
               {chartData.map((d, i) => {
                 const h = Math.max(3, (Math.abs(d.value) / chartMax) * 100);
@@ -267,26 +233,26 @@ export default function ReportsPage() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-[#F1EFF6]">
               {[
-                { l: "Sales", v: monthly.reduce((t, m) => t + m.revenue, 0) },
+                { l: salesWord, v: monthly.reduce((t, m) => t + m.revenue - m.vat, 0), plain: true },
                 { l: "Program costs", v: monthly.reduce((t, m) => t + m.costs, 0), plain: true },
                 { l: "Program profit", v: monthly.reduce((t, m) => t + m.profit, 0) },
                 { l: "Real profit", v: monthly.reduce((t, m) => t + (m.realProfit ?? m.profit), 0) },
               ].map(x => (
                 <div key={x.l}>
                   <p className="text-xs text-[#8A8599]">{x.l} · {year}</p>
-                  <p className={cn("font-bold tabular-nums", x.plain || x.l === "Sales" ? "text-[#17151F]" : x.v >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{fmtFull(x.v)}</p>
+                  <p className={cn("font-bold tabular-nums", x.plain ? "text-[#17151F]" : x.v >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]")}>{fmtExact(x.v)}</p>
                 </div>
               ))}
             </div>
+            </>}
           </div>
-        </>
-      )}
 
+      <Keep ready={!!statuses.data && !!clients.data}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Status Breakdown */}
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
-          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Programs by status — {periodName}</h2>
-          {statusBreakdown.length === 0 ? (
+          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Programs by status — {periodName}{withVat}</h2>
+          {!statuses.data ? <Waiting s={statuses} /> : statusBreakdown.length === 0 ? (
             <p className="text-sm text-[#8A8599] text-center py-8">No data</p>
           ) : (
             <div className="space-y-2.5">
@@ -317,8 +283,8 @@ export default function ReportsPage() {
 
         {/* Top Clients */}
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
-          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Top clients — {periodName}</h2>
-          {topClients.length === 0 ? (
+          <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Top clients — {periodName}{withVat}</h2>
+          {!clients.data ? <Waiting s={clients} /> : topClients.length === 0 ? (
             <p className="text-sm text-[#8A8599] text-center py-8">No data</p>
           ) : (
             <div className="space-y-2">
@@ -352,8 +318,11 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+      </Keep>
 
       {/* Team Earnings */}
+      <Keep ready={!!team.data}>
+      {!team.data && <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}><h2 className="font-bold text-[#17151F] text-[15px] mb-4">Team earnings — {periodName}</h2><Waiting s={team} /></div>}
       {teamEarnings.length > 0 && (
         <div className={cn("bg-white rounded-[20px] p-5", CARD_SHADOW)}>
           <h2 className="font-bold text-[#17151F] text-[15px] mb-4">Team earnings — {periodName}</h2>
@@ -392,13 +361,40 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+      </Keep>
     </div>
   );
 }
 
+/** Keeps a part's place while its next period loads, so the page does not jump under the finger. */
+function Keep({ ready, children }: { ready: boolean; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!ready || !el) return;
+    const ro = new ResizeObserver(() => setTall(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
+  return <div ref={box} style={ready ? undefined : { minHeight: tall }}>{children}</div>;
+}
+
+/** A part that is not here yet, or did not come: never an empty list or a zero. */
+function Waiting({ s, tall }: { s: Section<unknown>; tall?: boolean }) {
+  return s.state === "error" ? (
+    <div className={cn("flex flex-col items-center justify-center gap-3 text-center", tall ? "py-16" : "py-8")}>
+      <p className="text-sm text-[#4A4658]">This part did not load, so its amounts are not known.</p>
+      <button type="button" onClick={s.retry} className="h-10 px-5 rounded-full bg-[#F1EFF6] hover:bg-[#E8E4F2] text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2"><RotateCw className="w-4 h-4" aria-hidden />Load it again</button>
+    </div>
+  ) : (
+    <div role="status" aria-label="Loading" className={cn("flex items-center justify-center", tall ? "py-20" : "py-12")}><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-hidden /></div>
+  );
+}
+
 /** One line of the profit sum: label, a short note, and the amount (− in red for money out). */
-function Step({ label, hint, value, strong, big, toggle }: {
-  label: string; hint?: string; value: number; strong?: boolean; big?: boolean;
+function Step({ label, hint, value, strong, big, plain, toggle }: {
+  label: string; hint?: string; value: number; strong?: boolean; big?: boolean; /** A sum on the way, not money added. */ plain?: boolean;
   toggle?: { open: boolean; onClick: () => void };
 }) {
   const out = value < 0;
@@ -412,7 +408,7 @@ function Step({ label, hint, value, strong, big, toggle }: {
       </span>
       <span className={cn("tabular-nums text-right flex-shrink-0", big ? "text-[20px] font-extrabold" : strong ? "text-[15px] font-bold" : "text-sm font-semibold",
         strong ? (value >= 0 ? "text-[#1F8A5B]" : "text-[#C2304F]") : out ? "text-[#C2304F]" : Math.abs(value) < 0.005 ? "text-[#8A8599]" : "text-[#17151F]")}>
-        {Math.abs(value) < 0.005 ? "" : out ? "− " : strong ? "" : "+ "}{fmtFull(Math.abs(value))}
+        {Math.abs(value) < 0.005 ? "" : out ? "− " : strong || plain ? "" : "+ "}{fmtExact(Math.abs(value))}
       </span>
     </>
   );

@@ -4,15 +4,17 @@ import { EmailProblemNote } from "@/components/email-problem-note";
 import { askEmail, confirmClientMail } from "@/lib/ask-email";
 import { apiFetch } from "@/lib/api";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Plus, X, XCircle, Loader2, Search, Eye, Trash2, Send, CheckCircle2,
   FileText, Link2, Copy, AlertCircle,
   DollarSign, Clock, TrendingUp, ChevronRight,
-  BookOpen, Bell, Receipt, Wallet, CalendarDays, FolderInput,
+  BookOpen, Bell, Receipt, Undo2, Wallet, CalendarDays, FolderInput,
 } from "lucide-react";
-import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
+import { CARD_SHADOW, Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
+import { amounts, askFor, isRec, nums, useListAsk, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { API_URL as API } from "@/lib/api";
 import { CURRENCY_OPTIONS, currencyPad, currencySymbol, getStudioCurrency, fmtDate, formatCurrency, localDateStr } from "@/lib/format";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
@@ -105,7 +107,31 @@ interface Invoice {
   sentAt?: string; viewedAt?: string; paidAt?: string;
   client: Client; booking?: Booking; items: InvoiceItem[];
   payments?: InvoicePayment[];
+  /** Money given back to the client (on the program): payments − refunds = paidAmount. */
+  refunds?: { amount: number; refundDate: string }[];
 }
+
+interface Stats { total: number; totalValue: number; totalCollected: number; totalDue: number; paid: number; draft: number; overdue: number; unpaid?: number; partlyPaid?: number; cancelled?: number; quotations?: number }
+type InvoiceList = { rows: Invoice[]; total: number; stats: Stats };
+const readList: Read<InvoiceList> = v => (isRec(v) && Array.isArray(v.data) && v.data.every(i => amounts(i, ["grandTotal", "balanceDue"]) && isRec(i.client)) && nums(v.meta, ["total"]) && nums(v.meta.stats, ["totalValue", "totalCollected", "totalDue", "overdue"])
+  ? { rows: v.data as unknown as Invoice[], total: v.meta.total as number, stats: v.meta.stats as unknown as Stats } : null);
+/** A whole invoice, as it is opened. */
+const readInvoice: Read<Invoice> = v => (amounts(v, ["grandTotal", "paidAmount", "balanceDue"]) && typeof v.id === "string" && isRec(v.client) && Array.isArray(v.items) && (v.refunds === undefined || (Array.isArray(v.refunds) && v.refunds.every(r => amounts(r, ["amount"])))) ? v as unknown as Invoice : null);
+const readPayments: Read<InvoicePayment[]> = v => (Array.isArray(v) && v.every(p => amounts(p, ["amount"]) && typeof p.paymentStatus === "string") ? v as unknown as InvoicePayment[] : null);
+const readServices: Read<ServiceCatalogItem[]> = v => {
+  const list: unknown = isRec(v) ? v.data : v;
+  return Array.isArray(list) && list.every(x => amounts(x, ["defaultPrice"])) ? list.filter(x => x.isActive !== false).map(x => ({ ...x, defaultPrice: Number(x.defaultPrice) }) as ServiceCatalogItem) : null;
+};
+
+/** The studio as /companies/me sends it, when it really is that (an error's body is not). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readStudio: Read<any> = v => (isRec(v) && typeof v.name === "string" ? v : null);
+
+/** Only "completed" money counts as received (the API's rule everywhere); the others are shown, not counted. */
+const NOT_COUNTED: Record<string, { label: string; cls: string }> = {
+  pending: { label: "Pending", cls: "bg-[#FFF3E0] text-[#9A5B00]" }, failed: { label: "Failed", cls: "bg-[#FDECEF] text-[#C2304F]" },
+  refunded: { label: "Refunded", cls: "bg-[#F1EFF6] text-[#4A4658]" }, partially_refunded: { label: "Part. refunded", cls: "bg-[#F1EFF6] text-[#4A4658]" },
+};
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
 function Toast({ msg, type, onDone }: { msg: string; type: "success"|"error"; onDone: () => void }) {
@@ -123,26 +149,12 @@ function Toast({ msg, type, onDone }: { msg: string; type: "success"|"error"; on
 function CatalogModal({ onSelect, onClose, currency }: {
   onSelect: (item: ServiceCatalogItem) => void; onClose: () => void; currency: string;
 }) {
-  const [items, setItems] = useState<ServiceCatalogItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [cat, setCat] = useState("");
-  // Categories that have at least one service (empty ones are not shown as filters).
-  const [allCats, setAllCats] = useState<Set<string> | null>(null);
-  useEffect(() => {
-    apiFetch(`${API}/service-catalog?limit=100`).then(r => r.json()).then(d => {
-      const list: ServiceCatalogItem[] = Array.isArray(d) ? d : (d?.data ?? []);
-      setAllCats(new Set(list.filter(x => (x as { isActive?: boolean }).isActive !== false).map(x => String(x.category ?? ""))));
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    setLoading(true);
-    const p = new URLSearchParams({ limit: "100", ...(search && { search }), ...(cat && { category: cat }) });
-    apiFetch(`${API}/service-catalog?${p}`).then(r => r.json()).then(d => {
-      setItems(Array.isArray(d) ? d.filter((x: { isActive?: boolean }) => x.isActive !== false) : (d?.data ?? []));
-    }).catch(() => setItems([])).finally(() => setLoading(false));
-  }, [search, cat]);
+  const { search, filter: cat, typed, setTyped, typing, setFilter } = useListAsk();
+  // Every service (also which categories have one; empty ones are no filters), and what a word or category finds.
+  const all = useSection(`${API}/service-catalog?limit=100`, readServices);
+  const found = useSection(search || cat ? `${API}/service-catalog?${new URLSearchParams({ limit: "100", ...(search && { search }), ...(cat && { category: cat }) })}` : "", readServices);
+  const s = search || cat ? found : all, items = s.data ?? [];
+  const allCats = all.data && new Set(all.data.map(x => String(x.category ?? "")));
 
   return (
     <>
@@ -159,13 +171,15 @@ function CatalogModal({ onSelect, onClose, currency }: {
             <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-[#EEEBF4] text-[#6B6680]"><X className="w-4 h-4" /></button>
           </div>
           <div className="px-4 sm:px-5 pb-3 space-y-3">
-            <SearchField value={search} onChange={setSearch} placeholder="Search services" />
-            <Chips label="Category" value={cat || "all"} onChange={v => setCat(v === "all" ? "" : v)}
+            <SearchField value={typed} onChange={setTyped} placeholder="Search services" />
+            <Chips label="Category" value={cat || "all"} onChange={v => setFilter(v === "all" ? "" : v)}
               options={[{ value: "all", label: "All" }, ...CATEGORIES.filter(c => cat === c || !allCats || allCats.has(c)).map(c => ({ value: c, label: c }))]} />
           </div>
           <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-5">
-            {loading ? (
-              <div className="flex items-center justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>
+            {s.state === "error" && !typing ? (
+              <div className="bg-white rounded-[20px]"><NotLoaded what="The services did not load." onRetry={s.retry} className="py-10" /></div>
+            ) : typing || !s.data ? (
+              <div role="status" className="flex items-center justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>
             ) : items.length === 0 ? (
               <div className="bg-white rounded-[20px] text-center py-10 px-6">
                 <span className="w-12 h-12 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto"><BookOpen className="w-5 h-5 text-[#5B3FD0]" /></span>
@@ -401,6 +415,10 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   );
   const draft = useFormDraft("invoice", snapshot, { enabled: true, what: "invoice" });
   const close = () => draft.requestClose(onClose, saving);
+  /** What the person changed themselves: the studio's defaults, however late they come, leave it alone. */
+  const mine = useRef(new Set<"taxLabel" | "taxPercent" | "terms" | "currency" | "dueDate">());
+  const [studioFailed, setStudioFailed] = useState(false);
+  const [studioTries, setStudioTries] = useState(0);
   /** A kept draft was put back: the studio's defaults must not overwrite it. */
   const fromDraft = useRef(false);
   useEffect(() => {
@@ -433,20 +451,29 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
   const s = sym(currency);
 
   useEffect(() => {
-    apiFetch(`${API}/companies/me`).then(r => r.json()).then(d => {
+    let live = true;
+    const stop = new AbortController();
+    void askFor(`${API}/companies/me`, readStudio, stop).then(({ data: d }) => {
+      if (!live) return;
+      if (!d) { setStudioFailed(true); return; }
+      draft.settle(); // what comes now is filled in by the app, not by the person
       setCompanyData(d);
       if (fromDraft.current) return;
+      const free = (k: "taxLabel" | "taxPercent" | "terms" | "currency" | "dueDate") => !mine.current.has(k);
       // The studio's one tax setting (Settings → Tax).
       const vat = d.invoiceDesign?.vat;
-      if (vat?.on && Number(vat.percent) > 0) { setTaxPercent(Number(vat.percent)); if (vat.label) setTaxLabel(vat.label); }
-      if (d.defaultTerms) setTerms(d.defaultTerms);
-      if (d.currency) setCurrency(d.currency);
-      if (d.invoiceDueDays) {
+      if (vat?.on && Number(vat.percent) > 0) { if (free("taxPercent")) setTaxPercent(Number(vat.percent)); if (vat.label && free("taxLabel")) setTaxLabel(vat.label); }
+      if (d.defaultTerms && free("terms")) setTerms(d.defaultTerms);
+      if (d.currency && free("currency")) setCurrency(d.currency);
+      if (d.invoiceDueDays && free("dueDate")) {
         const dd = new Date();
         dd.setDate(dd.getDate() + Number(d.invoiceDueDays));
         setDueDate(localDateStr(dd));
       }
-    }).catch(() => {});
+    });
+    return () => { live = false; stop.abort(); };
+  }, [studioTries]); // eslint-disable-line react-hooks/exhaustive-deps -- draft.settle only moves where changes started
+  useEffect(() => {
     apiFetch(`${API}/studio-invoices/design`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setLook(d); }).catch(() => {});
     // The number this invoice will get (nothing is used up until it is saved).
     apiFetch(`${API}/numbering`).then(r => (r.ok ? r.json() : null)).then(n => { if (n?.next?.invoice) setNextNumber(n.next.invoice); }).catch(() => {});
@@ -557,6 +584,8 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
             <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-4 pb-6">
               {error && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#9C2340] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px] animate-in fade-in slide-in-from-top-1 duration-200">{error}</p>}
 
+              {studioFailed && <div className="mb-4 bg-white rounded-[16px]"><NotLoaded what="Your usual VAT, terms and pay-by days did not load. Check them here before you save." onRetry={() => { setStudioFailed(false); setStudioTries(t => t + 1); }} className="py-4" /></div>}
+
               {/* 1 · Who */}
               <section data-field="client" className="mb-5">
                 <h3 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Who is it for?</h3>
@@ -618,10 +647,10 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
                     <input type="number" inputMode="numeric" min="0" value={discountAmount || ""} placeholder="0" onChange={e => setDiscountAmount(Number(e.target.value) || 0)} className={cn(box, "tabular-nums")} />
                   </label>
                   <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Tax name</span>
-                    <input value={taxLabel} onChange={e => setTaxLabel(e.target.value)} maxLength={10} className={box} />
+                    <input value={taxLabel} onChange={e => { mine.current.add("taxLabel"); setTaxLabel(e.target.value); }} maxLength={10} className={box} />
                   </label>
                   <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">%</span>
-                    <input type="number" inputMode="decimal" min="0" max="30" step="0.5" value={taxPercent || ""} placeholder="0" onChange={e => setTaxPercent(Number(e.target.value) || 0)} className={cn(box, "tabular-nums")} />
+                    <input type="number" inputMode="decimal" min="0" max="30" step="0.5" value={taxPercent || ""} placeholder="0" onChange={e => { mine.current.add("taxPercent"); setTaxPercent(Number(e.target.value) || 0); }} className={cn(box, "tabular-nums")} />
                   </label>
                 </div>
               </FormGroup>
@@ -633,13 +662,13 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
                     <input type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} className={box} />
                   </label>
                   <label className="min-w-0"><span className="text-[11.5px] font-semibold text-[#6B6680] px-1 mb-1 block">Pay by</span>
-                    <input type="date" value={dueDate} min={issueDate} onChange={e => setDueDate(e.target.value)} className={box} />
+                    <input type="date" value={dueDate} min={issueDate} onChange={e => { mine.current.add("dueDate"); setDueDate(e.target.value); }} className={box} />
                   </label>
                 </div>
                 {(
                   <div className="flex items-center gap-3 px-3.5 py-2.5">
                     <span className="text-[13px] text-[#6B6680] flex-1">Currency</span>
-                    <select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Currency" className="h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] outline-none">
+                    <select value={currency} onChange={e => { mine.current.add("currency"); setCurrency(e.target.value); }} aria-label="Currency" className="h-9 px-2.5 rounded-[10px] bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] outline-none">
                       {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.value}</option>)}
                     </select>
                   </div>
@@ -655,7 +684,7 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
                 <FormGroup title="Note & terms" className="animate-in fade-in slide-in-from-top-1 duration-300">
                   <div className="px-3.5 py-3 space-y-2">
                     <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="A note the client sees (optional)" aria-label="Note to the client" className={cn(box, "h-auto py-2.5 resize-none")} />
-                    <textarea value={terms} onChange={e => setTerms(e.target.value)} rows={3} placeholder="Payment terms" aria-label="Terms" className={cn(box, "h-auto py-2.5 resize-none")} />
+                    <textarea value={terms} onChange={e => { mine.current.add("terms"); setTerms(e.target.value); }} rows={3} placeholder="Payment terms" aria-label="Terms" className={cn(box, "h-auto py-2.5 resize-none")} />
                   </div>
                 </FormGroup>
               )}
@@ -709,28 +738,19 @@ function CreateDrawer({ onClose, onSaved, resume }: { onClose: () => void; onSav
 }
 
 // ─── View Drawer ─────────────────────────────────────────────────────────────
-function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onClose: () => void; onRefresh: () => void }) {
-  const [inv, setInv] = useState<Invoice>(initialInv);
+function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onClose: () => void; /** Something changed: the list is loaded again and this closes, with a word of what was done. */ onRefresh: (msg: string) => void }) {
+  /** Goes up to ask for the invoice and its payments again, together. */
+  const [gen, setGen] = useState(0);
+  const fresh = useSection(gen ? `${API}/studio-invoices/${initialInv.id}` : "", readInvoice, gen);
+  const inv = fresh.data ?? initialInv;
   const [toast, setToast] = useState<{ msg: string; type: "success"|"error" } | null>(null);
   const [acting, setActing] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [viewing, setViewing] = useState(false);
-  const [payments, setPayments] = useState<InvoicePayment[]>(initialInv.payments ?? []);
-  const [payLoading, setPayLoading] = useState(false);
+  const history = useSection(inv.docType === "quotation" ? "" : `${API}/studio-invoices/${initialInv.id}/payments`, readPayments, gen);
   const s = STATUS[inv.status] ?? STATUS.draft;
   const url = `${SITE}/inv/${inv.publicToken}`;
-
-  async function loadPayments() {
-    setPayLoading(true);
-    try {
-      const r = await apiFetch(`${API}/studio-invoices/${inv.id}/payments`);
-      const d = await r.json();
-      setPayments(d ?? []);
-    } finally { setPayLoading(false); }
-  }
-
-  useEffect(() => { loadPayments(); }, [inv.id]);
 
   async function doAction(path: string, msg: string, method: string = "PATCH") {
     setActing(true);
@@ -740,10 +760,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
       if (method === "POST") {
         if (!mailJustFailed()) setToast({ msg, type: "success" });
       } else {
-        const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(rr => rr.json());
-        setInv(updated);
-        setToast({ msg, type: "success" });
-        onRefresh();
+        onRefresh(msg);
       }
     } catch { setToast({ msg: "Action failed.", type: "error" }); }
     finally { setActing(false); }
@@ -759,7 +776,7 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         setToast({ msg: (Array.isArray(b?.message) ? b.message[0] : b?.message) || "Delete failed.", type: "error" });
         return;
       }
-      onClose(); onRefresh();
+      onRefresh(`${inv.invoiceNumber} deleted`);
     } catch { setToast({ msg: "Delete failed.", type: "error" }); }
     finally { setActing(false); }
   }
@@ -771,24 +788,28 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
       const r = await apiFetch(`${API}/studio-invoices/${inv.id}/cancel`, { method: "PATCH" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setToast({ msg: (Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't cancel it.", type: "error" }); return; }
-      setInv(d); setToast({ msg: "Invoice cancelled", type: "success" }); onRefresh();
+      onRefresh("Invoice cancelled");
     } catch { setToast({ msg: "Couldn't cancel it.", type: "error" }); }
     finally { setActing(false); }
   }
 
-  async function onPaymentDone() {
-    setRecordingPayment(false);
-    setToast({ msg: "Payment recorded!", type: "success" });
-    const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(r => r.json());
-    setInv(updated);
-    loadPayments();
-    onRefresh();
-  }
+  function onPaymentDone() { setRecordingPayment(false); onRefresh("Payment recorded!"); }
 
   const balance = inv.status === "void" ? 0 : Number(inv.balanceDue);
   const grand = Number(inv.grandTotal);
   const paid = Number(inv.paidAmount);
   const isQuote = inv.docType === "quotation";
+  // The lines and the invoice must say the same: counted payments − money given back = received.
+  const payments = history.data ?? [], refunds = inv.refunds ?? [];
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const counted = r2(payments.filter(p => p.paymentStatus === "completed").reduce((t, p) => t + Number(p.amount), 0));
+  const back = r2(refunds.reduce((t, r) => t + Number(r.amount), 0));
+  const waitingMoney = r2(payments.filter(p => p.paymentStatus === "pending").reduce((t, p) => t + Number(p.amount), 0));
+  const agree = Math.abs(Math.max(0, r2(counted - back)) - paid) < 0.01;
+  const lines = [
+    ...payments.map(p => ({ key: p.id, date: p.paymentDate, pay: p, amount: Number(p.amount) })),
+    ...refunds.map((r, i) => ({ key: `back${i}`, date: r.refundDate, pay: null, amount: Number(r.amount) })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   const money = (n: number | string) => formatCurrency(Number(n), inv.currency);
   const chip = isQuote ? { label: "Quotation", bg: "var(--tx-EEE8FD, #EEE8FD)", text: "var(--tx-5B3FD0, #5B3FD0)" }
     : STATE[inv.state ?? ""] ?? { label: s.label, ...(STATUS_HEX[inv.status] ?? STATUS_HEX.draft) };
@@ -909,24 +930,35 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
         </DocCard>
 
         {/* Payments */}
-        {!isQuote && (payments.length > 0 || payLoading) && (
+        {!isQuote && (history.state !== "ready" || lines.length > 0 || paid > 0) && (
           <DocCard title="Payments" flush>
-            {payLoading ? (
-              <div className="flex items-center justify-center py-5"><Loader2 className="w-4 h-4 animate-spin text-[#8A8599]" aria-label="Loading" /></div>
+            {history.state === "error" || fresh.state === "error" ? (
+              <NotLoaded what="The payments of this invoice did not load." onRetry={() => setGen(g => g + 1)} className="py-6" />
+            ) : !history.data ? (
+              <div role="status" className="flex items-center justify-center py-5"><Loader2 className="w-4 h-4 animate-spin text-[#8A8599]" aria-label="Loading" /></div>
             ) : (
               <>
-                {payments.map(pay => (
-                  <div key={pay.id} className="px-4 py-3 flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-full bg-[#E9F5EF] text-[#1F8A5B] flex items-center justify-center flex-shrink-0"><Wallet className="w-4 h-4" /></span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[14px] font-semibold text-[#17151F]">{METHOD_LABEL[pay.paymentMethod] ?? pay.paymentMethod.replace("_", " ")}</p>
-                      <p className="text-[12.5px] text-[#6B6680] truncate">{fmtDate(pay.paymentDate)}{pay.receiver ? ` · Received by ${pay.receiver.name}` : ""}{pay.referenceNumber ? ` · ${pay.referenceNumber}` : ""}</p>
+                {lines.map(({ key, pay, date, amount }) => {
+                  const off = pay && pay.paymentStatus !== "completed" ? NOT_COUNTED[pay.paymentStatus ?? ""] ?? { label: "Not received", cls: "bg-[#F1EFF6] text-[#4A4658]" } : null;
+                  return (
+                    <div key={key} className="px-4 py-3 flex items-center gap-3">
+                      <span className={cn("w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0", !pay ? "bg-[#FDECEF] text-[#C2304F]" : off ? "bg-[#F1EFF6] text-[#6B6680]" : "bg-[#E9F5EF] text-[#1F8A5B]")}>{pay ? <Wallet className="w-4 h-4" /> : <Undo2 className="w-4 h-4" />}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[14px] font-semibold text-[#17151F]">{pay ? METHOD_LABEL[pay.paymentMethod] ?? pay.paymentMethod.replace("_", " ") : "Given back to the client"}{off && <span className={cn("ml-2 align-middle text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap", off.cls)}>{off.label}</span>}</p>
+                        <p className="text-[12.5px] text-[#6B6680] truncate">{fmtDate(date)}{pay?.receiver ? ` · Received by ${pay.receiver.name}` : ""}{pay?.referenceNumber ? ` · ${pay.referenceNumber}` : ""}</p>
+                      </div>
+                      <p className={cn("text-[14px] font-bold tabular-nums flex-shrink-0", !pay ? "text-[#C2304F]" : off ? "text-[#6B6680]" : "text-[#1F8A5B]")}>{!pay ? "−" : off ? "" : "+"}{money(amount)}</p>
                     </div>
-                    <p className="text-[14px] font-bold text-[#1F8A5B] tabular-nums flex-shrink-0">+{money(pay.amount)}</p>
-                  </div>
-                ))}
-                <div className="px-4 py-3 bg-[#FAF9FC]">
-                  <DocLine label="Received in total" value={money(payments.reduce((a, p) => a + Number(p.amount), 0))} tone="green" className="font-bold" />
+                  );
+                })}
+                <div className="px-4 py-3 bg-[#FAF9FC] space-y-1.5">
+                  {back > 0 && <DocLine label="Payments" value={money(counted)} />}
+                  {back > 0 && <DocLine label="Given back" value={`−${money(back)}`} />}
+                  <DocLine label="Received in total" value={money(paid)} tone="green" className="font-bold" />
+                  {waitingMoney > 0 && <DocLine label="Pending, not received yet" value={money(waitingMoney)} />}
+                  {!agree && !history.busy && !fresh.busy && (
+                    <p role="alert" className="text-[12.5px] text-[#9A5B00] leading-relaxed">These lines come to {money(Math.max(0, r2(counted - back)))}. Something may have changed just now. <button type="button" onClick={() => setGen(g => g + 1)} className="font-semibold underline underline-offset-2">Load it again</button></p>
+                  )}
                 </div>
               </>
             )}
@@ -958,16 +990,9 @@ function ViewDrawer({ inv: initialInv, onClose, onRefresh }: { inv: Invoice; onC
       {recordingPayment && <RecordPaymentForm inv={inv} onDone={onPaymentDone} onClose={() => setRecordingPayment(false)} />}
       {attaching && (
         <AttachProgramForm inv={inv} received={Number(inv.paidAmount) || 0}
-          receipts={payments.map(p => p.receiptNumber).filter(Boolean).join(", ")}
+          receipts={payments.filter(p => p.paymentStatus === "completed").map(p => p.receiptNumber).filter(Boolean).join(", ")}
           onClose={() => setAttaching(false)}
-          onDone={async msg => {
-            setAttaching(false);
-            const updated = await apiFetch(`${API}/studio-invoices/${inv.id}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-            if (updated) setInv(updated);
-            void loadPayments();
-            setToast({ msg, type: "success" });
-            onRefresh();
-          }} />
+          onDone={msg => { setAttaching(false); onRefresh(msg); }} />
       )}
     </>
   );
@@ -1011,13 +1036,9 @@ function InvoiceRow({ inv, onClick }: { inv: Invoice; onClick: () => void }) {
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function InvoicesPage() {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [stats, setStats] = useState<{ total: number; totalValue: number; totalCollected: number; totalDue: number; paid: number; draft: number; overdue: number; unpaid?: number; partlyPaid?: number; cancelled?: number; quotations?: number }>({ total: 0, totalValue: 0, totalCollected: 0, totalDue: 0, paid: 0, draft: 0, overdue: 0 });
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+  const ask = useListAsk();
+  /** Goes up when something was saved: the list and its totals are asked for again. */
+  const [gen, setGen] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [resume, setResume] = useState(false);
   const unfinished = useUnfinished("invoice", d => {
@@ -1028,77 +1049,74 @@ export default function InvoicesPage() {
   const [viewLoading, setViewLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success"|"error" } | null>(null);
 
-  const fetch_ = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: "20", ...(search && { search }),
-        ...(statusFilter === "quotation" ? { kind: "quotation" } : statusFilter ? { state: statusFilter } : {}) });
-      const r = await apiFetch(`${API}/studio-invoices?${params}`, { headers: { "Content-Type": "application/json" } });
-      const d = await r.json();
-      setInvoices(d.data ?? []);
-      setTotal(d.meta?.total ?? 0);
-      if (d.meta?.stats) setStats(d.meta.stats);
-    } finally { setLoading(false); }
-  }, [page, search, statusFilter]);
+  const list = useSection(`${API}/studio-invoices?${new URLSearchParams({ page: String(ask.page), limit: "20", ...(ask.search && { search: ask.search }),
+    ...(ask.filter === "quotation" ? { kind: "quotation" } : ask.filter ? { state: ask.filter } : {}) })}`, readList, gen);
+  // The totals are the whole studio's, whatever the list is filtered by: they stay while another page loads.
+  const [stats, setStats] = useState<Stats | null>(null);
+  if (list.data && list.data.stats !== stats) setStats(list.data.stats);
+  const pages = Math.ceil((list.data?.total ?? 0) / 20);
+  // The last one of the last page is gone: show the page before it.
+  const beyond = !!list.data && !list.busy && pages > 0 && ask.page > pages;
+  if (beyond) ask.setPage(pages);
 
-  useEffect(() => { fetch_(); }, [fetch_]);
-  useEffect(() => { setPage(1); }, [search, statusFilter]);
+  /** Opens one invoice whole; the list's row has no items or payments to show in its place. */
+  async function openInvoice(id: string) {
+    setViewLoading(true);
+    const { data } = await askFor(`${API}/studio-invoices/${id}`, readInvoice, new AbortController());
+    setViewLoading(false);
+    if (data) setViewing(data); else setToast({ msg: "The invoice did not open. Try again.", type: "error" });
+  }
+
   // /invoices?open=<id> (Payments → Due links here for an invoice without a program) opens that invoice.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("open");
     if (!id) return;
-    apiFetch(`${API}/studio-invoices/${id}`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setViewing(d); }).catch(() => {});
+    const t = setTimeout(() => void openInvoice(id), 0);
+    return () => clearTimeout(t);
   }, []);
-
-  const totalPages = Math.ceil(total / 20);
 
   return (
     <div>
       {toast && <Toast msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
 
-      <PageHeader icon={Receipt} color="orchid" title="Invoices" sub={total ? `${total} invoice${total === 1 ? "" : "s"}` : "Bills you send to clients"}>
-        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search invoice or client" />
+      <PageHeader icon={Receipt} color="orchid" title="Invoices" sub={list.data?.total ? `${list.data.total} invoice${list.data.total === 1 ? "" : "s"}` : "Bills you send to clients"}>
+        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={ask.typed} onChange={ask.setTyped} busy={ask.typing || (!!ask.search && list.busy)} placeholder="Search invoice or client" />
         <MainButton icon={Plus} onClick={() => setCreateOpen(true)}>New invoice</MainButton>
       </PageHeader>
 
       <UnfinishedCard kind="invoice" what="invoice" kept={unfinished.kept} onDeleted={unfinished.clear}
         onContinue={() => { setResume(true); setCreateOpen(true); }} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
+      {list.state === "error" ? (
+        <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your invoices and their totals did not load." onRetry={list.retry} className="py-14" /></div>
+      ) : (<>
+      {!stats ? <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7" aria-hidden>{[0, 1, 2, 3].map(i => <div key={i} className="sp-skel h-[112px] rounded-[20px]" />)}</div> : <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
         <StatCard icon={FileText} color="orchid" label="Total billed" value={formatCurrency(Number(stats.totalValue))} />
         <StatCard icon={TrendingUp} color="green" label="Received" value={formatCurrency(Number(stats.totalCollected))} />
         <StatCard icon={DollarSign} color="red" label="Still due" value={formatCurrency(Number(stats.totalDue))} />
         <StatCard icon={Clock} color="red" label="Overdue" value={String(stats.overdue ?? 0)} sub="Past the pay-by date" />
-      </div>
+      </div>}
 
-      <Chips label="Filter by status" value={statusFilter || "all"} onChange={v => setStatusFilter(v === "all" ? "" : v)}
+      <Chips label="Filter by status" value={ask.filter || "all"} onChange={v => ask.setFilter(v === "all" ? "" : v)}
         options={[{ value: "all", label: "All" },
           // States with no invoice are hidden; a count the server doesn't send yet keeps its chip.
           ...Object.entries(STATE).map(([k, v]) => ({ value: k, label: v.label, dot: v.text,
-            count: ({ unpaid: stats.unpaid, partly_paid: stats.partlyPaid, paid: stats.paid, overdue: stats.overdue, cancelled: stats.cancelled } as Record<string, number | undefined>)[k] })),
-          { value: "quotation", label: "Quotations", dot: "var(--tx-5B3FD0, #5B3FD0)", count: stats.quotations }]} />
+            count: ({ unpaid: stats?.unpaid, partly_paid: stats?.partlyPaid, paid: stats?.paid, overdue: stats?.overdue, cancelled: stats?.cancelled } as Record<string, number | undefined>)[k] })),
+          { value: "quotation", label: "Quotations", dot: "var(--tx-5B3FD0, #5B3FD0)", count: stats?.quotations }]} />
 
-      {loading ? (
+      {!list.data || beyond ? (
         <RowsSkeleton n={6} />
-      ) : invoices.length === 0 ? (
-        search || statusFilter ? (
-          <EmptyState icon={Search} title={search ? `No invoices match "${search}"` : "No invoices with this status"} text="Try another word or filter." />
+      ) : list.data.rows.length === 0 ? (
+        ask.search || ask.filter ? (
+          <EmptyState icon={Search} title={ask.search ? `No invoices match "${ask.search}"` : "No invoices with this status"} text="Try another word or filter." />
         ) : (
           <EmptyState icon={FileText} title="No invoices yet" text="Create one, or make it from a program."
             action={<MainButton icon={Plus} onClick={() => setCreateOpen(true)}>New invoice</MainButton>} />
         )
       ) : (
         <Group>
-          {invoices.map(inv => (
-            <InvoiceRow key={inv.id} inv={inv} onClick={async () => {
-              setViewLoading(true);
-              try {
-                const r = await apiFetch(`${API}/studio-invoices/${inv.id}`);
-                const full = await r.json();
-                setViewing(full);
-              } catch { setViewing(inv); }
-              finally { setViewLoading(false); }
-            }} />
+          {list.data.rows.map(inv => (
+            <InvoiceRow key={inv.id} inv={inv} onClick={() => openInvoice(inv.id)} />
           ))}
         </Group>
       )}
@@ -1112,10 +1130,11 @@ export default function InvoicesPage() {
         </div>
       )}
 
-      <Pager page={page} pages={totalPages} onChange={setPage} />
+      <Pager page={ask.page} pages={pages} onChange={ask.setPage} />
+      </>)}
 
-      {createOpen && <CreateDrawer resume={resume} onClose={() => { setCreateOpen(false); setResume(false); }} onSaved={inv => { setCreateOpen(false); setResume(false); setViewing(inv); fetch_(); setToast({ msg: "Invoice created!", type: "success" }); }} />}
-      {viewing && <ViewDrawer inv={viewing} onClose={() => setViewing(null)} onRefresh={() => { fetch_(); setViewing(null); }} />}
+      {createOpen && <CreateDrawer resume={resume} onClose={() => { setCreateOpen(false); setResume(false); }} onSaved={inv => { setCreateOpen(false); setResume(false); void openInvoice(inv.id); setGen(g => g + 1); setToast({ msg: "Invoice created!", type: "success" }); }} />}
+      {viewing && <ViewDrawer key={viewing.id} inv={viewing} onClose={() => setViewing(null)} onRefresh={msg => { setGen(g => g + 1); setViewing(null); setToast({ msg, type: "success" }); }} />}
     </div>
   );
 }

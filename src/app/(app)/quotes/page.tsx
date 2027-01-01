@@ -6,7 +6,7 @@ import { sideLabel } from "@/lib/coverage-side";
 import { apiFetch } from "@/lib/api";
 import { waLink } from "@/lib/portal-session";
 
-import { useState, useEffect, useCallback, useRef, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Plus, Loader2, Search, Eye, Edit2, Copy, Trash2, Send,
@@ -16,6 +16,8 @@ import {
   Monitor, Smartphone, Tablet, MoreHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { amounts, askFor, isRec, nums, useListAsk, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { FloatMenu } from "@/components/ui/float-menu";
 import { DocCard, DocDrawer, DocLine, PillButton, StatusChip } from "@/components/ui/doc-drawer";
 import { RecordHistory } from "@/components/activity/record-history";
@@ -24,7 +26,7 @@ import { AccountPicker } from "@/components/account-picker";
 import { API_URL as API } from "@/lib/api";
 import { currencyPad, currencySymbol, fmtDate, formatCurrency, getStudioCurrency } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
-import { Chips, DateBox, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
+import { CARD_SHADOW, Chips, DateBox, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
 import { jumpToField } from "@/lib/jump-to-field";
 import { descLines } from "@/lib/desc-lines";
 import { PackageSpec } from "@/components/quotes/package-spec";
@@ -76,6 +78,13 @@ interface Quote {
   company?: { name: string; email?: string; phone?: string; address?: string; logoUrl?: string; currency: string };
 }
 
+/** `total` and the counters are every quote of the studio; `totalPages` is the pages of what the list is filtered by. */
+type QuoteMeta = { total: number; totalPages: number; statusCounts: Record<string, number> };
+const readList: Read<{ rows: Quote[]; meta: QuoteMeta }> = v => (isRec(v) && Array.isArray(v.data) && v.data.every(q => amounts(q, ["grandTotal"]) && isRec(q.client)) && nums(v.meta, ["total", "totalPages"]) && isRec(v.meta.statusCounts) && nums(v.meta.statusCounts, Object.keys(v.meta.statusCounts))
+  ? { rows: v.data as unknown as Quote[], meta: v.meta as unknown as QuoteMeta } : null);
+/** A whole quote, as it is opened. */
+const readQuote: Read<Quote> = v => (amounts(v, ["grandTotal"]) && typeof v.id === "string" && isRec(v.client) && Array.isArray(v.items) ? v as unknown as Quote : null);
+
 /** The message of a failed request, for the notice. */
 async function errOf(r: Response | null, fallback: string) {
   if (!r) return fallback;
@@ -94,23 +103,18 @@ async function sendQuoteNow(q: Quote) {
 
 // ─── View Drawer ───────────────────────────────────────────────────────────────
 function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
-  quote: Quote | null; onClose: () => void; onEdit: () => void; onRefresh: () => void;
+  quote: Quote; onClose: () => void; onEdit: () => void; onRefresh: () => void;
 }) {
-  const [detail, setDetail] = useState<Quote | null>(null);
-  const [loading, setLoading] = useState(false);
+  /** Goes up when something was done with it: asked for again. */
+  const [gen, setGen] = useState(0);
+  const whole = useSection(`${API}/quotes/${quote.id}`, readQuote, gen), detail = whole.data;
+  /** What was just done, shown until the quote itself says so. */
+  const [done, setDone] = useState<Partial<Quote> | null>(null);
   const [sending, setSending] = useState(false);
   const [converting, setConverting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  useEffect(() => {
-    if (!quote) return;
-    setLoading(true);
-    apiFetch(`${API}/quotes/${quote.id}`)
-      .then(r => (r.ok ? r.json() : null)).then(d => { if (d) setDetail(d); }).catch(() => {}).finally(() => setLoading(false));
-  }, [quote]);
-
-  if (!quote) return null;
-  const q = detail ?? quote;
+  const q: Quote = { ...(detail ?? quote), ...(whole.busy ? done : null) };
   const sc = STATUS[q.status] ?? STATUS.draft;
   const publicUrl = `${SITE}/q/${q.publicToken}`;
 
@@ -121,12 +125,12 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
     setSending(false);
     if (!ok) return;
     onRefresh();
-    setDetail(d => d ? { ...d, status: "sent", sentAt: new Date().toISOString() } : d);
+    setDone({ status: "sent", sentAt: new Date().toISOString() }); setGen(g => g + 1);
   }
 
   function onBooked(bookingId: string) {
     setConverting(false); onRefresh();
-    setDetail(prev => prev ? { ...prev, status: "converted", convertedBookingId: bookingId, convertedAt: new Date().toISOString() } : prev);
+    setDone({ status: "converted", convertedBookingId: bookingId, convertedAt: new Date().toISOString() }); setGen(g => g + 1);
     notify("Program created");
   }
 
@@ -175,8 +179,10 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
     <DocDrawer onClose={onClose} icon={FileText} color="violet" title={q.quoteNumber} label={`Quote ${q.quoteNumber}`}
       badge={<StatusChip label={sc.label} bg={chip.bg} text={chip.text} />}
       sub={[`${q.client.firstName} ${q.client.lastName ?? ""}`.trim(), `Version ${q.version}`, `${q.viewCount} view${q.viewCount === 1 ? "" : "s"}`].join(" · ")}>
-      {loading ? (
-        <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>
+      {whole.state === "error" ? (
+        <DocCard><NotLoaded what="This quote did not load." onRetry={whole.retry} className="py-10" /></DocCard>
+      ) : !detail ? (
+        <div role="status" className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>
       ) : (
         <>
           {/* Money at a glance */}
@@ -525,12 +531,11 @@ function QuoteRow({ q, onView, onEdit, onDuplicate, onDelete, onSend }: {
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 function QuotesPageInner() {
-  const [quotes, setQuotes] = useState<Quote[]>([]);
-  const [meta, setMeta] = useState({ total: 0, totalPages: 1, statusCounts: {} as Record<string, number> });
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
+  const ask = useListAsk(), statusFilter = ask.filter || "all";
+  const pickStatus = (v: string) => ask.setFilter(v === "all" ? "" : v);
+  /** Goes up when something was saved: the list and its counters are asked for again. */
+  const [gen, setGen] = useState(0);
+  const load = () => setGen(g => g + 1);
   const [showCreate, setShowCreate] = useState(false);
   const [editTarget, setEditTarget] = useState<Quote | null>(null);
   const [viewTarget, setViewTarget] = useState<Quote | null>(null);
@@ -550,7 +555,7 @@ function QuotesPageInner() {
     const viewId = params.get("view");
     if (!viewId) return;
     router.replace("/quotes", { scroll: false });
-    apiFetch(`${API}/quotes/${viewId}`).then(r => (r.ok ? r.json() : null)).then(q => { if (q) setViewTarget(q); }).catch(() => {});
+    void openQuote(viewId);
   }, [params, router]);
 
   // "Make a quote" from a lead (?newFor=clientId&lead=leadId)
@@ -574,18 +579,21 @@ function QuotesPageInner() {
     }).catch(() => {});
   }, [params, router]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const p = new URLSearchParams({ page: String(page), limit: "20" });
-      if (search) p.set("search", search);
-      if (statusFilter !== "all") p.set("status", statusFilter);
-      const r = await apiFetch(`${API}/quotes?${p}`, { headers: { "Content-Type": "application/json" } });
-      if (r.ok) { const d = await r.json(); setQuotes(d.data ?? []); setMeta(d.meta); }
-    } finally { setLoading(false); }
-  }, [page, search, statusFilter]);
+  const list = useSection(`${API}/quotes?${new URLSearchParams({ page: String(ask.page), limit: "20", ...(ask.search && { search: ask.search }), ...(ask.filter && { status: ask.filter }) })}`, readList, gen);
+  // The counters are every quote of the studio, whatever the list is filtered by: they stay while another page loads.
+  const [meta, setMeta] = useState<QuoteMeta | null>(null);
+  if (list.data && list.data.meta !== meta) setMeta(list.data.meta);
+  const num = (n: number) => (meta ? String(n) : "–");
+  const pages = list.data?.meta.totalPages ?? 0;
+  // The last one of the last page is gone: show the page before it.
+  const beyond = !!list.data && !list.busy && pages > 0 && ask.page > pages;
+  if (beyond) ask.setPage(pages);
 
-  useEffect(() => { load(); }, [load]);
+  /** Opens one quote whole. */
+  async function openQuote(id: string) {
+    const { data } = await askFor(`${API}/quotes/${id}`, readQuote, new AbortController());
+    if (data) setViewTarget(data); else notify("The quote did not open. Try again.", { error: true });
+  }
 
   async function sendQuote(q: Quote) {
     if (await sendQuoteNow(q)) load();
@@ -610,11 +618,11 @@ function QuotesPageInner() {
   function onSaved(saved: { id: string }) {
     setShowCreate(false); setEditTarget(null); setPrefill(null);
     load();
-    apiFetch(`${API}/quotes/${saved.id}`).then(r => (r.ok ? r.json() : null)).then(q => { if (q) setViewTarget(q); }).catch(() => {});
+    void openQuote(saved.id);
   }
 
-  const sc = meta.statusCounts;
-  const conversionRate = meta.total > 0 ? Math.round(((sc.converted ?? 0) / meta.total) * 100) : 0;
+  const sc = meta?.statusCounts ?? {};
+  const conversionRate = meta && meta.total > 0 ? Math.round(((sc.converted ?? 0) / meta.total) * 100) : 0;
   const TABS = [
     { key: "all", label: "All" }, { key: "draft", label: "Draft" }, { key: "sent", label: "Sent" },
     { key: "viewed", label: "Viewed" }, { key: "accepted", label: "Accepted" },
@@ -624,14 +632,17 @@ function QuotesPageInner() {
   return (
     <div>
       <PageHeader icon={FileText} color="deep" title="Quotes"
-        sub={meta.total ? `${meta.total} quote${meta.total === 1 ? "" : "s"} · ${conversionRate}% became programs` : "Price offers you send to clients"}>
-        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={v => { setSearch(v); setPage(1); }} placeholder="Search client or event" />
+        sub={meta?.total && list.state !== "error" ? `${meta.total} quote${meta.total === 1 ? "" : "s"} · ${conversionRate}% became programs` : "Price offers you send to clients"}>
+        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={ask.typed} onChange={ask.setTyped} busy={ask.typing || (!!ask.search && list.busy)} placeholder="Search client or event" />
         <MainButton icon={Plus} onClick={() => setShowCreate(true)}>New quote</MainButton>
       </PageHeader>
 
       <UnfinishedCard kind="quote" what="quote" kept={unfinished.kept} onDeleted={unfinished.clear}
         onContinue={() => { setPrefill(null); setEditTarget(null); setResume(true); setShowCreate(true); }} />
 
+      {list.state === "error" ? (
+        <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your quotes and their numbers did not load." onRetry={list.retry} className="py-14" /></div>
+      ) : (<>
       {/* A phone gets one short row of numbers (tap one to see those quotes), so the list starts high (Faisal 9-DEC-2026 audit). */}
       <div className="sm:hidden grid grid-cols-4 gap-2 mb-5">
         {([
@@ -640,35 +651,35 @@ function QuotesPageInner() {
           ["converted", "Booked", sc.converted ?? 0, "#126B66"],
           ["rejected", "Declined", sc.rejected ?? 0, "#C2304F"],
         ] as const).map(([key, label, n, color]) => (
-          <button key={key} type="button" onClick={() => { setStatusFilter(statusFilter === key ? "all" : key); setPage(1); }} aria-pressed={statusFilter === key}
+          <button key={key} type="button" onClick={() => pickStatus(statusFilter === key ? "all" : key)} aria-pressed={statusFilter === key}
             className={cn("rounded-[16px] bg-white px-2 py-2.5 text-center shadow-[0_1px_2px_rgba(22,18,40,.06)] active:scale-[.98] transition", statusFilter === key && "ring-2 ring-[#16141D]")}>
-            <span className="block text-[20px] font-extrabold tabular-nums leading-none" style={{ color }}>{n}</span>
+            <span className="block text-[20px] font-extrabold tabular-nums leading-none" style={{ color }}>{meta ? n : "–"}</span>
             <span className="block mt-1 text-[11.5px] font-semibold text-[#4A4658] truncate">{label}</span>
           </button>
         ))}
       </div>
       <div className="hidden sm:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7">
-        <StatCard icon={Send} color="blue" label="Sent" value={String((sc.sent ?? 0) + (sc.viewed ?? 0))} sub="Waiting for an answer" />
-        <StatCard icon={CheckCircle2} color="green" label="Accepted" value={String(sc.accepted ?? 0)} />
-        <StatCard icon={RefreshCw} color="teal" label="Became programs" value={String(sc.converted ?? 0)} sub={`${conversionRate}% of all quotes`} />
-        <StatCard icon={XCircle} color="red" label="Declined" value={String(sc.rejected ?? 0)} />
+        <StatCard icon={Send} color="blue" label="Sent" value={num((sc.sent ?? 0) + (sc.viewed ?? 0))} sub="Waiting for an answer" />
+        <StatCard icon={CheckCircle2} color="green" label="Accepted" value={num(sc.accepted ?? 0)} />
+        <StatCard icon={RefreshCw} color="teal" label="Became programs" value={num(sc.converted ?? 0)} sub={meta ? `${conversionRate}% of all quotes` : undefined} />
+        <StatCard icon={XCircle} color="red" label="Declined" value={num(sc.rejected ?? 0)} />
       </div>
 
-      <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }}
-        options={TABS.map(t => ({ value: t.key, label: t.label, count: t.key === "all" ? meta.total : sc[t.key] ?? 0, dot: STATUS_HEX[t.key]?.text }))} />
+      <Chips label="Filter by status" value={statusFilter} onChange={pickStatus}
+        options={TABS.map(t => ({ value: t.key, label: t.label, count: !meta ? undefined : t.key === "all" ? meta.total : sc[t.key] ?? 0, dot: STATUS_HEX[t.key]?.text }))} />
 
-      {loading ? (
+      {!list.data || beyond ? (
         <RowsSkeleton n={6} />
-      ) : quotes.length === 0 ? (
-        search || statusFilter !== "all" ? (
-          <EmptyState icon={Search} title={search ? `No quotes match "${search}"` : "No quotes here"} text="Try another word or filter." />
+      ) : list.data.rows.length === 0 ? (
+        ask.search || statusFilter !== "all" ? (
+          <EmptyState icon={Search} title={ask.search ? `No quotes match "${ask.search}"` : "No quotes here"} text="Try another word or filter." />
         ) : (
           <EmptyState icon={FileText} title="No quotes yet" text="Create a price offer to share with a client."
             action={<MainButton icon={Plus} onClick={() => setShowCreate(true)}>New quote</MainButton>} />
         )
       ) : (
         <Group>
-          {quotes.map(q => (
+          {list.data.rows.map(q => (
             <QuoteRow key={q.id} q={q}
               onView={() => setViewTarget(q)}
               onEdit={() => { setViewTarget(null); setEditTarget(q); }}
@@ -680,12 +691,14 @@ function QuotesPageInner() {
         </Group>
       )}
 
-      <Pager page={page} pages={meta.totalPages} onChange={setPage} />
+      <Pager page={ask.page} pages={pages} onChange={ask.setPage} />
+      </>)}
 
       {(showCreate || editTarget) && (
         <QuoteForm quote={editTarget as QuoteForForm | null} prefill={editTarget ? null : prefill} resume={!editTarget && resume} onClose={() => { setShowCreate(false); setEditTarget(null); setPrefill(null); setResume(false); }} onSaved={(q) => { setResume(false); onSaved(q); }} />
       )}
-      <ViewDrawer quote={viewTarget} onClose={() => setViewTarget(null)} onEdit={() => { setEditTarget(viewTarget); setViewTarget(null); }} onRefresh={load} />
+      {/* A new one for each quote opened: nothing of the last one can show. */}
+      {viewTarget && <ViewDrawer key={viewTarget.id} quote={viewTarget} onClose={() => setViewTarget(null)} onEdit={() => { setEditTarget(viewTarget); setViewTarget(null); }} onRefresh={load} />}
     </div>
   );
 }

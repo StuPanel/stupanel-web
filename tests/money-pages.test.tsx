@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments and Reports as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices and Quotes as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/", pretendToBeVisual: true });
 const w = dom.window;
-for (const k of ["window", "document", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DocumentFragment", "HTMLInputElement", "HTMLSelectElement"])
+for (const k of ["window", "document", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DocumentFragment", "HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"])
   Object.defineProperty(globalThis, k, { value: k === "window" ? w : typeof w[k] === "function" && /^[a-z]/.test(k) ? w[k].bind(w) : w[k], configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurable: true });
 class Quiet { observe() {} unobserve() {} disconnect() {} }
@@ -17,7 +17,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: Quie
 w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
 w.HTMLElement.prototype.scrollIntoView = () => {};
 
-type Ask = { url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
+type Ask = { method: string; body: unknown; url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { act } = require("react") as typeof import("react");
 const { createRoot } = require("react-dom/client") as typeof import("react-dom/client");
@@ -26,18 +26,22 @@ import { AuthProvider, useAuth } from "../src/context/auth-context";
 import Payments from "../src/app/(app)/payments/page";
 import Accounts from "../src/app/(app)/accounts/page";
 import Reports from "../src/app/(app)/reports/page";
+import Invoices from "../src/app/(app)/invoices/page";
+import Quotes from "../src/app/(app)/quotes/page";
 
+/** True: this request for the studio waits for its answer, like the others. */
+let meLate: () => boolean = () => false;
 let asks: Ask[] = [], auto: (a: Ask) => unknown = () => undefined, root: ReturnType<typeof createRoot>, currency = "BDT";
 const tick = (ms = 0) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 // The server never hears that a request was given up: a late answer always arrives, as it can for real.
-globalThis.fetch = ((input: string) => new Promise((res, rej) => {
+globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej) => {
   const u = new URL(input), a: Ask = {
-    url: input, path: u.pathname.replace("/v1", ""), q: u.searchParams, done: false,
+    method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null, url: input, path: u.pathname.replace("/v1", ""), q: u.searchParams, done: false,
     answer: async (body, status = 200) => { a.done = true; await act(async () => { res(new Response(JSON.stringify(body), { status })); await new Promise(r => setTimeout(r, 0)); }); },
     cut: async () => { a.done = true; await act(async () => { rej(new TypeError("Failed to fetch")); await new Promise(r => setTimeout(r, 0)); }); },
   };
-  const now = a.path === "/auth/me" ? { id: "u1", role: "owner", firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" ? { name: "Made Up Studio", currency }
-    : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
+  const now = a.path === "/auth/me" ? { id: "u1", role: "owner", firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
+    : a.path.startsWith("/activity/") || a.path === "/numbering" || a.path === "/studio-invoices/design" ? {} : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
   if (now !== undefined) { a.done = true; res(new Response(JSON.stringify(now), { status: 200 })); return; }
   asks.push(a);
 })) as typeof fetch;
@@ -57,9 +61,9 @@ async function put(el: Element | null, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value); el.dispatchEvent(new w.Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
 }
 /** The request still waiting for an answer. */
-const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
+const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.method === "GET" && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
 
-beforeEach(() => { asks = []; auto = () => undefined; currency = "BDT"; localStorage.setItem("access_token", "made-up"); });
+beforeEach(() => { asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; localStorage.setItem("access_token", "made-up"); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; });
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -229,4 +233,157 @@ test("Reports: the VAT of invoices without a program has its own line, and the s
   await put(document.querySelectorAll("select")[1], "2");
   await waiting("/dashboard/reports/summary", { month: "2" }).answer({ ...zero, year: new Date().getFullYear(), month: 2, studio: studio(0, 11500) });
   has("Real profit৳11,500"); not("VAT in those invoices");
+});
+
+// ─── Invoices ────────────────────────────────────────────────────────────────
+
+const client = { id: "c", firstName: "Rina" };
+const bill = (name: string, more: object = {}) => ({ id: `i${name}`, invoiceNumber: name, status: "sent", state: "unpaid", docType: "invoice", publicToken: "t", currency: "BDT", issueDate: "2031-01-05", grandTotal: "1000", paidAmount: "0", balanceDue: "1000", client, ...more });
+const bills = (names: string[], total = names.length, stats: object = {}) => ({ data: names.map(n => bill(n)), meta: { total, stats: { total: 77, totalValue: 7777, totalCollected: 3333, totalDue: 4444, paid: 3, unpaid: 30, partlyPaid: 2, overdue: 5, cancelled: 1, draft: 0, quotations: 4, ...stats } } });
+const whole = (name: string, more: object = {}) => bill(name, { subtotal: "1000", discountAmount: "0", taxPercent: 0, taxAmount: "0", items: [{ id: "x", name: "Extra album", quantity: 1, unitPrice: 1000, total: 1000 }], payments: [], refunds: [], ...more });
+const INV = "/studio-invoices", noDraft = (a: Ask) => (a.path.startsWith("/drafts/") ? {} : undefined);
+
+test("Invoices: quick changes end on the last one, from page 1, and the totals stay", async () => {
+  auto = noDraft; await open(<Invoices />);
+  await waiting(INV).answer(bills(["INV-1"], 50)); has("INV-1", "৳7,777", "1 of 3");
+  await press("Next"); const two = waiting(INV, { page: "2" });
+  await press(/^Paid/); const paid = waiting(INV, { state: "paid", page: "1" }); not("INV-1"); has("৳7,777");
+  await press(/^Overdue5$/); await waiting(INV, { state: "overdue", page: "1" }).answer(bills(["INV-late"], 5)); has("INV-late");
+  await paid.answer(bills(["INV-paid"])); await two.answer(bills(["INV-two"], 50)); has("INV-late"); not("INV-paid", "INV-two", "1 of 3");
+  assert.ok(!asks.some(a => a.q.get("state") && a.q.get("page") !== "1"));
+  const box = document.querySelector('input[placeholder="Search invoice or client"]');
+  await put(box, "ri"); await tick(100); await put(box, "rina"); await tick(350);
+  assert.deepEqual(asks.filter(a => a.q.get("search")).map(a => [a.q.get("search"), a.q.get("state"), a.q.get("page")]), [["rina", "overdue", "1"]]);
+});
+
+test("Invoices: a failed load is not zero and not empty; Retry brings it", async () => {
+  auto = noDraft; await open(<Invoices />);
+  await waiting(INV).answer({ message: "x" }, 500); has("Your invoices and their totals did not load."); not("৳0", "No invoices yet", "Total billed");
+  await press("Load it again"); await waiting(INV).answer({ data: [], meta: { total: 0 } }); has("did not load"); not("৳0");
+  await press("Load it again"); await waiting(INV).answer(bills([], 0, { totalValue: 0, totalCollected: 0, totalDue: 0 })); has("No invoices yet", "৳0"); not("did not load");
+});
+
+async function openBill(inv: object) {
+  auto = noDraft; await open(<Invoices />); await waiting(INV).answer(bills(["INV-9"]));
+  await press(/^Rina.*INV-9/); await waiting(`${INV}/iINV-9`).answer(inv);
+}
+const got = (id: string, amount: string, paymentStatus: string, more: object = {}) => ({ id, amount, paymentStatus, paymentMethod: "cash", paymentDate: "2031-01-06", receiver: null, ...more });
+
+test("Invoices: an invoice that does not open says so", async () => {
+  auto = noDraft; await open(<Invoices />); await waiting(INV).answer(bills(["INV-9"]));
+  await press(/^Rina.*INV-9/); await waiting(`${INV}/iINV-9`).answer({ message: "x" }, 500); has("The invoice did not open. Try again.", "INV-9");
+});
+
+test("Invoice payments: pending and failed money is shown, not received", async () => {
+  await openBill(whole("INV-9", { paidAmount: "300", balanceDue: "700" }));
+  await waiting(`${INV}/iINV-9/payments`).answer([got("a", "300", "completed"), got("b", "250", "pending"), got("c", "175", "failed")]);
+  has("+৳300", "Pending", "৳250", "Failed", "৳175", "Received in total৳300", "Pending, not received yet৳250"); not("+৳250", "+৳175", "৳725", "These lines come to");
+});
+
+test("Invoice payments: money given back is taken off, as on the invoice", async () => {
+  await openBill(whole("INV-9", { paidAmount: "600", balanceDue: "400", refunds: [{ amount: "200", refundDate: "2031-01-08" }] }));
+  await waiting(`${INV}/iINV-9/payments`).answer([got("a", "500", "completed"), got("b", "300", "completed")]);
+  has("Given back to the client", "−৳200", "Payments৳800", "Given back−৳200", "Received in total৳600"); not("These lines come to");
+});
+
+test("Invoice payments: a failed load says so; lines that do not agree ask for a fresh look", async () => {
+  await openBill(whole("INV-9", { paidAmount: "300", balanceDue: "700" }));
+  await waiting(`${INV}/iINV-9/payments`).answer({ message: "x" }, 500); has("The payments of this invoice did not load.", "INV-9"); not("Received in total");
+  await press("Load it again"); await waiting(`${INV}/iINV-9`).answer(whole("INV-9", { paidAmount: "300", balanceDue: "700" }));
+  await waiting(`${INV}/iINV-9/payments`).answer([got("a", "300", "completed"), got("b", "100", "completed")]); has("These lines come to ৳400", "Received in total৳300");
+  await press("Load it again"); await waiting(`${INV}/iINV-9`).answer(whole("INV-9", { paidAmount: "400", balanceDue: "600" }));
+  await waiting(`${INV}/iINV-9/payments`).answer([got("a", "300", "completed"), got("b", "100", "completed")]); has("Received in total৳400"); not("These lines come to");
+});
+
+// The studio's own settings are asked for twice: by the app (answered at once) and by the form (here, late).
+const ME = "/companies/me";
+const studio = { name: "Made Up Studio", currency: "USD", defaultTerms: "Usual terms", invoiceDueDays: 30, invoiceDesign: { vat: { on: true, percent: 15, label: "GST" } } };
+/** The app's own request is answered; each later one waits. */
+function lateStudio() { let first = true; meLate = () => { const now = first; first = false; return !now; }; }
+const field = (label: string) => { const l = [...document.querySelectorAll("label")].find(x => x.querySelector("span")?.textContent === label); assert.ok(l, `no field ${label}`); return l.querySelector("input,select") as HTMLInputElement; };
+async function newInvoice(draft: object = {}) {
+  lateStudio(); auto = a => (a.path === "/drafts/invoice" && a.method === "GET" ? draft : undefined);
+  await open(<Invoices />); await tick(5); await waiting(INV).answer(bills(["INV-1"]));
+  await press("data" in draft ? "Continue" : "New invoice"); await tick(5);
+}
+const dayAfter = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+test("New invoice: the studio's defaults fill what is untouched", async () => {
+  await newInvoice(); await waiting(ME).answer(studio);
+  assert.deepEqual([field("Tax name").value, field("%").value, field("Pay by").value, (document.querySelector('[aria-label="Currency"]') as HTMLSelectElement).value], ["GST", "15", dayAfter(30), "USD"]);
+});
+
+test("New invoice: late defaults leave alone what was typed, and fill the rest", async () => {
+  await newInvoice();
+  await put(field("%"), "5"); await put(field("Pay by"), "2031-12-31");
+  await press(/^Note to the client/); await put(document.querySelector('[aria-label="Terms"]'), "My own terms");
+  await waiting(ME).answer(studio);
+  assert.deepEqual([field("%").value, field("Pay by").value, (document.querySelector('[aria-label="Terms"]') as HTMLTextAreaElement).value], ["5", "2031-12-31", "My own terms"]);
+  assert.deepEqual([field("Tax name").value, (document.querySelector('[aria-label="Currency"]') as HTMLSelectElement).value], ["GST", "USD"]);
+});
+
+test("New invoice: a VAT emptied on purpose stays empty", async () => {
+  await newInvoice(); await put(field("%"), "5"); await put(field("%"), ""); await waiting(ME).answer(studio); assert.equal(field("%").value, "");
+});
+
+test("New invoice: late defaults leave a kept draft alone", async () => {
+  await newInvoice({ data: { taxLabel: "VAT", taxPercent: 7, currency: "EUR", dueDate: "2031-06-01", terms: "Draft terms", notes: "n", items: [{ id: "x", name: "Draft item", quantity: 1, unitPrice: 50, total: 50 }] } });
+  assert.equal(field("%").value, "7"); await waiting(ME).answer(studio);
+  assert.deepEqual([field("Tax name").value, field("%").value, field("Pay by").value, (document.querySelector('[aria-label="Currency"]') as HTMLSelectElement).value, (document.querySelector('[aria-label="Terms"]') as HTMLTextAreaElement).value], ["VAT", "7", "2031-06-01", "EUR", "Draft terms"]);
+});
+
+test("New invoice: defaults that come after a first tap are not the person's change", async () => {
+  await newInvoice();
+  await act(async () => { field("Tax name").dispatchEvent(new w.Event("pointerdown", { bubbles: true })); });
+  await waiting(ME).answer(studio); await tick(1300);
+  assert.equal(asks.filter(a => a.method === "PUT").length, 0);
+});
+
+test("New invoice: defaults that do not come are said, and can be asked again", async () => {
+  await newInvoice(); await waiting(ME).answer({ message: "x" }, 500); has("Your usual VAT, terms and pay-by days did not load.");
+  await put(field("%"), "5"); await press("Load it again"); await waiting(ME).answer(studio); not("did not load"); assert.deepEqual([field("%").value, field("Tax name").value], ["5", "GST"]);
+});
+
+const svc = (name: string, more: object = {}) => ({ id: name, name, category: "Drone", unit: "hour", defaultPrice: "500.00", currency: "BDT", isActive: true, ...more });
+const CAT = "/service-catalog";
+test("Service catalog: nothing of an earlier word is shown; failed, empty and late answers", async () => {
+  await newInvoice(); await waiting(ME).answer({ ...studio, currency: "BDT" }); await press("From your services");
+  await waiting(CAT).answer({}, 500); has("The services did not load."); not("No services yet");
+  await press("Load it again"); await waiting(CAT).answer([svc("Drone hour"), svc("Old one", { isActive: false })]); has("Drone hour", "৳500"); not("Old one");
+  const box = document.querySelector('input[placeholder="Search services"]');
+  await put(box, "al"); not("Drone hour"); await tick(320); const first = waiting(CAT, { search: "al" });
+  await put(box, "album"); await tick(320); await waiting(CAT, { search: "album" }).answer([svc("Extra album")]); has("Extra album");
+  await first.answer([svc("Alarm")]); has("Extra album"); not("Alarm");
+  await put(box, "zz"); not("Extra album"); await tick(320); await waiting(CAT, { search: "zz" }).cut(); has("The services did not load."); not("Nothing matches");
+  await press("Load it again"); await waiting(CAT, { search: "zz" }).answer([]); has("Nothing matches");
+  await put(box, ""); await tick(10); await press(/^Drone hour/); has("৳500"); not("৳0500");
+});
+
+// ─── Quotes ──────────────────────────────────────────────────────────────────
+
+const offer = (name: string, more: object = {}) => ({ id: `q${name}`, quoteNumber: name, status: "sent", version: 1, currency: "BDT", subtotal: "900", discountAmount: "0", taxAmount: "0", grandTotal: "900", advanceRequired: "0", viewCount: 0, publicToken: "t", client, ...more });
+const offers = (names: string[], totalPages = 1, meta: object = {}) => ({ data: names.map(n => offer(n)), meta: { total: 66, page: 1, limit: 20, totalPages, statusCounts: { sent: 21, viewed: 2, accepted: 13, converted: 11, rejected: 9 }, ...meta } });
+
+test("Quotes: quick changes end on the last one; the counters stay, the pages are the filter's", async () => {
+  auto = noDraft; await open(<Quotes />);
+  await waiting("/quotes").answer(offers(["Q-1"], 4)); has("Q-1", "66 quotes", "1 of 4");
+  await press("Next"); const two = waiting("/quotes", { page: "2" });
+  await press(/^Booked11$/); const booked = waiting("/quotes", { status: "converted", page: "1" }); not("Q-1"); has("66 quotes", "13");
+  await press(/^Accepted13$/); await waiting("/quotes", { status: "accepted", page: "1" }).answer(offers(["Q-acc"], 2)); has("Q-acc", "1 of 2", "66 quotes");
+  await booked.answer(offers(["Q-booked"])); await two.answer(offers(["Q-two"], 4)); has("Q-acc", "1 of 2"); not("Q-booked", "Q-two");
+  assert.ok(!asks.some(a => a.q.get("status") && a.q.get("page") !== "1"));
+});
+
+test("Quotes: a failed load is not zero and not empty; Retry brings it", async () => {
+  auto = noDraft; await open(<Quotes />);
+  await waiting("/quotes").cut(); has("Your quotes and their numbers did not load."); not("No quotes yet", "0% of all quotes", "Waiting for an answer");
+  await press("Load it again"); await waiting("/quotes").answer(offers([], 0, { total: 0, statusCounts: {} })); has("No quotes yet", "0% of all quotes"); not("did not load");
+});
+
+test("Quotes: one that does not load never shows another one", async () => {
+  auto = noDraft; await open(<Quotes />); await waiting("/quotes").answer(offers(["Q-1", "Q-2"]));
+  const rows = () => [...document.querySelectorAll('[role="button"]')] as HTMLElement[];
+  await act(async () => rows()[0].click()); await waiting("/quotes/qQ-1").answer({ ...offer("Q-1"), items: [{ id: "x", name: "First package", qty: 1, unitPrice: 900, total: 900 }] }); has("First package");
+  await press("Close"); await act(async () => rows()[1].click()); await waiting("/quotes/qQ-2").answer({ message: "x" }, 500); has("This quote did not load."); not("First package");
+  await press("Load it again"); await waiting("/quotes/qQ-2").answer({ ...offer("Q-2"), items: [{ id: "y", name: "Second package", qty: 1, unitPrice: 900, total: 900 }] }); has("Second package");
 });

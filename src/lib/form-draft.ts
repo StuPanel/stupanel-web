@@ -77,8 +77,11 @@ export function useFormDraft(kind: DraftKind, snapshot: string, opts: { enabled:
   /** Start counting changes from now (e.g. after a kept draft was put back into the form). */
   const reset = () => setBase(null);
 
+  /** Call just before the app fills something in (late defaults): with nothing changed yet, that is not a change either. */
+  const settle = () => { const now = latest.current; setBase(b => (b === now ? null : b)); };
+
   return {
-    dirty, drop, requestClose, reset,
+    dirty, drop, requestClose, reset, settle,
     guard: { "data-sp-own-guard": dirty ? "dirty" : "", onPointerDownCapture: touch, onKeyDownCapture: touch },
   };
 }

@@ -107,3 +107,23 @@ export function usePages<T>(url: string, read: Read<T>, lastOf: (page: T) => num
   };
   return { state: now ? (now.data === null ? "error" : "ready") : before ? "ready" : "loading", data, busy: !now, status: now?.status ?? 0, retry, more: !left ? "no" : waiting ?? "can", showMore };
 }
+
+/** Every one of these is an amount: the API sends some as numbers and some as their text ("500.00"). */
+export const amounts = (v: unknown, keys: string[]): v is Rec => isRec(v) && keys.every(k => (typeof v[k] === "number" || (typeof v[k] === "string" && v[k] !== "")) && Number.isFinite(Number(v[k])));
+
+/**
+ * What a list with a search box, one filter and pages is asked for. Another word or filter starts at page 1 in the
+ * same step, so no page of the old choice is ever asked for; a word counts a moment after the typing stops.
+ */
+export function useListAsk() {
+  const [typed, setTyped] = useState("");
+  const [ask, setAsk] = useState({ search: "", filter: "", page: 1 });
+  const word = typed.trim();
+  useEffect(() => {
+    const t = setTimeout(() => setAsk(a => (a.search === word ? a : { ...a, search: word, page: 1 })), word ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [word]);
+  const setPage = useCallback((page: number) => setAsk(a => ({ ...a, page })), []);
+  const setFilter = useCallback((filter: string) => setAsk(a => ({ ...a, filter, page: 1 })), []);
+  return { ...ask, typed, setTyped, typing: word !== ask.search, setPage, setFilter };
+}

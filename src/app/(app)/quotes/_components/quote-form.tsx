@@ -11,6 +11,8 @@ import { SidePicker, cleanSide, typeHasSides, type Side } from "@/lib/coverage-s
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, Check, FileText, Home, Loader2, MapPin, Minus, Package as PackageIcon, Pencil, Plus, ScrollText, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { askFor, isRec, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { cn } from "@/lib/utils";
 import { CURRENCY_OPTIONS, currencySymbol, fmtDate, formatCurrency, getStudioCurrency, localDateStr } from "@/lib/format";
 import { askConfirm, notify } from "@/components/feedback";
@@ -22,7 +24,6 @@ import { jumpToField } from "@/lib/jump-to-field";
 import { countsDays, extraLook, unitLabel, type Extra } from "@/lib/extras";
 import { Card, ClientPicker, Section, dayName, saveNewClient } from "../../programs/_components/program-drawer";
 import { planTeamLines, summaryLines, twoPlaceDays, type Pkg } from "../../packages/_components/summary";
-import { loadExtras } from "../../packages/_components/extras";
 import { PackageSpec } from "@/components/quotes/package-spec";
 import { MoneyInput } from "@/components/quotes/money-input";
 import { TermsEditor, tidyTerms } from "@/components/quotes/terms-editor";
@@ -52,6 +53,16 @@ export type QuotePrefill = { client: QClient; eventType?: string; eventDates?: s
   /** From a website lead: each day as asked (name + date), and the package they chose. */
   days?: { name: string; date: string }[]; packageName?: string };
 type WorkType = { id: string; name: string; active?: boolean; events?: { id: string; name: string }[]; sides?: boolean };
+
+// What the form is filled from. An error's body is none of these.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readStudio: Read<any> = v => (isRec(v) && typeof v.name === "string" ? v : null);
+type Setup = { workTypes?: WorkType[]; quotes?: { advanceMode?: string; advanceNote?: string | null } | null };
+const readSetup: Read<Setup> = v => (isRec(v) && (v.workTypes == null || Array.isArray(v.workTypes)) ? v as Setup : null);
+const readAll = <T,>(v: unknown): T[] | null => { const l = isRec(v) ? v.data : v; return Array.isArray(l) ? l as T[] : null; };
+/** The parts of the studio's setup the form needs, and how each is called when it does not come. */
+const PARTS = { usual: "your usual VAT, terms and valid-until days", types: "program types and your usual advance wording", packages: "packages", extras: "extras" };
+type Part = keyof typeof PARTS;
 
 const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -122,11 +133,13 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   /** Terms the studio chose to keep as they were (Undo): not changed again by itself, only when "Can pay later" is picked again. */
   const keptTerms = useRef<Set<string>>(new Set());
   /** A new quote: the studio's advance choice and terms come from two requests; whichever lands last fixes the terms. */
+  /** What the person changed themselves: the studio's defaults, however late they come, leave it alone. */
+  const mine = useRef(new Set<"mode" | "terms" | "validUntil" | "tax" | "currency">());
   const startUp = useRef<{ mode?: AdvanceMode; terms?: string }>({});
   const startWith = (part: { mode?: AdvanceMode; terms?: string }) => {
     startUp.current = { ...startUp.current, ...part };
     const { mode, terms: t } = startUp.current;
-    if (mode === "later" && t != null && !fromDraft.current) swapTerms(t);
+    if (mode === "later" && t != null && !fromDraft.current && !mine.current.has("terms")) swapTerms(t);
   };
   const swapTerms = (from: string) => {
     if (keptTerms.current.has(from)) return;
@@ -136,6 +149,8 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     setTermsSwap({ before: from, after: text, lines: changed });
   };
   const pickMode = (mode: AdvanceMode) => {
+    // The studio's own terms can still be on their way: they then follow this choice.
+    mine.current.add("mode"); startUp.current.mode = mode;
     if (advanceMode !== "required") noteByMode.current[advanceMode] = advanceNote;
     setAdvanceMode(mode);
     setAdvanceNote(mode === "required" ? "" : noteByMode.current[mode] ?? "");
@@ -143,9 +158,11 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     if (mode === "later") { keptTerms.current.delete(terms); swapTerms(terms); }
     else if (termsSwap) { if (terms === termsSwap.after) setTerms(termsSwap.before); setTermsSwap(null); }
   };
+  const typeTerms = (v: string) => { mine.current.add("terms"); setTerms(v); };
   const undoSwap = () => {
     if (!termsSwap) return;
     keptTerms.current.add(termsSwap.before);
+    startUp.current.mode = undefined; // also for terms still on their way
     if (terms === termsSwap.after) setTerms(termsSwap.before);
     setTermsSwap(null);
   };
@@ -189,15 +206,35 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       setAdvance(o.advance ?? ""); setAdvanceTouched(!!o.advanceTouched);
       if (o.advanceMode) { setAdvanceMode(cleanMode(o.advanceMode)); putNote(cleanMode(o.advanceMode), o.advanceNote ?? ""); }
       setValidUntil(o.validUntil ?? ""); setNotes(o.notes ?? ""); if (o.terms) setTerms(o.terms);
+      setTermsSwap(null);
       draft.reset();
     }).catch(() => {});
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── The studio's setup. Each part that does not come is named, and only those are asked for again. ──
+  const [lost, setLost] = useState<Part[]>([]);
+  const [round, setRound] = useState<{ n: number; parts: Part[] }>({ n: 0, parts: ["types", "packages", "extras", "usual"] });
   useEffect(() => {
-    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
-      const types: WorkType[] = (d?.workTypes ?? []).filter((w: WorkType) => w.active !== false);
-      if (!isEdit && !fromDraft.current && d?.quotes) { setAdvanceMode(cleanMode(d.quotes.advanceMode)); putNote(cleanMode(d.quotes.advanceMode), d.quotes.advanceNote ?? ""); startWith({ mode: cleanMode(d.quotes.advanceMode) }); }
+    let live = true;
+    const stop = new AbortController();
+    const ask = <T,>(part: Part, path: string, read: Read<T>, use: (d: T) => void) => {
+      if (!round.parts.includes(part)) return;
+      void askFor(`${API}${path}`, read, stop).then(({ data }) => {
+        if (!live) return;
+        if (data === null) { if (part !== "usual" || !isEdit) setLost(l => (l.includes(part) ? l : [...l, part])); return; }
+        draft.settle(); // what comes now is filled in by the app, not by the person
+        use(data);
+      });
+    };
+    ask("types", "/companies/settings", readSetup, d => {
+      const types = (d.workTypes ?? []).filter(w => w.active !== false);
+      if (!isEdit && !fromDraft.current && d.quotes) {
+        const mode = cleanMode(d.quotes.advanceMode), note = d.quotes.advanceNote ?? "";
+        // Chosen by hand already: the studio's line waits beside it, for when its way of showing is picked.
+        if (mine.current.has("mode")) { if (mode !== "required") noteByMode.current = { [mode]: note, ...noteByMode.current }; }
+        else { setAdvanceMode(mode); putNote(mode, note); startWith({ mode }); }
+      }
       setWorkTypes(types);
       // An old quote / a lead knows the type by name ("Muslim wedding", "Wedding"); unnamed days take its parts in order.
       const known = types.find(w => w.id === initialType) ?? types.find(w => w.name.toLowerCase() === typeText.trim().toLowerCase());
@@ -205,26 +242,25 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
       setProgramType(cur => cur || known.id);
       const ps = (known.events ?? []).map(e => e.name).filter(Boolean);
       setDays(ds => ds.some(d => !d.eventType.trim()) ? ds.map((d, i) => d.eventType.trim() ? d : { ...d, eventType: ps[i] ?? "" }) : ds);
-    }).catch(() => {});
-    apiFetch(`${API}/packages`).then(r => (r.ok ? r.json() : [])).then(d => setPkgs(Array.isArray(d) ? d : (d?.data ?? []))).catch(() => {});
-    loadExtras().then(setExtras).catch(() => {});
-    apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
-      if (d?.defaultTerms) setStudioTerms(d.defaultTerms);
-      if (isEdit && d?.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
-    }).catch(() => {});
-    if (!isEdit) {
-      apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(d => {
-        if (!d || fromDraft.current) return;
-        if (d.defaultTerms) setTerms(d.defaultTerms);
+    });
+    ask("packages", "/packages", v => readAll<Pkg>(v), setPkgs);
+    ask("extras", "/service-catalog", v => readAll<Extra>(v), setExtras);
+    ask("usual", "/companies/me", readStudio, d => {
+      if (d.defaultTerms) setStudioTerms(d.defaultTerms);
+      // The usual %, not an amount: an advance typed by hand (or kept in a draft) stays as it is.
+      if (d.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
+      if (isEdit || fromDraft.current) return;
+      if (!mine.current.has("terms")) {
+        setTerms(d.defaultTerms || DEFAULT_TERMS); setTermsSwap(null);
         startWith({ terms: d.defaultTerms || DEFAULT_TERMS });
-        if (d.defaultValidityDays) { const dt = new Date(); dt.setDate(dt.getDate() + Number(d.defaultValidityDays)); setValidUntil(localDateStr(dt)); }
-        if (d.defaultAdvancePercent != null) setAdvancePct(Number(d.defaultAdvancePercent));
-        // The studio's one tax setting (Settings → Tax).
-        const vat = d.invoiceDesign?.vat;
-        if (vat?.on && Number(vat.percent) > 0) setTaxPercent(String(vat.percent));
-      }).catch(() => {});
-    }
-  }, [isEdit, typeText, initialType]); // eslint-disable-line react-hooks/exhaustive-deps -- startWith only touches refs and setters
+      }
+      if (d.defaultValidityDays && !mine.current.has("validUntil")) { const dt = new Date(); dt.setDate(dt.getDate() + Number(d.defaultValidityDays)); setValidUntil(localDateStr(dt)); }
+      // The studio's one tax setting (Settings → Tax).
+      const vat = d.invoiceDesign?.vat;
+      if (vat?.on && Number(vat.percent) > 0 && !mine.current.has("tax")) setTaxPercent(String(vat.percent));
+    });
+    return () => { live = false; stop.abort(); };
+  }, [round, isEdit, typeText, initialType]); // eslint-disable-line react-hooks/exhaustive-deps -- startWith and settle only touch refs and setters
 
   // Back from Settings (opened in another tab): pick up a changed usual advance %.
   useEffect(() => {
@@ -267,7 +303,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
   const offered = pkgs.filter(p => p.isActive !== false || p.id === packageId);
   const pkgOption = (p: (typeof pkgs)[number]) => <option key={p.id} value={p.id}>{p.name}{num(p.basePrice) ? ` — ${formatCurrency(num(p.basePrice), p.currency)}` : ""}</option>;
   /** Pick a package: its line goes on top, its type and days fill in (days only while untouched; else missing ones are added). */
-  function choosePackage(id: string) {
+  function choosePackage(id: string, byItself = false) {
     setPackageId(id);
     const p = pkgs.find(x => x.id === id);
     if (!p) { setLines(ls => ls.filter(l => l.kind !== "package")); return; }
@@ -298,7 +334,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     const desc = [names.length ? names.join(" + ") : "", ...(what.length ? what : [p.deliverablesDescription ?? ""])].filter(Boolean).join("\n");
     const line: QLine = lineOf({ id: uid(), name: `${p.name} package`, description: desc.slice(0, 1000), qty: 1, unitPrice: num(p.basePrice), total: 0, isPackageBase: true, kind: "package" });
     setLines(ls => [line, ...ls.filter(l => l.kind !== "package")]);
-    if (p.currency) setCurrency(p.currency);
+    if (p.currency && !(byItself && mine.current.has("currency"))) setCurrency(p.currency);
   }
   /** A website lead chose a package: pick it once the packages and types have loaded (the studio can change it). */
   const leadPackage = useRef(isEdit ? "" : (prefill?.packageName ?? "").trim().toLowerCase());
@@ -307,7 +343,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
     const p = pkgs.find(x => x.name.trim().toLowerCase() === leadPackage.current && x.isActive !== false);
     leadPackage.current = "";
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one time, when the lead's package is known
-    if (p) choosePackage(p.id);
+    if (p) choosePackage(p.id, true);
   }, [pkgs, workTypes, packageId]); // eslint-disable-line react-hooks/exhaustive-deps -- choosePackage reads the latest state
   /** Days the chosen package covers at two homes at once (shown under the day). */
   const twoHome = twoPlaceDays(pkgs.find(x => x.id === packageId)?.dayPlan);
@@ -448,6 +484,11 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
             <div className="min-w-0">
               {error && <div role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}
+
+              {lost.length > 0 && (
+                <div className="mb-4 bg-white rounded-[20px]"><NotLoaded what={`Did not load: ${lost.map(p => PARTS[p]).join("; ")}. ${lost.includes("usual") ? "Check them here before you save." : ""}`} className="py-5"
+                  onRetry={() => { const again = lost; setLost([]); setRound(r => ({ n: r.n + 1, parts: again })); }} /></div>
+              )}
 
               <Section n={1} title="Client" done={step1} name="client">
                 <ClientPicker client={client as never} onPick={c => setClient(c as QClient | null)} mode={clientMode} setMode={setClientMode} newClient={newClient} setNewClient={setNewClient} />
@@ -615,7 +656,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                       </div>
                       {discTooBig && <p role="alert" className="mt-1.5 text-[12px] font-medium text-[#C2304F]">More than the subtotal ({money(subtotal)}).</p>}
                     </>)}</Field>
-                    <Field label="Tax (%)">{id => <input id={id} inputMode="decimal" value={taxPercent} onChange={e => setTaxPercent(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} />}</Field>
+                    <Field label="Tax (%)">{id => <input id={id} inputMode="decimal" value={taxPercent} onChange={e => { mine.current.add("tax"); setTaxPercent(e.target.value.replace(/[^\d.]/g, "")); }} placeholder="0" className={inputCls} />}</Field>
                   </div>
                   <div className="grid grid-cols-[minmax(0,1fr)_112px] border-t border-[#EEEBF4]">
                     <Field label={<><Hint text="What the client pays to book. It is shown on the quote; nothing is recorded until they really pay." example="30% of 40,000 = 12,000 to book the date.">Advance</Hint> {grand > 0 && advanceAmt > 0 && <span className="font-normal text-[#6B6680]">({Math.round((advanceAmt / grand) * 100)}%)</span>}</>} name="advance">{id => (
@@ -623,7 +664,7 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
                         onChange={v => { setAdvanceTouched(true); setAdvance(v); }} />
                     )}</Field>
                     <Field label="Currency">{id => (
-                      <select id={id} value={currency} onChange={e => setCurrency(e.target.value)} className={cn(inputCls, "cursor-pointer px-2.5")}>
+                      <select id={id} value={currency} onChange={e => { mine.current.add("currency"); setCurrency(e.target.value); }} className={cn(inputCls, "cursor-pointer px-2.5")}>
                         {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.value}</option>)}
                       </select>
                     )}</Field>
@@ -679,15 +720,15 @@ export function QuoteForm({ quote, prefill, onClose, onSaved, resume }: {
 
               <Section n={5} title="Terms">
                 <Card>
-                  <Field label={<Hint text="After this day the quote turns Expired and the client can no longer accept it. Pick a later date to open it again.">Valid until</Hint>}>{id => <input id={id} type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className={inputCls} />}</Field>
+                  <Field label={<Hint text="After this day the quote turns Expired and the client can no longer accept it. Pick a later date to open it again.">Valid until</Hint>}>{id => <input id={id} type="date" value={validUntil} onChange={e => { mine.current.add("validUntil"); setValidUntil(e.target.value); }} className={inputCls} />}</Field>
                   {validUntil && validUntil < localDateStr(new Date()) && (
                     <p role="alert" className="px-4 -mt-1 pb-3 text-[12.5px] font-semibold text-[#C2304F]">This date has passed. The client could not accept the quote — pick a later date.</p>
                   )}
                   <Field label="Note for the client">{id => <textarea id={id} rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Anything special for this client…" className={cn(inputCls, "h-auto py-2.5 resize-none")} />}</Field>
                   <div className="px-4 pt-1 pb-4">
                     <p className="text-[13px] font-semibold text-[#4A4658] mb-2">Terms &amp; conditions</p>
-                    <TermsEditor value={terms} onChange={setTerms} studioDefault={studioTerms} />
-                    {grand > 0 && advanceAmt > 0 && <AdvanceMismatch what="The terms" text={terms} pct={Math.round((advanceAmt / grand) * 100)} onFix={setTerms} />}
+                    <TermsEditor value={terms} onChange={typeTerms} studioDefault={studioTerms} />
+                    {grand > 0 && advanceAmt > 0 && <AdvanceMismatch what="The terms" text={terms} pct={Math.round((advanceAmt / grand) * 100)} onFix={typeTerms} />}
                   </div>
                 </Card>
               </Section>

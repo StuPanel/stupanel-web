@@ -155,6 +155,7 @@ export default function ReportsPage() {
                 {st && (
                   <>
                     <Step label="Other money in" hint="Not from a program: gear rent, print sale, invoices without a program" value={st.otherIncome + st.invoicesWithoutProgram} />
+                    {(st.invoicesVat ?? 0) > 0.004 && <Step label="VAT in those invoices" hint="Collected for the government, so it is not your income" value={-(st.invoicesVat ?? 0)} />}
                     <Step label="Office expenses" hint="Rent, electricity, internet, marketing… from Accounts" value={-st.office}
                       toggle={Object.keys(st.byCategory).length ? { open: officeOpen, onClick: () => setOfficeOpen(o => !o) } : undefined} />
                     {officeOpen && (

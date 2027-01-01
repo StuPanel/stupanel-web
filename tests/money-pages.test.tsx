@@ -218,3 +218,15 @@ test("Reports: February is not overwritten by a late January", async () => {
   await put(pick(), "2"); await waiting("/dashboard/reports/summary", { month: "2" }).answer(sum(2, 22000)); has("22,000");
   await jan.answer(sum(1, 9845)); has("22,000"); not("9,845");
 });
+
+test("Reports: the VAT of invoices without a program has its own line, and the sum adds up", async () => {
+  const zero = { totalPrograms: 0, netRevenue: 0, vat: 0, collected: 11500, outstanding: 0, totalDiscount: 0, teamCost: 0, transportCost: 0, albumCost: 0, equipCost: 0, otherCost: 0, totalCost: 0, netProfit: 0, margin: 0 };
+  const studio = (invoicesVat: number, realProfit: number) => ({ otherIncome: 0, office: 0, salaries: 0, gear: 0, ownerTook: 0, ownerPut: 0, byCategory: {}, invoicesWithoutProgram: 11500, invoicesVat, realProfit });
+  auto = a => (a.path === "/dashboard/reports/summary" ? undefined : []);
+  await open(<Reports />);
+  await waiting("/dashboard/reports/summary").answer({ ...zero, year: new Date().getFullYear(), month: null, studio: studio(1500, 10000) });
+  has("+ ৳11,500", "VAT in those invoices", "− ৳1,500", "Real profit৳10,000");
+  await put(document.querySelectorAll("select")[1], "2");
+  await waiting("/dashboard/reports/summary", { month: "2" }).answer({ ...zero, year: new Date().getFullYear(), month: 2, studio: studio(0, 11500) });
+  has("Real profit৳11,500"); not("VAT in those invoices");
+});

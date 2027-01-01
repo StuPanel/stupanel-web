@@ -31,7 +31,7 @@ const kindName = (key: string, name: string, fallback: string) => typeOf(key) ==
 
 export const WHOLE = "";
 
-export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, mode = "video", people, chosenFor, onAssign, wholeEditors, onAssignAll, dates = {} }: {
+export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, newest, mode = "video", people, chosenFor, onAssign, wholeEditors, onAssignAll, dates = {} }: {
   bookingId: string;
   /** "photo": the program's photo work (Photos, Album…) for photo editors; same list underneath. */
   mode?: "video" | "photo";
@@ -41,6 +41,8 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
   /** Editor names for a video key. */
   whoHas: (key: string) => string[];
   onSaved: (list: ProgramVideo[]) => void;
+  /** The list as it is now (null: it did not load). The whole list is sent when one is added, so never from an older one. */
+  newest: () => Promise<ProgramVideo[] | null>;
   /** Who can be chosen, and who has each item now (ids). */
   people: PickPerson[];
   chosenFor: (key: string) => string[];
@@ -70,14 +72,26 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
   const setPick = (k: string | null) => { setPickRaw(k); if (chosen === null) setChosen(true); };
   const open = chosen ?? (!videos.length || videos.some(v => !whoHas(v.key).length));
 
-  async function save(next: { day: string; name: string; key?: string; as?: "photo" }[], ok?: string) {
+  type Row = { day: string; name: string; key?: string; as?: "photo" };
+  async function save(make: (own: Row[]) => Row[], ok?: string) {
+    const failed = `Couldn't save the ${photo ? "photo work" : "videos"}`;
     setBusy(true);
     try {
+      const now = await newest();
+      if (!now) { notify(`The newest list did not load, so nothing was changed. Check the internet and try again.`, { error: true }); return false; }
+      // Only the studio's own list is sent back; older plan items stay where they are.
+      // Both cards' items go back together, each with its key so photo work stays photo work.
+      const own = now.filter(v => v.own).map(v => ({ day: v.day, name: v.name, key: v.key }));
       const r = await apiFetch(`${API}/bookings/${bookingId}/videos`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videos: next }),
-      });
-      const d = await r.json().catch(() => null);
-      if (!r.ok || !Array.isArray(d)) { notify(d?.message || `Couldn't save the ${photo ? "photo work" : "videos"}`, { error: true }); return false; }
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videos: make(own) }),
+      }).catch(() => null);
+      const d = await r?.json().catch(() => null);
+      if (!r?.ok || !Array.isArray(d)) {
+        notify(r ? d?.message || failed : "No answer came, so we are checking what was saved.", { error: true });
+        const after = r ? null : await newest();
+        if (after) onSaved(after);
+        return false;
+      }
       onSaved(d);
       // Music makes its parts from this list: tell it to look again.
       window.dispatchEvent(new CustomEvent("sp-program-videos", { detail: bookingId }));
@@ -85,16 +99,13 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
       return true;
     } finally { setBusy(false); }
   }
-  // Only the studio's own list is sent back; older plan items stay where they are.
-  // Both cards' items go back together, each with its key so photo work stays photo work.
-  const own = all.filter(v => v.own).map(v => ({ day: v.day, name: v.name, key: v.key }));
 
   async function add(n = name) {
     const clean = n.trim();
     if (!clean) return;
     const key = videoKey(day, clean, photo ? "photo" : undefined).toLowerCase();
     if (all.some(v => v.key.toLowerCase() === key)) { notify(`${videoLabel(day, clean)} is already on the list`, { error: true }); return; }
-    if (await save([...own, { day, name: clean, ...(photo ? { as: "photo" as const } : {}) }], `${videoLabel(day, clean)} added`)) setName("");
+    if (await save(own => (own.some(v => v.key?.toLowerCase() === key) ? own : [...own, { day, name: clean, ...(photo ? { as: "photo" as const } : {}) }]), `${videoLabel(day, clean)} added`)) setName("");
   }
 
   async function remove(v: ProgramVideo) {
@@ -107,7 +118,7 @@ export function ProgramVideos({ bookingId, days, videos: all, whoHas, onSaved, m
       });
       if (!yes) return;
     }
-    await save(own.filter(x => x.key !== v.key), `${v.label} removed`);
+    await save(own => own.filter(x => x.key !== v.key), `${v.label} removed`);
   }
 
   const groups = [...days, WHOLE].map(d => ({ day: d, list: videos.filter(v => (v.day || WHOLE) === d) })).filter(g => g.list.length);

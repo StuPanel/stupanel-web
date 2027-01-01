@@ -25,7 +25,9 @@ function loadImage(url: string) {
       const im = new Image();
       im.crossOrigin = "anonymous";
       im.decoding = "async";
-      im.onload = () => ok(im);
+      // A photo that never answers counts as one that could not be read.
+      const late = setTimeout(() => bad(new Error("A photo took too long to load from Google Drive.")), 60_000);
+      im.onload = () => { clearTimeout(late); ok(im); };
       im.onerror = () => bad(new Error("A photo could not be read from Google Drive."));
       im.src = url;
     });

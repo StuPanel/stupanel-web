@@ -1,20 +1,25 @@
 "use client";
 
 /** Share the album with the client: a link (no login) where they turn the pages, write notes and approve. */
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Link2, Loader2, RefreshCw, X } from "lucide-react";
 import { notify } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
 import type { AlbumDetail, AlbumStatus } from "@/lib/album/types";
 
-export function ShareDialog({ album, onClose, onChange }: { album: AlbumDetail; onClose: () => void; onChange: (url: string | null, status: AlbumStatus) => void }) {
+export function ShareDialog({ album, ready, onClose, onChange }: { album: AlbumDetail; /** Saves what is waiting; throws when the client would not see what is on this screen. */ ready: () => Promise<unknown>; onClose: () => void; onChange: (url: string | null, status: AlbumStatus) => void }) {
   const [url, setUrl] = useState(album.proofUrl);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** The client sees the saved pages: nothing is sent before the last changes are saved. "" = they are. */
+  const [waits, setWaits] = useState<string | null>(null);
+  const check = useCallback(async () => { setWaits(null); try { await ready(); setWaits(""); return true; } catch (e) { setWaits((e as Error).message); return false; } }, [ready]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void check(); }, [check]);
 
   async function set(on: boolean, reset = false) {
     setBusy(true);
-    try { const r = await albumApi.proof(album.id, on, reset); setUrl(r.url); onChange(r.url, r.status as AlbumStatus); if (reset) notify("New link made. The old one no longer works."); }
+    try { if (on && !(await check())) return; const r = await albumApi.proof(album.id, on, reset); setUrl(r.url); onChange(r.url, r.status as AlbumStatus); if (reset) notify("New link made. The old one no longer works."); }
     catch (e) { notify((e as Error).message, { error: true }); } finally { setBusy(false); }
   }
   async function copy() {
@@ -34,7 +39,14 @@ export function ShareDialog({ album, onClose, onChange }: { album: AlbumDetail; 
           <div className="flex-1"><h2 className="text-[21px] font-extrabold">Share with client</h2><p className="text-[14px] text-[#5B5670]">The client turns the pages on their phone, writes on any page and approves the album. No login.</p></div>
           <button aria-label="Close" onClick={onClose} className="w-9 h-9 rounded-full bg-[#F2EFF8] flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
         </div>
-        {url ? (
+        {waits === null && <p role="status" className="text-[13.5px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Saving your last changes…</p>}
+        {!!waits && (
+          <div role="alert" className="rounded-2xl bg-[#FFF7E6] text-[#5C3B00] p-3.5 flex flex-wrap items-center gap-3 text-[13.5px] leading-5">
+            <span className="flex-1 basis-[220px]">{waits} The client would not see the album as it is on your screen.</span>
+            <button onClick={() => void check()} className="h-10 px-4 rounded-full bg-white text-[13px] font-semibold">Try again</button>
+          </div>
+        )}
+        {waits ? (url && <button onClick={() => set(false)} disabled={busy} className="self-start text-[13px] font-semibold text-[#B42318]">Turn the link off</button>) : waits === null ? null : url ? (
           <>
             <div className="flex items-center gap-2 rounded-2xl border border-[#E4E0EC] p-2 pl-3">
               <Link2 className="w-4 h-4 text-[#6B6680] flex-shrink-0" />

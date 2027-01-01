@@ -7,10 +7,12 @@
  * A request the studio can't do is answered here ("Can't do this"), and the client sees the reason.
  */
 import { askClientMail } from "@/lib/ask-email";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Loader2, MessageSquareReply, PenLine, XCircle } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { notify } from "@/components/feedback";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { isRec, useRecord, type Read } from "@/lib/use-section";
 import { Tile } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "./constants";
@@ -18,6 +20,8 @@ import { fmtDate } from "./constants";
 type Rule = { enabled: boolean; limit: number; from: "program" | "package" | "studio" };
 type Req = { id: string; type: string; label: string; note: string; status: "open" | "done" | "declined"; reply: string | null; createdAt: string; resolvedAt: string | null };
 type Data = { rule: Rule; package: string | null; requests: Req[] };
+
+const readData: Read<Data> = v => (isRec(v) && isRec(v.rule) && typeof v.rule.enabled === "boolean" && typeof v.rule.limit === "number" && Array.isArray(v.requests) ? v as unknown as Data : null);
 
 const LIMITS = [1, 2, 3, 5, 0];
 const STATUS = {
@@ -29,25 +33,32 @@ const STATUS = {
 export function ClientChanges({ bookingId, onChanged, refresh = 0 }: { bookingId: string; onChanged: () => void;
   /** Changes when the editors' list changed (a version was approved), so the requests are read again. */
   refresh?: number }) {
-  const [d, setD] = useState<Data | null>(null);
+  const rec = useRecord(`${API}/bookings/${bookingId}/corrections`, readData), { data: d, load } = rec;
   const [saving, setSaving] = useState(false);
   const [declineFor, setDeclineFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    apiFetch(`${API}/bookings/${bookingId}/corrections`).then(r => (r.ok ? r.json() : null)).then(v => v && setD(v)).catch(() => {});
-  }, [bookingId]);
-  useEffect(() => { load(); }, [load, refresh]);
+  const seen = useRef(refresh);
+  useEffect(() => { if (seen.current !== refresh) { seen.current = refresh; void load(); } }, [refresh, load]);
+
+  /** True only when the server said so. Without an answer it may have worked or not: what is there now is looked up. */
+  async function send(path: string, method: string, body: unknown, failed: string): Promise<boolean> {
+    const r = await apiFetch(`${API}/bookings/${bookingId}/corrections${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const v = await r?.json().catch(() => null);
+    if (!r?.ok) {
+      notify(r ? (Array.isArray(v?.message) ? v.message[0] : v?.message) || failed : "No answer came, so we are checking what is there now.", { error: true });
+      if (!r) void load();
+      return false;
+    }
+    const now = readData(v, new URLSearchParams());
+    if (now) rec.put(now); else void load();
+    return true;
+  }
 
   async function save(body: { enabled?: boolean | null; limit?: number | null }) {
     setSaving(true);
-    try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/corrections`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const v = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(v?.message || "Couldn't save", { error: true }); return; }
-      setD(v);
-    } finally { setSaving(false); }
+    try { await send("", "PATCH", body, "Couldn't save"); } finally { setSaving(false); }
   }
 
   async function decline(id: string) {
@@ -57,16 +68,20 @@ export function ClientChanges({ bookingId, onChanged, refresh = 0 }: { bookingId
     if (q === null) return;
     setBusy(true);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/corrections/${id}/decline${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: reason.trim() }) });
-      const v = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(v?.message || "Couldn't send", { error: true }); return; }
-      setD(v); setDeclineFor(null); setReason("");
+      // What was written stays in the box until the answer is really saved.
+      if (!(await send(`/${id}/decline${q}`, "POST", { reason: reason.trim() }, "Couldn't send"))) return;
+      setDeclineFor(null); setReason("");
       notify(q ? "Answer saved — the client sees it on their page" : "Answer sent to the client");
       onChanged();
     } finally { setBusy(false); }
   }
 
-  if (!d) return null;
+  if (!d) return (
+    <div className="rounded-2xl border border-[#E6E2EE] overflow-hidden">
+      {rec.failed ? <NotLoaded what="The changes your client asked for did not load." onRetry={rec.retry} className="py-6" />
+        : <p role="status" className="p-4 text-[13px] text-[#6B6680] inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading the client&apos;s changes…</p>}
+    </div>
+  );
   const { rule } = d;
   const open = d.requests.filter(r => r.status === "open").length;
   const source = rule.from === "program" ? "Set for this program"
@@ -78,6 +93,7 @@ export function ClientChanges({ bookingId, onChanged, refresh = 0 }: { bookingId
 
   return (
     <div className="rounded-2xl border border-[#E6E2EE] overflow-hidden">
+      {rec.failed && <NotFresh className="m-3 mb-0" what="This could not be refreshed. What you see is from before, so a new request may be missing." onRetry={rec.retry} busy={rec.busy} />}
       <div className="flex items-center gap-3 p-3">
         <Tile icon={PenLine} color="orchid" size={36} />
         <div className="flex-1 min-w-0">

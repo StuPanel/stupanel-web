@@ -3,7 +3,7 @@
 import { EmailProblemNote } from "@/components/email-problem-note";
 import { Hint } from "@/components/ui/hint";
 import { askStatusEmail } from "@/lib/ask-email";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   X, Loader2, Link2, Check, ExternalLink, Copy,
   CheckCircle2, UploadCloud, Trash2, Download, FileArchive,
@@ -14,6 +14,8 @@ import { formatCurrency, localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import { Field, FormGroup, inputCls } from "@/components/ui/form-kit";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { isRec, useRecord, useSection, type Read } from "@/lib/use-section";
 import { apiFetch } from "@/lib/api";
 import { API_URL as API } from "@/lib/api";
 import { uploadStore } from "@/lib/upload-store";
@@ -36,32 +38,55 @@ import type { Booking, R2File, DriveFile, UploadItem, DeliveryLink } from "./typ
 import { StoragePlanCard, type StorageStatus } from "@/components/storage-plan-card";
 import { notify, askConfirm, askDriveDelete } from "@/components/feedback";
 
-export function DeliveryModal({ booking, onClose, onSaved }: {
-  booking: Booking | null;
+const NO_FILES: R2File[] = [];
+type Stored = { r2Files: R2File[]; deliveryLink?: string | null; deliveryLinks?: DeliveryLink[] };
+const readStored: Read<Stored> = v => (isRec(v) && Array.isArray(v.r2Files) ? v as unknown as Stored : null);
+const readStorage: Read<StorageStatus> = v => (isRec(v) && typeof v.enabled === "boolean" ? v as unknown as StorageStatus : null);
+/** The old single link is one more in the list (the client sees it too); saving the list takes its place. */
+const linksOf = (d: { deliveryLink?: string | null; deliveryLinks?: DeliveryLink[] | null }): DeliveryLink[] => {
+  const list = d.deliveryLinks ?? [];
+  return d.deliveryLink && !list.some(l => l.url === d.deliveryLink) ? [...list, { id: crypto.randomUUID(), title: "Delivery link", url: d.deliveryLink }] : list;
+};
+
+/** One window for each program: another program never starts with the files, numbers or links of the one before. */
+export function DeliveryModal({ booking, ...rest }: { booking: Booking | null; onClose: () => void; onSaved: (updated: Booking) => void }) {
+  return booking ? <DeliveryWindow key={booking.id} booking={booking} {...rest} /> : null;
+}
+
+function DeliveryWindow({ booking, onClose, onSaved }: {
+  booking: Booking;
   onClose: () => void;
   onSaved: (updated: Booking) => void;
 }) {
   // One list of what the client gets; each way of adding opens as its own page inside the panel.
   const [tab, setTab] = useState<View>("home");
-  /** StuPanel Storage is an optional paid add-on: null = not known yet. */
-  const [storageOn, setStorageOn] = useState<boolean | null>(null);
-  const [storage, setStorage] = useState<StorageStatus | null>(null);
+  /** StuPanel Storage is an optional paid add-on: on or off, size, used and the last paid day. Null = not known (yet), which is not "off". */
+  const storageRec = useSection(`${API}/storage`, readStorage), storage = storageRec.data, storageOn = storage ? storage.enabled : null;
+  /** The files in StuPanel Storage. Null = not known (yet), which is not "none". */
+  const stored = useRecord(`${API}/deliveries/${booking.id}`, readStored), r2Files = stored.data?.r2Files ?? NO_FILES;
+  const setR2Files = (fn: (l: R2File[]) => R2File[]) => stored.change(d => ({ ...d, r2Files: fn(d.r2Files) }));
   const [stageSaving, setStageSaving] = useState(false);
-  const clientPage = useClientPage(booking?.id);
+  const clientPage = useClientPage(booking.id);
 
-  const [links, setLinks] = useState<DeliveryLink[]>([]);
-  const [note, setNote] = useState("");
+  /** Null = nothing was changed in the boxes: the links are the saved ones. */
+  const [typedLinks, setTypedLinks] = useState<DeliveryLink[] | null>(null);
+  const [given] = useState(() => linksOf(booking));
+  const fromServer = useMemo(() => (stored.data?.deliveryLinks ? linksOf(stored.data) : null), [stored.data]);
+  const links = typedLinks ?? fromServer ?? given;
+  const setLinks = (next: DeliveryLink[] | ((prev: DeliveryLink[]) => DeliveryLink[])) => setTypedLinks(t => (typeof next === "function" ? next(t ?? links) : next));
+  const [note, setNote] = useState(booking.deliveryNote ?? "");
   const [telling, setTelling] = useState(false);
-  const [date, setDate] = useState("");
-  const [status, setStatus] = useState("");
+  const [date, setDate] = useState(booking.deliveryDate ? booking.deliveryDate.slice(0, 10) : "");
+  const [status, setStatus] = useState(booking.status);
   const [linkSaving, setLinkSaving] = useState(false);
   const [linkError, setLinkError] = useState("");
 
   const [driveLoading, setDriveLoading] = useState(false);
   const [driveError, setDriveError] = useState("");
-  const [driveFolderUrl, setDriveFolderUrl] = useState("");
+  const [driveFolderUrl, setDriveFolderUrl] = useState(booking.driveFolderUrl ?? "");
   const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
-  const [driveFilesLoading, setDriveFilesLoading] = useState(false);
+  const [driveFilesLoading, setDriveFilesLoading] = useState(!!booking.driveFolderUrl);
+  const driveAsked = useRef(0), driveReading = useRef(false);
   /** Why the folder could not be read; an unread folder is not an empty one. */
   const [driveUnread, setDriveUnread] = useState("");
   const [driveUploadsStarted, setDriveUploadsStarted] = useState(false);
@@ -78,8 +103,6 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   const driveFileInputRef = useRef<HTMLInputElement>(null);
   const driveFolderInputRef = useRef<HTMLInputElement>(null);
 
-  const [r2Files, setR2Files] = useState<R2File[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -100,44 +123,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     return () => window.removeEventListener('beforeunload', handler);
   }, [uploads]);
 
-  useEffect(() => {
-    if (booking) {
-      // The old single link is one more in the list (the client sees it too); saving the list takes its place.
-      const saved = booking.deliveryLinks ?? [];
-      const existing = booking.deliveryLink && !saved.some(l => l.url === booking.deliveryLink)
-        ? [...saved, { id: crypto.randomUUID(), title: "Delivery link", url: booking.deliveryLink }]
-        : saved;
-      setLinks(existing);
-      setNote(booking.deliveryNote ?? "");
-      setDate(booking.deliveryDate ? booking.deliveryDate.slice(0, 10) : "");
-      setStatus(booking.status);
-      setDriveFolderUrl(booking.driveFolderUrl ?? "");
-      setLinkError(""); setDriveError("");
-      setDriveFiles([]); setDriveUnread("");
-      setUploads([]);
-      setTab("home");
-      loadFiles();
-      // StuPanel Storage: on or off, size, used and the last paid day.
-      apiFetch(`${API}/storage`).then(r => (r.ok ? r.json() : null)).then((d: StorageStatus | null) => { setStorage(d); setStorageOn(!!d?.enabled); }).catch(() => setStorageOn(false));
-      if (booking.driveFolderUrl) loadDriveFiles();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking]);
-
-  async function loadFiles() {
-    if (!booking) return;
-    setFilesLoading(true);
-    try {
-      const r = await apiFetch(`${API}/deliveries/${booking.id}`);
-      if (r.ok) {
-        const d = await r.json();
-        setR2Files(d.r2Files ?? []);
-        if (d.deliveryLinks?.length) setLinks(d.deliveryLink && !d.deliveryLinks.some((l: DeliveryLink) => l.url === d.deliveryLink) ? [...d.deliveryLinks, { id: crypto.randomUUID(), title: "Delivery link", url: d.deliveryLink }] : d.deliveryLinks);
-      }
-    } finally { setFilesLoading(false); }
-  }
-
-  if (!booking) return null;
+  // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+  useEffect(() => { if (booking.driveFolderUrl) void loadDriveFiles(); return () => { driveAsked.current++; }; }, []);
 
   function isFolderExpanded(key: string) { return expandedFolders[key] ?? false; }
   function toggleFolder(key: string) { setExpandedFolders(prev => ({ ...prev, [key]: !isFolderExpanded(key) })); }
@@ -147,7 +134,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setZipDownloading(key);
     try {
       const qs = folderName ? `?folderName=${encodeURIComponent(folderName)}` : "";
-      const res = await apiFetch(`${API}/deliveries/${booking!.id}/download-zip${qs}`);
+      const res = await apiFetch(`${API}/deliveries/${booking.id}/download-zip${qs}`);
       if (!res.ok) { notify("Download failed", { error: true }); return; }
       const blob = await res.blob();
       const a = document.createElement("a");
@@ -159,33 +146,42 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     finally { setZipDownloading(null); }
   }
 
+  /** No answer came: it may be deleted or not, so the list is read again. */
+  const unsureStored = () => { notify("No answer came, so we are checking what is there now. Check the internet.", { error: true }); void stored.load(); };
+
   async function confirmDeleteFolder(folderName: string) {
     setDeletingFolder(null);
     try {
-      const res = await apiFetch(`${API}/deliveries/${booking!.id}/folder/${encodeURIComponent(folderName)}`, { method: "DELETE" });
+      const res = await apiFetch(`${API}/deliveries/${booking.id}/folder/${encodeURIComponent(folderName)}`, { method: "DELETE" });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { notify(d.message || "Delete failed", { error: true }); return; }
-      setR2Files(prev => prev.filter(f => (f.folderName ?? "Other Files") !== folderName));
+      setR2Files(prev => prev.filter(f => (f.folderName || "Other Files") !== folderName));
       if (d.pending) notify(d.message || "Some files are still being deleted.");
-    } catch { notify("Delete failed", { error: true }); }
+    } catch { unsureStored(); }
   }
 
   async function loadDriveFiles() {
-    if (!booking) return;
-    setDriveFilesLoading(true);
+    const mine = ++driveAsked.current;
+    driveReading.current = true; setDriveFilesLoading(true);
+    let files: DriveFile[] | null = null, why = "The files in Google Drive could not be read. Check your internet.";
     try {
       const r = await apiFetch(`${API}/google-drive/files/${booking.id}`);
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) { setDriveFiles(d.driveFiles ?? []); setDriveUnread(""); }
-      else setDriveUnread(d.message || "The files in Google Drive could not be read.");
-    } catch { setDriveUnread("The files in Google Drive could not be read. Check your internet."); } finally { setDriveFilesLoading(false); }
+      const d = await r.json().catch(() => null);
+      if (r.ok && Array.isArray(d?.driveFiles)) files = d.driveFiles; else why = d?.message || "The files in Google Drive could not be read.";
+    } catch { /* no answer */ }
+    // Only the newest answer counts.
+    if (mine !== driveAsked.current) return;
+    driveReading.current = false; setDriveFilesLoading(false);
+    if (files) { setDriveFiles(files); setDriveUnread(""); } else setDriveUnread(why);
   }
+  /** Something was really changed in Drive. An answer still on its way may be older than that, so it is asked for again. */
+  function changeDrive(fn: (l: DriveFile[]) => DriveFile[]) { setDriveFiles(fn); if (driveReading.current) void loadDriveFiles(); }
 
   /** The program's folder: the one it has, or a new one. Another Google account only after a yes. */
   async function createDriveFolder(connectionId?: string, again?: boolean) {
     setDriveLoading(true); setDriveError("");
     try {
-      const r = await apiFetch(`${API}/google-drive/deliver/${booking!.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(connectionId ? { connectionId } : {}), ...(again ? { again: true } : {}) }) });
+      const r = await apiFetch(`${API}/google-drive/deliver/${booking.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(connectionId ? { connectionId } : {}), ...(again ? { again: true } : {}) }) });
       const d = await r.json();
       const other = d.other as { id: string; googleEmail: string } | null | undefined;
       if (!connectionId && other && (d.existing || r.status === 409)) {
@@ -207,7 +203,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       if (!r.ok) { setDriveError(d.message || "Failed to create Drive folder."); return; }
       if (d.existing) { notify("The program already has its folder"); await loadDriveFiles(); return; }
       setDriveFolderUrl(d.driveFolderUrl ?? "");
-      onSaved({ ...booking!, driveFolderUrl: d.driveFolderUrl, driveDeliveredAt: new Date().toISOString() });
+      onSaved({ ...booking, driveFolderUrl: d.driveFolderUrl, driveDeliveredAt: new Date().toISOString() });
       await loadDriveFiles();
     } catch { setDriveError("Something went wrong."); }
     finally { setDriveLoading(false); }
@@ -221,7 +217,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setDriveZipDownloading(key);
     try {
       const qs = folderName ? `?folderName=${encodeURIComponent(folderName)}` : "";
-      const res = await apiFetch(`${API}/google-drive/download-zip/${booking!.id}${qs}`);
+      const res = await apiFetch(`${API}/google-drive/download-zip/${booking.id}${qs}`);
       if (!res.ok) { notify("Download failed", { error: true }); return; }
       const blob = await res.blob();
       const a = document.createElement("a");
@@ -238,7 +234,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     const how = await askDriveDelete(folderName === "Other Files" ? "the loose files" : `the folder "${folderName}"`);
     if (!how) return;
     try {
-      const res = await apiFetch(`${API}/google-drive/folder/${booking!.id}/${encodeURIComponent(folderName)}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
+      const res = await apiFetch(`${API}/google-drive/folder/${booking.id}/${encodeURIComponent(folderName)}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { notify(d.message || "Delete failed", { error: true }); return; }
       if (d.failed) {
@@ -249,19 +245,20 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       }
       notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
       if (folderName === "Other Files") {
-        setDriveFiles(prev => prev.filter(f => f.folderName !== null));
+        changeDrive(prev => prev.filter(f => f.folderName !== null));
       } else {
         // Everything in that folder and below it goes.
-        setDriveFiles(prev => prev.filter(f => { const p = f.path ?? f.folderName ?? ""; return p !== folderName && !p.startsWith(`${folderName}/`); }));
+        changeDrive(prev => prev.filter(f => { const p = f.path ?? f.folderName ?? ""; return p !== folderName && !p.startsWith(`${folderName}/`); }));
         setDriveTargetFolder(t => (t === folderName || t.startsWith(`${folderName}/`) ? folderName.split("/").slice(0, -1).join("/") : t));
       }
     } catch { notify("Delete failed", { error: true }); }
   }
 
   async function renameOrMoveDrive(body: Record<string, unknown>, done: string) {
-    const r = await apiFetch(`${API}/google-drive/files/${booking!.id}`, {
+    const r = await apiFetch(`${API}/google-drive/files/${booking.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+    }).catch(() => null);
+    if (!r) { notify("No answer came, so we are checking what is in Google Drive now.", { error: true }); void loadDriveFiles(); return false; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { notify(d?.message || "Couldn't save", { error: true }); return false; }
     notify(done);
@@ -269,14 +266,14 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (d?.renamed === "folder" && typeof d.from === "string") {
       const from: string = d.from;
       const to = [...from.split("/").slice(0, -1), d.name].join("/");
-      setDriveFiles(fs => fs.map(f => {
+      changeDrive(fs => fs.map(f => {
         const p = f.path ?? f.folderName ?? "";
         if (!(p === from || p.startsWith(`${from}/`))) return f;
         const np = to + p.slice(from.length);
         return { ...f, path: np, folderName: np.split("/")[0] || null };
       }));
     } else {
-      setDriveFiles(fs => fs.map(f => f.id !== body.fileId ? f : {
+      changeDrive(fs => fs.map(f => f.id !== body.fileId ? f : {
         ...f,
         ...(d?.name ? { fileName: d.name } : {}),
         ...(typeof d?.to === "string" ? { path: d.to, folderName: d.to.split("/")[0] || null } : {}),
@@ -290,9 +287,9 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     const how = await askDriveDelete(name ? `"${name}"` : "this file");
     if (!how) return;
     try {
-      const r = await apiFetch(`${API}/google-drive/file/${booking!.id}/${fileId}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
+      const r = await apiFetch(`${API}/google-drive/file/${booking.id}/${fileId}${how === "forever" ? "?permanent=1" : ""}`, { method: "DELETE" });
       if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d.message || "Delete failed", { error: true }); return; }
-      setDriveFiles(prev => prev.filter(f => f.id !== fileId));
+      changeDrive(prev => prev.filter(f => f.id !== fileId));
       notify(how === "forever" ? "Deleted forever" : "Moved to Drive trash");
     } catch { notify("Delete failed", { error: true }); }
   }
@@ -304,7 +301,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   async function handleDriveFiles(list: FileList | null) {
     if (!list?.length || driveChecking) return;
     const files = Array.from(list);
-    const bookingId = booking!.id;
+    const bookingId = booking.id;
     const folderFor = (file: File) => {
       const wp = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
       // A picked folder keeps its name and sub-folders, inside the folder you are in.
@@ -340,10 +337,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     uploadToDrive({
       files: toUpload,
       bookingId,
-      bookingName: booking!.eventName ?? booking!.bookingNumber,
+      bookingName: booking.eventName ?? booking.bookingNumber,
       folderFor,
       plans,
-      onDone: (data: DriveFileResult) => setDriveFiles(prev => [
+      onDone: (data: DriveFileResult) => changeDrive(prev => [
         ...prev.filter(f => f.id !== data.replacedFileId),
         data as DriveFile,
       ]),
@@ -372,11 +369,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (!ok) return;
     setDriveDeduping(true);
     try {
-      const r = await apiFetch(`${API}/google-drive/remove-duplicates/${booking!.id}`, { method: "POST" });
+      const r = await apiFetch(`${API}/google-drive/remove-duplicates/${booking.id}`, { method: "POST" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.message || "Couldn't remove duplicates");
       const gone = new Set<string>(d.removedIds ?? []);
-      setDriveFiles(prev => prev.filter(f => !gone.has(f.id)));
+      changeDrive(prev => prev.filter(f => !gone.has(f.id)));
       const done = d.removed ? `Removed ${d.removed} duplicate${d.removed > 1 ? "s" : ""}` : "No exact copies found";
       notify(d.failed ? `${done}. ${d.failed} could not be removed, try again.` : done, d.failed ? { error: true } : undefined);
     } catch (e) {
@@ -399,7 +396,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     setLinkError(""); setLinkSaving(true);
     const validLinks = links.filter(l => l.url.trim());
     try {
-      const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery`, {
+      const r = await apiFetch(`${API}/bookings/${booking.id}/delivery`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deliveryLinks: validLinks, deliveryLink: null, deliveryNote: note.trim(), deliveryDate: date || null }),
       });
@@ -408,10 +405,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       // What the server kept (it completes an address such as "youtu.be/…").
       const kept: DeliveryLink[] = Array.isArray(d.deliveryLinks) ? d.deliveryLinks : validLinks;
       onSaved({ ...d, deliveryLinks: kept });
-      setLinks(kept);
+      setTypedLinks(kept);
       notify("Saved");
       setTab("home");
-    } catch { setLinkError("Something went wrong."); }
+    } catch { setLinkError("No answer came, so the links may not be saved. Check the internet and save again."); }
     finally { setLinkSaving(false); }
   }
 
@@ -419,40 +416,42 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
   async function saveStage(next: string) {
     if (next === status || stageSaving) return;
     // Editing and delivery come after the program. On a program whose date has not come it is most likely a slip.
-    const first = booking!.eventDate?.slice(0, 10);
+    const first = booking.eventDate?.slice(0, 10);
     if (first && first > localDateStr() && !(await askConfirm({
       title: "This program hasn't happened yet", message: `Its date is ${fmtDate(first)}. Mark it ${STAGES.find(x => x.value === next)?.label ?? next} anyway? It will not move by itself after that.`, confirmLabel: "Mark anyway",
     }))) return;
     // Settings → Notifications → "Ask before emailing a client".
-    const q = await askStatusEmail(status, next, booking!.client, `Mark ${STAGES.find(x => x.value === next)?.label ?? next}`);
+    const q = await askStatusEmail(status, next, booking.client, `Mark ${STAGES.find(x => x.value === next)?.label ?? next}`);
     if (q === null) return;
     const before = status;
     setStatus(next); setStageSaving(true);
     try {
       const validLinks = links.filter(l => l.url.trim());
       const sent = next === "delivered" || next === "completed";
-      const r = await apiFetch(`${API}/bookings/${booking!.id}/delivery${q}`, {
+      const r = await apiFetch(`${API}/bookings/${booking.id}/delivery${q}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deliveryLinks: validLinks, deliveryNote: note.trim(), deliveryDate: date || (sent ? localDateStr() : null), status: next }),
+        // Links go along only when they were changed here: the ones on the screen may be older than the saved ones.
+        body: JSON.stringify({ ...(typedLinks ? { deliveryLinks: validLinks } : {}), deliveryNote: note.trim(), deliveryDate: date || (sent ? localDateStr() : null), status: next }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setStatus(before); notify(d?.message || "Couldn't save", { error: true }); return; }
+      if (typeof d?.status === "string") setStatus(d.status);
       if (sent && !date) setDate(localDateStr());
-      onSaved({ ...d, deliveryLinks: validLinks });
-    } catch { setStatus(before); notify("Couldn't save", { error: true }); }
+      onSaved({ ...d, deliveryLinks: Array.isArray(d.deliveryLinks) ? d.deliveryLinks : validLinks });
+    } catch { setStatus(before); notify("No answer came, so the stage may not be saved. Check the internet and tap it again.", { error: true }); }
     finally { setStageSaving(false); }
   }
 
   async function tellClient() {
-    const ok = await askConfirm({ title: "Tell the client?", message: clientPage.page?.link && !clientPage.page.locked ? `${booking!.client.email ?? "They"} gets one email with what is ready and the link to this delivery.` : "They get one email with what is ready and their portal link.", confirmLabel: "Send email" });
+    const ok = await askConfirm({ title: "Tell the client?", message: clientPage.page?.link && !clientPage.page.locked ? `${booking.client.email ?? "They"} gets one email with what is ready and the link to this delivery.` : "They get one email with what is ready and their portal link.", confirmLabel: "Send email" });
     if (!ok) return;
     setTelling(true);
     try {
-      const r = await apiFetch(`${API}/google-drive/files/${booking!.id}/notify-client`, { method: "POST" });
+      const r = await apiFetch(`${API}/google-drive/files/${booking.id}/notify-client`, { method: "POST" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(d?.message || "Couldn't send", { error: true }); return; }
       notify("Email sent to the client");
-    } finally { setTelling(false); }
+    } catch { notify("No answer came, so we don't know if the email went out. Check the internet before you send it again.", { error: true }); } finally { setTelling(false); }
   }
 
   const due = Math.max(0, Number(booking.grandTotal) - Number(booking.paidAmount));
@@ -473,8 +472,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
 
     uploadStore.add({
       id: uid, fileName: file.name, progress: 0, done: false,
-      type: "r2", bookingId: booking!.id,
-      bookingName: booking!.eventName ?? booking!.bookingNumber,
+      type: "r2", bookingId: booking.id,
+      bookingName: booking.eventName ?? booking.bookingNumber,
       folderName,
     });
 
@@ -482,7 +481,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       const urlRes = await apiFetch(`${API}/deliveries/upload-url`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          bookingId: booking!.id, fileName: file.name,
+          bookingId: booking.id, fileName: file.name,
           mimeType: file.type || "application/octet-stream", fileSize: file.size,
           ...(folderName ? { folderName } : {}),
         }),
@@ -522,7 +521,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
       const confirmRes = await apiFetch(`${API}/deliveries/confirm`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          bookingId: booking!.id, fileKey, fileName: file.name,
+          bookingId: booking.id, fileKey, fileName: file.name,
           mimeType: file.type || "application/octet-stream", fileSize: file.size,
           ...(folderName ? { folderName } : {}),
         }),
@@ -558,11 +557,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
         for (let f = queue.shift(); f; f = queue.shift()) {
           await uploadFile(f);
           // refresh the list now and then, not after every single file
-          if (++done % 20 === 0) loadFiles();
+          if (++done % 20 === 0) void stored.load();
         }
       }),
     );
-    await loadFiles();
+    await stored.load();
   }
 
   async function deleteFile(fileId: string) {
@@ -570,7 +569,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
     if (!(await askConfirm({ title: name ? `Delete "${name}"?` : "Delete this file?", message: "It is deleted for good, and the client can't download it any more.", confirmLabel: "Delete", danger: true }))) return;
     const r = await apiFetch(`${API}/deliveries/file/${fileId}`, { method: "DELETE" }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
-    if (!r?.ok) { notify(d?.message || "Couldn't delete the file", { error: true }); return; }
+    if (!r) { unsureStored(); return; }
+    if (!r.ok) { notify(d?.message || "Couldn't delete the file", { error: true }); return; }
     setR2Files(prev => prev.filter(f => f.id !== fileId));
     if (d?.pending) notify(d.message || "The file is still being deleted.");
   }
@@ -617,9 +617,10 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                 <div>
                   <div className="flex items-baseline justify-between px-1 mb-2">
                     <h3 className="text-[15px] font-extrabold text-[#17151F]">What the client gets</h3>
-                    {itemCount > 0 && <span className="text-[12.5px] text-[#6B6680]">{itemCount} item{itemCount > 1 ? "s" : ""}</span>}
+                    {itemCount > 0 && stored.data && <span className="text-[12.5px] text-[#6B6680]">{itemCount} item{itemCount > 1 ? "s" : ""}</span>}
                   </div>
-                  {itemCount === 0 ? (
+                  {stored.failed && <NotFresh className="mb-2" what={stored.data ? "The files in StuPanel Storage could not be refreshed. What you see of them is from before." : "The files in StuPanel Storage did not load, so they may be missing here."} onRetry={stored.retry} busy={stored.busy} />}
+                  {itemCount === 0 && !stored.data ? (stored.failed ? null : <p role="status" className="bg-white rounded-[20px] px-5 py-6 text-center text-[13px] text-[#6B6680]">Looking…</p>) : itemCount === 0 ? (
                     <div className="bg-white rounded-[20px] px-5 py-6 text-center shadow-[0_1px_2px_rgba(22,18,40,.06)]">
                       <p className="text-[14.5px] font-semibold text-[#17151F]">Nothing added yet</p>
                       <p className="text-[13px] text-[#6B6680] mt-1">Add the photos and films below. They show here as you add them.</p>
@@ -678,11 +679,11 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                       <span className="block text-[14px] font-bold text-[#17151F] mt-2">Paste a link</span>
                       <span className="block text-[12.5px] text-[#6B6680] mt-0.5">Another Drive, YouTube · Free</span>
                     </button>
-                    <button type="button" onClick={() => setTab(storageOn ? "files" : "info")} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
+                    <button type="button" onClick={() => { if (!storage) storageRec.retry(); else setTab(storageOn ? "files" : "info"); }} className="text-left bg-white rounded-[18px] p-3.5 shadow-[0_1px_2px_rgba(22,18,40,.06)] hover:bg-[#FBFAFE]">
                       <Tile icon={Cloud} color="violet" size={34} />
-                      <span className="flex items-center gap-1.5 flex-wrap mt-2"><span className="text-[14px] font-bold text-[#17151F]">StuPanel Storage</span>{!storageOn && !storage?.ended && <span className="h-5 px-2 rounded-full bg-[#EFEAFE] text-[#5B3FD0] text-[11px] font-bold inline-flex items-center">Coming soon</span>}</span>
+                      <span className="flex items-center gap-1.5 flex-wrap mt-2"><span className="text-[14px] font-bold text-[#17151F]">StuPanel Storage</span>{storage && !storageOn && !storage.ended && <span className="h-5 px-2 rounded-full bg-[#EFEAFE] text-[#5B3FD0] text-[11px] font-bold inline-flex items-center">Coming soon</span>}</span>
                       <span className={cn("block text-[12.5px] mt-0.5", storageOn && storage?.daysLeft != null && storage.daysLeft <= 7 ? "text-[#8A4F00] font-semibold" : "text-[#6B6680]")}>
-                        {storageOn ? (storage?.daysLeft != null && storage.daysLeft <= 7 ? (storage.daysLeft <= 1 ? "Last day today" : `Ends in ${storage.daysLeft} days`) : "Upload straight from here") : storage?.ended ? "Ended" : "Not available yet"}
+                        {!storage ? (storageRec.state === "error" ? "Did not load. Tap to try again" : "Looking…") : storageOn ? (storage?.daysLeft != null && storage.daysLeft <= 7 ? (storage.daysLeft <= 1 ? "Last day today" : `Ends in ${storage.daysLeft} days`) : "Upload straight from here") : storage?.ended ? "Ended" : "Not available yet"}
                       </span>
                     </button>
                   </div>
@@ -716,7 +717,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
             {/* ── FILES TAB ── */}
             {tab === "files" && (
               <div className="p-5 space-y-4">
-                {storage && <StoragePlanCard s={storage} />}
+                {storage ? <StoragePlanCard s={storage} /> : storageRec.state === "error" && <NotFresh what="How much of your storage is used did not load." onRetry={storageRec.retry} />}
                 <p className="px-1 text-[13px] text-[#6B6680] leading-relaxed">Files are kept in StuPanel Storage. The client can download them once everything is paid.</p>
 
                 {(() => {
@@ -858,9 +859,8 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                   </div>
                 )}
 
-                {filesLoading ? (
-                  <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
-                ) : r2Files.length > 0 ? (() => {
+                {stored.data && stored.failed && <NotFresh what="The files could not be refreshed. What you see is from before." onRetry={stored.retry} busy={stored.busy} />}
+                {!stored.data ? (stored.failed ? <NotLoaded what="The files in StuPanel Storage did not load." onRetry={stored.retry} className="py-6" /> : <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" aria-label="Loading" /></div>) : r2Files.length > 0 ? (() => {
                   const groups: Record<string, R2File[]> = {};
                   for (const f of r2Files) {
                     const key = f.folderName || "Other Files";
@@ -1117,7 +1117,7 @@ export function DeliveryModal({ booking, onClose, onSaved }: {
                               : renameOrMoveDrive({ folder: t.folder, name }, "Folder renamed")}
                             onMove={(f, toPath) => renameOrMoveDrive({ fileId: f.id, toPath }, `Moved to ${toPath || "the main folder"}`)}
                           />
-                          <div className="mt-3"><FileActivity bookingId={booking!.id} area="delivery" /></div>
+                          <div className="mt-3"><FileActivity bookingId={booking.id} area="delivery" /></div>
                         </div>
                       );
                     })() : (

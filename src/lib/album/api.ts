@@ -15,38 +15,45 @@ async function json<T>(r: Response | null): Promise<T> {
   return body as T;
 }
 
-/** One print export; `latest` = it is the album's newest. */
-export type DriveExport = { id: string; url: string; email: string; at: string; pages: number | null; shared: boolean; latest: boolean };
+/** One print export; `latest` = it is the album's newest. `of` = it stopped before the end: how many pages the album had. */
+export type DriveExport = { id: string; url: string; email: string; at: string; pages: number | null; of?: number | null; shared: boolean; latest: boolean };
+
+/** No answer (no internet, cut off, or too slow) is null: json() then says so, without a status. */
+const call = (url: string, init?: RequestInit) => apiFetch(url, init).catch(() => null);
+const SLOW = () => AbortSignal.timeout(60_000);
 
 export const albumApi = {
-  list: () => apiFetch(`${API}/album-studio`).then(json<AlbumListRow[]>),
-  ready: () => apiFetch(`${API}/album-studio/ready`).then(json<ReadySel[]>),
-  source: (galleryId: string) => apiFetch(`${API}/album-studio/source/${galleryId}`).then(json<Source>),
-  get: (id: string) => apiFetch(`${API}/album-studio/${id}`).then(json<AlbumDetail>),
+  list: () => call(`${API}/album-studio`).then(json<AlbumListRow[]>),
+  ready: () => call(`${API}/album-studio/ready`).then(json<ReadySel[]>),
+  source: (galleryId: string) => call(`${API}/album-studio/source/${galleryId}`).then(json<Source>),
+  get: (id: string) => call(`${API}/album-studio/${id}`).then(json<AlbumDetail>),
   create: (body: { galleryId: string; title?: string; size: string; look: string; names: Record<string, string>; spreads: Spread[]; faces?: Record<string, number[][]> }) =>
-    apiFetch(`${API}/album-studio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<{ id: string }>),
+    call(`${API}/album-studio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<{ id: string }>),
   save: (id: string, body: Partial<{ base: number; title: string; size: string; look: string; status: string; names: Record<string, string>; spreads: Spread[]; faces: Record<string, number[][]> }>) =>
-    apiFetch(`${API}/album-studio/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<{ id: string; updatedAt: string; status: string; rev: number }>),
+    call(`${API}/album-studio/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: SLOW() }).then(json<{ id: string; updatedAt: string; status: string; rev: number }>),
+  /** The revision that is saved now. */
+  revision: (id: string) => call(`${API}/album-studio/${id}/rev`, { signal: SLOW() }).then(json<{ rev: number; status: string }>),
   proof: (id: string, on: boolean, reset = false) =>
-    apiFetch(`${API}/album-studio/${id}/proof`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset }) }).then(json<{ on: boolean; url: string | null; status: string }>),
+    call(`${API}/album-studio/${id}/proof`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset }) }).then(json<{ on: boolean; url: string | null; status: string }>),
   noteDone: (id: string, noteId: string, done: boolean) =>
-    apiFetch(`${API}/album-studio/${id}/notes/${noteId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }).then(json<{ notes: AlbumNote[] }>),
+    call(`${API}/album-studio/${id}/notes/${noteId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }).then(json<{ notes: AlbumNote[] }>),
   /** `rev` = the revision of the pages being exported. The answer's `id` names this export in the calls below. */
-  driveStart: (id: string, rev: number) => apiFetch(`${API}/album-studio/${id}/drive/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev }) }).then(json<{ id: string; url: string; email: string }>),
-  driveFile: (id: string, exportId: string, name: string, size: number) =>
-    apiFetch(`${API}/album-studio/${id}/drive/file`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, name, size }) }).then(json<{ uploadUrl: string }>),
-  driveDone: (id: string, exportId: string, pages: number) =>
-    apiFetch(`${API}/album-studio/${id}/drive/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, pages }) }).then(json<DriveExport>),
+  driveStart: (id: string, rev: number) => call(`${API}/album-studio/${id}/drive/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev }), signal: SLOW() }).then(json<{ id: string; url: string; email: string }>),
+  driveFile: (id: string, exportId: string, name: string, size: number, signal?: AbortSignal) =>
+    call(`${API}/album-studio/${id}/drive/file`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, name, size }), signal }).then(json<{ uploadUrl: string }>),
+  /** Safe to call again. `missing` = files it sent that are not in the folder; null = Google could not be asked. */
+  driveDone: (id: string, exportId: string, pages: number, more: { of?: number; names?: string[] } = {}) =>
+    call(`${API}/album-studio/${id}/drive/done`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId, pages, ...more }), signal: SLOW() }).then(json<DriveExport & { missing?: string[] | null }>),
   driveShare: (id: string, exportId: string) =>
-    apiFetch(`${API}/album-studio/${id}/drive/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId }) }).then(json<DriveExport>),
-  versions: (id: string) => apiFetch(`${API}/album-studio/${id}/versions`).then(json<{ at: string; pages: number; by: string | null }[]>),
+    call(`${API}/album-studio/${id}/drive/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportId }) }).then(json<DriveExport>),
+  versions: (id: string) => call(`${API}/album-studio/${id}/versions`).then(json<{ at: string; pages: number; by: string | null }[]>),
   restore: (id: string, at: string, base: number) =>
-    apiFetch(`${API}/album-studio/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ at, base }) }).then(json<{ id: string; updatedAt: string; spreads: Spread[]; rev: number }>),
-  layouts: () => apiFetch(`${API}/album-studio/layouts`).then(json<SavedLayout[]>),
+    call(`${API}/album-studio/${id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ at, base }) }).then(json<{ id: string; updatedAt: string; spreads: Spread[]; rev: number }>),
+  layouts: () => call(`${API}/album-studio/layouts`).then(json<SavedLayout[]>),
   saveLayout: (body: { name: string; look: string; bg: string; items: Item[] }) =>
-    apiFetch(`${API}/album-studio/layouts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<SavedLayout>),
-  removeLayout: (layoutId: string) => apiFetch(`${API}/album-studio/layouts/${layoutId}`, { method: "DELETE" }).then(json<{ ok: boolean }>),
-  remove: (id: string) => apiFetch(`${API}/album-studio/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>),
+    call(`${API}/album-studio/layouts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<SavedLayout>),
+  removeLayout: (layoutId: string) => call(`${API}/album-studio/layouts/${layoutId}`, { method: "DELETE" }).then(json<{ ok: boolean }>),
+  remove: (id: string) => call(`${API}/album-studio/${id}`, { method: "DELETE" }).then(json<{ ok: boolean }>),
 };
 
 /** Width of an element, kept up to date. */

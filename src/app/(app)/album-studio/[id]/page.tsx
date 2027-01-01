@@ -11,6 +11,8 @@ import {
   AlertTriangle, AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, Bookmark, Check, ChevronLeft, ChevronRight, Contrast, Download, History, ImagePlus, Loader2, MessageCircle, Move, Plus, Redo2, Repeat, Share2, Shuffle, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { API_URL as API } from "@/lib/api";
+import { isRec, listOf, useRecord } from "@/lib/use-section";
 import { askConfirm, notify, askText } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
 import { checkAlbum, dpiOf } from "@/lib/album/checks";
@@ -30,13 +32,14 @@ import { uid } from "@/lib/album/layout";
 import { FONTS } from "@/lib/album/looks";
 
 type Hist = { past: Spread[][]; future: Spread[][] };
+const readLayouts = listOf<SavedLayout>(l => isRec(l) && typeof l.id === "string" && typeof l.name === "string" && Array.isArray(l.items)), NO_LAYOUTS: SavedLayout[] = [];
 type SaveS = "saved" | "saving" | "waiting" | "error" | "conflict";
 
 export default function AlbumEditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<{ text: string; gone: boolean } | null>(null);
   const [spreads, setSpreads] = useState<Spread[]>([]);
   const [cur, setCur] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
@@ -47,18 +50,23 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   const [sharing, setSharing] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [pan, setPan] = useState(false);
-  const [mine, setMine] = useState<SavedLayout[]>([]);
+  const layouts = useRecord(`${API}/album-studio/layouts`, readLayouts), mine = layouts.data ?? NO_LAYOUTS;
   const [cmd, setCmd] = useState("");
-  useEffect(() => { albumApi.layouts().then(setMine).catch(() => setMine([])); }, []);
   const [swapFrom, setSwapFrom] = useState<string | null>(null);
   const rev = useRef(0);
   const pending = useRef<Spread[] | null>(null);
   const spreadsRef = useRef<Spread[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [tries, setTries] = useState(0);
   useEffect(() => {
-    albumApi.get(id).then(a => { const sp = Array.isArray(a.spreads) ? a.spreads : []; setAlbum(a); setSpreads(sp); spreadsRef.current = sp; rev.current = a.rev ?? 0; }).catch(e => setErr(e.message));
-  }, [id]);
+    let live = true;
+    albumApi.get(id).then(a => {
+      if (!live) return;
+      const sp = Array.isArray(a.spreads) ? a.spreads : []; setErr(null); setAlbum(a); setSpreads(sp); spreadsRef.current = sp; rev.current = a.rev ?? 0;
+    }).catch(e => { if (live) setErr({ text: e.message, gone: e.status === 404 }); });
+    return () => { live = false; };
+  }, [id, tries]);
 
   const photos = useMemo(() => album?.source?.photos ?? [], [album]);
   const byId = useMemo(() => new Map(photos.map(p => [p.id, p])), [photos]);
@@ -83,21 +91,37 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   }
 
   // ── saving ──
-  const saveOnce = useCallback(async () => {
-    if (!pending.current) return;
+  /** True = nothing is waiting any more. */
+  const saveOnce = useCallback(async (): Promise<boolean> => {
+    if (!pending.current) return true;
     const body = pending.current; pending.current = null;
     setSave("saving");
-    try { const r = await albumApi.save(id, { spreads: body, base: rev.current }); setAlbum(a => (a?.approvedAt && !a.changedAfterApproval ? { ...a, changedAfterApproval: true } : a)); rev.current = typeof r.rev === "number" ? r.rev : rev.current + 1; setSave(pending.current ? "waiting" : "saved"); }
+    try { const r = await albumApi.save(id, { spreads: body, base: rev.current }); setAlbum(a => (a?.approvedAt && !a.changedAfterApproval ? { ...a, changedAfterApproval: true } : a)); rev.current = typeof r.rev === "number" ? r.rev : rev.current + 1; setSave(pending.current ? "waiting" : "saved"); return true; }
     catch (e) {
       pending.current = pending.current ?? body;
-      if ((e as { code?: string }).code === "ALBUM_CHANGED") { setSave("conflict"); return; }
-      setSave("error"); notify((e as Error).message, { error: true });
+      if ((e as { code?: string }).code === "ALBUM_CHANGED") { setSave("conflict"); return false; }
+      setSave("error"); notify((e as Error).message, { error: true }); return false;
     }
   }, [id]);
   /** One save after the other: a slow one still on its way must not make the next look like someone else's change. */
-  const chain = useRef<Promise<void>>(Promise.resolve());
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const flush = useCallback(() => (chain.current = chain.current.then(saveOnce)), [saveOnce]);
-  const getRev = useCallback(async () => { await flush(); return rev.current; }, [flush]);
+  /**
+   * The pages that are really saved, with their revision: what is waiting is saved first, and the server is asked which
+   * revision it has. Throws when a save failed, or when someone else's pages are there: nothing is exported, shown to the
+   * client or put back over that.
+   */
+  const confirmed = useCallback(async (): Promise<{ rev: number; spreads: Spread[] }> => {
+    for (;;) {
+      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+      if (!(await flush())) throw new Error("Your last changes are not saved yet. Save them first.");
+      const now = await albumApi.revision(id);
+      if (pending.current) continue; // changed again meanwhile
+      if (now.rev !== rev.current) { setSave("conflict"); throw new Error("Someone else changed this album. Load their changes or keep yours first."); }
+      return { rev: now.rev, spreads: spreadsRef.current };
+    }
+  }, [id, flush]);
+  const getRev = useCallback(async () => (await confirmed()).rev, [confirmed]);
   /** Someone else saved first: take their pages, or save ours over them. */
   async function loadTheirs() {
     try {
@@ -107,10 +131,13 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     } catch (e) { notify((e as Error).message, { error: true }); }
   }
   async function keepMine() {
-    await chain.current;
-    const body = pending.current ?? spreadsRef.current; pending.current = null; setSave("saving");
-    try { const r = await albumApi.save(id, { spreads: body }); rev.current = r.rev; setSave("saved"); }
-    catch (e) { pending.current = body; setSave("error"); notify((e as Error).message, { error: true }); }
+    // In its turn, like every save; without a revision, so it goes over theirs (the server keeps theirs as a version).
+    await (chain.current = chain.current.then(async () => {
+      const body = pending.current ?? spreadsRef.current; pending.current = null; setSave("saving");
+      try { const r = await albumApi.save(id, { spreads: body }); rev.current = r.rev; setSave(pending.current ? "waiting" : "saved"); return true; }
+      catch (e) { pending.current = pending.current ?? body; setSave("error"); notify((e as Error).message, { error: true }); return false; }
+    }));
+    if (pending.current) void flush();
   }
   useEffect(() => {
     const off = (e: BeforeUnloadEvent) => { if (pending.current) { e.preventDefault(); } };
@@ -212,7 +239,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     const n = spread.items.filter(i => i.k === "img" && !i.bg).length;
     const name = await askText({ title: "Name for this layout", value: `${lookOf(spread.look).name} · ${n} photos`, confirmLabel: "Save" });
     if (!name?.trim()) return;
-    try { const l = await albumApi.saveLayout({ name: name.trim(), look: spread.look, bg: spread.bg, items: spread.items }); setMine(m => [l, ...m]); notify(`Saved to My layouts: ${l.name}`); }
+    try { const l = await albumApi.saveLayout({ name: name.trim(), look: spread.look, bg: spread.bg, items: spread.items }); if (layouts.data) layouts.change(m => [l, ...m]); else void layouts.load(); notify(`Saved to My layouts: ${l.name}`); }
     catch (e) { notify((e as Error).message, { error: true }); }
   }
   function applyMine(layoutId: string) {
@@ -222,7 +249,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   }
   async function dropMine(layoutId: string) {
     if (!(await askConfirm({ title: "Delete this saved layout?", message: "Pages that use it stay as they are.", confirmLabel: "Delete", danger: true }))) return;
-    try { await albumApi.removeLayout(layoutId); setMine(m => m.filter(x => x.id !== layoutId)); } catch (e) { notify((e as Error).message, { error: true }); }
+    try { await albumApi.removeLayout(layoutId); layouts.change(m => m.filter(x => x.id !== layoutId)); } catch (e) { notify((e as Error).message, { error: true }); }
   }
   function addText() {
     const t: TextItem = { k: "text", id: uid(), role: "label", t: "Your words", x: 60, y: 40, w: 30, size: 6, font: FONTS.corm, color: /^#(1|2|0)/.test(spread?.bg ?? "") ? "#ffffff" : "#17151F", italic: true };
@@ -248,6 +275,8 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     if (!album) return;
     const again = !!album.approvedAt && (status === "draft" || status === "client");
     if (again && !(await askConfirm({ title: "Ask the client to approve again?", message: "The client has approved this album. Taking it back opens their link again: they can write notes, and have to approve it once more.", confirmLabel: "Open it again" }))) return;
+    // The client sees, and the lab gets, the saved pages.
+    if (status !== "draft") { try { await confirmed(); } catch (e) { notify((e as Error).message, { error: true }); return; } }
     try { await albumApi.save(id, { status }); setAlbum(a => (a ? { ...a, status, ...(again ? { approvedAt: null, changedAfterApproval: false } : {}) } : a)); notify(`Marked "${STATUS[status].label}"`); }
     catch (e) { notify((e as Error).message, { error: true }); }
   }
@@ -276,6 +305,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
   // Keyboard: arrows change page, Delete empties a frame, Ctrl/Cmd+Z undo.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (exporting || sharing || versionsOpen) return; // a window is open over the page
       const t = e.target as HTMLElement;
       if (t.closest("input,textarea,select,[contenteditable]")) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
@@ -310,7 +340,16 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
     catch (e) { notify((e as Error).message, { error: true }); }
   }
 
-  if (err) return <div role="alert" className="rounded-[18px] bg-[#FDECEF] p-4 text-[14px] text-[#7A1F33]">{err} <Link href="/album-studio" className="font-semibold">Back to albums</Link></div>;
+  if (err) return (
+    <div role="alert" className="rounded-[18px] bg-white px-5 py-12 text-center">
+      <p className="text-[16px] font-bold text-[#17151F]">{err.gone ? "This album is not here any more" : "This album did not load"}</p>
+      {!err.gone && <p className="mt-1 text-[14px] text-[#6B6680]">{err.text} Nothing of it is lost.</p>}
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {!err.gone && <button onClick={() => { setErr(null); setTries(n => n + 1); }} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-semibold">Try again</button>}
+        <Link href="/album-studio" className="h-11 px-5 rounded-full bg-[#F2EFF8] text-[14px] font-semibold text-[#17151F] inline-flex items-center">Back to albums</Link>
+      </div>
+    </div>
+  );
   if (!album) return <div className="flex items-center gap-2 text-[14px] text-[#6B6680] p-6"><Loader2 className="w-4 h-4 animate-spin" />Opening the album…</div>;
 
   const trayPhotos = tray === "unused" ? photos.filter(p => !used.has(p.id)) : photos;
@@ -325,7 +364,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
           <b className="block text-[15px] truncate">{album.title}</b>
           <span className="text-[12px] text-[#6B6680]">{sizeOf(album.size).label} · {spreads.length} pages · <SaveState s={save} onRetry={flush} />{album.approvedAt ? <b className="text-[#1F7A4F]"> · Client approved</b> : null}</span>
         </div>
-        <button aria-label="Earlier versions" title="Earlier versions" onClick={() => { flush(); setVersionsOpen(true); }} className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[#F2EFF8]"><History className="w-[18px] h-[18px]" /></button>
+        <button aria-label="Earlier versions" title="Earlier versions" onClick={() => { void flush(); setVersionsOpen(true); }} className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[#F2EFF8]"><History className="w-[18px] h-[18px]" /></button>
         <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!hist.past.length} onClick={undo} className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[#F2EFF8] disabled:opacity-35"><Undo2 className="w-[18px] h-[18px]" /></button>
         <button aria-label="Redo" title="Redo" disabled={!hist.future.length} onClick={redo} className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[#F2EFF8] disabled:opacity-35"><Redo2 className="w-[18px] h-[18px]" /></button>
         <label className="sr-only" htmlFor="st">Status</label>
@@ -334,12 +373,12 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
           {(Object.keys(STATUS) as AlbumStatus[]).map(s => <option key={s} value={s}>{STATUS[s].label}</option>)}
         </select>
         <button onClick={() => setSharing(true)} className="h-10 px-3.5 rounded-full border border-[#E4E0EC] bg-white text-[13px] font-semibold inline-flex items-center gap-1.5"><Share2 className="w-4 h-4" /><span className="hidden sm:inline">Share with client</span><span className="sm:hidden">Share</span></button>
-        <button onClick={() => { flush(); setExporting(true); }} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-bold inline-flex items-center gap-1.5 shadow-[0_10px_20px_-10px_rgba(109,74,230,.9)]"><Download className="w-4 h-4" />Export for print</button>
+        <button onClick={() => setExporting(true)} className="h-10 px-4 rounded-full bg-[#7D5CEF] text-white text-[13px] font-bold inline-flex items-center gap-1.5 shadow-[0_10px_20px_-10px_rgba(109,74,230,.9)]"><Download className="w-4 h-4" />Export for print</button>
       </header>
       {save === "conflict" && (
         <div role="alert" className="rounded-[18px] bg-[#FFF4D6] border border-[#F2D58B] p-3.5 flex flex-wrap items-center gap-3 text-[14px] text-[#4A3300]">
           <AlertTriangle className="w-5 h-5 text-[#A15C00] flex-shrink-0" />
-          <span className="flex-1 min-w-[220px]"><b>Someone else changed this album a moment ago.</b> Your latest changes are not saved yet.</span>
+          <span className="flex-1 min-w-[220px]"><b>Someone else changed this album a moment ago.</b> Load their changes, or keep the pages as they are on your screen. Until then nothing is saved, exported or sent.</span>
           <button onClick={loadTheirs} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold">Load their changes</button>
           <button onClick={keepMine} className="h-9 px-3.5 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Keep mine</button>
         </div>
@@ -357,7 +396,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
         {/* photos */}
         <aside aria-label="Photos" className="rounded-[18px] bg-white p-3 flex flex-col gap-2.5 order-2 2xl:order-1 2xl:max-h-[calc(100dvh-170px)] lg:col-start-1 2xl:col-start-auto">
           <div className="flex gap-1 p-1 rounded-xl bg-[#F2EFF8] text-[12.5px] font-semibold">
-            <button onClick={() => setTray("unused")} className={cn("flex-1 h-8 rounded-lg", tray === "unused" ? "bg-white shadow-sm" : "text-[#6B6680]")}>Not used · {photos.length - used.size}</button>
+            <button onClick={() => setTray("unused")} className={cn("flex-1 h-8 rounded-lg", tray === "unused" ? "bg-white shadow-sm" : "text-[#6B6680]")}>Not used · {photos.filter(p => !used.has(p.id)).length}</button>
             <button onClick={() => setTray("all")} className={cn("flex-1 h-8 rounded-lg", tray === "all" ? "bg-white shadow-sm" : "text-[#6B6680]")}>All · {photos.length}</button>
           </div>
           <p className="text-[12px] text-[#6B6680]">{item?.k === "img" ? "Click a photo to put it in the chosen frame." : "Drag a photo onto a frame, or choose a frame and click a photo."}</p>
@@ -423,6 +462,7 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
               <button onClick={() => { setSpread(s => relayout(s, s.look, nextVariant(s), byId, ctxBase, spare)); setSel(null); }}
                 className="mt-2 w-full h-10 rounded-xl bg-[#F2EFF8] text-[13px] font-semibold text-[#3F2A9E] inline-flex items-center justify-center gap-1.5"><Shuffle className="w-4 h-4" />Another layout</button>
               <div className="mt-3 flex flex-col gap-2">
+                {layouts.failed && <div role="alert" className="rounded-xl bg-[#FFF7E6] text-[#5C3B00] p-2.5 text-[12.5px] flex items-center gap-2"><span className="flex-1">{layouts.data ? "Your saved layouts could not be refreshed." : "Your saved layouts did not load."}</span><button onClick={layouts.retry} className="h-8 px-3 rounded-full bg-white font-semibold">Load again</button></div>}
                 {mine.length > 0 && (
                   <select value="" onChange={e => e.target.value && applyMine(e.target.value)} aria-label="Use one of my layouts" className="w-full h-10 rounded-xl border border-[#E4E0EC] px-3 text-[13.5px] bg-white">
                     <option value="">My layouts ({mine.length})…</option>
@@ -503,8 +543,8 @@ export default function AlbumEditorPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {versionsOpen && <VersionsDialog albumId={id} getRev={getRev} onClose={() => setVersionsOpen(false)} onRestored={(sp, r) => { pending.current = null; setSpreads(sp); spreadsRef.current = sp; rev.current = r; setHist({ past: [], future: [] }); setSave("saved"); setSel(null); setCur(0); }} />}
-      {sharing && <ShareDialog album={album} onClose={() => setSharing(false)} onChange={(url, status) => setAlbum(a => (a ? { ...a, proofUrl: url, status } : a))} />}
-      {exporting && <ExportDialog album={album} spreads={spreads} byId={byId} checks={checks.length} getRev={getRev} onClose={() => setExporting(false)} onSaved={f => setAlbum(a => (a ? { ...a, printFolder: f } : a))} />}
+      {sharing && <ShareDialog album={album} ready={confirmed} onClose={() => setSharing(false)} onChange={(url, status) => setAlbum(a => (a ? { ...a, proofUrl: url, status } : a))} />}
+      {exporting && <ExportDialog album={album} spreads={spreads} byId={byId} checks={checks.length} getPages={confirmed} onClose={() => setExporting(false)} onSaved={f => setAlbum(a => (a ? { ...a, printFolder: f } : a))} />}
     </div>
   );
 }

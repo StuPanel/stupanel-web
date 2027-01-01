@@ -73,7 +73,9 @@ function MoneyLine({ l, v, strong, tone }: { l: React.ReactNode; v: React.ReactN
   );
 }
 
-const readBooking: Read<Booking> = v => (isRec(v) && typeof v.id === "string" && typeof v.status === "string" && isRec(v.client) ? v as unknown as Booking : null);
+/** An old day can be saved without its list of shifts: the page must still open. */
+const withShifts = (days: unknown) => (Array.isArray(days) ? days.filter(isRec).map(d => (Array.isArray(d.shifts) ? d : { ...d, shifts: [] })) : days);
+const readBooking: Read<Booking> = v => (isRec(v) && typeof v.id === "string" && typeof v.status === "string" && isRec(v.client) ? { ...v, eventDays: withShifts(v.eventDays) } as unknown as Booking : null);
 const readTeam: Read<TeamMember[]> = v => (Array.isArray(v) && v.every(m => isRec(m) && typeof m.id === "string") ? v as TeamMember[] : null);
 const readSettings: Read<Rec> = v => (isRec(v) ? v : null);
 type StudioRules = { features?: { musicSelection?: boolean }; booking?: { askBeforeConfirm?: boolean; autoStatus?: boolean }; delivery?: { lockWhenDue?: boolean; managerCanUnlock?: boolean }; workTypes?: { id: string; name: string }[] };
@@ -94,7 +96,7 @@ function ProgramProfile({ id }: { id: string }) {
   /** Editing tab: the editors' list and the client's change requests read again when the other one changed. */
   const [editVer, setEditVer] = useState({ editors: 0, changes: 0 });
 
-  const record = useRecord(id === "new" ? "" : `${API}/bookings/${id}`, readBooking), { data: b, load, patch } = record;
+  const record = useRecord(id === "new" ? "" : `${API}/bookings/${id}`, readBooking), { data: b, load, change } = record;
   const missing = record.failed && record.status === 404;
   /** Goes up when the form was saved or closed: the team (someone added there) is read again. */
   const [gen, setGen] = useState(0);
@@ -592,8 +594,8 @@ function ProgramProfile({ id }: { id: string }) {
                   <List>{pays.slice(0, 3).map(payRow)}</List>
                 </Section>
               )}
-              <PrivateNotes key={`t${b.id}`} field="teamNotes" booking={b} people={notePeople(team, b.eventDays)} onSaved={notes => patch(cur => ({ ...cur, teamNotes: notes }))} />
-              <PrivateNotes key={b.id} booking={b} people={managerPeople(team)} onSaved={notes => patch(cur => ({ ...cur, internalNotes: notes }))} />
+              <PrivateNotes key={`t${b.id}`} field="teamNotes" booking={b} people={notePeople(team, b.eventDays)} onSaved={notes => change(cur => ({ ...cur, teamNotes: notes }))} />
+              <PrivateNotes key={b.id} booking={b} people={managerPeople(team)} onSaved={notes => change(cur => ({ ...cur, internalNotes: notes }))} />
             </>
           )}
 

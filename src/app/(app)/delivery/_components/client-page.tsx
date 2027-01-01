@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronRight, Copy, Eye, EyeOff, ExternalLink, LayoutGrid, Link2, Loader2, Lock, LockOpen, Mail, MessageCircle, RefreshCw, XCircle } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { isRec, useRecord, type Read } from "@/lib/use-section";
 import { askConfirm, notify } from "@/components/feedback";
 import { useAuth } from "@/context/auth-context";
 import { cn } from "@/lib/utils";
@@ -22,27 +23,22 @@ import type { Booking } from "./types";
 export type FullLook = { albums: string[]; films: string[]; names: Record<string, string>; hide: string[] };
 export type ClientPage = { link: string | null; familyOn: boolean; opens: number; lastOpenedAt: string | null; seenAt?: string | null; until: string | null; over: boolean; due: number; currency: string; locked: boolean; look: FullLook };
 
+const readPage: Read<ClientPage> = v => (isRec(v) && "link" in v && typeof v.locked === "boolean" && isRec(v.look) ? v as unknown as ClientPage : null);
 /** The page's settings for one program; `save` answers with what the server kept. */
 export function useClientPage(id: string | undefined) {
-  const [page, setPage] = useState<ClientPage | null>(null);
-  const [failed, setFailed] = useState(false);
   const base = `${API}/deliveries/${id}/client-page`;
-  const load = useCallback(async () => {
-    if (!id) return;
-    setFailed(false);
-    try { const r = await apiFetch(base); if (!r.ok) throw new Error(); setPage(await r.json()); } catch { setFailed(true); }
-  }, [id, base]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setPage(null); void load(); }, [load]);
+  const rec = useRecord(id ? base : "", readPage), page = rec.data, { load, put } = rec;
   const send = async (path: string, method: string, body: unknown): Promise<boolean> => {
     try {
       const r = await apiFetch(base + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't save", { error: true }); return false; }
-      setPage(d); return true;
-    } catch { notify("No internet. Try again.", { error: true }); return false; }
+      const now = readPage(d, new URLSearchParams());
+      if (now) put(now); else void load();
+      return true;
+    } catch { notify("No answer came, so we are checking what was saved. Check the internet.", { error: true }); void load(); return false; }
   };
-  return { page, failed, load, base, save: (b: { until?: string | null; look?: FullLook }) => send("", "PUT", b), link: (action: "on" | "new" | "off") => send("/link", "POST", { action }) };
+  return { page, /** Nothing is known: with a page from before, that one stays. */ failed: rec.failed && !page, load: rec.retry, base, save: (b: { until?: string | null; look?: FullLook }) => send("", "PUT", b), link: (action: "on" | "new" | "off") => send("/link", "POST", { action }) };
 }
 type Api = ReturnType<typeof useClientPage>;
 
@@ -62,12 +58,12 @@ export function ClientPageCard({ api, hasFiles, onShare, onArrange }: { api: Api
       <div className={cn(card, "divide-y divide-[#F0EDF6] overflow-hidden")}>
         <button type="button" onClick={onShare} className={row}>
           <Tile icon={Link2} color="violet" size={38} />
-          {text("Link for the client", !p ? "…" : p.link ? "On. Opens without a code" : "Make a link to send, no code needed")}
+          {text("Link for the client", !p ? (api.failed ? "Did not load. Tap to try again" : "…") : p.link ? "On. Opens without a code" : "Make a link to send, no code needed")}
           <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
         </button>
         <button type="button" onClick={onShare} className={row}>
           <Tile icon={CalendarClock} color="blue" size={38} />
-          {text("How long the files stay", !p ? "…" : !p.until ? "No last day" : p.over ? `Closed since ${fmtDate(p.until)}` : `Until ${fmtDate(p.until)}`, p?.over ? "text-[#C2304F] font-semibold" : undefined)}
+          {text("How long the files stay", !p ? (api.failed ? "Did not load. Tap to try again" : "…") : !p.until ? "No last day" : p.over ? `Closed since ${fmtDate(p.until)}` : `Until ${fmtDate(p.until)}`, p?.over ? "text-[#C2304F] font-semibold" : undefined)}
           <ChevronRight className="w-4 h-4 text-[#B5B0C4] flex-shrink-0" />
         </button>
         <button type="button" onClick={onArrange} disabled={!hasFiles} className={row}>

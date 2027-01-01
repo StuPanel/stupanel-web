@@ -24,26 +24,22 @@ import { WatchWork } from "./watch-work";
 import { confirmLostWork, editorChanges, editorRows } from "./editor-confirm";
 import { askWho } from "@/components/who-gets-email";
 import { teamQuery } from "@/lib/who-gets-email";
+import { askFor, isRec, useRecord, useSection, type Read } from "@/lib/use-section";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { useProgramNote } from "@/lib/note-saver";
+import { lower, personKey, rebase, sig, toDraft, type Draft, type EditorRole } from "./editor-draft";
 import { dayTitles } from "@/lib/coverage-side";
 
+const readFileCount: Read<number> = v => (isRec(v) && Array.isArray(v.r2Files) ? v.r2Files.length : null);
 export function DeliveryOverview({ booking }: { booking: Booking }) {
-  const [r2FileCount, setR2FileCount] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (booking.deliveryMethod !== "r2") return;
-    apiFetch(`${API}/deliveries/${booking.id}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(data => { if (Array.isArray(data)) setR2FileCount(data.length); })
-      .catch(() => {});
-  }, [booking.id, booking.deliveryMethod]);
-
+  const files = useSection(booking.deliveryMethod === "r2" ? `${API}/deliveries/${booking.id}` : "", readFileCount), n = files.data;
   const method = booking.deliveryMethod;
   const linksCount = (booking.deliveryLinks as any[])?.length ?? 0;
 
   const label = { drive_auto: "Google Drive folder", drive_link: "Drive link", r2: "StuPanel cloud" }[method ?? ""] ?? (method ? method : "");
   const openUrl = method === "drive_auto" ? booking.driveFolderUrl : method === "drive_link" ? booking.deliveryLink : null;
   const facts = !method ? [linksCount ? `${linksCount} link${linksCount === 1 ? "" : "s"} for the client` : "Nothing set yet", booking.deliveryDate ? `Delivered ${fmtDate(booking.deliveryDate)}` : null].filter(Boolean) : [
-    method === "r2" ? `${r2FileCount ?? "—"} file${r2FileCount === 1 ? "" : "s"}` : method === "drive_auto" ? "Folder ready" : null,
+    method === "r2" ? (n !== null ? `${n} file${n === 1 ? "" : "s"}` : files.state === "error" ? "How many files is not known" : "Counting files…") : method === "drive_auto" ? "Folder ready" : null,
     `${linksCount} link${linksCount === 1 ? "" : "s"}`,
     booking.deliveryDate ? `Delivered ${fmtDate(booking.deliveryDate)}` : null,
   ].filter(Boolean);
@@ -55,6 +51,7 @@ export function DeliveryOverview({ booking }: { booking: Booking }) {
         <p className="text-[14px] font-bold text-[#17151F]">{method ? label : linksCount ? "Links" : "Delivery"}</p>
         <p className="text-[12.5px] text-[#6B6680] truncate">{facts.join(" · ")}</p>
       </div>
+      {files.state === "error" && <button type="button" onClick={files.retry} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">Count again</button>}
       {openUrl && (
         <a href={openUrl} target="_blank" rel="noopener noreferrer" className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5 flex-shrink-0">
           <ExternalLink className="w-3.5 h-3.5" />Open
@@ -64,27 +61,32 @@ export function DeliveryOverview({ booking }: { booking: Booking }) {
   );
 }
 
+const BRIEF = ["videoStyle", "photoStyle", "colorStyle", "musicInfo", "specialInstructions", "editingDeadline", "deliveryDeadline"] as const;
+type Brief = Record<(typeof BRIEF)[number], string>;
+const briefOf = (v: unknown) => Object.fromEntries(BRIEF.map(k => [k, isRec(v) && typeof v[k] === "string" ? v[k] : ""])) as Brief;
+
 export function CreativeBriefSection({ booking, onSaved }: { booking: Booking; onSaved: () => void }) {
-  const brief = ((booking as any).creativeBrief ?? {}) as any;
+  const given = (booking as { creativeBrief?: unknown }).creativeBrief;
+  /** What the server kept, until the program itself comes with it. */
+  const [kept, setKept] = useState<{ over: unknown; brief: Brief } | null>(null);
+  const brief = kept && kept.over === given ? kept.brief : briefOf(given);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({
-    videoStyle: brief.videoStyle ?? "",
-    photoStyle: brief.photoStyle ?? "",
-    colorStyle: brief.colorStyle ?? "",
-    musicInfo: brief.musicInfo ?? "",
-    specialInstructions: brief.specialInstructions ?? "",
-    editingDeadline: brief.editingDeadline ?? "",
-    deliveryDeadline: brief.deliveryDeadline ?? "",
-  });
+  const [form, setForm] = useState<Brief>(brief);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const toggle = () => { setError(""); if (!editing) setForm(brief); setEditing(!editing); };
 
   async function save() {
-    setSaving(true);
+    if (saving) return;
+    setSaving(true); setError("");
     try {
-      await apiFetch(`${API}/bookings/${booking.id}/creative-brief`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
+      const r = await apiFetch(`${API}/bookings/${booking.id}/creative-brief`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form),
+      }).catch(() => null);
+      const d = await r?.json().catch(() => null);
+      // Closed only when it is really saved; what was typed stays in the boxes until then.
+      if (!r?.ok) { setError(r ? (Array.isArray(d?.message) ? d.message[0] : d?.message) || "The brief was not saved. Try again." : "No answer came, so the brief may not be saved. Check the internet and save it again."); return; }
+      setKept({ over: given, brief: briefOf(d?.creativeBrief ?? form) });
       setEditing(false); onSaved();
     } finally { setSaving(false); }
   }
@@ -99,20 +101,20 @@ export function CreativeBriefSection({ booking, onSaved }: { booking: Booking; o
           <p className="text-[14px] font-bold text-[#17151F]">Creative brief</p>
           <p className="text-[12.5px] text-[#6B6680] truncate">{hasInfo ? "Style, colour and notes for the editors" : "Not written yet"}</p>
         </div>
-        <button type="button" onClick={() => setEditing(!editing)} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0">{editing ? "Cancel" : hasInfo ? "Edit" : "Write"}</button>
+        <button type="button" onClick={toggle} disabled={saving} className="h-9 px-3.5 rounded-full bg-[#F1EFF6] hover:bg-[#E4E0EC] text-[13px] font-semibold text-[#17151F] flex-shrink-0 disabled:opacity-50">{editing ? "Cancel" : hasInfo ? "Edit" : "Write"}</button>
       </div>
 
       {editing ? (
         <div className="p-3 pt-0 space-y-3">
-          {[
+          {([
             { key: "videoStyle", label: "Video Style", placeholder: "Cinematic, emotional storytelling..." },
             { key: "photoStyle", label: "Photo Style", placeholder: "Light & airy, natural tones..." },
             { key: "colorStyle", label: "Color Grade", placeholder: "Warm tones, filmic look..." },
             { key: "musicInfo", label: "Music", placeholder: "e.g. Soft instrumental, upbeat for the reel" },
-          ].map(({ key, label, placeholder }) => (
+          ] as const).map(({ key, label, placeholder }) => (
             <div key={key}>
               <p className="text-[12.5px] font-semibold text-[#4A4658] mb-1">{label}</p>
-              <input value={(form as any)[key]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
+              <input aria-label={label} value={form[key]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
                 placeholder={placeholder} className="w-full h-10 px-3 rounded-[10px] bg-[#F5F3FA] text-sm text-[#17151F] placeholder:text-[#A29DB3] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
             </div>
           ))}
@@ -134,9 +136,10 @@ export function CreativeBriefSection({ booking, onSaved }: { booking: Booking; o
                 className="w-full h-10 px-3 rounded-[10px] bg-[#F5F3FA] text-sm text-[#17151F] placeholder:text-[#A29DB3] border border-transparent outline-none focus:bg-white focus:border-[#7D5CEF]" />
             </div>
           </div>
-          <button onClick={save} disabled={saving}
+          {error && <p role="alert" className="text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{error}</p>}
+          <button onClick={() => void save()} disabled={saving}
             className="w-full h-11 bg-[#7D5CEF] hover:bg-[#6143CF] text-white text-sm font-semibold rounded-full flex items-center justify-center gap-2">
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save brief
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} {error ? "Save again" : "Save brief"}
           </button>
         </div>
       ) : hasInfo ? (
@@ -181,18 +184,10 @@ type EditorAssignment = {
   /** Whether they may start yet: from the shoot day of their own items. */
   start?: { open: boolean; from: string | null } | null;
 };
-type EditorRole = "photo_editor" | "video_editor";
-type Draft = { userId: string; role: EditorRole; editingDeadline: string; deliveryDeadline: string; studioNote: string; deliverables: string[] };
-const toDraft = (list: EditorAssignment[]): Draft[] => list.map(a => ({
-  userId: a.userId, role: a.role as EditorRole,
-  editingDeadline: (a.editingDeadline ?? "").slice(0, 10), deliveryDeadline: (a.deliveryDeadline ?? "").slice(0, 10),
-  studioNote: a.studioNote ?? "", deliverables: a.progress?.plan ?? [],
-}));
-/** Choices not saved yet, per program: they survive a look at another tab. Used only while the saved editors are the same. */
-const unsaved = new Map<string, { base: string; draft: Draft[] }>();
-const lower = (k: string) => k.toLowerCase();
-/** The same choices in any order are the same. */
-const sig = (l: Draft[]) => JSON.stringify(l.map(d => JSON.stringify({ ...d, deliverables: [...d.deliverables].map(lower).sort() })).sort());
+/** Choices not saved yet, per program, with the list they were made on: they survive a look at another tab. */
+const unsaved = new Map<string, { base: Draft[]; draft: Draft[] }>();
+const readEditors: Read<EditorAssignment[]> = v => (Array.isArray(v) && v.every(a => isRec(a) && typeof a.id === "string" && typeof a.userId === "string" && typeof a.role === "string") ? v as EditorAssignment[] : null);
+const readVideos: Read<ProgramVideo[]> = v => (Array.isArray(v) && v.every(x => isRec(x) && typeof x.key === "string") ? v as ProgramVideo[] : null);
 const PLAN_TYPES: Record<"photo_editor" | "video_editor", string[]> = {
   video_editor: ["teaser", "highlight_video", "full_video", "reel", "other"],
   photo_editor: ["photo_delivery", "album", "other"],
@@ -215,7 +210,8 @@ type Submission = {
  */
 
 /** What an editor sent, newest first — open the files, approve, or ask for changes. */
-function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: string; a: EditorAssignment; onChanged: () => void; onDelivered?: () => void }) {
+function Submissions({ bookingId, a, onChanged, onDelivered, reading, onLook }: { bookingId: string; a: EditorAssignment; onChanged: () => void; onDelivered?: () => void;
+  /** The editors are being read right now, and read them again. */ reading: boolean; onLook: () => void }) {
   const subs = a.submissions ?? [];
   // When a copy to the delivery folder finishes, the program's Delivery card should show it too.
   const doneKey = subs.filter(x => x.copy?.status === "done").map(x => x.id).join(",");
@@ -232,16 +228,20 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   // While files are being copied to delivery, check again every few seconds.
   const copying = subs.some(x => x.copy?.status === "copying" && Date.now() - new Date(x.copy.at).getTime() < 10 * 60_000);
   useEffect(() => {
-    if (!copying) return;
-    const t = setInterval(onChanged, 4000);
-    return () => clearInterval(t);
-  }, [copying, onChanged]);
+    if (!copying || reading) return;
+    const t = setTimeout(onLook, 4000);
+    return () => clearTimeout(t);
+  }, [copying, reading, onLook]);
   if (!subs.length) return null;
+
+  /** No answer came: it may have worked or not, so what is there now is looked up. */
+  const unsure = () => { notify("No answer came, so we are checking what was saved. Check the internet.", { error: true }); onChanged(); };
 
   async function retryCopy(s: Submission) {
     setBusy(s.id);
     try {
-      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/copy`, { method: "POST" });
+      const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/copy`, { method: "POST" }).catch(() => null);
+      if (!r) { unsure(); return; }
       if (!r.ok) { notify("Couldn't start the copy", { error: true }); return; }
       notify("Copying to the delivery folder again");
       onChanged();
@@ -254,7 +254,8 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
    */
   async function askChangeDone(types: string[]): Promise<"" | "?notify=0" | null> {
     const d = await apiFetch(`${API}/bookings/${bookingId}/corrections`).then(r => (r.ok ? r.json() : null)).catch(() => null) as { requests?: { type: string; status: string }[] } | null;
-    if (!d?.requests?.some(x => x.status === "open" && types.includes(x.type))) return "";
+    // Not known if the client asked for it: the studio is asked too, rather than an email going out by itself.
+    if (d?.requests && !d.requests.some(x => x.status === "open" && types.includes(x.type))) return "";
     return askClientMail("the “your change is done” email", { both: "Approve and email", only: "Approve, no email" });
   }
 
@@ -282,7 +283,8 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
       const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/submissions/${s.id}/review${qs ? `?${qs}` : ""}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, feedback: status === "revision_requested" ? feedback.trim() || undefined : undefined }),
-      });
+      }).catch(() => null);
+      if (!r) { unsure(); return; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify(d?.message || "Couldn't save", { error: true }); return; }
       notify(status === "approved" ? (d.copying ? "Approved — copying the files to the delivery folder" : "Approved") : "Changes asked — the editor will see your note");
@@ -327,7 +329,8 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
       const r = await apiFetch(`${API}/bookings/${bookingId}/editor-assignments/${a.id}/review-many${qs ? `?${qs}` : ""}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items: waiting.map(g => ({ id: g.latest.id, status: "approved" })) }),
-      });
+      }).catch(() => null);
+      if (!r) { unsure(); return; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't save", { error: true }); return; }
       notify(`${waiting.length} approved${d.copying ? " — copying to the delivery folder" : ""}`);
@@ -436,33 +439,40 @@ function Submissions({ bookingId, a, onChanged, onDelivered }: { bookingId: stri
   );
 }
 
+const NOBODY: EditorAssignment[] = [], NO_VIDEOS: ProgramVideo[] = [];
 export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPay }: { booking: Booking; teamMembers: { id: string; memberId: string; isOwner?: boolean; firstName: string; lastName?: string; memberRoles: string[]; isActive?: boolean; payRate?: number | string | null; payRateType?: string | null }[]; onSaved: () => void;
   /** A version was approved or sent back (the client's change requests may have closed). */
   onReviewed?: () => void;
   /** Open the place where this person's pay is written. */
   onPay?: (userId: string) => void }) {
   const me = useAuth().user;
-  const [assignments, setAssignments] = useState<EditorAssignment[]>([]);
-  const [loading, setLoading] = useState(true);
+  const editorsUrl = `${API}/bookings/${booking.id}/editors`;
+  /** Two reads, each with its own state: an empty list is only shown when it really came. */
+  const editors = useRecord(editorsUrl, readEditors), vids = useRecord(`${API}/bookings/${booking.id}/videos`, readVideos);
+  const loaded = editors.data, assignments = loaded ?? NOBODY, loading = !loaded;
   const [saving, setSaving] = useState(false);
   // What is on the screen; it differs from `assignments` until "Save" (one message per editor, not one per click).
-  const [draft, setDraft] = useState<Draft[]>([]);
+  // `over` = the saved list it was made on. A newer list keeps what was chosen here and takes the rest from there.
+  const [chosen, setChosen] = useState<{ over: EditorAssignment[] | null; list: Draft[] }>({ over: null, list: [] });
+  if (loaded && chosen.over !== loaded) {
+    const kept = chosen.over ? { base: toDraft(chosen.over), draft: chosen.list } : unsaved.get(booking.id), now = toDraft(loaded);
+    setChosen({ over: loaded, list: kept ? rebase(kept.base, kept.draft, now) : now });
+  }
+  const draft = chosen.list;
+  const setDraft = (next: Draft[] | ((prev: Draft[]) => Draft[])) => setChosen(c => ({ ...c, list: typeof next === "function" ? next(c.list) : next }));
   const [completing, setCompleting] = useState<string | null>(null);
   const [work, setWork] = useState<{ kind: "add" | "link"; a: EditorAssignment } | null>(null);
   /** Which editors are open (unset: open when there is work to review). */
   const [edOpen, setEdOpen] = useState<Record<string, boolean>>({});
   const [help, setHelp] = useState(false);
   // The program's own list of videos (Faisal 5-DEC): written once, each given to an editor, used by Music.
-  const [videos, setVideos] = useState<ProgramVideo[]>([]);
-  useEffect(() => {
-    apiFetch(`${API}/bookings/${booking.id}/videos`).then(r => r.ok ? r.json() : []).then(d => setVideos(Array.isArray(d) ? d : [])).catch(() => {});
-  }, [booking.id]);
+  const videos = vids.data ?? NO_VIDEOS;
 
   const base = toDraft(assignments);
   const dirty = !loading && sig(draft) !== sig(base);
   useEffect(() => {
     if (loading) return;
-    if (dirty) unsaved.set(booking.id, { base: JSON.stringify(toDraft(assignments)), draft });
+    if (dirty) unsaved.set(booking.id, { base: toDraft(assignments), draft });
     else unsaved.delete(booking.id);
   }, [loading, dirty, draft, assignments, booking.id]);
   // Closing the page would lose the choices.
@@ -473,26 +483,6 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
     return () => window.removeEventListener("beforeunload", stop);
   }, [dirty]);
 
-  /** `gone`: items just removed from the list, dropped from the unsaved choices too. */
-  function reload(silent = false, gone: string[] = []) {
-    if (!silent) setLoading(true);
-    return apiFetch(`${API}/bookings/${booking.id}/editors`)
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then((data: EditorAssignment[]) => {
-        const fresh = toDraft(data);
-        const kept = unsaved.get(booking.id);
-        const drop = new Set(gone.map(lower));
-        // Keep unsaved choices when the same people are still on the program (a reload after a review, a new video…).
-        const who = (l: { userId: string; role: string }[]) => l.map(x => `${x.userId}:${x.role}`).sort().join();
-        setAssignments(data);
-        setDraft(kept && who(JSON.parse(kept.base)) === who(fresh) ? kept.draft.map(d => ({ ...d, deliverables: d.deliverables.filter(k => !drop.has(lower(k))) })) : fresh);
-      })
-      .catch(() => notify("Couldn't load the editors. Reload the page.", { error: true }))
-      .finally(() => setLoading(false));
-  }
-
-  useEffect(() => { reload(); }, [booking.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // The program's days, so the studio can ask for one film per day (Holud, Wedding…).
   // A day at two places is offered once for each place ("Holud · Bride's side").
   const titles = dayTitles(booking.eventDays);
@@ -500,7 +490,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
   const dates: Record<string, string> = {};
   titles.forEach((t, i) => { const d = booking.eventDays?.[i]?.date; if (t && d && (!dates[t] || d < dates[t])) dates[t] = d; });
 
-  const silentReload = useCallback(() => { reload(true); onReviewed?.(); }, [booking.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { load, put } = editors, lookAgain = useCallback(() => { void load(); }, [load]);
+  const silentReload = () => { void load(); onReviewed?.(); };
 
   const nameOf = (userId: string) => {
     const m = teamMembers.find(x => x.id === userId);
@@ -550,7 +541,24 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
     return count ? [{ userId: e.userId, role: e.role, count }] : [];
   });
 
+  /** A video was added or taken off; one taken off is no longer given to anyone here either. */
+  function videosSaved(list: ProgramVideo[]) {
+    const gone = new Set(videos.filter(v => !list.some(x => x.key === v.key)).map(v => lower(v.key)));
+    if (gone.size) setDraft(prev => prev.map(d => ({ ...d, deliverables: d.deliverables.filter(k => !gone.has(lower(k)) || !!base.find(b => personKey(b) === personKey(d))?.deliverables.some(x => lower(x) === lower(k))) })));
+    vids.put(list); void load();
+  }
+  const changedMeanwhile = "The editors of this program were changed meanwhile. Your choices are still here: look at the list, then save again.";
+
   async function save() {
+    if (saving) return;
+    // The whole list is sent, and someone who is not on it is taken off: never from a list that is not the newest.
+    setSaving(true);
+    const { data: now } = await askFor(editorsUrl, readEditors, new AbortController());
+    setSaving(false);
+    if (!now) { notify("The newest list of editors did not load, so nothing was saved. Your choices are still here. Try again.", { error: true }); return; }
+    const moved = sig(toDraft(now)) !== sig(base);
+    if (moved || editors.failed) put(now);
+    if (moved) { notify(changedMeanwhile, { error: true }); return; }
     // Say who gets new work and who is taken off before anyone is told (Faisal 12-DEC-2026); no tick, no email (25-DEC-2026).
     if (!(await confirmLostWork(base, draft, { nameOf, sentBy: e => savedOne(e.userId, e.role)?.submissions?.length ?? 0 }))) return;
     const rows = await editorRows(base, draft, { people: teamMembers, more, me: me?.id });
@@ -566,15 +574,21 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
       const r = await apiFetch(`${API}/bookings/${booking.id}/editors${q ? `?${q}` : ""}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         // Empty dates and notes are sent too, so clearing one is saved.
-        body: JSON.stringify({ editors: draft }),
-      });
-      if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d?.message || "Couldn't save the editors", { error: true }); return; }
+        body: JSON.stringify({ editors: draft, known: base.map(personKey) }),
+      }).catch(() => null);
+      const d = await r?.json().catch(() => null);
+      if (!r?.ok) {
+        notify(!r ? "No answer came, so we are checking what was saved. Your choices are still here." : d?.code === "EDITORS_CHANGED" ? changedMeanwhile : d?.message || "Couldn't save the editors", { error: true });
+        if (!r || r.status === 409) void load();
+        return;
+      }
+      const saved = readEditors(d, new URLSearchParams());
       unsaved.delete(booking.id);
+      // Something chosen while it was being saved stays, as not saved yet.
+      if (saved) { setChosen(c => ({ over: saved, list: rebase(draft, c.list, toDraft(saved)) })); put(saved); } else { setChosen({ over: null, list: [] }); void load(); }
       notify("Editors saved");
-      await reload(true);
       onSaved();
-    } catch { notify("Couldn't save the editors", { error: true }); }
-    finally { setSaving(false); }
+    } finally { setSaving(false); }
   }
 
   const gone = assignments.filter(a => removed.some(e => e.userId === a.userId && e.role === a.role));
@@ -611,22 +625,24 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
   return (
     <div className="space-y-3">
       <VideoNamesCard booking={booking} onSaved={onSaved} />
-      {(["video_editor", "photo_editor"] as const).map(role => (
+      {!vids.data ? <div className="rounded-2xl border border-[#DCE9E4] bg-white">{vids.failed ? <NotLoaded what="The videos and photo work of this program did not load." onRetry={vids.retry} className="py-6" /> : <p role="status" className="p-4 text-[13px] text-[#6B6680] inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading the videos…</p>}</div>
+        : loaded && (["video_editor", "photo_editor"] as const).map(role => (
         <ProgramVideos key={role} mode={role === "photo_editor" ? "photo" : "video"} bookingId={booking.id} days={programDays} dates={dates} videos={videos} whoHas={whoHas}
           people={peopleFor(role)} chosenFor={chosenFor(role)} wholeEditors={wholeOf(role)}
           onAssign={(key, ids) => assign(role, key, ids)} onAssignAll={id => assignAll(role, id)}
-          onSaved={list => { const gone = videos.filter(v => !list.some(x => x.key === v.key)).map(v => v.key); setVideos(list); reload(true, gone); }} />
+          newest={async () => (await askFor(`${API}/bookings/${booking.id}/videos`, readVideos, new AbortController())).data} onSaved={videosSaved} />
       ))}
     <div className="rounded-2xl border border-[#E6E2EE] overflow-clip">
       <div className="flex items-center gap-3 p-3">
         <Tile icon={Clapperboard} color="violet" size={36} />
         <div className="flex-1 min-w-0">
           <p className="text-[14px] font-bold text-[#17151F]">Editors</p>
-          <p className="text-[12.5px] text-[#6B6680]">{loading ? "…" : rows.length ? `${rows.length} on this program. Open one for dates, instructions and their work.` : "Nobody yet. Click a video or photo work above to choose its editor."}</p>
+          <p className="text-[12.5px] text-[#6B6680]">{loading ? (editors.failed ? "Not known" : "…") : rows.length ? `${rows.length} on this program. Open one for dates, instructions and their work.` : "Nobody yet. Click a video or photo work above to choose its editor."}</p>
         </div>
       </div>
 
-      {loading ? (
+      {!loading && editors.failed && <NotFresh className="mx-3 mb-3" what="The editors could not be refreshed. What you see is from before." onRetry={editors.retry} busy={editors.busy} />}
+      {loading && editors.failed ? <div className="border-t border-[#EEEBF4]"><NotLoaded what="The editors of this program did not load, so nobody can be chosen yet." onRetry={editors.retry} className="py-6" /></div> : loading ? (
         <div className="py-4 flex justify-center border-t border-[#EEEBF4]"><Loader2 className="w-4 h-4 animate-spin text-[#8A8599]" /></div>
       ) : (rows.length > 0 || gone.length > 0) && (
         <div className="divide-y divide-[#F1EFF6] border-t border-[#EEEBF4]">
@@ -732,7 +748,8 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
                             }
                             setCompleting(a.id);
                             try {
-                              const r = await apiFetch(`${API}/bookings/${booking.id}/editor-assignments/${a.id}/complete${q}`, { method: "POST" });
+                              const r = await apiFetch(`${API}/bookings/${booking.id}/editor-assignments/${a.id}/complete${q}`, { method: "POST" }).catch(() => null);
+                              if (!r) { notify("No answer came, so we are checking what was saved. Check the internet.", { error: true }); silentReload(); return; }
                               const d = await r.json().catch(() => ({}));
                               if (!r.ok) { notify(d?.message || "Couldn't mark complete", { error: true }); return; }
                               notify(d.programReady ? (q ? "Done — the program is Ready (client not emailed)" : "Done — the program is Ready") : `Done — waiting on ${d.waitingOn} more editor${d.waitingOn > 1 ? "s" : ""}`);
@@ -758,7 +775,7 @@ export function EditorsSection({ booking, teamMembers, onSaved, onReviewed, onPa
                     )}
                   </div>
                 )}
-                <Submissions bookingId={booking.id} a={a} onChanged={silentReload} onDelivered={onSaved} />
+                <Submissions bookingId={booking.id} a={a} onChanged={silentReload} onDelivered={onSaved} reading={editors.busy} onLook={lookAgain} />
                 {details(e)}
                 {a.status !== "delivered" && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -826,42 +843,32 @@ const NOTE_TEXT = {
 export function PrivateNotes({ booking, onSaved, field = "internalNotes", people = [] }: {
   booking: Booking; onSaved: (notes: string) => void; field?: "internalNotes" | "teamNotes"; people?: NotePerson[];
 }) {
-  const text = NOTE_TEXT[field];
-  const [value, setValue] = useState(booking[field] ?? "");
-  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
-  const saved = useRef(booking[field] ?? "");
-
-  // Notes changed somewhere else (the edit form).
+  const text = NOTE_TEXT[field], given = booking[field] ?? "";
+  // What is not saved yet outlives this page (lib/note-saver.ts): one save at a time, the newest text last.
+  const { note, type, save, forget } = useProgramNote(useAuth().user?.id ?? "", booking.id, field, booking.eventName || booking.bookingNumber);
+  const value = note?.text ?? given, state = note?.state ?? "";
+  const tell = useRef(onSaved);
+  useEffect(() => { tell.current = onSaved; });
+  const savedText = note?.state === "saved" ? note.text : null, told = useRef<string | null>(null);
+  useEffect(() => { told.current = savedText; if (savedText !== null) tell.current(savedText); }, [savedText]);
+  // Changed somewhere else (the edit form): the program comes with another text than the one saved here.
+  const before = useRef(given);
   useEffect(() => {
-    const incoming = booking[field] ?? "";
-    if (incoming !== saved.current) { saved.current = incoming; setValue(incoming); }
-  }, [booking, field]);
-
-  const id = booking.id;
-  const onSavedRef = useRef(onSaved);
-  useEffect(() => { onSavedRef.current = onSaved; });
-
-  const save = useCallback(async (v: string) => {
-    setValue(v);
-    if (v === saved.current) return;
-    setState("saving");
-    try {
-      const r = await apiFetch(`${API}/bookings/${id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: v }),
-      });
-      if (!r.ok) throw new Error();
-      saved.current = v; onSavedRef.current(v); setState("saved");
-    } catch { setState("error"); }
-  }, [id, field]);
+    if (before.current === given) return;
+    before.current = given;
+    if (told.current !== null && told.current !== given) forget();
+  }, [given, forget]);
+  const change = (v: string) => { if (v !== value) type(v); };
 
   return (
     <Group title={text.title} note={text.note}
-      action={state === "saving" ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6B6680]" aria-label="Saving" />
+      action={state === "saving" || state === "waiting" ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6B6680]" aria-label="Saving" />
         : state === "saved" ? <span className="text-xs font-semibold text-[#1F8A5B]">Saved</span>
-        : state === "error" ? <button type="button" onClick={() => save(value)} className="text-xs font-semibold text-[#C2304F]">Not saved — try again</button>
+        : state === "failed" ? (note?.gone ? <span role="alert" className="text-xs font-semibold text-[#C2304F]">Not saved: this program is not there any more</span>
+          : <button type="button" onClick={save} className="text-xs font-semibold text-[#C2304F]">Not saved — try again</button>)
         : undefined}>
       <div className="p-3">
-        <NotePoints label={text.title} value={value} onChange={save} people={people} placeholder={text.placeholder} mentionHint={text.hint} />
+        <NotePoints label={text.title} value={value} onChange={change} people={people} placeholder={text.placeholder} mentionHint={text.hint} />
       </div>
     </Group>
   );

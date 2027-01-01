@@ -3,17 +3,23 @@
 /**
  * Album Studio — print albums laid out from the client's photo selection, in the browser, for free.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Check, Clock, MessageCircle, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CARD_SHADOW, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField } from "@/components/ui/apple";
-import { albumApi, useWidth, type ReadySel } from "@/lib/album/api";
+import { API_URL as API } from "@/lib/api";
+import { isRec, listOf, useRecord, useSection } from "@/lib/use-section";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { useWidth, type ReadySel } from "@/lib/album/api";
 import { lookOf } from "@/lib/album/looks";
 import { ratioOf, sizeOf, STATUS, type AlbumListRow, type AlbumStatus } from "@/lib/album/types";
 import { SpreadView } from "@/components/album/spread-view";
 import { fmtDate } from "@/lib/format";
+
+const readRows = listOf<AlbumListRow>(r => isRec(r) && typeof r.id === "string" && typeof r.title === "string" && typeof r.pages === "number");
+const readReady = listOf<ReadySel>(r => isRec(r) && typeof r.id === "string" && typeof r.picked === "number");
 
 const TABS: { id: "all" | AlbumStatus; label: string }[] = [
   { id: "all", label: "All" }, { id: "draft", label: "Draft" }, { id: "client", label: "With client" }, { id: "approved", label: "Approved" }, { id: "lab", label: "Sent to lab" },
@@ -21,16 +27,11 @@ const TABS: { id: "all" | AlbumStatus; label: string }[] = [
 
 export default function AlbumStudioPage() {
   const router = useRouter();
-  const [rows, setRows] = useState<AlbumListRow[] | null>(null);
-  const [ready, setReady] = useState<ReadySel[]>([]);
-  const [err, setErr] = useState<string | null>(null);
+  const rec = useRecord(`${API}/album-studio`, readRows), rows = rec.data;
+  const readyList = useSection(`${API}/album-studio/ready`, readReady), ready = readyList.data ?? [];
+  const [allReady, setAllReady] = useState(false);
   const [tab, setTab] = useState<"all" | AlbumStatus>("all");
   const [q, setQ] = useState("");
-
-  useEffect(() => {
-    albumApi.list().then(setRows).catch(e => { setErr(e.message); setRows([]); });
-    albumApi.ready().then(setReady).catch(() => setReady([]));
-  }, []);
 
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -45,6 +46,7 @@ export default function AlbumStudioPage() {
         <MainButton icon={Plus} onClick={() => router.push("/album-studio/new")}>New album</MainButton>
       </PageHeader>
 
+      {readyList.state === "error" && <NotFresh className="mb-5" what="We couldn't check which programs are ready for an album." onRetry={readyList.retry} />}
       {ready.length > 0 && (
         <section className={cn("mb-5 rounded-[22px] bg-gradient-to-r from-white to-[#FFF7E8] p-4 flex flex-wrap items-center gap-3", CARD_SHADOW)}>
           <span className="w-10 h-10 rounded-xl bg-[#FFF0D6] text-[#A15C00] flex items-center justify-center flex-shrink-0"><Check className="w-5 h-5" /></span>
@@ -53,11 +55,12 @@ export default function AlbumStudioPage() {
             <p className="text-[13px] text-[#5B5670]">The clients finished picking their photos. One click starts the album with their picks.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {ready.slice(0, 4).map(g => (
+            {(allReady ? ready : ready.slice(0, 4)).map(g => (
               <Link key={g.id} href={`/album-studio/new?gallery=${g.id}`} className="h-10 px-3.5 rounded-full border border-[#E7DCC8] bg-white text-[13px] font-semibold inline-flex items-center hover:bg-[#FFFBF3]">
                 {g.program?.name ?? g.title} · {g.picked} picks
               </Link>
             ))}
+            {!allReady && ready.length > 4 && <button onClick={() => setAllReady(true)} className="h-10 px-3.5 rounded-full text-[13px] font-semibold text-[#A15C00] hover:bg-white">Show all {ready.length}</button>}
           </div>
         </section>
       )}
@@ -66,13 +69,14 @@ export default function AlbumStudioPage() {
         {TABS.map(t => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
             className={cn("h-9 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5", tab === t.id ? "bg-[#17151F] text-white" : "bg-white/70 text-[#4A4658] hover:bg-white")}>
-            {t.label}<span className="opacity-60 tabular-nums">{count(t.id)}</span>
+            {t.label}{rows && <span className="opacity-60 tabular-nums">{count(t.id)}</span>}
           </button>
         ))}
       </div>
 
-      {err && <div role="alert" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 text-[14px] text-[#7A1F33]">{err}</div>}
-      {rows === null ? <RowsSkeleton n={3} /> : err && !rows.length ? null : shown.length === 0 ? (
+      {rec.failed && rows && <NotFresh className="mb-4" what="Your albums could not be refreshed. What you see is from before." onRetry={rec.retry} busy={rec.busy} />}
+      {rec.failed && !rows ? <div className={cn("rounded-[22px] bg-white/90", CARD_SHADOW)}><NotLoaded what="Your albums did not load. Nothing is lost." onRetry={rec.retry} className="py-14" /></div> :
+       rows === null ? <RowsSkeleton n={3} /> : shown.length === 0 ? (
         <EmptyState icon={BookOpen} title={rows.length ? "No albums here" : "No albums yet"}
           text="Start one from a photo selection the client has sent. The pages are laid out for you; then change anything you like."
           action={<MainButton icon={Plus} onClick={() => router.push("/album-studio/new")}>New album</MainButton>} />

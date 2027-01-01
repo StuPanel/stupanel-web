@@ -5,133 +5,119 @@
  * Google Drive (default): a new folder in the program's Drive folder; each page goes straight from the
  * browser to Google. This computer: a folder the studio picks (Chrome/Edge) or downloads. Free either way.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, FolderDown, HardDrive, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { albumApi } from "@/lib/album/api";
-import { drawSpread, pageName, pagePixels, toJpeg, type ExportOptions } from "@/lib/album/export";
+import { pagePixels, type ExportOptions } from "@/lib/album/export";
+import { finishExport, greyOf, orStop, pagesSaved, runExport, sendAgain, Stopped, type DirHandle, type Job } from "@/lib/album/export-run";
 import { sizeOf, type AlbumDetail, type APhoto, type Spread } from "@/lib/album/types";
 import { fmtDate } from "@/lib/format";
 
-type DirHandle = { getFileHandle: (n: string, o: { create: boolean }) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }> };
 type Where = "drive" | "computer";
 const canPickFolder = () => typeof window !== "undefined" && "showDirectoryPicker" in window;
 
-/** One page to Google: an upload session from our API, then the bytes straight from the browser. Tries twice. */
-async function toDrive(albumId: string, exportId: string, name: string, blob: Blob) {
-  let last: unknown = null;
-  for (let i = 0; i < 2; i++) {
-    try {
-      const { uploadUrl } = await albumApi.driveFile(albumId, exportId, name, blob.size);
-      const r = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
-      if (r.ok) return;
-      last = new Error(`Google Drive said ${r.status}`);
-    } catch (e) { last = e; }
-  }
-  throw new Error(`Page ${name} could not be saved to Google Drive. Check the internet and try again. (${(last as Error)?.message ?? ""})`);
-}
+type Run =
+  | { phase: "starting" | "running" | "finishing"; page?: number }
+  /** Ended before the last page: by the person, or by something that went wrong. */ | { phase: "stopped" | "failed"; why?: string }
+  /** All sent, but writing it down did not go through. */ | { phase: "unfinished"; why: string }
+  /** All sent; some files are not in the folder / the folder could not be looked at. */ | { phase: "missing"; files: string[] } | { phase: "unsure" }
+  | { phase: "done" };
+const count = (n: number, w = "page") => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-export function ExportDialog({ album, spreads, byId, checks, getRev, onClose, onSaved }: {
+export function ExportDialog({ album, spreads, byId, checks, getPages, onClose, onSaved }: {
   album: AlbumDetail; spreads: Spread[]; byId: Map<string, APhoto>; checks: number; onClose: () => void;
-  /** Saves what is waiting, and gives the revision of the pages on this screen */
-  getRev: () => Promise<number>;
+  /** Saves what is waiting and gives exactly the pages that are saved, with their revision. Throws when they are not saved. */
+  getPages: () => Promise<{ rev: number; spreads: Spread[] }>;
   onSaved?: (f: NonNullable<AlbumDetail["printFolder"]>) => void;
 }) {
   const [where, setWhere] = useState<Where>("drive");
   const [kind, setKind] = useState<"jpeg" | "pdf">("jpeg");
   const [dpi, setDpi] = useState(300);
   const [bleed, setBleed] = useState(3);
-  const [run, setRun] = useState<{ at: number; done: boolean; missing: number; folder?: { id: string; url: string; email: string } } | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  /** The export on its way (or ended): its own copy of the pages and how far it came. */
+  const [job, setJob] = useState<Job | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [shared, setShared] = useState(album.printFolder?.shared ?? false);
   const [sharing, setSharing] = useState(false);
-  const stop = useRef(false);
-  const o: ExportOptions = { size: album.size, dpi, bleedMm: bleed };
+  const stop = useRef<AbortController | null>(null), gone = useRef(false);
+  /** "It came this far" on its way to the server: the end is written after it, never before. */
+  const noted = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => { gone.current = false; return () => { gone.current = true; stop.current?.abort(); }; }, []);
+  const o: ExportOptions = { size: album.size, dpi, bleedMm: bleed, studio: album.studio };
   const px = pagePixels(o);
   const z = sizeOf(album.size);
 
+  const show = (r: Run | null) => { if (!gone.current) setRun(r); };
+
   async function go() {
-    setErr(null); stop.current = false;
+    setErr(null);
     let dir: DirHandle | null = null;
-    let folder: { id: string; url: string; email: string } | undefined;
     if (where === "computer" && canPickFolder()) {
       try { dir = await (window as unknown as { showDirectoryPicker: (o: { mode: string }) => Promise<DirHandle> }).showDirectoryPicker({ mode: "readwrite" }); }
       catch { return; } // the studio closed the folder window
     }
-    setRun({ at: 0, done: false, missing: 0 });
-    if (where === "drive") {
-      try { const f = await albumApi.driveStart(album.id, await getRev()); folder = { id: f.id, url: f.url, email: f.email }; setShared(false); }
-      catch (e) { setErr((e as Error).message); setRun(null); return; }
-    }
-    const canvas = document.createElement("canvas");
-    let missing = 0, saved = 0;
-    const z0 = sizeOf(album.size), bin = bleed / 25.4;
-    const pw = z0.w + bin * 2, ph = z0.h + bin * 2;
-    // One PDF: every page at print size (inches), the JPEGs placed whole.
-    const pdf = kind === "pdf" ? new (await import("jspdf")).jsPDF({ orientation: "landscape", unit: "in", format: [pw, ph], compress: false }) : null;
+    const s = new AbortController(); stop.current = s;
+    setRun({ phase: "starting" });
     try {
-      for (let i = 0; i < spreads.length; i++) {
-        if (stop.current) break;
-        setRun({ at: i, done: false, missing, folder });
-        const r = await drawSpread(spreads[i], byId, { ...o, quality: 0.95, studio: album.studio }, canvas);
-        missing += r.missing.length;
-        const blob = await toJpeg(r.canvas, pdf ? 0.92 : 0.95);
-        const name = pageName(i, album.title);
-        if (pdf) {
-          if (i > 0) pdf.addPage([pw, ph], "landscape");
-          pdf.addImage(new Uint8Array(await blob.arrayBuffer()), "JPEG", 0, 0, pw, ph, undefined, "NONE");
-          saved++; continue;
-        }
-        if (where === "drive") await toDrive(album.id, folder!.id, name, blob);
-        else if (dir) {
-          const fh = await dir.getFileHandle(name, { create: true });
-          const w = await fh.createWritable(); await w.write(blob); await w.close();
-        } else {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 4000);
-          await new Promise(ok => setTimeout(ok, 400));
-        }
-        saved++;
-      }
-      if (pdf && !stop.current) {
-        setRun({ at: spreads.length - 1, done: false, missing, folder });
-        const blob = pdf.output("blob");
-        const name = pageName(0, album.title).replace(/-01\.jpg$/, ".pdf");
-        if (where === "drive") await toDrive(album.id, folder!.id, name, blob);
-        else if (dir) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
-        else { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
-      }
-      if (where === "drive" && folder) {
-        const f = await albumApi.driveDone(album.id, folder.id, saved).catch(() => null);
-        // Another export was started meanwhile: that one stays the album's last.
-        if (f?.latest) onSaved?.(f);
-      }
-      setRun({ at: spreads.length, done: !stop.current, missing, folder });
-    } catch (e) {
-      setErr((e as Error).message || "The export stopped. Try again.");
-      setRun(null);
-    } finally { canvas.width = canvas.height = 1; }
+      const pages = await orStop(getPages(), s.signal);
+      const folder = where === "drive" ? await orStop(albumApi.driveStart(album.id, pages.rev), s.signal) : undefined;
+      if (folder) setShared(false);
+      const j: Job = { albumId: album.id, title: album.title, spreads: pages.spreads, byId, o, kind, folder, dir, todo: pages.spreads.map((_, i) => i), grey: new Map(), pdfSaved: false };
+      setJob(j);
+      await work(j);
+    } catch (e) { if (!(e instanceof Stopped)) setErr((e as Error).message); show(null); }
   }
+
+  /** From the next page that is not saved yet to the end. */
+  async function work(j: Job) {
+    const s = new AbortController(); stop.current = s;
+    if (gone.current) s.abort();
+    try { await runExport(j, s.signal, page => show({ phase: "running", page })); }
+    catch (e) {
+      const stopped = e instanceof Stopped || s.signal.aborted, n = pagesSaved(j);
+      // The folder keeps how far it came, so it never looks like a whole album.
+      if (j.folder && j.kind === "jpeg" && n) noted.current = albumApi.driveDone(j.albumId, j.folder.id, n, { of: j.spreads.length }).then(f => { if (f.latest) onSaved?.(f); }, () => {});
+      show(stopped ? { phase: "stopped" } : { phase: "failed", why: (e as Error).message || "Something went wrong." });
+      return;
+    }
+    await finish(j);
+  }
+  /** Done only when it is written down and the files are seen in the folder. */
+  async function finish(j: Job) {
+    if (!j.folder) { show({ phase: "done" }); return; }
+    show({ phase: "finishing" });
+    try {
+      await noted.current;
+      const f = await finishExport(j);
+      // Another export was started meanwhile: that one stays the album's last.
+      if (f.latest) onSaved?.(f);
+      show(f.missing === null ? { phase: "unsure" } : f.missing.length ? { phase: "missing", files: f.missing } : { phase: "done" });
+    } catch (e) { show({ phase: "unfinished", why: (e as Error).message }); }
+  }
+  const again = (files: string[]) => { if (!job) return; sendAgain(job, files); void work(job); };
 
   async function labLink(folder: { id: string; url: string }) {
     setSharing(true);
     try {
       if (!shared) { const f = await albumApi.driveShare(album.id, folder.id); setShared(true); if (f.latest) onSaved?.(f); }
-      await navigator.clipboard.writeText(folder.url).catch(() => null);
-      notify("Link copied. Anyone with it can see the pages.");
+      const copied = await navigator.clipboard.writeText(folder.url).then(() => true, () => false);
+      if (copied) notify("Link copied. Anyone with it can see the pages."); else notify(`The folder is shared, but the link could not be copied. Open it in Drive and copy it there.`, { error: true });
     } catch (e) { notify((e as Error).message, { error: true }); } finally { setSharing(false); }
   }
 
-  const busy = run && !run.done;
-  const last = album.printFolder;
+  const busy = run?.phase === "starting" || run?.phase === "running" || run?.phase === "finishing";
+  const last = album.printFolder, total = job?.spreads.length ?? spreads.length, saved = job ? pagesSaved(job) : 0, grey = job ? greyOf(job) : 0;
+  const pdf = (job?.kind ?? kind) === "pdf", drive = job ? !!job.folder : where === "drive", folder = job?.folder;
+  const amber = "text-[13.5px] leading-5 text-[#5C3B00] rounded-xl bg-[#FFF7E6] p-3";
   return (
     <div className="fixed inset-0 z-50 bg-[rgba(23,21,31,.45)] flex items-center justify-center p-3" role="dialog" aria-modal aria-label="Export for print">
       <div className="w-full max-w-[560px] rounded-[26px] bg-white p-6 sm:p-7 flex flex-col gap-5 shadow-[0_40px_80px_-30px_rgba(0,0,0,.6)] max-h-[94dvh] overflow-y-auto">
         <div className="flex items-start gap-3">
           <div className="flex-1"><h2 className="text-[22px] font-extrabold">Export for print</h2><p className="text-[14px] text-[#5B5670]">{album.title} · {spreads.length} pages · {kind === "pdf" ? "one PDF" : "JPEG"}</p></div>
-          <button aria-label="Close" onClick={() => { stop.current = true; onClose(); }} className="w-9 h-9 rounded-full bg-[#F2EFF8] flex items-center justify-center"><X className="w-4 h-4" /></button>
+          <button aria-label="Close" onClick={onClose} className="w-9 h-9 rounded-full bg-[#F2EFF8] flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
 
         {!run && (
@@ -160,7 +146,7 @@ export function ExportDialog({ album, spreads, byId, checks, getRev, onClose, on
             </p>
             {checks > 0 && <p className="text-[13px] text-[#5C3B00] rounded-xl bg-[#FFF7E6] p-3">{checks} {checks === 1 ? "thing" : "things"} to look at in Checks (soft photos, empty frames). You can still export.</p>}
             {last && where === "drive" && (
-              <p className="text-[13px] text-[#4A4658]">Last export: {fmtDate(last.at)}{last.pages ? ` · ${last.pages} pages` : ""} · <a href={last.url} target="_blank" rel="noopener noreferrer" className="font-semibold">Open in Drive</a>. A new export makes a new folder; the old one stays.</p>
+              <p className="text-[13px] text-[#4A4658]">Last export: {fmtDate(last.at)}{last.pages ? (last.of ? ` · only ${last.pages} of ${last.of} pages` : ` · ${count(last.pages)}`) : ""} · <a href={last.url} target="_blank" rel="noopener noreferrer" className="font-semibold">Open in Drive</a>. A new export makes a new folder; the old one stays.</p>
             )}
             <p className="text-[12.5px] text-[#6B6680]">{where === "drive" ? "Pages go from this browser straight to your Google Drive." : canPickFolder() ? "You’ll choose a folder, and the pages are saved into it one by one." : "The pages download one by one. If the browser asks, allow several downloads."} Keep this tab open until it finishes.</p>
             {err && <p role="alert" className="text-[13px] text-[#B42318]">{err}</p>}
@@ -170,22 +156,46 @@ export function ExportDialog({ album, spreads, byId, checks, getRev, onClose, on
 
         {run && (
           <div className="flex flex-col gap-3" aria-live="polite">
-            <div className="flex justify-between text-[14px] font-semibold">
-              <span>{run.done ? "Done" : `${where === "drive" ? "Saving" : "Making"} page ${run.at + 1} of ${spreads.length}`}</span>
-              <span className="tabular-nums">{Math.round((Math.min(run.at, spreads.length) / spreads.length) * 100)}%</span>
+            <div className="flex justify-between gap-3 text-[14px] font-semibold">
+              <span>{run.phase === "starting" ? "Saving your last changes…"
+                : run.phase === "running" ? `${drive && !pdf ? "Saving" : "Making"} page ${(run.page ?? 0) + 1} of ${total}`
+                : run.phase === "finishing" ? "Checking the folder…"
+                : run.phase === "stopped" ? "Stopped" : run.phase === "failed" ? "Not finished"
+                : run.phase === "unfinished" ? "Almost done" : run.phase === "unsure" ? "Sent, not checked"
+                : run.phase === "missing" ? "Some files are missing" : grey ? "Saved, with photos missing" : "Done"}</span>
+              <span className="tabular-nums">{saved} of {total}</span>
             </div>
-            <div className="h-2.5 rounded-full bg-[#EEEBF4] overflow-hidden"><div className="h-full bg-[#7D5CEF] rounded-full transition-[width]" style={{ width: `${(Math.min(run.at, spreads.length) / spreads.length) * 100}%` }} /></div>
-            {busy && <p className="text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{where === "drive" ? "Drawing the page and sending it to Google Drive…" : "Reading photos and drawing the page…"}</p>}
-            {run.done && <p className="text-[14px] text-[#1C5A3C] flex items-center gap-2"><Check className="w-4 h-4" />{kind === "pdf" ? `PDF with ${spreads.length} pages saved` : `${spreads.length} pages saved`}{run.folder ? ` to Google Drive (${run.folder.email})` : ""}.</p>}
-            {run.missing > 0 && <p className="text-[13px] text-[#B42318]">{run.missing} {run.missing === 1 ? "photo" : "photos"} could not be read from Google Drive and are grey. Check that the selection’s photos are still shared, then export again.</p>}
-            {run.done && run.folder && (
-              <div className="grid grid-cols-2 gap-2">
-                <a href={run.folder.url} target="_blank" rel="noopener noreferrer" className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold inline-flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" />Open in Drive</a>
-                <button onClick={() => labLink(run.folder!)} disabled={sharing} className="h-11 rounded-full bg-[#1F8A5B] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-1.5">{sharing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}Copy link for the lab</button>
+            <div className="h-2.5 rounded-full bg-[#EEEBF4] overflow-hidden"><div className="h-full bg-[#7D5CEF] rounded-full transition-[width]" style={{ width: `${total ? (saved / total) * 100 : 0}%` }} /></div>
+            {busy && <p className="text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{run.phase === "starting" ? "Only saved pages are exported." : run.phase === "finishing" ? "Looking if every file is in Google Drive…" : drive ? "Drawing the page and sending it to Google Drive…" : "Reading photos and drawing the page…"}</p>}
+
+            {(run.phase === "stopped" || run.phase === "failed") && (
+              <p role={run.phase === "failed" ? "alert" : undefined} className={run.phase === "failed" ? "text-[13.5px] leading-5 text-[#8F1F3A] rounded-xl bg-[#FDECEF] p-3" : amber}>
+                {run.why ? `${run.why} ` : ""}{pdf ? "No PDF was saved yet." : saved ? `${count(saved)} of ${total} ${saved === 1 ? "is" : "are"} saved${folder ? ` in Google Drive (${folder.email})` : ""}. The album is not complete.` : "No page was saved."}
+              </p>
+            )}
+            {run.phase === "unfinished" && <p role="alert" className={amber}>{pdf ? "The PDF was" : `All ${count(total)} were`} sent to Google Drive ({folder?.email}), but the last step did not go through. {run.why} Finish it again: nothing is sent twice.</p>}
+            {run.phase === "unsure" && <p className={amber}>{pdf ? "The PDF was" : `All ${count(total)} were`} sent to Google Drive ({folder?.email}), but Google did not let us look in the folder. Check again, or open it and count the files.</p>}
+            {run.phase === "missing" && <p role="alert" className={amber}>{count(run.files.length, "file")} {run.files.length === 1 ? "is" : "are"} not in the Google Drive folder: {run.files.slice(0, 5).join(", ")}{run.files.length > 5 ? "…" : ""}</p>}
+            {run.phase === "done" && (drive || job?.dir
+              ? <p className="text-[14px] text-[#1C5A3C] flex items-center gap-2"><Check className="w-4 h-4" />{pdf ? `PDF with ${count(total)} saved` : `${count(total)} saved`}{folder ? ` to Google Drive (${folder.email})` : ""}.</p>
+              : <p className="text-[14px] text-[#1C5A3C] flex items-center gap-2"><Check className="w-4 h-4 flex-shrink-0" />{pdf ? `A PDF with ${count(total)} was` : `${count(total)} ${total === 1 ? "was" : "were"}`} sent to your Downloads. Look there if all of it arrived.</p>)}
+            {grey > 0 && !busy && <p className="text-[13px] text-[#B42318]">{count(grey, "photo")} could not be read from Google Drive and {grey === 1 ? "is" : "are"} grey on the pages. Check that the selection’s photos are still shared, then export again.</p>}
+
+            {(run.phase === "stopped" || run.phase === "failed") && <button onClick={() => job && void work(job)} className="h-12 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-bold">{pdf || !saved ? "Go on" : `Go on with page ${(job?.todo[0] ?? 0) + 1}`}</button>}
+            {run.phase === "unfinished" && <button onClick={() => job && void finish(job)} className="h-12 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-bold">Finish again</button>}
+            {run.phase === "unsure" && <button onClick={() => job && void finish(job)} className="h-12 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-bold">Check again</button>}
+            {run.phase === "missing" && <button onClick={() => again(run.files)} className="h-12 rounded-full bg-[#7D5CEF] text-white text-[14.5px] font-bold">Send {run.files.length === 1 ? "it" : "them"} again</button>}
+            {!busy && folder && (saved > 0 || pdf) && (
+              <div className={cn("grid gap-2", run.phase === "done" || run.phase === "unsure" ? "grid-cols-2" : "grid-cols-1")}>
+                <a href={folder.url} target="_blank" rel="noopener noreferrer" className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold inline-flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" />Open in Drive</a>
+                {(run.phase === "done" || run.phase === "unsure") && <button onClick={() => labLink(folder)} disabled={sharing} className="h-11 rounded-full bg-[#1F8A5B] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-1.5">{sharing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}Copy link for the lab</button>}
               </div>
             )}
-            {busy ? <button onClick={() => { stop.current = true; }} className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold">Stop</button>
-              : <button onClick={onClose} className="h-11 rounded-full bg-[#17151F] text-white text-[14px] font-semibold">Close</button>}
+            {run.phase === "starting" || run.phase === "running" ? <button onClick={() => stop.current?.abort()} className="h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold">Stop</button>
+              : !busy && <div className="flex gap-2">
+                {run.phase !== "done" && <button onClick={() => { setRun(null); setJob(null); setErr(null); }} className="flex-1 h-11 rounded-full bg-[#F2EFF8] text-[14px] font-semibold">Start a new export</button>}
+                <button onClick={onClose} className="flex-1 h-11 rounded-full bg-[#17151F] text-white text-[14px] font-semibold">Close</button>
+              </div>}
           </div>
         )}
       </div>

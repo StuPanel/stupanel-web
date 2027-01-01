@@ -10,6 +10,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
+import { API_URL as API } from "@/lib/api";
+import { isRec, listOf, useSection } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { albumApi, useWidth, type ReadySel } from "@/lib/album/api";
 import { autoLayout, suggestedSpreads } from "@/lib/album/layout";
 import { LOOKS } from "@/lib/album/looks";
@@ -18,6 +21,7 @@ import { SpreadView } from "@/components/album/spread-view";
 import { lookAlikes, scanPhotos, type Scan } from "@/lib/album/faces";
 import { fmtDate } from "@/lib/format";
 
+const readReady = listOf<ReadySel>(r => isRec(r) && typeof r.id === "string" && typeof r.picked === "number");
 const STEPS = ["Photos", "Size & design", "Names"] as const;
 
 export default function NewAlbumPage() {
@@ -28,7 +32,8 @@ function NewAlbum() {
   const router = useRouter();
   const params = useSearchParams();
   const [step, setStep] = useState(0);
-  const [ready, setReady] = useState<ReadySel[] | null>(null);
+  const list = useSection(`${API}/album-studio/ready`, readReady), ready = list.data;
+  const [srcFailed, setSrcFailed] = useState(false), [tries, setTries] = useState(0);
   const [gallery, setGallery] = useState<string | null>(params.get("gallery"));
   const [src, setSrc] = useState<Source | null>(null);
   const [loading, setLoading] = useState(!!params.get("gallery"));
@@ -42,7 +47,6 @@ function NewAlbum() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [scanAt, setScanAt] = useState<{ done: number; total: number } | null>(null);
 
-  useEffect(() => { albumApi.ready().then(setReady).catch(() => setReady([])); }, []);
   useEffect(() => {
     if (!gallery) return;
     let live = true;
@@ -52,9 +56,9 @@ function NewAlbum() {
       setTitle(t => t || s.program?.name || s.gallery.title);
       setNames(n => (n.bride || n.groom ? n : { ...n, bride: s.client.firstName }));
       if (s.program?.date) { const d = s.program.date; setNames(n => ({ ...n, date: n.date ?? fmtDate(d) })); }
-    }).catch(e => notify(e.message, { error: true })).finally(() => { if (live) setLoading(false); });
+    }).catch(() => { if (live) setSrcFailed(true); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [gallery]);
+  }, [gallery, tries]);
 
   const picks = useMemo(() => {
     const all = src?.photos ?? [];
@@ -114,10 +118,10 @@ function NewAlbum() {
             <>
               <div>
                 <p className="text-[13px] font-bold text-[#33303F] mb-2">Photos from the client’s selection</p>
-                {ready === null ? <p className="text-[14px] text-[#6B6680]">Loading…</p> : (
+                {list.state === "error" ? <NotLoaded what="The selections your clients sent did not load." onRetry={list.retry} className="py-6" /> : ready === null ? <p className="text-[14px] text-[#6B6680]">Loading…</p> : (
                   <div className="flex flex-col gap-2">
                     {ready.map(g => (
-                      <button key={g.id} onClick={() => { if (g.id !== gallery) { setGallery(g.id); setSrc(null); setLoading(true); } }} className={cn("text-left rounded-2xl border p-3 flex items-center gap-3", gallery === g.id ? "border-[#7D5CEF] bg-[#F7F4FF]" : "border-[#ECE8F2] hover:bg-[#FAF9FC]")}>
+                      <button key={g.id} onClick={() => { if (g.id !== gallery) { setGallery(g.id); setSrc(null); setSrcFailed(false); setLoading(true); } }} className={cn("text-left rounded-2xl border p-3 flex items-center gap-3", gallery === g.id ? "border-[#7D5CEF] bg-[#F7F4FF]" : "border-[#ECE8F2] hover:bg-[#FAF9FC]")}>
                         <span className="flex-1 min-w-0"><b className="block text-[14px] truncate">{g.program?.name ?? g.title}</b><span className="text-[12.5px] text-[#6B6680]">{g.client} · {g.picked} picks{g.submittedAt ? ` · sent ${fmtDate(g.submittedAt)}` : ""}</span></span>
                         <span className={cn("w-5 h-5 rounded-full border-2", gallery === g.id ? "border-[#7D5CEF] bg-[#7D5CEF] shadow-[inset_0_0_0_3px_#fff]" : "border-[#CFC8DD]")} />
                       </button>
@@ -129,6 +133,7 @@ function NewAlbum() {
                   </div>
                 )}
               </div>
+              {srcFailed && !loading && <NotLoaded what="The photos of this selection did not load." onRetry={() => { setSrcFailed(false); setLoading(true); setTries(n => n + 1); }} className="py-6" />}
               {loading && <p className="text-[14px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Reading the photos…</p>}
               {src && (
                 <div className="rounded-2xl bg-[#F4FBF7] border border-[#D7EEE1] p-3.5">

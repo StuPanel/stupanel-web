@@ -89,7 +89,7 @@ export type Source = {
   photos: APhoto[];
 };
 export type AlbumDetail = AlbumRow & { spreads: Spread[]; source: Source | null; notes: AlbumNote[]; proofUrl: string | null; approvedAt: string | null; sentAt: string | null;
-  printFolder: { id?: string; url: string; email: string; at: string; pages: number | null; shared: boolean } | null;
+  printFolder: { id?: string; url: string; email: string; at: string; pages: number | null; of?: number | null; shared: boolean } | null;
   /** The pages were changed after the client approved them. */
   changedAfterApproval?: boolean;
   versions?: number; faces?: Faces | null; studio?: { name: string; logoUrl: string | null } };

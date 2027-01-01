@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel, the dashboard, photo selection and music selection as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel, the dashboard, photo selection, music selection, a program's editing, delivery and the album studio as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -17,9 +17,9 @@ Object.assign(globalThis, { self: w, CSS: { escape: (x: string) => x }, IS_REACT
 w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
 w.HTMLElement.prototype.scrollIntoView = () => {}; w.HTMLElement.prototype.scrollTo = () => {};
 
-type Ask = { method: string; body: unknown; url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
+type Ask = { method: string; body: unknown; headers: Record<string, string>; url: string; path: string; q: URLSearchParams; answer: (body: unknown, status?: number) => Promise<void>; cut: () => Promise<void>; done: boolean };
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { act, useState } = require("react") as typeof import("react");
+const React = require("react") as typeof import("react"), { act, useState } = React;
 const { createRoot } = require("react-dom/client") as typeof import("react-dom/client");
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { AuthProvider, useAuth } from "../src/context/auth-context";
@@ -60,6 +60,16 @@ import type { GalleryDetail } from "../src/lib/photos";
 import MusicSelections from "../src/app/(app)/music-selection/page";
 import { SelectionWorkspace } from "../src/components/music/selection-workspace";
 import { NewClientMusic } from "../src/components/music/client-only-music";
+import { emailProblemsChanged } from "../src/lib/email-problems";
+import { ClientChanges } from "../src/app/(app)/programs/_components/client-changes";
+import { CreativeBriefSection, DeliveryOverview, EditorsSection, PrivateNotes } from "../src/app/(app)/programs/_components/sections";
+import { rebase, type Draft } from "../src/app/(app)/programs/_components/editor-draft";
+import { DeliveryModal } from "../src/app/(app)/delivery/_components/delivery-modal";
+import AlbumList from "../src/app/(app)/album-studio/page";
+import AlbumEditor from "../src/app/(app)/album-studio/[id]/page";
+import { ExportDialog } from "../src/components/album/export-dialog";
+import { VersionsDialog } from "../src/components/album/versions-dialog";
+import type { AlbumDetail, Spread } from "../src/lib/album/types";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
@@ -69,7 +79,7 @@ const tick = (ms = 0) => act(async () => { await new Promise(r => setTimeout(r, 
 // The server never hears that a request was given up: a late answer always arrives, as it can for real.
 globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej) => {
   const u = new URL(input), a: Ask = {
-    method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null, url: input, path: u.pathname.replace("/v1", ""), q: u.searchParams, done: false,
+    method: init?.method ?? "GET", headers: (init?.headers ?? {}) as Record<string, string>, body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body ?? null, url: input, path: u.pathname.replace("/v1", ""), q: u.searchParams, done: false,
     answer: async (body, status = 200) => { a.done = true; await act(async () => { res(new Response(JSON.stringify(body), { status })); await new Promise(r => setTimeout(r, 0)); }); },
     cut: async () => { a.done = true; await act(async () => { rej(new TypeError("Failed to fetch")); await new Promise(r => setTimeout(r, 0)); }); },
   };
@@ -1456,4 +1466,161 @@ test("Music selection: programs and clients that did not load are not \"none yet
   await act(async () => root.unmount()); document.body.innerHTML = ""; await open(<NewClientMusic onClose={() => {}} onCreated={() => {}} />); await waiting("/clients").answer({}, 500); has("Your clients did not load."); not("No clients yet");
   await press("Load it again"); await waiting("/clients").answer({ data: [] }); has("No clients yet."); const box = document.querySelector('input[aria-label="Search clients"]'); await put(box, "ri"); await tick(260); const old = waiting("/clients", { search: "ri" }); await put(box, "mitu"); await tick(260);
   await waiting("/clients", { search: "mitu" }).answer({ data: [{ id: "c2", firstName: "Mitu", phone: "017" }] }); await old.answer({ data: [{ id: "c3", firstName: "Riad", phone: "018" }] }); has("Mitu"); not("Riad");
+});
+
+// ─── Program → Editing ───────────────────────────────────────────────────────
+
+const madeProgram = (more: object = {}) => ({ id: "b1", bookingNumber: "P-7", eventName: "Holud of Rina", status: "editing", currency: "BDT", grandTotal: 900, paidAmount: 0, client: { id: "c1", firstName: "Rina", email: null }, eventDays: [], costEntries: [], ...more }) as never;
+const putOf = (path: string, method = "PATCH") => asks.filter(a => a.path === path && a.method === method);
+
+test("Creative brief: closed only when it is saved; a refusal or no answer keeps what was typed", async () => {
+  let told = 0; await open(<CreativeBriefSection booking={madeProgram({ creativeBrief: { videoStyle: "Old look" } })} onSaved={() => { told++; }} />); await press("Edit"); await put(document.querySelector('input[aria-label="Video Style"]'), "New look");
+  await press("Save brief"); await change("PATCH").cut(); has("may not be saved", "Save again"); assert.equal((document.querySelector('input[aria-label="Video Style"]') as HTMLInputElement).value, "New look");
+  await press("Save again"); await change("PATCH").answer({ message: "Made-up reason" }, 500); has("Made-up reason"); assert.equal(told, 0);
+  await press("Save again"); await change("PATCH").answer({ id: "b1", creativeBrief: { videoStyle: "New look" } }); not("Save again", "Made-up reason"); has("New look"); not("Old look"); assert.equal(told, 1);
+});
+
+const editor = (userId: string, more: object = {}) => ({ id: `a-${userId}`, userId, role: "video_editor", status: "assigned", editingDeadline: null, deliveryDeadline: null, studioNote: "", user: { firstName: userId, lastName: "" }, submissions: [], progress: { plan: ["teaser"], approved: [], missing: ["teaser"], total: 1, done: 0, canComplete: false }, start: null, ...more });
+const film = { key: "teaser", day: "", name: "Teaser", label: "Teaser", own: true };
+const mates = ["Sohel", "Mitu", "Rafi"].map(n => ({ id: n, memberId: n, firstName: n, lastName: "", memberRoles: ["video_editor"] }));
+const openEditors = (b: object = {}) => { emailProblemsChanged(); auto = a => (a.path === "/companies/settings" ? { notifications: {} } : a.path === "/email-problems" ? { items: [] } : undefined); return open(<EditorsSection booking={madeProgram(b)} teamMembers={mates as never} onSaved={() => {}} />); };
+const ED = "/bookings/b1/editors", VI = "/bookings/b1/videos";
+const edNote = () => document.querySelector('textarea[id^="ed-"]');
+
+test("Editors: editors and videos load and fail on their own; neither is shown as none", async () => {
+  await openEditors({ id: "b1" }); await waiting(ED).answer({}, 500); has("The editors of this program did not load"); not("Nobody yet"); await waiting(VI).cut(); has("The videos and photo work of this program did not load."); not("Write the program");
+  await act(async () => { [...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again")[1].click(); }); await waiting(ED).answer([editor("Sohel")]); has("Sohel"); has("The videos and photo work of this program did not load.");
+  await press("Load it again"); await waiting(VI).answer([film]); has("Videos in this program"); not("did not load");
+});
+
+test("Editors: what was chosen stays when a newer list comes, and someone added elsewhere is not taken off", async () => {
+  await openEditors(); await waiting(VI).answer([film]); await waiting(ED).answer([editor("Sohel")]); await press(/^SSohel/); await put(edNote(), "Keep it short"); has("Not saved yet.");
+  await press("Save editors"); assert.equal(putOf(ED).length, 0); await waiting(ED).cut(); has("Not saved yet."); assert.equal(putOf(ED).length, 0); assert.match(said.join(), /nothing was saved/);
+  await press("Save editors"); await waiting(ED).answer([editor("Sohel"), editor("Mitu")]); has("Mitu", "Not saved yet."); assert.equal(putOf(ED).length, 0); assert.equal((edNote() as HTMLTextAreaElement).value, "Keep it short");
+  await press("Save editors"); await waiting(ED).answer([editor("Sohel"), editor("Mitu")]); await tick(5); const b = change("PATCH").body as { known: string[]; editors: Draft[] }; assert.deepEqual(b.known, ["Sohel:video_editor", "Mitu:video_editor"]); assert.deepEqual(b.editors.map(e => [e.userId, e.studioNote]), [["Sohel", "Keep it short"], ["Mitu", ""]]);
+  await change("PATCH").answer({ message: "x", code: "EDITORS_CHANGED" }, 409); has("Not saved yet."); await waiting(ED).answer([editor("Sohel")]); has("Not saved yet."); not("Mitu");
+  await press("Save editors"); await waiting(ED).answer([editor("Sohel")]); await tick(5); await change("PATCH").answer([editor("Sohel", { studioNote: "Keep it short" })]); not("Not saved yet.");
+});
+
+test("Editors: a video is added to the newest list, never to one that did not load", async () => {
+  await openEditors(); await waiting(VI).answer([film]); await waiting(ED).answer([]); const box = document.querySelector('input[placeholder]') as HTMLInputElement; await put(box, "Reel"); said.length = 0;
+  await act(async () => { box.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await waiting(VI).answer({}, 500); assert.equal(putOf(VI, "PUT").length, 0); assert.match(said.join(), /nothing was changed/);
+  await act(async () => { box.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await waiting(VI).answer([film, { ...film, key: "other|Song", name: "Song", label: "Song" }]); await tick(5); assert.deepEqual((change("PUT").body as { videos: { name: string }[] }).videos.map(v => v.name), ["Teaser", "Song", "Reel"]);
+});
+
+test("Editors: choices put on a newer list change only what was chosen", () => {
+  const d = (userId: string, deliverables: string[], studioNote = ""): Draft => ({ userId, role: "video_editor", editingDeadline: "", deliveryDeadline: "", studioNote, deliverables });
+  const base = [d("a", ["x", "y"]), d("b", ["z"])];
+  assert.deepEqual(rebase(base, [d("a", ["x", "n"]), d("b", ["z"]), d("c", ["q"])], [d("a", ["x", "y", "w"], "theirs"), d("e", ["k"])]), [d("a", ["x", "w", "n"], "theirs"), d("e", ["k"]), d("c", ["q"])]);
+  assert.deepEqual(rebase(base, [d("a", ["x", "y"])], base), [d("a", ["x", "y"])]); assert.deepEqual(rebase(base, base, [d("b", ["z"])]), [d("b", ["z"])]);
+});
+
+const notesPage = (start: string) => { function P() { const [t, set] = useState(start); return <><p>server:{t}</p><PrivateNotes booking={madeProgram({ id: "n1", internalNotes: t })} onSaved={set} /><button onClick={() => set("- From the form")}>form</button></>; } return <P />; };
+const addPoint = async (t: string) => { await put(document.querySelector("textarea"), t); await act(async () => { document.querySelector("textarea")!.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+
+test("Program notes: one save at a time, the newest last; a failed one stays and is sent again", async () => {
+  await open(notesPage("- One")); await addPoint("Two"); await addPoint("Three"); assert.equal(asks.filter(a => a.method === "PATCH").length, 1); has("Two", "Three"); const first = change("PATCH"); assert.equal(first.path, "/bookings/n1");
+  await first.answer({}); await tick(5); assert.equal(asks.filter(a => a.method === "PATCH").length, 2); assert.equal((change("PATCH").body as { internalNotes: string }).internalNotes, "- One\n- Two\n- Three"); await change("PATCH").cut(); has("Not saved", "Three"); not("server:- One\n- Two\n- Three");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await open(notesPage("- One")); has("Three", "Not saved"); await press(/^Not saved/); await change("PATCH").answer({}); has("Saved", "server:- One\n- Two\n- Three");
+  await press("form"); has("From the form"); not("Three");
+});
+
+const CO = "/bookings/b1/corrections";
+const wish = (status = "open", more: object = {}) => ({ id: "r1", type: "teaser", label: "Teaser", note: "Another song", status, reply: null, createdAt: "2031-01-01T00:00:00Z", resolvedAt: null, ...more });
+const wishes = (requests: object[], limit = 1) => ({ rule: { enabled: true, limit, from: "studio" }, package: null, requests });
+
+test("Changes from the client: loading and failing are said; a refused answer keeps the reason", async () => {
+  await open(<ClientChanges bookingId="b1" onChanged={() => {}} />); has("Loading the client"); await waiting(CO).cut(); has("did not load"); await press("Load it again"); await waiting(CO).answer(wishes([wish()])); has("Another song", "1 open");
+  await press("3"); await change("PATCH").cut(); await waiting(CO).answer(wishes([wish()], 3)); has("Up to 3");
+  await press("Can't do this"); const why = () => document.querySelector("textarea") as HTMLTextAreaElement; await put(why(), "The song is not ours"); await press("Send answer"); await tick(5); await change("POST").answer({ message: "Made-up reason" }, 500); assert.equal(why().value, "The song is not ours");
+  await press("Send answer"); await tick(5); await change("POST").cut(); assert.equal(why().value, "The song is not ours"); await waiting(CO).answer({}, 500); has("could not be refreshed"); assert.equal(why().value, "The song is not ours");
+  await press("Send answer"); await tick(5); await change("POST").answer(wishes([wish("declined", { reply: "The song is not ours" })])); has("Your answer:"); assert.equal(document.querySelector("textarea"), null);
+});
+
+// ─── Delivery window ─────────────────────────────────────────────────────────
+
+const DE = "/deliveries/b1", stored = (names: string[], links: object[] = []) => ({ r2Files: names.map(n => ({ id: n, fileName: n, mimeType: "image/jpeg", fileSize: 1000, uploadedAt: "2031-01-01", downloadUrl: "#", folderName: null })), deliveryLink: null, deliveryLinks: links });
+const openDelivery = (b: object = {}) => open(<DeliveryModal booking={madeProgram(b)} onClose={() => {}} onSaved={() => {}} />);
+const storageIs = (enabled: boolean) => ({ enabled, limitBytes: 1e9, usedBytes: 1e6, endsAt: null, lastDay: null, daysLeft: null, ended: false });
+
+test("Delivery window: storage and its files that did not load are not \"off\" and \"nothing added\"", async () => {
+  await openDelivery(); has("Looking"); not("Nothing added yet", "Not available yet"); await waiting("/storage").answer({}, 500); await waiting(DE).cut(); has("they may be missing here", "Did not load. Tap to try again"); not("Nothing added yet", "Coming soon", "Not available yet");
+  await press("Load it again"); await waiting(DE).answer(stored(["a.jpg", "b.jpg"])); has("2 files"); not("may be missing"); await press(/^StuPanel StorageDid not load/); await waiting("/storage").answer(storageIs(true)); has("Upload straight from here"); await press(/^StuPanel StorageUpload/); has("Files (2)");
+});
+
+test("Delivery window: another program starts clean, and the older one's late answer is not taken", async () => {
+  function Two() { const [id, set] = useState("b1"); return <><button onClick={() => set("b2")}>next</button><DeliveryModal booking={madeProgram({ id })} onClose={() => {}} onSaved={() => {}} /></>; }
+  await open(<Two />); const one = waiting(DE); await press("next"); await one.answer(stored(["old.jpg"])); not("1 file"); await waiting("/deliveries/b2").answer(stored([])); has("Nothing added yet"); not("1 file");
+});
+
+test("Delivery window: a deletion without an answer is looked up; a stage does not send links from before", async () => {
+  w.confirm = () => true; await openDelivery({ deliveryLinks: [{ id: "l", title: "Old", url: "https://made.test/old" }] }); await waiting("/storage").answer(storageIs(true)); await waiting(DE).answer(stored(["a.jpg"], [{ id: "l", title: "Newer", url: "https://made.test/new" }])); has("Newer"); not("Old");
+  await press("Ready"); await tick(5); assert.equal("deliveryLinks" in (change("PATCH").body as object), false); await change("PATCH").answer({ id: "b1", status: "ready_for_delivery" });
+  await press(/^StuPanel Storage1 file/); await press(/^Other Files/); await act(async () => { (document.querySelector('button[title="Delete"]') as HTMLButtonElement).click(); }); await change("DELETE").cut(); has("Files (1)"); await waiting(DE).answer(stored([])); has("No files uploaded yet");
+});
+
+test("Delivery card: the number of stored files is the real one, or not known", async () => {
+  await open(<DeliveryOverview booking={madeProgram({ deliveryMethod: "r2" })} />); has("Counting files"); await waiting(DE).answer({}, 500); has("How many files is not known"); await press("Count again"); await waiting(DE).answer(stored(["a", "b", "c"])); has("3 files");
+});
+
+// ─── Album Studio ────────────────────────────────────────────────────────────
+
+const AL = "/album-studio/al1", sheet = (id: string): Spread => ({ id, look: "mono", variant: "x", bg: "#ffffff", items: [{ k: "text", id: `t${id}`, role: "label", t: `Words ${id}`, x: 1, y: 1, w: 30, size: 6, font: "serif", color: "#17151F" }] }) as never;
+const albumOf = (n = 3, more: object = {}) => ({ id: "al1", title: "Rina", size: "12x36", look: "mono", status: "draft", names: {}, rev: 5, spreads: Array.from({ length: n }, (_, i) => sheet(`s${i}`)), source: { gallery: { id: "g", title: "G", status: "taken", albums: [] }, program: null, client: { firstName: "R", lastName: null }, photos: [] }, notes: [], proofUrl: null, approvedAt: null, sentAt: null, printFolder: null, faces: {}, studio: { name: "S", logoUrl: null }, galleryId: "g", updatedAt: "2031-01-01", ...more }) as unknown as AlbumDetail;
+const paper = new Proxy({}, { get: (_, k) => (k === "canvas" ? { width: 9, height: 9 } : k === "measureText" ? () => ({ width: 1 }) : k === "filter" ? "none" : () => ({ addColorStop() {} })), set: () => true });
+w.HTMLCanvasElement.prototype.getContext = () => paper; w.HTMLCanvasElement.prototype.toBlob = (cb: (b: Blob) => void) => cb(new Blob(["page"], { type: "image/jpeg" }));
+const DONE = `${AL}/drive/done`, FILE = `${AL}/drive/file`;
+const posted = (path: string) => { const a = asks.filter(x => !x.done && x.path === path).pop(); assert.ok(a, `nothing asked ${path}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
+const openExport = async (getPages = async () => ({ rev: 5, spreads: albumOf().spreads })) => { const kept: { pages: number | null; of?: number | null }[] = []; await open(<ExportDialog album={albumOf()} spreads={albumOf().spreads} byId={new Map()} checks={0} getPages={getPages} onClose={() => {}} onSaved={f => { kept.push(f); }} />); await press(/^Export 3 pages/); await tick(5); return kept; };
+const startDrive = async () => { await posted(`${AL}/drive/start`).answer({ id: "f1", url: "https://made.test/f1", email: "s@made.test" }); await tick(10); };
+const sendPage = async (n: number) => { await posted(FILE).answer({ uploadUrl: `http://google.test/up${n}` }); await tick(5); await posted(`/up${n}`).answer({ id: "x" }); await tick(10); };
+const exportIs = (more: object = {}) => ({ id: "f1", url: "u", email: "s@made.test", at: "2031-01-01", pages: 3, of: null, shared: false, latest: true, missing: [], ...more });
+
+test("Album list: albums and ready programs that did not load are not none; every ready one is counted", async () => {
+  await open(<AlbumList />); await waiting("/album-studio").answer({}, 500); await waiting("/album-studio/ready").cut(); has("Your albums did not load", "couldn't check which programs are ready"); not("No albums yet", "All0");
+  await act(async () => { [...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again").forEach(b => b.click()); }); await waiting("/album-studio").answer([]); await waiting("/album-studio/ready").answer(Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, title: `Set ${i}`, status: "submitted", submittedAt: null, picked: i, program: null, client: "R" })));
+  has("No albums yet", "All0", "6 programs are ready", "Set 3"); not("Set 5", "did not load"); await press("Show all 6"); has("Set 5");
+});
+
+test("Album versions: a list that did not load is not \"no versions\"", async () => {
+  await open(<VersionsDialog albumId="al1" getRev={async () => 5} onClose={() => {}} onRestored={() => {}} />); await waiting(`${AL}/versions`).cut(); has("The earlier versions did not load."); not("No earlier versions yet"); await press("Load it again"); await waiting(`${AL}/versions`).answer([]); has("No earlier versions yet");
+});
+
+test("Album export: done only after the folder was checked; an unfinished end is finished again without sending twice", async () => {
+  const kept = await openExport(); await startDrive(); await sendPage(1); has("1 of 3"); await sendPage(2); await sendPage(3); has("Checking the folder"); not("Done"); assert.deepEqual((posted(DONE).body as { names: string[] }).names, ["Rina-01.jpg", "Rina-02.jpg", "Rina-03.jpg"]);
+  await posted(DONE).cut(); has("the last step did not go through", "Almost done"); not("Done"); assert.equal(kept.length, 0); const sent = asks.filter(a => a.path === FILE).length; await press("Finish again"); await tick(5); await posted(DONE).answer(exportIs({ missing: null })); has("Sent, not checked"); not("Done");
+  await press("Check again"); await tick(5); await posted(DONE).answer(exportIs({ missing: ["Rina-02.jpg"] })); has("Some files are missing", "Rina-02.jpg"); assert.equal(asks.filter(a => a.path === FILE).length, sent); await press("Send it again"); await tick(10); assert.equal((posted(FILE).body as { name: string }).name, "Rina-02.jpg"); await sendPage(4); await posted(DONE).answer(exportIs()); has("Done", "3 pages saved to Google Drive");
+});
+
+test("Album export: stopped says how many are saved and goes on from there", async () => {
+  const kept = await openExport(); await startDrive(); await sendPage(1); await posted(FILE).answer({ uploadUrl: "http://google.test/up2" }); await tick(5); await press("Stop"); await tick(5); has("Stopped", "1 page of 3 is saved", "not complete"); not("Done", "Drawing the page"); assert.deepEqual(posted(DONE).body, { exportId: "f1", pages: 1, of: 3 }); await posted(DONE).answer(exportIs({ pages: 1, of: 3 })); assert.equal(kept[0].of, 3);
+  // The page on its way is asked about first: it had arrived, so it is not sent again.
+  await press("Go on with page 2"); await tick(10); const ask = posted("/up2"); assert.equal(ask.headers["Content-Range"], "bytes */4"); await ask.answer({ id: "x" }); await tick(10); has("2 of 3"); await sendPage(3); await posted(DONE).answer(exportIs()); has("Done");
+});
+
+test("Album export: something that goes wrong is not an endless wait; pages that are not saved are not exported", async () => {
+  await openExport(); await startDrive(); await posted(FILE).answer({ message: "This Google Drive is full." }, 400); await tick(5); has("Not finished", "This Google Drive is full.", "No page was saved"); not("Done"); await press("Start a new export"); has("Save to");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; await openExport(async () => { throw new Error("Your last changes are not saved yet."); }); has("Your last changes are not saved yet.", "Save to"); assert.equal(asks.filter(a => a.path.includes("/drive/")).length, 0);
+});
+
+const openAlbum = async (more: object = {}) => { await open(<React.Suspense><AlbumEditor params={Promise.resolve({ id: "al1" })} /></React.Suspense>); await tick(10); await waiting("/album-studio/layouts").answer([]); await waiting(AL).answer(albumOf(3, more)); };
+
+test("Album editor: an export waits for the last change, and takes exactly the saved pages", async () => {
+  await openAlbum(); has("1 of 3".replace("1 ", "")); await press("Add text"); await press("Export for print"); await press(/^Export 4? ?3 pages|^Export 3 pages/); await tick(5); has("Saving your last changes"); const save = change("PATCH"); assert.equal((save.body as { base: number }).base, 5);
+  await save.cut(); await tick(5); has("not saved yet"); assert.equal(asks.filter(a => a.path.endsWith("/drive/start")).length, 0); await press(/^Export 3 pages/); await tick(5); await change("PATCH").answer({ id: "al1", rev: 6, status: "draft", updatedAt: "x" }); await tick(5); await waiting(`${AL}/rev`).answer({ rev: 6, status: "draft" }); await tick(5); assert.deepEqual(posted(`${AL}/drive/start`).body, { rev: 6 });
+});
+
+test("Album editor: with someone else's pages on the server nothing is exported, shown to the client or put back", async () => {
+  await openAlbum({ proofUrl: "https://made.test/album/t" }); await press(/^Share with client/); await tick(5); not("Send on WhatsApp"); await waiting(`${AL}/rev`).answer({ rev: 9, status: "draft" }); has("Someone else changed this album", "Turn the link off"); not("Send on WhatsApp"); await press("Close");
+  await press("Export for print"); await press(/^Export 3 pages/); await tick(5); await waiting(`${AL}/rev`).answer({ rev: 9, status: "draft" }); await tick(5); assert.equal(asks.filter(a => a.path.endsWith("/drive/start")).length, 0); has("Load their changes", "Keep mine");
+});
+
+test("Album editor: an album or layouts that did not load say so, with a retry; a deleted album is another thing", async () => {
+  await open(<React.Suspense><AlbumEditor params={Promise.resolve({ id: "al1" })} /></React.Suspense>); await tick(10); await waiting(AL).answer({}, 500); has("This album did not load"); await press("Try again"); await waiting(AL).answer(albumOf()); await waiting("/album-studio/layouts").answer({}, 500); has("Your saved layouts did not load."); await press("Load again"); await waiting("/album-studio/layouts").answer([{ id: "l", name: "Mine", items: [], look: "mono", bg: "#fff", photos: 0 }]); has("My layouts (1)"); not("did not load");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await open(<React.Suspense><AlbumEditor params={Promise.resolve({ id: "al1" })} /></React.Suspense>); await tick(10); await waiting(AL).answer({}, 404); has("not here any more"); not("Try again");
+});
+
+test("Program page: a day saved without its shifts does not break the page", async () => {
+  await open(pageOfProgram("b1")); await waiting("/bookings/b1").answer(madeProgram({ eventDays: [{ date: "2027-02-01", eventType: "Made-up day" }] }) as object);
+  has("Holud of Rina"); not("unexpected error");
 });

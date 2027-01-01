@@ -65,10 +65,12 @@ export function useRecord<T>(url: string, read: Read<T>) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); return () => { asking.current?.abort(); asking.current = null; }; }, [load]);
   const patch = useCallback((change: (d: T) => T) => setGot(g => (g.data === null ? g : { ...g, data: change(g.data) })), []);
+  /** A part that was really changed on the server: an answer still on its way may be older, so it is asked for again. */
+  const change = useCallback((fn: (d: T) => T) => { patch(fn); if (asking.current) void load(); }, [patch, load]);
   /** The whole record as a change answered it. An answer still on its way may be older, so it is asked for again. */
   const put = useCallback((data: T) => { setGot({ data, failed: false, status: 200 }); if (asking.current) void load(); }, [load]);
   const retry = useCallback(() => { setGot(g => ({ ...g, failed: false })); void load(); }, [load]);
-  return { ...got, busy, load, patch, put, retry };
+  return { ...got, busy, load, patch, change, put, retry };
 }
 
 /**

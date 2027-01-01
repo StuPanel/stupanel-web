@@ -16,7 +16,7 @@ export interface Summary {
   /** The studio's own money (Faisal 22-DEC-2026): real profit = programs' profit + other income − office − salaries. */
   studio?: {
     otherIncome: number; office: number; salaries: number; gear: number; ownerTook: number; ownerPut: number;
-    byCategory: Record<string, number>; invoicesWithoutProgram: number; realProfit: number;
+    byCategory: Record<string, number>; invoicesWithoutProgram: number; /** VAT inside that money; realProfit leaves it out. */ invoicesVat?: number; realProfit: number;
   };
   /** Only when the studio pays referrals (Settings → Referrals); counted in totalCost and netProfit. */
   referralPay?: { earned: number; paid: number; owed: number; waiting: number } | null;

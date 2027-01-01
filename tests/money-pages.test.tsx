@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel and the dashboard as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel, the dashboard, photo selection and music selection as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -51,7 +51,16 @@ import { DashboardHome } from "../src/app/(app)/dashboard/home";
 import { DateCheck } from "../src/components/date-check";
 import { MyWorkCard } from "../src/components/my-work-card";
 import { CURRENCY_OPTIONS, currencySymbol, formatCurrency, hideAmounts } from "../src/lib/format";
-import { goTo, useSearchParams, went } from "./fake-navigation";
+import { LeadDrawer } from "../src/app/(app)/leads/_components/lead-drawer";
+import type { Lead } from "../src/app/(app)/leads/_components/lead-kit";
+import PhotoList from "../src/app/(app)/photo-selection/page";
+import PhotoPage from "../src/app/(app)/photo-selection/[id]/page";
+import { HandoffPanel } from "../src/app/(app)/photo-selection/_components/handoff";
+import type { GalleryDetail } from "../src/lib/photos";
+import MusicSelections from "../src/app/(app)/music-selection/page";
+import { SelectionWorkspace } from "../src/components/music/selection-workspace";
+import { NewClientMusic } from "../src/components/music/client-only-music";
+import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
 let meLate: () => boolean = () => false;
@@ -1292,4 +1301,159 @@ test("My own work (manager): each part on its own; a failed one is not nothing o
 
 test("My own work (manager): no card once all three said there is nothing", async () => {
   role = "manager"; await open(<MyWorkCard />); await waiting("/member/dashboard").answer({ total: 0, recentUpcoming: [] }); await waiting("/member/home").answer({ todos: [] }); has("My own work"); await waiting("/member/earnings").answer({ stats: { pendingAmount: 0 } }); not("My own work");
+});
+
+// ─── Lead window: is the studio free ─────────────────────────────────────────
+
+const freeOn = (date: string, more: object = {}) => ({ team: 4, dates: [{ date, programs: [], leads: [], leadCount: 0, busyMembers: 0, offMembers: 0, freeMembers: 4, ...more }] });
+const asLead = (dates: string[]) => ({ id: "l1", name: "Rina", phone: "01700000000", email: null, eventType: null, eventDates: dates, venue: null, budget: null, source: null, referredBy: null, notes: null, followUpAt: null, stage: "new", activity: [], createdAt: "2031-01-01T00:00:00Z", updatedAt: "2031-01-01T00:00:00Z", client: { id: "c1", name: "Rina" }, quote: null, booking: null }) as unknown as Lead;
+const openLead = (dates: string[]) => open(<LeadDrawer open lead={asLead(dates)} workTypes={[]} onClose={() => {}} onSaved={() => {}} />);
+const dayBox = () => [...document.querySelectorAll<HTMLInputElement>('input[type="date"]')].find(x => x.value.startsWith("2031-02"))!;
+const again = (date: string) => freeOn(date, { programs: [{ id: "p9", name: "Earlier wedding", number: "PRG-9", sameClient: true }] });
+
+test("Lead window: only the answer for the dates as they are now counts, and the same-client hint goes with them", async () => {
+  await openLead(["2031-02-01"]); await tick(360); await waiting("/leads/availability", { dates: "2031-02-01", not: "l1" }).answer(again("2031-02-01"));
+  has("1 program already", "already has PRG-9 on these days");
+  await put(dayBox(), "2031-02-02"); not("already has PRG-9", "1 program already"); has("Checking your calendar"); await tick(360); const two = waiting("/leads/availability", { dates: "2031-02-02" });
+  await put(dayBox(), "2031-02-03"); await tick(360); await waiting("/leads/availability", { dates: "2031-02-03" }).answer(freeOn("2031-02-03", { freeMembers: 2, offMembers: 1 }));
+  await two.answer(again("2031-02-02")); has("you're free", "2 of 4 team free · 1 on a day off"); not("PRG-9");
+});
+
+test("Lead window: a check that failed says so, clears the hint and can be tried again; every other lead is counted", async () => {
+  await openLead(["2031-02-01"]); await tick(360); await waiting("/leads/availability").answer(again("2031-02-01")); has("PRG-9");
+  await put(dayBox(), "2031-02-02"); await tick(360); await waiting("/leads/availability", { dates: "2031-02-02" }).answer({}, 500); has("We couldn't check your calendar"); not("PRG-9", "you're free");
+  await press("Load it again"); await waiting("/leads/availability", { dates: "2031-02-02" }).cut(); has("We couldn't check your calendar");
+  await press("Load it again"); await waiting("/leads/availability", { dates: "2031-02-02" }).answer(freeOn("2031-02-02", { leads: [{ id: "a", name: "A" }], leadCount: 12 })); has("12 other leads also asked"); not("couldn't check");
+  await put(dayBox(), ""); not("other leads"); assert.equal(asks.filter(a => !a.done && a.path === "/leads/availability").length, 0);
+});
+
+// ─── Photo selection ─────────────────────────────────────────────────────────
+
+const counts = (more: object = {}) => ({ total: 10, ready: 10, failed: 0, working: 0, picked: 3, important: 0, rejected: 0, ...more });
+const gallery = (title: string, more: object = {}) => ({ id: "g1", title, status: "open", deadline: null, allowNotes: true, welcome: null, clientNote: null, submittedAt: null, changedAfterSubmitAt: null, takenAt: null, reopenRequestedAt: null, reopenReason: null, createdAt: "2031-01-01", updatedAt: "2031-01-01",
+  program: { id: "p1", name: "Holud", number: "PRG-1", date: null }, client: { id: "c1", name: "Rina A", firstName: "Rina", lastName: "A", phone: null, email: null }, albums: [], counts: counts(), photos: [{ id: "f1", n: "a.jpg", a: null, f: null, m: "selected", st: "ready", d: "drive-1" }], ...more });
+const card = (title: string) => ({ ...gallery(title), id: title, covers: [] });
+const nothingDone = { drive: null, designer: null, share: null, link: null, canAssign: true };
+const sideCalls = (a: Ask) => (a.path.endsWith("/uploads/sync") ? { added: 0, removed: 0, chosen: 0 } : a.path === "/companies/settings" ? { features: {} } : undefined);
+async function openGallery(g: object | null = gallery("First look")) { auto = sideCalls; setPath({ id: "g1" }); await open(<PhotoPage />); if (g) await waiting("/photo-selection/g1").answer(g); }
+
+test("Photo selection list: a failed refresh is said, and it recovers", async () => {
+  auto = sideCalls; await open(<PhotoList />); await waiting("/photo-selection").answer({}, 500); has("did not load"); not("No photo selections yet"); await press("Try again"); await waiting("/photo-selection").answer([card("Holud photos")]); has("Holud photos"); not("did not load");
+  later(70_000); await comeBack(); await waiting("/photo-selection").cut(); has("Holud photos", "could not be refreshed"); await press("Load it again"); await waiting("/photo-selection").answer([card("Newer photos")]); has("Newer photos"); not("could not be refreshed", "Holud photos");
+});
+
+test("Photo selection page: an error is not a missing gallery, and a missing one is not an error", async () => {
+  await openGallery(null); await waiting("/photo-selection/g1").answer({}, 500); has("This selection did not load"); not("is not here");
+  await press("Try again"); await waiting("/photo-selection/g1").answer({}, 404); has("is not here"); not("did not load");
+});
+
+test("Photo selection page: the newest answer stays, and a failed refresh never looks current", async () => {
+  await openGallery(gallery("First look", { activity: { opens: 1, lastOpenAt: "2031-01-02", lastPickAt: null } })); await waiting("/photo-selection/g1/handoff").answer(nothingDone); has("First look");
+  await press("Refresh"); await waiting("/photo-selection/g1").answer({}, 503); has("First look", "could not be refreshed"); not("is not here");
+  await press("Load it again"); await waiting("/photo-selection/g1").answer(gallery("Newer look")); has("Newer look"); not("could not be refreshed");
+});
+
+test("Photo selection page: numbers that do not come are said; an older number never lands on a newer gallery", async () => {
+  await openGallery(gallery("Getting ready", { status: "preparing", counts: counts({ ready: 2, working: 8 }) })); has("Getting photos ready 2 / 10"); await tick(3050);
+  await waiting("/photo-selection/g1/progress").cut(); has("The newest numbers did not come"); await tick(6050); const p = waiting("/photo-selection/g1/progress");
+  await p.answer({ total: 10, ready: 5, failed: 0, working: 5 }); has("Getting photos ready 5 / 10"); not("newest numbers did not come"); await waiting("/photo-selection/g1").answer(gallery("Getting ready", { status: "preparing", counts: counts({ ready: 6, working: 4 }) })); has("6 / 10");
+  assert.equal(asks.filter(a => !a.done && a.path.endsWith("/progress")).length, 0);
+});
+
+test("Photo selection: sharing tells an unknown link from no link", async () => {
+  await openGallery(); await waiting("/photo-selection/g1/handoff").answer(nothingDone); await press("Share link"); await waiting("/photo-selection/g1/handoff").answer({}, 500); has("we don't know if there is a link"); not("Create link");
+  await press("Load it again"); await waiting("/photo-selection/g1/handoff").answer({ ...nothingDone, link: { token: "t", url: "https://made.test/s/t" } }); has("https://made.test/s/t"); not("Create link", "we don't know");
+});
+
+test("Get the chosen photos: not known is not \"nothing copied\" or \"no link\"", async () => {
+  await open(<HandoffPanel g={gallery("G") as unknown as GalleryDetail} />); has("Looking…"); not("Make a family link", "Copy 1 photo", "Give to a designer");
+  await waiting("/photo-selection/g1/handoff").answer({}, 500); has("are not known", "Not known if there is a link already."); not("Make a family link", "Copy 1 photo", "Give to a designer");
+  await press("Load it again"); await waiting("/photo-selection/g1/handoff").answer({ ...nothingDone, drive: { state: "running", total: 10, done: 4, copied: 4, skipped: 0, failed: 0, folders: [] } }); has("Copying 4 / 10", "Make a family link"); not("not known");
+  await tick(2050); await waiting("/photo-selection/g1/handoff").cut(); has("Copying 4 / 10", "we keep trying"); await tick(6050); await waiting("/photo-selection/g1/handoff").answer({ ...nothingDone, drive: { state: "done", total: 10, done: 10, copied: 10, skipped: 0, failed: 0, folders: [] } }); has("10 copied"); not("we keep trying");
+});
+
+test("Get the chosen photos: an action without an answer is looked up; the team that did not load is not an empty team", async () => {
+  await open(<HandoffPanel g={gallery("G") as unknown as GalleryDetail} />); await waiting("/photo-selection/g1/handoff").answer(nothingDone); await press("Make a family link"); await change("POST").cut();
+  await waiting("/photo-selection/g1/handoff").answer({ ...nothingDone, share: { token: "t", url: "https://made.test/g/t" } }); has("https://made.test/g/t"); not("Make a family link");
+  await press("Give to a designer"); await waiting("/team").answer({}, 500); has("Your team did not load."); not("No team members yet"); await press("Load it again"); await waiting("/team").answer([{ id: "m1", firstName: "Sohel", memberRoles: ["photo_editor"] }]); has("Sohel");
+});
+
+// ─── Music selection ─────────────────────────────────────────────────────────
+
+const mid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+let madeMusic = 0;
+const video = (label: string, more: object = {}) => ({ key: label.toLowerCase(), label, kind: "custom", tags: [], src: ["picks"], ...more });
+const chosenMusic = (parts: object[], more: object = {}) => ({ status: "open", parts, perPart: 3, songOnce: false, suggestions: [], picks: {}, counts: { total: 0, filled: 0, parts: parts.length, empty: [] }, clientNote: null, submittedAt: null, reopenRequestedAt: null, reopenReason: null, ...more });
+const opened = (id: string, sel: object | null) => ({ selection: sel, defaultParts: [], firstSrc: ["picks"], link: null, clientOnly: { id, title: "Rina's music", clientId: "c1" } });
+const musicSides = (a: Ask) => (a.path === "/music/tags" ? { events: [], videos: [], moods: [], languages: [] } : a.path.endsWith("/part-preview") ? { folders: [], counts: {}, sources: { allowed: ["picks"], usual: ["picks"], on: ["picks"], counts: {} }, total: 0 } : a.path === "/clients/c1" ? { id: "c1", firstName: "Rina", lastName: null, phone: null, email: "r@b.test" } : undefined);
+/** Each test its own selection: what is not saved is remembered for it. */
+async function openMusicPage(sel: object | null = chosenMusic([video("Holud"), video("Wedding")])) { const id = mid(++madeMusic); auto = musicSides; await open(<SelectionWorkspace id={id} />); if (sel) await waiting(`/music/booking/${id}`).answer(opened(id, sel)); await tick(5); return id; }
+const sentOf = (a: Ask) => a.body as { parts: { key: string; max?: number }[]; songOnce: boolean };
+/** The server keeps what was sent. */
+const keep = (a: Ask) => a.answer(chosenMusic(sentOf(a).parts, { songOnce: sentOf(a).songOnce }));
+const puts = () => asks.filter(a => a.method === "PUT");
+const more = () => act(async () => { (document.querySelector('[aria-label="One song more"]') as HTMLButtonElement).click(); });
+const said: string[] = []; w.alert = (t: string) => { said.push(t); };
+
+test("Music selection page: not found, no answer and a server error are three things", async () => {
+  const id = await openMusicPage(null); await waiting(`/music/booking/${id}`).answer({}, 500); has("This music selection did not load"); not("was not found"); await press("Load it again"); await waiting(`/music/booking/${id}`).cut(); has("did not load");
+  await press("Load it again"); await waiting(`/music/booking/${id}`).answer({}, 404); has("was not found"); not("did not load");
+});
+
+test("Music selection page: opening saves nothing, one change saves once, and a change taken back saves nothing", async () => {
+  await openMusicPage(); await tick(750); assert.equal(puts().length, 0); await more(); has("Saving…"); await tick(720); assert.equal(puts().length, 1); assert.equal(sentOf(puts()[0]).parts[0].max, 4); await keep(puts()[0]); has("All changes saved"); await tick(1600); assert.equal(puts().length, 1);
+  await press(/^Use each song only once/); await press(/^Use each song only once/); await tick(750); assert.equal(puts().length, 1); has("All changes saved");
+});
+
+test("Music selection page: one save at a time, and the newest state is the last one sent", async () => {
+  await openMusicPage(); await more(); await tick(720); const first = puts()[0]; await more(); await more(); await tick(900); assert.equal(puts().length, 1); has("Saving…"); not("All changes saved");
+  await keep(first); await tick(5); assert.equal(puts().length, 2); assert.equal(sentOf(puts()[1]).parts[0].max, 6); has("6 songs"); await keep(puts()[1]); has("All changes saved", "6 songs"); assert.equal(puts().length, 2);
+});
+
+test("Music selection page: a failed save stays, says why, and is sent again without another change", async () => {
+  await openMusicPage(); await more(); await tick(720); await puts()[0].cut(); has("Your last changes are not saved.", "Check the internet", "4 songs"); not("All changes saved"); await press("Save again"); await puts()[1].answer({ message: "Made-up reason" }, 400); has("Made-up reason");
+  await act(async () => { w.dispatchEvent(new w.Event("online")); }); assert.equal(puts().length, 3); assert.equal(sentOf(puts()[2]).parts[0].max, 4); await keep(puts()[2]); has("All changes saved"); not("not saved");
+});
+
+test("Music selection page: leaving sends the last change at once; what failed is still there on coming back", async () => {
+  const id = await openMusicPage(); await more(); const leave = new w.Event("beforeunload", { cancelable: true }); await act(async () => { w.dispatchEvent(leave); }); assert.ok(leave.defaultPrevented); await tick(5); assert.equal(puts().length, 1); await keep(puts()[0]);
+  const calm = new w.Event("beforeunload", { cancelable: true }); w.dispatchEvent(calm); assert.ok(!calm.defaultPrevented);
+  await more(); await act(async () => root.unmount()); await tick(5); assert.equal(puts().length, 2); assert.equal(sentOf(puts()[1]).parts[0].max, 5); said.length = 0; await puts()[1].answer({}, 503); assert.match(said.join(), /Rina's music.*not saved/);
+  await open(<SelectionWorkspace id={id} />); await waiting(`/music/booking/${id}`).answer(opened(id, chosenMusic([video("Holud", { max: 4 }), video("Wedding")]))); await tick(5); has("5 songs"); assert.equal(puts().length, 3); await keep(puts()[2]); has("All changes saved", "5 songs");
+});
+
+test("Music selection page: a list older than the last save does not bring the old videos back", async () => {
+  const id = await openMusicPage(); await more(); await act(async () => root.unmount()); await tick(5); await open(<SelectionWorkspace id={id} />); const old = waiting(`/music/booking/${id}`); await keep(puts()[0]);
+  await old.answer(opened(id, chosenMusic([video("Holud", { max: 4 }), video("Wedding")]))); has("4 songs"); await tick(750); assert.equal(puts().length, 1);
+});
+
+test("Music selection page: nothing is shared while the last change is not saved", async () => {
+  await openMusicPage(); await more(); await act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent === "Send to client")!.click(); }); await press("Yes, send"); assert.equal(puts().length, 1); not("Direct link"); said.length = 0; await puts()[0].cut(); not("Direct link"); assert.match(said.join(), /nothing was sent/);
+  await press("Yes, send"); await keep(puts()[1]); await tick(5); has("Direct link", "Create link"); await press("Create link"); assert.equal(change("POST").path.endsWith("/link"), true); assert.equal(puts().length, 2);
+});
+
+test("Music selection page: a status change waits for the last change; songs that did not load can be asked again", async () => {
+  await openMusicPage(chosenMusic([video("Holud")], { counts: { total: 2, filled: 1, parts: 1, empty: [] } })); await more(); await press("Lock"); assert.equal(changes("POST") - asks.filter(a => a.path.endsWith("/part-preview")).length, 0); await keep(puts()[0]); await tick(5); assert.equal((change("POST").body as { status: string }).status, "submitted");
+  await change("POST").answer(chosenMusic([video("Holud", { max: 4 })], { status: "submitted" })); has("Open again"); await tick(750); assert.equal(puts().length, 1);
+});
+
+test("Music selection page: folders, songs and the client that did not load say so, each with its own retry", async () => {
+  const id = mid(++madeMusic); auto = a => (a.path === "/clients/c1" || a.path === "/music/tags" || a.path.endsWith("/part-preview") ? undefined : musicSides(a)); await open(<SelectionWorkspace id={id} />); await waiting(`/music/booking/${id}`).answer(opened(id, chosenMusic([video("Holud")])));
+  await tick(300); for (const a of asks.filter(x => !x.done && x.path.endsWith("/part-preview"))) await a.answer({}, 500); await waiting("/music/tags").cut(); await waiting("/clients/c1").cut(); has("The song folders did not load.", "The songs of this video did not load.", "Open it to count its songs"); not("Counting songs", "Looking for folders", "No songs yet");
+  await act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent === "Send to client")!.click(); }); await press("Yes, send"); await tick(5); has("client's details did not load"); not("still loading");
+});
+
+test("Music selection: the client from the address is kept until found; failed and gone are different", async () => {
+  const c = mid(900); w.history.replaceState(null, "", `/music-selection?forClient=${c}`); await open(<MusicSelections />); await waiting("/music/selections").answer([]); await waiting(`/clients/${c}`).answer({}, 500); has("did not load, so their music"); assert.ok(w.location.search.includes(c));
+  await press("Load it again"); await waiting(`/clients/${c}`).answer({ id: c, firstName: "Mitu", lastName: null, phone: "017" }); has("Music for a client", "Mitu"); assert.equal(w.location.search, "");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; w.history.replaceState(null, "", `/music-selection?forClient=${c}`); await open(<MusicSelections />); await waiting(`/clients/${c}`).answer({}, 404); has("not in your list any more"); await press("OK"); assert.equal(w.location.search, ""); not("any more");
+  w.history.replaceState(null, "", "/");
+});
+
+test("Music selection: programs and clients that did not load are not \"none yet\"", async () => {
+  await open(<MusicSelections />); await waiting("/music/selections").cut(); has("Your music selections did not load"); not("No music selection yet"); await press("Load it again"); await waiting("/music/selections").answer([]); has("No music selection yet");
+  await act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent === "For a program")!.click(); }); await waiting("/music/programs").answer({}, 500); has("Your programs did not load."); not("You have no programs yet"); await press("Load it again"); await waiting("/music/programs").answer([]); has("You have no programs yet.");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await open(<NewClientMusic onClose={() => {}} onCreated={() => {}} />); await waiting("/clients").answer({}, 500); has("Your clients did not load."); not("No clients yet");
+  await press("Load it again"); await waiting("/clients").answer({ data: [] }); has("No clients yet."); const box = document.querySelector('input[aria-label="Search clients"]'); await put(box, "ri"); await tick(260); const old = waiting("/clients", { search: "ri" }); await put(box, "mitu"); await tick(260);
+  await waiting("/clients", { search: "mitu" }).answer({ data: [{ id: "c2", firstName: "Mitu", phone: "017" }] }); await old.answer({ data: [{ id: "c3", firstName: "Riad", phone: "018" }] }); has("Mitu"); not("Riad");
 });

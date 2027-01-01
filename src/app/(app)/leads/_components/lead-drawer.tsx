@@ -1,7 +1,7 @@
 "use client";
 
 import { Hint } from "@/components/ui/hint";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarCheck2, CalendarPlus, CalendarX2, Camera, Check, ExternalLink, FileText, Globe, Loader2, Mail, MessageCircle, NotebookPen,
@@ -12,6 +12,8 @@ import {
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
+import { NotFresh } from "@/components/ui/section-state";
+import { useAvailability } from "@/lib/use-availability";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, PillPicker, inputCls } from "@/components/ui/form-kit";
 import { RecordHistory } from "@/components/activity/record-history";
@@ -81,8 +83,6 @@ function bookingLine(b: { grandTotal: string; paidAmount?: string; status?: stri
   return `${word} · ${paid >= total - 0.009 && total > 0 ? "fully paid" : `${fmtMoney(paid)} of ${fmtMoney(total)} paid`}`;
 }
 
-type DayCheck = { date: string; programs: { id: string; name: string; number?: string; sameClient?: boolean }[]; leads?: { id: string; name: string }[]; busyMembers: number; freeMembers: number };
-
 const ACT_ICON: Record<string, React.ElementType> = {
   call: PhoneCall, whatsapp: MessageCircle, email: Mail, meeting: Users, note: NotebookPen,
   stage: Target, quote: FileText, booked: Camera, client: Check, created: Plus, payment: Wallet, done: Trophy,
@@ -90,30 +90,18 @@ const ACT_ICON: Record<string, React.ElementType> = {
 
 /** Is the studio free on these dates? Shown while adding the lead, before you promise anything. */
 function DateCheck({ dates, notId, who, onSame }: { dates: string[]; notId?: string; who?: string; onSame?: (p: { id: string; number?: string; name: string } | null) => void }) {
-  const key = dates.filter(Boolean).sort().join(",");
-  const [data, setData] = useState<{ team: number; dates: DayCheck[] } | null>(null);
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!key) { setData(null); return; }
-    let alive = true;
-    setLoading(true);
-    const t = setTimeout(() => {
-      apiFetch(`${API}/leads/availability?dates=${encodeURIComponent(key)}${notId ? `&not=${notId}` : ""}`)
-        .then(r => (r.ok ? r.json() : null)).then(d => {
-          if (!alive) return;
-          setData(d);
-          onSame?.((d?.dates as DayCheck[] | undefined)?.flatMap(x => x.programs).find(p => p.sameClient) ?? null);
-        })
-        .catch(() => {}).finally(() => alive && setLoading(false));
-    }, 350);
-    return () => { alive = false; clearTimeout(t); };
-  }, [key, notId]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!key) return null;
+  const { state, data, retry } = useAvailability(dates, notId ? `&not=${notId}` : "");
+  // Also when there is no answer (other dates, no dates, it did not load): the hint of before is not about these days.
+  const same = data?.dates.flatMap(x => x.programs).find(p => p.sameClient) ?? null, tell = useRef(onSame);
+  useEffect(() => { tell.current = onSame; });
+  useEffect(() => { tell.current?.(same); }, [same]);
+  if (state === "idle") return null;
   return (
     <div className="px-4 py-3 space-y-2">
-      {loading && !data && <p className="text-xs text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking your calendar…</p>}
+      {state === "loading" && <p role="status" className="text-xs text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking your calendar…</p>}
+      {state === "error" && <NotFresh what={`We couldn't check your calendar, so we don't know if you are free on ${dates.filter(Boolean).length > 1 ? "these days" : "this day"}.`} onRetry={retry} />}
       {data?.dates.map(d => {
-        const free = d.programs.length === 0;
+        const free = d.programs.length === 0, asked = d.leadCount ?? d.leads.length;
         return (
           <div key={d.date} className={cn("flex items-start gap-2.5 rounded-[12px] px-3 py-2.5", free ? "bg-[#E2F4EA]" : "bg-[#FCF0DE]")}>
             {free ? <CalendarCheck2 className="w-4 h-4 mt-0.5 text-[#1F8A5B] flex-shrink-0" /> : <CalendarX2 className="w-4 h-4 mt-0.5 text-[#B4690E] flex-shrink-0" />}
@@ -121,14 +109,14 @@ function DateCheck({ dates, notId, who, onSame }: { dates: string[]; notId?: str
               <p className="font-semibold text-[#17151F]">{longDay(d.date)} — {free ? "you're free" : `${d.programs.length} program${d.programs.length > 1 ? "s" : ""} already`}</p>
               <p className="text-[#4A4658]">
                 {!free && <>{d.programs.slice(0, 2).map(p => p.name).join(", ")}{d.programs.length > 2 ? ` +${d.programs.length - 2}` : ""} · </>}
-                {data.team ? `${d.freeMembers} of ${data.team} team free` : "No team added yet"}
+                {data.team ? `${d.freeMembers} of ${data.team} team free${d.offMembers ? ` · ${d.offMembers} on a day off` : ""}` : "No team added yet"}
               </p>
               {d.programs.filter(p => p.sameClient).map(p => (
                 <p key={p.id} className="text-[#9C2340] font-semibold">
                   {who || "This client"} already has <a href={`/programs?view=${p.id}`} className="underline">{p.number || p.name}</a> on this day — maybe the same booking.
                 </p>
               ))}
-              {!!d.leads?.length && <p className="text-[#7A4A0B] font-semibold">{d.leads.length === 1 ? `${d.leads[0].name} also asked for this day` : `${d.leads.length} other leads also asked for this day`}</p>}
+              {asked > 0 && <p className="text-[#7A4A0B] font-semibold">{asked === 1 && d.leads[0] ? `${d.leads[0].name} also asked for this day` : `${asked} other leads also asked for this day`}</p>}
             </div>
           </div>
         );

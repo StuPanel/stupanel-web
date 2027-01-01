@@ -10,4 +10,7 @@ const listen = (f: () => void) => { told.add(f); return () => { told.delete(f); 
 export const useSearchParams = () => useSyncExternalStore(listen, () => params);
 export const useRouter = () => router;
 export const usePathname = () => "/";
-export const useParams = () => ({});
+/** What the address of the page says ("/photo-selection/<id>"). */
+let inPath: Record<string, string> = {};
+export const setPath = (p: Record<string, string>) => { inPath = p; };
+export const useParams = () => inPath;

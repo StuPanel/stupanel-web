@@ -19,6 +19,9 @@ import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { SelectLinkModal } from "@/components/select-link-modal";
+import { NotLoaded } from "@/components/ui/section-state";
+import { askFor, isRec, useSection, type Read } from "@/lib/use-section";
+import { dropMusic, editMusic, flushMusic, musicSaves, nameMusic, openMusic, setMusicView, useMusicDraft } from "@/lib/music-saver";
 import { LoadMore } from "./load-more";
 import { PortalAccessModal } from "@/components/portal-access-modal";
 import { PlayerBar, copySongLink, usePlayer, type PlayerApi } from "@/components/music/song-player";
@@ -38,38 +41,52 @@ type Client = { id: string; firstName: string; lastName?: string | null; phone?:
 type Part = MusicPart & { src?: Source[] };
 /** The ready video names Faisal chose (7-DEC-2026). None is ticked by itself. */
 const QUICK = ["Holud Trailer", "Holud Full film", "Wedding Trailer", "Wedding Full film", "Reception Trailer", "Reception Full film", "Engagement Full film", "Pre-wedding", "Post-wedding"];
+type Opened = { link: { url: string } | null; firstSrc?: Source[]; clientOnly: { title: string | null; clientId: string | null } | null; selection: MusicSelection | null; defaultParts: Part[] };
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const readOpened: Read<Opened> = v => (isRec(v) && "selection" in v && (v.selection === null || (isRec(v.selection) && Array.isArray(v.selection.parts) && isRec(v.selection.picks) && isRec(v.selection.counts)))
+  ? { ...v, defaultParts: Array.isArray(v.defaultParts) ? v.defaultParts : [] } as unknown as Opened : null);
+type ProgramName = { id: string; eventName: string | null; bookingNumber: string; client?: Client | null };
+const readPrograms: Read<ProgramName[]> = v => (Array.isArray(v) ? v as ProgramName[] : null);
+const readClient: Read<Client> = v => (isRec(v) && typeof v.id === "string" && typeof v.firstName === "string" ? v as unknown as Client : null);
+const readTags: Read<TagCatalog> = v => (isRec(v) && Array.isArray(v.events) ? { ...EMPTY_CATALOG, ...v } as TagCatalog : null);
 const json = { "Content-Type": "application/json" };
 const err = async (r: Response) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong — try again"; };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const SAVE_TEXT = {
+  untouched: "Saved as you go. The client's link shows your changes at once.", waiting: "Saving…", saving: "Saving…",
+  failed: "Your last changes are not saved.", saved: "All changes saved. The client's link shows them now.",
+};
 const sameTag = (a: PartTag, b: PartTag) => (a.event ?? "") === (b.event ?? "") && (a.video ?? "") === (b.video ?? "");
 /** What a preview depends on: the folders, the lists and the kind of wedding — not the songs left out. */
 const previewKey = (p: Part | undefined) => (p ? JSON.stringify([p.key, p.label, p.tags ?? null, p.src ?? null, p.scope ?? null, p.event ?? null, p.video ?? null]) : "");
 
 export function SelectionWorkspace({ id }: { id: string }) {
   const router = useRouter();
-  const [state, setState] = useState<"loading" | "missing" | "off" | "ready">("loading");
-  const [sel, setSel] = useState<MusicSelection | null>(null);
-  const [parts, setParts] = useState<Part[]>([]);
-  /** "Use each song only once" (Faisal 27-DEC-2026): on for a new selection, off for the ones made before. */
-  const [once, setOnce] = useState(false);
-  const [rev, setRev] = useState(0);
-  const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
-  const [title, setTitle] = useState("");
-  const [clientOnly, setClientOnly] = useState(false);
-  const [client, setClient] = useState<Client | null>(null);
+  const [state, setState] = useState<"loading" | "missing" | "error" | "off" | "ready">("loading");
+  /** The videos and "use each song only once", as on the screen: saved as you go, one save at a time (lib/music-saver). */
+  const draft = useMusicDraft<Part>(id);
+  const [startParts, setStartParts] = useState<Part[]>([]);
+  const sel = state === "ready" ? draft?.view ?? null : null;
+  const parts = useMemo(() => (state === "ready" ? draft?.parts ?? [] : startParts), [state, draft?.parts, startParts]);
+  const once = !!draft?.once;
+  const saving = draft?.state ?? "untouched";
+  /** What kind of selection it is: nothing known until it has loaded. */
+  const [kind, setKind] = useState<{ clientOnly: boolean; title: string; clientId: string | null } | null>(null);
   const [link, setLink] = useState<{ url: string } | null | undefined>(undefined);
-  const [cat, setCat] = useState<TagCatalog>(EMPTY_CATALOG);
+  const tagList = useSection(`${API}/music/tags`, readTags);
+  const cat = tagList.data ?? EMPTY_CATALOG;
   const [cur, setCur] = useState("");
   const [phoneView, setPhoneView] = useState<"list" | "video">("list");
   // The side columns stick while the songs scroll; each is only as tall as the room under it and scrolls inside.
   const leftBox = useStickyFit<HTMLDivElement>();
   const rightBox = useStickyFit<HTMLDivElement>();
   const [preview, setPreview] = useState<{ key: string; data: Preview } | null>(null);
-  /** The counts could not be loaded: every folder is shown then, so the page still works. */
-  const [noCounts, setNoCounts] = useState(false);
+  /** The songs of the open video could not be loaded (for this key): every folder is shown then, so the page still works. */
+  const [noSongsFor, setNoSongsFor] = useState("");
+  const [songTries, setSongTries] = useState(0);
   /** The lists a new video suggests songs from: only StuPanel picks, unless the studio switched them off (the server says). */
   const [firstSrc, setFirstSrc] = useState<Source[]>(["picks"]);
-  const [totals, setTotals] = useState<Record<string, number>>({});
+  const [totals, setTotals] = useState<Record<string, number | null>>({});
   const [openEv, setOpenEv] = useState<string | null>(null);
   const [allEvents, setAllEvents] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -90,48 +107,47 @@ export function SelectionWorkspace({ id }: { id: string }) {
   /** On a phone the long folder list stays closed until asked for. */
   const [foldersOpen, setFoldersOpen] = useState(false);
 
+  const asking = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/music/booking/${id}`).catch(() => null);
-    if (!r || !r.ok) { setState("missing"); return; }
-    const d = await r.json();
+    asking.current?.abort();
+    if (!UUID.test(id)) { setState("missing"); return; }
+    const mine = new AbortController(), mark = musicSaves(id);
+    asking.current = mine;
+    const { data: d, status } = await askFor(`${API}/music/booking/${id}`, readOpened, mine);
+    if (asking.current !== mine) return;
+    asking.current = null;
+    if (!d) { setState(status === 404 ? "missing" : "error"); return; }
     setLink(d.link ?? null);
     if (Array.isArray(d.firstSrc)) setFirstSrc(d.firstSrc);
-    setClientOnly(!!d.clientOnly);
-    if (d.clientOnly?.title) setTitle(d.clientOnly.title);
-    if (!d.selection) { setSel(null); setParts(d.defaultParts ?? []); setState("off"); return; }
-    setSel(d.selection); setOnce(!!d.selection.songOnce); setParts(d.selection.parts ?? []); setState("ready");
-    setCur(c => (c && (d.selection.parts as Part[]).some(p => p.key === c) ? c : (d.selection.parts as Part[]).find(p => !p.off)?.key ?? ""));
+    setKind({ clientOnly: !!d.clientOnly, title: d.clientOnly?.title ?? "", clientId: d.clientOnly?.clientId ?? null });
+    if (!d.selection) { dropMusic(id); setStartParts(d.defaultParts); setState("off"); return; }
+    openMusic(id, d.selection, d.clientOnly?.title || "this program", mark); setState("ready");
+    const list = d.selection.parts as Part[];
+    setCur(c => (c && list.some(p => p.key === c) ? c : list.find(p => !p.off)?.key ?? ""));
     // How many songs each video gives right now (for the ticks in the list)
-    for (const p of (d.selection.parts as Part[]).filter(x => !x.off)) {
-      apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) })
-        .then(x => (x.ok ? x.json() : null)).then((v: Preview | null) => { if (v) setTotals(t => ({ ...t, [p.key]: v.total })); }).catch(() => {});
+    for (const p of list.filter(x => !x.off)) void countSongs(p);
+    async function countSongs(p: Part) {
+      const r = await apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) }).catch(() => null);
+      const v: Preview | null = r?.ok ? await r.json().catch(() => null) : null;
+      // The open video's own count is newer than this one.
+      setTotals(t => (t[p.key] === undefined || t[p.key] === null ? { ...t, [p.key]: typeof v?.total === "number" ? v.total : null } : t));
     }
   }, [id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { asking.current?.abort(); asking.current = null; }; }, [load]);
+  const again = () => { setState("loading"); void load(); };
 
-  // The program's (or the client-only selection's) name and client — for the header and for sharing.
-  useEffect(() => {
-    let off = false;
-    (async () => {
-      const pr = await apiFetch(`${API}/music/programs`).then(r => (r.ok ? r.json() : [])).catch(() => []);
-      const p = (pr as { id: string; eventName: string | null; bookingNumber: string; client?: Client | null }[]).find(x => x.id === id);
-      if (off) return;
-      if (p) { setTitle(p.eventName || p.bookingNumber); if (p.client) setClient(p.client); return; }
-      const co = await apiFetch(`${API}/music/client-only`).then(r => (r.ok ? r.json() : [])).catch(() => []);
-      const row = (co as { id: string; title: string | null; client: { id: string; name: string } | null }[]).find(x => x.id === id);
-      if (off || !row) return;
-      if (row.title) setTitle(row.title);
-      if (row.client) {
-        const c = await apiFetch(`${API}/clients/${row.client.id}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-        if (!off && c?.id) setClient({ id: c.id, firstName: c.firstName, lastName: c.lastName ?? null, phone: c.phone ?? null, email: c.email ?? null });
-      }
-    })();
-    return () => { off = true; };
-  }, [id]);
-  useEffect(() => {
-    apiFetch(`${API}/music/tags`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setCat({ ...EMPTY_CATALOG, ...d }); }).catch(() => {});
-  }, []);
+  // The program's name and client — for the header and for sharing. A client-only selection says its own.
+  const programs = useSection(kind && !kind.clientOnly ? `${API}/music/programs` : "", readPrograms);
+  const program = programs.data?.find(p => p.id === id) ?? null;
+  const title = kind?.title || program?.eventName || program?.bookingNumber || "";
+  const clientId = kind?.clientId ?? program?.client?.id ?? null;
+  // The whole client, with the email the link can go to; without access to clients, what the program says.
+  const person = useSection(clientId ? `${API}/clients/${clientId}` : "", readClient);
+  const client = person.data ?? (person.state === "error" ? program?.client ?? null : null);
+  const clientFailed = !client && (programs.state === "error" || person.state === "error" || (programs.state === "ready" && !clientId) || (!!kind?.clientOnly && !clientId));
+  const clientAgain = () => { if (programs.state !== "idle" && !clientId) programs.retry(); else person.retry(); };
+  useEffect(() => { if (state === "ready") nameMusic(id, title); }, [id, title, state]);
 
   const perPart = sel?.perPart ?? 3;
   const live = useMemo(() => parts.filter(p => !p.off), [parts]);
@@ -139,23 +155,17 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const pKey = previewKey(part);
 
   /** Change the videos; the change is saved a moment later. */
-  const edit = (fn: (list: Part[]) => Part[]) => { setParts(fn); setRev(r => r + 1); };
+  const edit = (fn: (list: Part[]) => Part[]) => editMusic(id, d => ({ parts: fn(d.parts as Part[]) }));
   const patch = (key: string, change: Partial<Part>) => edit(list => list.map(p => (p.key === key ? { ...p, ...change } : p)));
 
-  // Save as you go
-  useEffect(() => {
-    if (!rev || state !== "ready") return;
-    const t = setTimeout(async () => {
-      setSaving("saving");
-      const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({ parts, perPart, songOnce: once }) }).catch(() => null);
-      if (!r || !r.ok) { setSaving("failed"); notify(r ? await err(r) : "Couldn't save — check the internet", { error: true }); return; }
-      const v: MusicSelection = await r.json();
-      setSel(v); setSaving("saved");
-      // An old video that never had a folder list: take the server's list, so it can be changed here.
-      setParts(list => list.map(p => (Array.isArray(p.tags) ? p : { ...p, tags: (v.parts as Part[]).find(x => x.key === p.key)?.tags ?? [] })));
-    }, 700);
-    return () => clearTimeout(t);
-  }, [rev, parts, perPart, once, id, state]);
+  /** Before anything reaches the client or changes the status: what is on the screen has to be saved first. */
+  async function savedFirst(what: string) {
+    setBusy("flush");
+    const ok = await flushMusic(id);
+    setBusy("");
+    if (!ok) notify(`Your last changes are not saved yet, so ${what}. Try again.`, { error: true });
+    return ok;
+  }
 
   // What the open video gives the client right now
   const partRef = useRef<Part | undefined>(undefined);
@@ -167,14 +177,18 @@ export function SelectionWorkspace({ id }: { id: string }) {
       const p = partRef.current;
       if (!p) return;
       const r = await apiFetch(`${API}/music/booking/${id}/part-preview`, { method: "POST", headers: json, body: JSON.stringify({ part: p }) }).catch(() => null);
+      const v: Preview | null = r?.ok ? await r.json().catch(() => null) : null;
       if (off) return;
-      if (!r || !r.ok) { setNoCounts(true); return; }
-      setPreview({ key: pKey, data: await r.json() });
+      if (!v || !Array.isArray(v.folders)) { setNoSongsFor(pKey); return; }
+      setNoSongsFor(""); setPreview({ key: pKey, data: v });
     }, 250);
     return () => { off = true; clearTimeout(t); };
-  }, [pKey, id, state]);
+  }, [pKey, id, state, songTries]);
 
   const pv = preview && preview.key === pKey ? preview.data : null;
+  /** The songs of this video did not come. */
+  const songsFailed = !pv && !!pKey && noSongsFor === pKey;
+  const songsAgain = () => { setNoSongsFor(""); setSongTries(n => n + 1); };
   /** Song counts per folder; the last ones stay while new ones load, so folders do not come and go at every tick. */
   const folderCounts = preview?.data.counts;
   const skip = useMemo(() => new Set(part?.skip ?? []), [part]);
@@ -203,7 +217,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
   const shotsOn = (ev: string) => shotsOf(ev).filter(s => tags.some(t => t.event === s.id && !t.video));
   const used = (ev: string) => isWhole(ev) || shotsOn(ev).length > 0;
   /** A folder with no song gives the client nothing, so it is not offered (Faisal 22-DEC-2026); a ticked one always shows. */
-  const hasSongs = (fid: string) => (folderCounts ? (folderCounts[fid] ?? 0) > 0 : noCounts);
+  const hasSongs = (fid: string) => (folderCounts ? (folderCounts[fid] ?? 0) > 0 : songsFailed);
   // In the server's order (Faisal 7-DEC-2026): a wedding's events as they happen, then the other events A to Z.
   const top = topAll;
   const offered = top.filter(e => used(e.id) || hasSongs(e.id));
@@ -272,8 +286,12 @@ export function SelectionWorkspace({ id }: { id: string }) {
     setCur(key); setNewName(""); setAdding(false); setPhoneView("video"); setShown(12);
   }
   /** Send to the client: first a look at how many songs each video asks for. Once the client has sent theirs, there is nothing left to set. */
-  function send() {
-    if (sel?.status === "submitted" || !live.length) setSharing(true); else setChecking(true);
+  async function send() {
+    if (sel?.status === "submitted" || !live.length) await share(); else setChecking(true);
+  }
+  async function share() {
+    if (!(await savedFirst("nothing was sent"))) return;
+    setChecking(false); setSharing(true);
   }
   async function removeVideo() {
     if (!part || !sel) return;
@@ -302,28 +320,31 @@ export function SelectionWorkspace({ id }: { id: string }) {
     const r = await apiFetch(`${API}/music/booking/${id}`, { method: "PUT", headers: json, body: JSON.stringify({}) }).catch(() => null);
     setBusy("");
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't start — try again", { error: true }); return; }
-    notify("Music selection is on"); setState("loading"); void load();
+    notify("Music selection is on"); again();
   }
   async function setLinkOn(on: boolean, reset?: boolean) {
+    if (!(await savedFirst("the link was not changed"))) return false;
     const r = await apiFetch(`${API}/music/booking/${id}/link`, { method: "POST", headers: json, body: JSON.stringify({ on, reset: !!reset }) }).catch(() => null);
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't change the link", { error: true }); return false; }
     const d = await r.json(); setLink(d.link ?? null);
     return true;
   }
   async function emailLink() {
+    if (!(await savedFirst("the email was not sent"))) return false;
     const r = await apiFetch(`${API}/music/booking/${id}/link/email`, { method: "POST", headers: json, body: "{}" }).catch(() => null);
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't send the email", { error: true }); return false; }
     return true;
   }
   async function setStatus(status: "open" | "submitted" | "off") {
     if (status === "off" && !(await askConfirm({ title: "Turn music selection off?", message: "The client will no longer see it. Their songs are kept if you turn it on again.", confirmLabel: "Turn off", danger: true }))) return;
+    if (!(await savedFirst("the status was not changed"))) return;
     setBusy(status);
     const r = await apiFetch(`${API}/music/booking/${id}/status`, { method: "POST", headers: json, body: JSON.stringify({ status }) }).catch(() => null);
     setBusy("");
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't change it", { error: true }); return; }
     const v: MusicSelection = await r.json();
     notify(status === "open" ? "Opened — the client can change the songs" : status === "submitted" ? "Locked" : "Music selection turned off");
-    if (v.status === "off") { setSel(null); setState("off"); } else setSel(v);
+    if (v.status === "off") { dropMusic(id); setStartParts(v.parts as Part[]); setState("off"); } else setMusicView(id, v);
   }
   /** A client-only selection can be deleted (a program's is turned off instead). */
   async function removeSelection() {
@@ -332,7 +353,7 @@ export function SelectionWorkspace({ id }: { id: string }) {
     const r = await apiFetch(`${API}/music/client/${id}`, { method: "DELETE" }).catch(() => null);
     setBusy("");
     if (!r || !r.ok) { notify(r ? await err(r) : "Couldn't delete — try again", { error: true }); return; }
-    notify("Deleted"); router.push("/music-selection");
+    dropMusic(id); notify("Deleted"); router.push("/music-selection");
   }
   async function seeAsClient() {
     let url = link?.url;
@@ -342,7 +363,13 @@ export function SelectionWorkspace({ id }: { id: string }) {
       if (!r || !r.ok) { notify("Couldn't make the link", { error: true }); return; }
       const d = await r.json(); setLink(d.link ?? null); url = d.link?.url;
     }
-    if (url) window.open(url, "_blank", "noopener");
+    if (!url) return;
+    if (saving === "untouched" || saving === "saved") { window.open(url, "_blank", "noopener"); return; }
+    // Opened now (a browser allows it only during the tap) and filled once the changes are saved.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    if (!(await savedFirst("the client's page would not show them"))) { tab?.close(); return; }
+    if (tab) tab.location.replace(url); else notify("Allow pop-ups for StuPanel to see it as the client", { error: true });
   }
   function copyList() {
     if (!sel) return;
@@ -357,10 +384,17 @@ export function SelectionWorkspace({ id }: { id: string }) {
     </div>
   );
 
+  if (state === "error") return (
+    <div className={cn("bg-white rounded-[22px]", CARD_SHADOW)}>
+      <NotLoaded what="This music selection did not load. Nothing of it is lost." onRetry={again} className="pt-14 pb-4" />
+      <p className="pb-12 text-center"><Link href="/music-selection" className="text-[14px] font-semibold text-[#5B3FD0]">Back to Music Selection</Link></p>
+    </div>
+  );
+
   const back = <Link href="/music-selection" aria-label="Back to all music selections" className="w-11 h-11 rounded-full bg-white text-[#4A4658] flex items-center justify-center shadow-[0_1px_2px_rgba(22,18,40,.08)] hover:bg-[#F5F3FA] flex-shrink-0"><ArrowLeft className="w-5 h-5" /></Link>;
   const heading = (
     <div className="min-w-0 flex-1 basis-[240px]">
-      <p className="text-[13px] font-semibold text-[#6B6680]">Music Selection · {clientOnly ? "Client only" : "Program"}</p>
+      <p className="text-[13px] font-semibold text-[#6B6680]">Music Selection · {kind?.clientOnly ? "Client only" : "Program"}</p>
       <h1 className="text-[22px] sm:text-[24px] leading-tight font-extrabold text-[#17151F] truncate">{title || "Music"}</h1>
     </div>
   );
@@ -395,13 +429,13 @@ export function SelectionWorkspace({ id }: { id: string }) {
         return (
           <button key={p.key} type="button" aria-current={on} onClick={() => { setCur(p.key); setPhoneView("video"); setShown(12); player.stop(); setOpenEv(null); }}
             className={cn("flex items-center gap-2.5 min-h-[58px] px-2.5 py-2 rounded-2xl text-left transition-colors active:scale-[.99]", on ? "bg-[#EEE8FD]" : "hover:bg-[#F5F3FA]")}>
-            <span className={cn("w-[26px] h-[26px] rounded-full flex items-center justify-center flex-shrink-0", n === undefined ? "bg-[#F5F3FA] text-[#A29DB3]" : ok ? "bg-[#7D5CEF] text-white" : "bg-[#FFF1D6] text-[#8A5A00]")}>
-              {n === undefined ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : ok ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <TriangleAlert className="w-3.5 h-3.5" />}
+            <span className={cn("w-[26px] h-[26px] rounded-full flex items-center justify-center flex-shrink-0", n == null ? "bg-[#F5F3FA] text-[#A29DB3]" : ok ? "bg-[#7D5CEF] text-white" : "bg-[#FFF1D6] text-[#8A5A00]")}>
+              {n === undefined ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : n === null ? "?" : ok ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : <TriangleAlert className="w-3.5 h-3.5" />}
             </span>
             <span className="min-w-0 flex-1">
               <span className={cn("block text-[14.5px] text-[#17151F] truncate", on ? "font-extrabold" : "font-semibold")}>{p.label}</span>
-              <span className={cn("block text-[12.5px] truncate", n !== undefined && !ok ? "text-[#8A5A00]" : "text-[#6B6680]")}>
-                {picked ? `Client chose ${picked}${cap ? ` of ${cap}` : ""}` : n === undefined ? "Counting songs…" : n ? `Client picks ${cap || "any"} · ${plural(n, "song")}` : "No songs yet"}
+              <span className={cn("block text-[12.5px] truncate", n != null && !ok ? "text-[#8A5A00]" : "text-[#6B6680]")}>
+                {picked ? `Client chose ${picked}${cap ? ` of ${cap}` : ""}` : n === undefined ? "Counting songs…" : n === null ? "Open it to count its songs" : n ? `Client picks ${cap || "any"} · ${plural(n, "song")}` : "No songs yet"}
               </span>
             </span>
             <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0 lg:hidden" />
@@ -448,22 +482,22 @@ export function SelectionWorkspace({ id }: { id: string }) {
       </>}
       <p className="text-[12px] font-bold text-[#B9A8F5]">All videos</p>
       <ul className="flex flex-col gap-2">
-        {live.map(p => { const n = totalOf(p); const ok = (n ?? 0) >= Math.max(1, limitOf(p, perPart)); return (
-          <li key={p.key} className="flex items-center gap-2.5 text-[13.5px]"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", ok ? "bg-[#9B82F3]" : "bg-[#F0B44C]")} /><span className="flex-1 min-w-0 truncate">{p.label}</span><span className="text-[#C9C3D9] tabular-nums">{n ?? "…"}</span></li>
+        {live.map(p => { const n = totalOf(p); const ok = n === null || (n ?? 0) >= Math.max(1, limitOf(p, perPart)); return (
+          <li key={p.key} className="flex items-center gap-2.5 text-[13.5px]"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", ok ? "bg-[#9B82F3]" : "bg-[#F0B44C]")} /><span className="flex-1 min-w-0 truncate">{p.label}</span><span className="text-[#C9C3D9] tabular-nums">{n === null ? "?" : n ?? "…"}</span></li>
         ); })}
       </ul>
-      <button type="button" onClick={send} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
+      <button type="button" onClick={() => void send()} className="mt-1 h-[46px] rounded-full bg-[#9B82F3] text-[#17151F] text-[14.5px] font-extrabold inline-flex items-center justify-center gap-2 active:scale-[.98] transition"><Send className="w-4 h-4" />Send to client</button>
       <div className="flex flex-wrap gap-2">
         {sent
           ? <button type="button" onClick={() => setStatus("open")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><LockOpen className="w-3.5 h-3.5" />Open again</button>
           : <button type="button" onClick={() => setStatus("submitted")} disabled={!!busy || !sel.counts.total} title={sel.counts.total ? "Stop changes and keep these songs" : "You can lock once the client has chosen a song"} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><Lock className="w-3.5 h-3.5" />Lock</button>}
         <button type="button" onClick={copyList} disabled={!sel.counts.total} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"><ClipboardCopy className="w-3.5 h-3.5" />Copy song list</button>
-        {clientOnly
+        {kind?.clientOnly
           ? <button type="button" onClick={removeSelection} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] inline-flex items-center gap-1.5 disabled:opacity-50"><Trash2 className="w-3.5 h-3.5" />Delete</button>
           : <button type="button" onClick={() => setStatus("off")} disabled={!!busy} className="h-10 px-3.5 rounded-full bg-white/10 text-[13px] font-semibold text-[#F5B8C4] disabled:opacity-50">Turn off</button>}
       </div>
       {sel.clientNote && <p className="rounded-2xl bg-white/10 px-3 py-2.5 text-[13px] leading-5"><span className="font-bold">Client&apos;s own note:</span> {sel.clientNote}</p>}
-      <p className="min-h-[36px] text-[12.5px] leading-[18px] text-[#C9C3D9]">{saving === "saving" ? "Saving…" : saving === "failed" ? "Not saved — check the internet and change something again." : "Saved as you go. The client's link shows your changes at once."}</p>
+      <p className="min-h-[36px] text-[12.5px] leading-[18px] text-[#C9C3D9]">{SAVE_TEXT[saving]}</p>
     </aside>
   );
 
@@ -533,8 +567,9 @@ export function SelectionWorkspace({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {!folderCounts && !noCounts && <p className="px-1 py-2 text-[13px] text-[#6B6680]" role="status">Looking for folders with songs…</p>}
-          {folderCounts && !offered.length && <p className="px-1 py-2 text-[13px] leading-[19px] text-[#6B6680]">No folder has songs in the lists ticked above. Tick another list.</p>}
+          {tagList.state === "error" && <NotLoaded what="The song folders did not load." onRetry={tagList.retry} className="py-4" />}
+          {!folderCounts && !songsFailed && tagList.state !== "error" && <p className="px-1 py-2 text-[13px] text-[#6B6680]" role="status">Looking for folders with songs…</p>}
+          {folderCounts && !offered.length && tagList.state === "ready" && <p className="px-1 py-2 text-[13px] leading-[19px] text-[#6B6680]">No folder has songs in the lists ticked above. Tick another list.</p>}
           {offered.filter(e => allEvents || shortList.has(e.id)).map((e, i, list) => {
             const on = used(e.id), head = eventHead(e) !== eventHead(list[i - 1]) ? eventHead(e) : "", open = (openEv ?? top.find(x => used(x.id))?.id) === e.id, shots = shotsOf(e.id).filter(s => hasSongs(s.id) || tags.some(t => t.event === s.id && !t.video)), cnt = pv?.counts[e.id], onShots = shotsOn(e.id);
             return (
@@ -592,7 +627,8 @@ export function SelectionWorkspace({ id }: { id: string }) {
             <h3 className="text-[13px] font-bold text-[#4A4658] flex-1 basis-[180px]">3 · The client will see <span className="text-[#5B3FD0]">{pv ? plural(seenCount, "song") : "…"}</span></h3>
             <button type="button" onClick={() => setByHand(true)} className="h-10 px-3.5 rounded-full border border-[#E6E2EE] bg-white text-[#5B3FD0] text-[13px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.97] transition"><Plus className="w-3.5 h-3.5" strokeWidth={2.6} />Add one song by hand</button>
           </div>
-          {!pv && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-36 rounded-2xl" />)}</div>}
+          {songsFailed && <NotLoaded what="The songs of this video did not load." onRetry={songsAgain} className="py-10 rounded-[18px] bg-[#F7F5FB]" />}
+          {!pv && !songsFailed && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-36 rounded-2xl" />)}</div>}
           {noSongs && hand.length === 0 && (
             <div className="rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] p-4 text-[14px] leading-[21px]">{tags.length === 0 && (part?.groups ?? []).length === 0 ? <><b>No folder ticked yet.</b> Tick the song folders for this video — nothing is chosen for you. The client sees no songs here until you do.</> : <><b>No songs for this video yet.</b> Tick another list above, or choose a folder that has songs.</>}</div>
           )}
@@ -661,13 +697,20 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <div className="flex items-center gap-2 w-full sm:w-auto">
         <span className="hidden sm:inline text-[13px] font-semibold text-[#6B6680] mr-1">{sent ? <span className="text-[#1F8A5B]">Client sent {plural(sel.counts.total, "song")}</span> : `${ready} of ${live.length} videos ready`}</span>
         <button type="button" onClick={seeAsClient} className="h-11 px-4 rounded-full border border-[#E6E2EE] bg-white text-[#4A4658] text-[14px] font-bold inline-flex items-center gap-1.5 hover:bg-[#F5F3FA] active:scale-[.98] transition"><ExternalLink className="w-4 h-4" /><span className="hidden sm:inline">See it as the client</span><span className="sm:hidden">Preview</span></button>
-        <button type="button" onClick={send} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
+        <button type="button" onClick={() => void send()} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-[14px] font-bold inline-flex items-center gap-1.5 shadow-[0_8px_20px_-10px_rgba(125,92,239,.7)] active:scale-[.98] transition flex-1 sm:flex-none justify-center"><Send className="w-4 h-4" />Send to client</button>
         </div>
       </div>
 
+      {saving === "failed" && draft && (
+        <div role="alert" className="mb-4 rounded-[18px] bg-[#FDECEF] text-[#8F1F3A] px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+          <p className="flex-1 basis-[220px] text-[14px] leading-5">{draft.gone ? <><b>This music selection is not there any more.</b> Your last changes can&apos;t be saved.</> : <><b>Your last changes are not saved.</b> {draft.why} They stay here until they are.</>}</p>
+          {!draft.gone && <button type="button" onClick={() => void flushMusic(id)} className="h-10 px-4 rounded-full bg-[#C2304F] text-white text-[13px] font-bold flex-shrink-0">Save again</button>}
+        </div>
+      )}
+
       {/* One song, one video. Songs that were in two videos before are shown, never removed by themselves. */}
       <div className={cn("bg-white rounded-[22px] p-2.5 mb-4", CARD_SHADOW, phoneView === "video" && "hidden lg:block")}>
-        <button type="button" role="checkbox" aria-checked={once} onClick={() => { setOnce(!once); setRev(r => r + 1); }}
+        <button type="button" role="checkbox" aria-checked={once} onClick={() => editMusic(id, d => ({ once: !d.once }))}
           className="w-full flex items-center gap-3 min-h-[48px] px-2.5 py-1.5 rounded-2xl text-left hover:bg-[#F5F3FA] active:scale-[.995] transition">
           <span className={cn("w-6 h-6 rounded-lg border-[1.5px] flex items-center justify-center flex-shrink-0", once ? "bg-[#7D5CEF] border-[#7D5CEF] text-white" : "bg-white border-[#A29DB3] text-transparent")}><Check className="w-4 h-4" strokeWidth={3.5} /></span>
           <span className="min-w-0 flex-1">
@@ -710,16 +753,16 @@ export function SelectionWorkspace({ id }: { id: string }) {
         <FormDrawer open onClose={() => setChecking(false)} icon={ListMusic} color="orchid" title="Check before you send" sub="How many songs the client can choose for each video"
           footer={<>
             <button type="button" onClick={() => setChecking(false)} className="h-11 px-5 rounded-full bg-white text-[#4A4658] text-sm font-semibold">Not yet</button>
-            <button type="button" onClick={() => { setChecking(false); setSharing(true); }} className="ml-auto h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-bold inline-flex items-center gap-1.5"><Send className="w-4 h-4" />Yes, send</button>
+            <button type="button" onClick={() => void share()} disabled={!!busy} className="ml-auto h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-60">{busy === "flush" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Yes, send</button>
           </>}>
           <ul className="flex flex-col gap-2.5">
             {live.map(p => {
-              const cap = limitOf(p, perPart), n = totalOf(p), few = n !== undefined && n < Math.max(1, cap);
+              const cap = limitOf(p, perPart), n = totalOf(p), few = n != null && n < Math.max(1, cap);
               return (
                 <li key={p.key} className="rounded-[18px] bg-white border border-[#E6E2EE] p-4 flex flex-wrap items-center gap-x-3 gap-y-3">
                   <div className="flex-1 basis-[120px] min-w-0">
                     <p className="text-[15px] font-bold text-[#17151F] break-words">{p.label}</p>
-                    <p className={cn("mt-0.5 text-[13px]", few ? "text-[#8A5A00] font-semibold" : "text-[#6B6680]")}>{n === undefined ? "Counting songs…" : n === 0 ? "No songs to choose from yet" : few ? `Only ${plural(n, "song")} to choose from` : `${plural(n, "song")} to choose from`}</p>
+                    <p className={cn("mt-0.5 text-[13px]", few ? "text-[#8A5A00] font-semibold" : "text-[#6B6680]")}>{n === undefined ? "Counting songs…" : n === null ? "How many songs it has is not known: they did not load" : n === 0 ? "No songs to choose from yet" : few ? `Only ${plural(n, "song")} to choose from` : `${plural(n, "song")} to choose from`}</p>
                     {few && <button type="button" onClick={() => { setChecking(false); setCur(p.key); setPhoneView("video"); }} className="mt-1 h-8 text-[13px] font-bold text-[#5B3FD0]">Add songs</button>}
                   </div>
                   <SongStepper value={cap} label={p.label} onChange={v => void setNeed(v, p)} />
@@ -731,13 +774,14 @@ export function SelectionWorkspace({ id }: { id: string }) {
         </FormDrawer>
       )}
       {sharing && client && (
-        <SelectLinkModal title="Send to client" what={clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}
+        <SelectLinkModal title="Send to client" what={kind?.clientOnly ? "this music" : "this program's music"} client={client} link={link} onSet={setLinkOn}
           message={url => `Hi ${client.firstName}, please choose the songs for ${title || "your videos"} here — no code needed:\n${url}`}
           onEmail={emailLink} onPortal={() => { setSharing(false); setPortal(true); }} onClose={() => setSharing(false)} />
       )}
       {sharing && !client && (
         <FormDrawer open onClose={() => setSharing(false)} icon={Send} color="orchid" title="Send to client" footer={<button type="button" onClick={() => setSharing(false)} className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold">Close</button>}>
-          <p className="text-[14px] text-[#4A4658]">The client&apos;s details are still loading. Close this and try again in a moment.</p>
+          {clientFailed ? <NotLoaded what="The client's details did not load, so the link can't be sent from here yet." onRetry={clientAgain} className="py-10" />
+            : <p role="status" className="py-10 text-center text-[14px] text-[#4A4658] inline-flex w-full items-center justify-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading the client&apos;s details…</p>}
         </FormDrawer>
       )}
       {portal && client && <PortalAccessModal client={client} onClose={() => setPortal(false)} />}

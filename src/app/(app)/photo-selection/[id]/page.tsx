@@ -31,9 +31,15 @@ import { AddPhotos, syncUploadsInfo } from "../_components/add-photos";
 import { uploadStore } from "@/lib/upload-store";
 import { NewLastDay } from "../_components/new-last-day";
 import { GallerySettings } from "../_components/gallery-settings";
+import { NotFresh } from "@/components/ui/section-state";
+import { askFor, isRec, nums, useRecord, type Read } from "@/lib/use-section";
 import { HandoffPanel } from "../_components/handoff";
 import { ClientPreview } from "@/components/client-preview";
 import { CoverPicker, sendCover } from "@/components/cover-picker";
+
+const readGallery: Read<GalleryDetail> = v => (isRec(v) && typeof v.id === "string" && isRec(v.client) && isRec(v.counts) && Array.isArray(v.photos) && Array.isArray(v.albums) ? v as unknown as GalleryDetail : null);
+const readProgress: Read<{ total: number; ready: number; failed: number; working: number }> = v => (nums(v, ["total", "ready", "failed", "working"]) ? v as never : null);
+const readLink: Read<{ link: { url: string } | null }> = v => (isRec(v) && "link" in v ? { link: isRec(v.link) && typeof v.link.url === "string" ? { url: v.link.url } : null } : null);
 
 /** What an action answers: the selection, and what became of the client's email. */
 type Done = GalleryDetail & { mail?: "sent" | "no_email" | "no_link" | "no_client" | "cancelled" | "failed" | null };
@@ -56,8 +62,9 @@ function MarkBadge({ m }: { m: GPhoto["m"] }) {
 export default function GalleryPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [g, setG] = useState<GalleryDetail | null>(null);
-  const [missing, setMissing] = useState(false);
+  /** The newest answer only. When asking again does not work, what was there stays, and the page says it is from before. */
+  const rec = useRecord(`${API}/photo-selection/${id}`, readGallery), { load, patch: patchG, put: putG } = rec;
+  const g = rec.data?.id === id ? rec.data : null, missing = rec.failed && rec.status === 404, failed = rec.failed;
   const [album, setAlbum] = useState<string>("all");
   /** Folder inside the album: null = all of them, "" = photos without a folder */
   const [folderPick, setFolder] = useState<string | null>(null);
@@ -80,9 +87,11 @@ export default function GalleryPage() {
   /** Why the share window is open: first send, opened again, new photos — picks the WhatsApp message. */
   const [shareWhy, setShareWhy] = useState<"send" | "reopen" | "clear" | "new">("send");
   const [link, setLink] = useState<{ url: string } | null | undefined>(undefined);
+  /** It did not load whether there is a link: not the same as no link. */
+  const [linkUnknown, setLinkUnknown] = useState(false);
+  const askedLink = useRef(0);
   const [menu, setMenu] = useState<"copy" | "more" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
   /** Asking for a new last day (undefined = cancelled, null = no limit) */
   const [askDay, setAskDay] = useState<{ done: (day: string | null | undefined) => void } | null>(null);
   /** How many new photos the client was just told about (for the WhatsApp message) */
@@ -91,13 +100,8 @@ export default function GalleryPage() {
   const [q, setQ] = useState("");
   const lastReady = useRef(0);
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/photo-selection/${id}`).catch(() => null);
-    if (r?.status === 404) { setMissing(true); return; }
-    setFailed(!r?.ok);
-    if (r?.ok) { const d: GalleryDetail = await r.json(); setG(d); lastReady.current = d.counts.ready; }
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (g) lastReady.current = g.counts.ready; }, [g?.photos]);
 
   // Photos uploaded to the program's Drive folder that are not here yet (a reloaded tab, an upload continued
   // later, another device): bring them in when the page opens, and every 20 s while this program is uploading.
@@ -122,21 +126,32 @@ export default function GalleryPage() {
 
   // While photos are being got ready: watch the numbers, refresh the photos now and then
   const working = (g?.counts.working ?? 0) > 0;
+  /** The numbers did not come the last time(s); the work on the server goes on. */
+  const [noProgress, setNoProgress] = useState(false);
+  const now = useRef(g);
+  useEffect(() => { now.current = g; });
   useEffect(() => {
     if (!working) return;
-    let n = 0;
-    const t = setInterval(async () => {
-      n++;
-      const r = await apiFetch(`${API}/photo-selection/${id}/progress`).catch(() => null);
-      if (!r?.ok) return;
-      const p = await r.json();
-      setG(x => (x ? { ...x, counts: { ...x.counts, total: p.total, ready: p.ready, failed: p.failed, working: p.working } } : x));
-      // Ready photos show up every few seconds; a big gallery is reloaded less often
-      const every = p.total > 1500 ? 4 : 2;
-      if (p.working === 0 || (p.ready > lastReady.current && n % every === 0)) load();
-    }, 3000);
-    return () => clearInterval(t);
-  }, [working, id, load]);
+    let n = 0, t: ReturnType<typeof setTimeout> | undefined, stop: AbortController | null = null, live = true;
+    // One question at a time: the next one starts after the answer, so an old number never lands on a newer one.
+    const ask = async () => {
+      n++; stop = new AbortController();
+      const before = now.current, { data: p, status } = await askFor(`${API}/photo-selection/${id}/progress`, readProgress, stop);
+      if (!live) return;
+      setNoProgress(!p);
+      if (status === 404) { void load(); return; }
+      // The gallery itself came (or changed) meanwhile: that is newer than these numbers.
+      if (p && now.current === before) {
+        patchG(x => ({ ...x, counts: { ...x.counts, total: p.total, ready: p.ready, failed: p.failed, working: p.working } }));
+        // Ready photos show up every few seconds; a big gallery is reloaded less often
+        const every = p.total > 1500 ? 4 : 2;
+        if (p.working === 0 || (p.ready > lastReady.current && n % every === 0)) void load();
+      }
+      t = setTimeout(ask, p ? 3000 : 6000);
+    };
+    t = setTimeout(ask, 3000);
+    return () => { live = false; clearTimeout(t); stop?.abort(); setNoProgress(false); };
+  }, [working, id, load, patchG]);
 
   const albumName = useMemo(() => new Map((g?.albums ?? []).map(a => [a.id, a.name])), [g?.albums]);
   const folders = useMemo(() => foldersOf(g?.photos ?? [], album === "all" ? undefined : album), [g?.photos, album]);
@@ -159,7 +174,7 @@ export default function GalleryPage() {
     if (!d || d.day === undefined) return;
     const r = await apiFetch(`${API}/photo-selection/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deadline: d.day }) }).catch(() => null);
     if (!r?.ok) { notify("Couldn't save", { error: true }); return; }
-    setG(await r.json());
+    putG(await r.json());
     notify(d.day ? `${g?.client.firstName ?? "The client"} can choose until ${fmtDate(d.day)}` : "No limit now — the client can choose again");
   }
   const act = async (action: "send" | "take" | "reopen" | "close" | "tell-new" | "remind", clear?: boolean, q: "" | "?notify=0" = "", day?: string | null): Promise<Done | null> => {
@@ -167,8 +182,8 @@ export default function GalleryPage() {
     try {
       const r = await apiFetch(`${API}/photo-selection/${id}/action${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clear, ...(day !== undefined ? { deadline: day } : {}) }) }).catch(() => null);
       const d = r ? await r.json().catch(() => ({})) : {};
-      if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || (r ? "Couldn't do that" : "No internet — nothing was changed. Try again."), { error: true }); return null; }
-      setG(d);
+      if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || (r ? "Couldn't do that" : "No answer came, so we are checking what was changed. Check the internet."), { error: true }); if (!r) void load(); return null; }
+      putG(d);
       return d as Done;
     } finally { setBusy(false); }
   };
@@ -193,14 +208,20 @@ export default function GalleryPage() {
   }
   // The direct link (no code) for this selection lives with the handoff state.
   function openShare(why: "send" | "reopen" | "clear" | "new" = "send") {
-    setShareWhy(why); setSharing(true); setLink(undefined);
-    apiFetch(`${API}/photo-selection/${id}/handoff`).then(r => (r.ok ? r.json() : null)).then(d => setLink(d?.link ?? null)).catch(() => setLink(null));
+    setShareWhy(why); setSharing(true); void findLink();
+  }
+  async function findLink() {
+    const mine = ++askedLink.current;
+    setLink(undefined); setLinkUnknown(false);
+    const { data } = await askFor(`${API}/photo-selection/${id}/handoff`, readLink, new AbortController());
+    if (mine !== askedLink.current) return;
+    setLinkUnknown(!data); setLink(data ? data.link : undefined);
   }
   async function setShareLink(on: boolean, reset?: boolean) {
     const r = await apiFetch(`${API}/photo-selection/${id}/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on, reset: !!reset }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't do that", { error: true }); return false; }
-    setLink(d.link ?? null);
+    askedLink.current++; setLinkUnknown(false); setLink(d.link ?? null);
     return true;
   }
   /** Rename a folder here, in the program's other selections and on Drive. */
@@ -218,7 +239,9 @@ export default function GalleryPage() {
   /** Delete a folder: out of the selection; photos uploaded from a phone/computer also go to Drive's trash. */
   async function deleteFolder(name: string) {
     const r0 = await apiFetch(`${API}/photo-selection/${id}/folders/info?folder=${encodeURIComponent(name)}`).catch(() => null);
-    const info: { photos: number; chosen: number; uploaded: number } = r0?.ok ? await r0.json() : { photos: 0, chosen: 0, uploaded: 0 };
+    const info: { photos: number; chosen: number; uploaded: number } | null = r0?.ok ? await r0.json().catch(() => null) : null;
+    // Without these numbers the question would say "0 photos": better not to ask at all.
+    if (!info) { notify("We couldn't check what is in this folder, so nothing was deleted. Try again.", { error: true }); return; }
     const who = g?.client.firstName ?? "The client";
     const ok = await askConfirm({
       title: `Delete “${name}”?`,
@@ -285,7 +308,7 @@ export default function GalleryPage() {
   async function patchPhotos(ids: string[], body: { highlight?: boolean; albumId?: string; folder?: string }) {
     const r = await apiFetch(`${API}/photo-selection/${id}/photos`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, ...body }) }).catch(() => null);
     if (!r?.ok) { notify("Couldn't save", { error: true }); return; }
-    setG(x => x ? { ...x, photos: x.photos.map(p => (ids.includes(p.id) ? { ...p, ...(body.highlight !== undefined ? { hl: body.highlight } : {}), ...(body.albumId ? { a: body.albumId } : {}), ...(body.folder !== undefined ? { f: body.folder || null } : {}) } : p)) } : x);
+    patchG(x => ({ ...x, photos: x.photos.map(p => (ids.includes(p.id) ? { ...p, ...(body.highlight !== undefined ? { hl: body.highlight } : {}), ...(body.albumId ? { a: body.albumId } : {}), ...(body.folder !== undefined ? { f: body.folder || null } : {}) } : p)) }));
     if (body.albumId) load();
   }
   /** The photo the client sees on the welcome screen (null = the first highlight, else the first photo). */
@@ -293,7 +316,7 @@ export default function GalleryPage() {
     const r = await apiFetch(`${API}/photo-selection/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ coverPhotoId: photoId }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save", { error: true }); return false; }
-    setG(d);
+    putG(d);
     notify(photoId ? "This is the cover photo now — the client sees it first" : "Cover photo removed — the first highlight is used");
     return true;
   }
@@ -336,7 +359,7 @@ export default function GalleryPage() {
     <div className="max-w-md mx-auto text-center py-20">
       <p className="text-[17px] font-bold text-[#17151F]">This selection did not load</p>
       <p className="mt-1.5 text-[14px] text-[#6B6680]">Check your internet, then try again.</p>
-      <button type="button" onClick={() => void load()} className="mt-4 h-10 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold">Try again</button>
+      <button type="button" onClick={rec.retry} className="mt-4 h-10 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold">Try again</button>
     </div>
   );
   if (!g) return (
@@ -385,6 +408,7 @@ export default function GalleryPage() {
 
   return (
     <div className="pb-24">
+      {failed && <NotFresh className="mb-4" what="This photo selection could not be refreshed. What you see is from before, so new choices may be missing." onRetry={rec.retry} busy={rec.busy} />}
       {/* Header */}
       <div className="flex flex-col xl:flex-row xl:items-center gap-4 mb-5">
         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -528,7 +552,7 @@ export default function GalleryPage() {
               onClick={async () => { if (await askConfirm({ title: `Send ${g.client.firstName} a reminder?`, message: `An email goes to ${g.client.email} with how many photos they have chosen${g.deadline ? " and the last day" : ""}.`, confirmLabel: "Send reminder" }) && await act("remind")) notify(`Reminder sent to ${g.client.firstName}`); }}
               className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60"><BellRing className="w-3.5 h-3.5" />Remind</button>
           )}
-          <button type="button" onClick={load} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0"><RefreshCw className="w-3.5 h-3.5" />Refresh</button>
+          <button type="button" onClick={() => void load()} disabled={rec.busy} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60"><RefreshCw className={cn("w-3.5 h-3.5", rec.busy && "animate-spin")} />Refresh</button>
         </div>
       )}
 
@@ -541,7 +565,7 @@ export default function GalleryPage() {
             <div>
               <div className="flex items-center justify-between text-[13px] mb-1.5">
                 <span className="font-semibold text-[#17151F] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Getting photos ready {g.counts.ready} / {g.counts.total}</span>
-                <span className="text-[#6B6680]">You can leave — it goes on by itself</span>
+                <span className={noProgress ? "font-semibold text-[#8A5A00]" : "text-[#6B6680]"} role={noProgress ? "alert" : undefined}>{noProgress ? "The newest numbers did not come. Trying again…" : "You can leave — it goes on by itself"}</span>
               </div>
               <div className="h-2 rounded-full bg-[#F5F3FA] overflow-hidden"><div className="h-full bg-[#1F8A5B] transition-[width] duration-700" style={{ width: `${g.counts.total ? (g.counts.ready / g.counts.total) * 100 : 0}%` }} /></div>
             </div>
@@ -763,14 +787,14 @@ export default function GalleryPage() {
         onUpload={async file => {
           const r = await sendCover(`${API}/photo-selection/${id}/cover`, file, apiFetch);
           if (!r.ok) { notify(r.error, { error: true }); return false; }
-          setG(r.data as typeof g);
+          putG(r.data as unknown as GalleryDetail);
           notify("Cover uploaded — now adjust how it sits");
           return true;
         }}
         onFocus={async focus => {
           const r = await apiFetch(`${API}/photo-selection/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ coverFocus: focus }) }).catch(() => null);
           if (!r?.ok) { notify("Couldn't save", { error: true }); return false; }
-          setG(await r.json());
+          putG(await r.json());
           notify("Cover saved");
           return true;
         }} />}
@@ -778,7 +802,7 @@ export default function GalleryPage() {
       {askDay && <NewLastDay who={g.client.firstName} was={fmtDate(g.deadline)} onDone={askDay.done} />}
       {settings && <GallerySettings g={g} onClose={() => setSettings(false)} onSaved={load} />}
       {sharing && (
-        <SelectLinkModal title={shareWhy === "reopen" || shareWhy === "clear" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link}
+        <SelectLinkModal title={shareWhy === "reopen" || shareWhy === "clear" ? "Tell the client it's open again" : shareWhy === "new" ? "Tell the client about new photos" : "Share photo selection"} what="this photo selection" client={g.client} link={link} onRetry={linkUnknown ? () => void findLink() : undefined}
           onSet={setShareLink}
           message={url => (shareWhy === "clear"
             ? `Hi ${g.client.firstName}, please choose the photos for your album again — your earlier choices were cleared:\n${url}`

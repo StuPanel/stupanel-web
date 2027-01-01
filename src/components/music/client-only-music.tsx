@@ -5,7 +5,7 @@
  * The studio picks (or adds) the client and names the parts with quick chips — there is no program video list
  * to take them from. Nothing here touches money, shifts or crew.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -14,6 +14,8 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
+import { NotLoaded } from "@/components/ui/section-state";
+import { isRec, listOf, useSection } from "@/lib/use-section";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { ClientPicker, saveNewClient } from "@/app/(app)/programs/_components/program-drawer";
 import { blankClientForm, type ClientFormData } from "@/components/client-form-fields";
@@ -37,22 +39,18 @@ const STATE: Record<string, { label: string; cls: string }> = {
  * The Music page's button "Music for a client" (Faisal 6-DEC-2026: not a card on top of the library) — it opens a
  * panel with the client-only selections and "New".
  */
+const readRows = listOf<ClientOnlyMusicRow>(x => isRec(x) && typeof x.id === "string");
 export function ClientOnlyMusic() {
   const router = useRouter();
-  const [rows, setRows] = useState<ClientOnlyMusicRow[] | null>(null);
+  const [gen, setGen] = useState(0);
+  const got = useSection(`${API}/music/client-only`, readRows, gen), rows = got.data;
   const [panel, setPanel] = useState(false);
   const [creating, setCreating] = useState(false);
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/music/client-only`).catch(() => null);
-    setRows(r?.ok ? await r.json() : []);
-  }, []);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
   const waiting = (rows ?? []).filter(m => m.reopenRequestedAt || m.status === "submitted").length;
 
   return (
     <>
-      <button type="button" onClick={() => { setPanel(true); void load(); }}
+      <button type="button" onClick={() => { setPanel(true); setGen(n => n + 1); }}
         className="h-11 px-4 rounded-full bg-white text-[#17151F] text-sm font-semibold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.08)] hover:bg-[#F7F5FB] transition-colors">
         <UserRound className="w-4 h-4 text-[#9E3A8C]" />Music for a client
         {(rows?.length ?? 0) > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[12px] font-bold inline-flex items-center justify-center", waiting ? "bg-[#9E3A8C] text-white" : "bg-[#F5F3FA] text-[#6B6680]")}>{rows!.length}</span>}
@@ -62,7 +60,7 @@ export function ClientOnlyMusic() {
       {panel && !creating && createPortal(
         <FormDrawer open onClose={() => setPanel(false)} icon={Music2} color="orchid" title="Music for a client" sub="No program needed — the client chooses songs in their portal"
           footer={<button type="button" onClick={() => setCreating(true)} className="flex-1 h-12 rounded-full bg-[#7D5CEF] text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2"><Plus className="w-4 h-4" />New music for a client</button>}>
-          {rows === null ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-16 rounded-[16px]" />)}</div>
+          {got.state === "error" ? <NotLoaded what="The music of your clients did not load." onRetry={got.retry} /> : rows === null ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="sp-skel h-16 rounded-[16px]" />)}</div>
             : rows.length === 0 ? (
               <div className={cn("bg-white rounded-[20px] p-6 text-center", CARD_SHADOW)}>
                 <span className="w-12 h-12 mx-auto rounded-[14px] bg-[#F7E6F3] flex items-center justify-center"><Music2 className="w-5 h-5 text-[#9E3A8C]" /></span>
@@ -126,10 +124,12 @@ export function NewClientMusic({ onClose, onCreated, initialClient = null }: { o
         const made = await saveNewClient(newClient);
         if ("error" in made) { notify(made.error, { error: true }); return; }
         clientId = made.id;
+        // The client is saved now: trying again must not add them a second time.
+        setClient({ id: made.id, firstName: newClient.firstName.trim(), lastName: newClient.lastName.trim() || null, phone: newClient.phone.trim() });
       }
       const r = await apiFetch(`${API}/music/client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, parts, ...(title.trim() ? { title: title.trim() } : {}) }) }).catch(() => null);
       const d = r ? await r.json().catch(() => ({})) : {};
-      if (!r?.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't make it", { error: true }); return; }
+      if (!r?.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || (r ? "Couldn't make it. Try again." : "No internet, so the music was not made. Try again."), { error: true }); return; }
       notify("Made — the client can choose songs in their portal");
       onCreated(d.id);
     } finally { setSaving(false); }

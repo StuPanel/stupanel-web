@@ -5,7 +5,7 @@
  * One row each (like Programs), so a long list stays short: a cover photo, the title, client and program,
  * how far the client is with the albums, the time left and where it stands. The ones that need the studio come first.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Archive, CalendarClock, CheckCircle2, ChevronRight, Clock3, Images, Loader2, Plus, Send, Sparkles } from "lucide-react";
@@ -13,25 +13,25 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EmptyState, Group, MainButton, PageHeader, RowsSkeleton, SearchField } from "@/components/ui/apple";
 import { albumProgress, drivePhoto, STATUS_LABEL, timeLeft, type GalleryCard } from "@/lib/photos";
+import { NotFresh } from "@/components/ui/section-state";
+import { isRec, listOf, useRecord } from "@/lib/use-section";
+import { useReturn } from "@/lib/studio-day";
 import { NewSelection } from "./_components/new-selection";
 
 type Filter = "all" | "preparing" | "open" | "submitted" | "taken" | "closed";
 
+const readList = listOf<GalleryCard>(x => isRec(x) && typeof x.id === "string" && isRec(x.client) && isRec(x.counts) && Array.isArray(x.albums) && Array.isArray(x.covers));
+
 export default function PhotoSelectionPage() {
   const router = useRouter();
-  const [list, setList] = useState<GalleryCard[] | null>(null);
+  const rec = useRecord(`${API}/photo-selection`, readList), list = rec.data;
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [creating, setCreating] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/photo-selection`).catch(() => null);
-    setFailed(!r?.ok);
-    if (r?.ok) setList(await r.json());
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  // Back on this page after a while: the clients may have chosen meanwhile.
+  useReturn(rec.load, 60_000);
   useEffect(() => {
     apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => d && setEnabled(d.features?.photoSelection !== false)).catch(() => {});
   }, []);
@@ -88,9 +88,10 @@ export default function PhotoSelectionPage() {
         ))}
       </div>
 
-      {list === null && failed ? (
+      {list !== null && rec.failed && <NotFresh className="mb-4" what="This list could not be refreshed. What you see is from before." onRetry={rec.retry} busy={rec.busy} />}
+      {list === null && rec.failed ? (
         <EmptyState icon={AlertCircle} title="Your photo selections did not load" text="Nothing is lost. Check your internet, then try again."
-          action={<MainButton onClick={() => { setFailed(false); void load(); }}>Try again</MainButton>} />
+          action={<MainButton onClick={rec.retry}>Try again</MainButton>} />
       ) : list === null ? (
         <RowsSkeleton n={5} />
       ) : list.length === 0 ? (

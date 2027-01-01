@@ -15,6 +15,16 @@ export function NotLoaded({ what, onRetry, className, quiet }: { /** "Your payme
   );
 }
 
+/** What is shown came earlier: asking for it again did not work. */
+export function NotFresh({ what, onRetry, busy, className }: { what: string; onRetry: () => void; busy?: boolean; className?: string }) {
+  return (
+    <div role="alert" className={cn("rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2.5", className)}>
+      <p className="flex-1 basis-[220px] text-[13.5px] leading-5">{what}</p>
+      <button type="button" onClick={onRetry} disabled={busy} className="h-10 px-4 rounded-full bg-white text-[#5C3D00] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60"><RotateCw className={cn("w-4 h-4", busy && "animate-spin")} aria-hidden />Load it again</button>
+    </div>
+  );
+}
+
 export function Waiting({ s, tall }: { s: { state: string; retry: () => void }; tall?: boolean }) {
   return s.state === "error" ? <NotLoaded quiet onRetry={s.retry} className={tall ? "py-16" : "py-8"} /> : (
     <div role="status" aria-label="Loading" className={cn("flex items-center justify-center", tall ? "py-20" : "py-12")}><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-hidden /></div>

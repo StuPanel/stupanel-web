@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { amounts, askFor, isRec, nums, useListAsk, useSection, type Read } from "@/lib/use-section";
-import { NotLoaded } from "@/components/ui/section-state";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { useAvailability } from "@/lib/use-availability";
 import { FloatMenu } from "@/components/ui/float-menu";
 import { DocCard, DocDrawer, DocLine, PillButton, StatusChip } from "@/components/ui/doc-drawer";
 import { RecordHistory } from "@/components/activity/record-history";
@@ -378,22 +379,8 @@ function ConfirmBookingDrawer({ quote, onClose, onDone }: { quote: Quote; onClos
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Same-client check (round 4): this client already has a program on these days → warn before making another one
-  const [sameProgs, setSameProgs] = useState<{ id: string; number?: string; name: string }[]>([]);
-  const dayKey = (quote.eventDays?.length ? quote.eventDays.map(d => d.date) : [quote.eventDate]).filter(Boolean).sort().join(",");
-  useEffect(() => {
-    if (!dayKey) return;
-    let alive = true;
-    apiFetch(`${API}/leads/availability?dates=${encodeURIComponent(dayKey)}&client=${quote.client.id}`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (!alive) return;
-        const found = (d?.dates as { programs: { id: string; number?: string; name: string; sameClient?: boolean }[] }[] | undefined)
-          ?.flatMap(x => x.programs).filter(p => p.sameClient) ?? [];
-        setSameProgs(found.filter((p, i, a) => a.findIndex(q => q.id === p.id) === i));
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [dayKey, quote.client.id]);
+  const onDates = useAvailability(quote.eventDays?.length ? quote.eventDays.map(d => d.date) : [quote.eventDate], `&client=${quote.client.id}`);
+  const sameProgs = (onDates.data?.dates ?? []).flatMap(x => x.programs).filter((p, i, a) => p.sameClient && a.findIndex(q => q.id === p.id) === i);
   const total = Number(quote.grandTotal);
 
   async function save() {
@@ -439,6 +426,7 @@ function ConfirmBookingDrawer({ quote, onClose, onDone }: { quote: Quote; onClos
         </div>
         {advance > 0 && <p className="text-[13px] text-[#6B6680] text-right">Advance asked<br /><span className="font-bold text-[#9A5B00] tabular-nums">{formatCurrency(advance, quote.currency)}</span></p>}
       </div>
+      {onDates.state === "error" && <NotFresh className="mb-4" what="We couldn't check if this client already has a program on these days." onRetry={onDates.retry} />}
       {sameProgs.map(p => (
         <p key={p.id} role="alert" className="mb-4 text-[13px] font-semibold text-[#9C2340] bg-[#FDECEF] rounded-[12px] px-3.5 py-2.5">
           {quote.client.firstName} already has <a href={`/programs?view=${p.id}`} className="underline">{p.number || p.name}</a> on these days — maybe the same booking. Making this quote a program adds another one.

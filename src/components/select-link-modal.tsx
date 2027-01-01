@@ -9,9 +9,10 @@
 import { useState } from "react";
 import { Check, Copy, Link2, Loader2, LinkIcon, Mail, MessageCircle, RefreshCw, ShieldCheck, X, XCircle } from "lucide-react";
 import { mailJustFailed, askConfirm, notify } from "@/components/feedback";
+import { NotLoaded } from "@/components/ui/section-state";
 import { waLink } from "@/lib/portal-session";
 
-export function SelectLinkModal({ title, what, client, link, onSet, message, onPortal, onEmail, onClose }: {
+export function SelectLinkModal({ title, what, client, link, onSet, message, onPortal, onEmail, onClose, onRetry }: {
   title: string;
   /** "this photo selection" / "this program's music" */
   what: string;
@@ -26,6 +27,8 @@ export function SelectLinkModal({ title, what, client, link, onSet, message, onP
   /** Email the link to the client (Faisal 9-DEC-2026). Leave out to hide the Email button. Resolves true when sent. */
   onEmail?: () => Promise<boolean>;
   onClose: () => void;
+  /** Set when it is not known whether there is a link (it did not load): says so instead of offering a new one. */
+  onRetry?: () => void;
 }) {
   const [busy, setBusy] = useState<"" | "on" | "new" | "off" | "mail">("");
   const [mailed, setMailed] = useState(false);
@@ -78,7 +81,7 @@ export function SelectLinkModal({ title, what, client, link, onSet, message, onP
           <section className="mt-5 rounded-2xl border border-[#E3DFEC] p-4">
             <p className="text-[14px] font-bold text-[#17151F] flex items-center gap-1.5"><LinkIcon className="w-4 h-4 text-[#5B3FD0]" />Direct link · no code</p>
             <p className="mt-1 text-[13px] text-[#6B6680] leading-relaxed">Opens only {what}. What the client chooses here shows in their portal too.</p>
-            {link === undefined ? (
+            {onRetry ? <NotLoaded what="It did not load, so we don't know if there is a link yet." onRetry={onRetry} className="pt-5 pb-2" /> : link === undefined ? (
               <div className="py-4 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
             ) : !link ? (
               <button type="button" onClick={() => run("on")} disabled={!!busy} className={`${btn} mt-3 w-full h-10 bg-[#7D5CEF] hover:bg-[#6143CF] text-white`}>

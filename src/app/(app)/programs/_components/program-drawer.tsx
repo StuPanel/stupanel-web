@@ -51,7 +51,9 @@ import { dayOrderHint } from "./day-order";
 import { LooseInvoiceCard, type LooseInvoice } from "./loose-invoice-card";
 import { SIDES, SidePicker, cleanSide, dayCount, dayTitles, sideLabel, typeHasSides, type Side } from "@/lib/coverage-side";
 import { Hint } from "@/components/ui/hint";
-import { isRec, useSection, type Read, type Rec } from "@/lib/use-section";
+import { useAvailability } from "@/lib/use-availability";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { isRec, useLast, useSection, type Read, type Rec } from "@/lib/use-section";
 import { calledOff, notBooked } from "@/lib/program-money";
 import { RotateCw } from "lucide-react";
 import { DEFAULT_SHIFTS, activeShifts, isMapLink, mapLink, timeRange, type StudioShift } from "@/lib/shifts";
@@ -126,27 +128,19 @@ function Money({ value, onChange, label, big, readOnly, placeholder }: { value: 
 }
 
 // ─── Client picker ────────────────────────────────────────────────────────────
+const readClients: Read<Client[]> = v => (isRec(v) && Array.isArray(v.data) ? v.data as Client[] : null);
 export function ClientPicker({ client, onPick, mode, setMode, newClient, setNewClient }: {
   client: Client | null; onPick: (c: Client | null) => void;
   mode: "search" | "new"; setMode: (m: "search" | "new") => void;
   newClient: ClientFormData; setNewClient: (c: ClientFormData) => void;
 }) {
   const [q, setQ] = useState("");
-  const [list, setList] = useState<Client[]>([]);
-  const [busy, setBusy] = useState(false);
-  const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => {
-    if (client || mode !== "search") return;
-    clearTimeout(t.current);
-    t.current = setTimeout(async () => {
-      setBusy(true);
-      try {
-        const r = await apiFetch(`${API}/clients?${q.trim() ? `search=${encodeURIComponent(q.trim())}&` : ""}limit=8`);
-        if (r.ok) { const d = await r.json(); setList(d.data ?? []); }
-      } finally { setBusy(false); }
-    }, q.trim() ? 250 : 0);
-    return () => clearTimeout(t.current);
-  }, [q, client, mode]);
+  /** What was typed, a moment after the typing stops. */
+  const [asked, setAsked] = useState("");
+  useEffect(() => { const t = setTimeout(() => setAsked(q.trim()), q.trim() ? 250 : 0); return () => clearTimeout(t); }, [q]);
+  const found = useSection(client || mode !== "search" ? "" : `${API}/clients?${asked ? `search=${encodeURIComponent(asked)}&` : ""}limit=8`, readClients);
+  /** Kept while the next letters are looked up. */
+  const list = useLast(found) ?? [], busy = found.state !== "ready" || asked !== q.trim();
 
   if (client) return (
     <Card className="flex items-center gap-3 p-4">
@@ -171,7 +165,7 @@ export function ClientPicker({ client, onPick, mode, setMode, newClient, setNewC
     <Card className="p-3">
       <SearchInline autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search name or phone…" aria-label="Search clients" />
       <div className="mt-2 max-h-64 overflow-y-auto">
-        {list.map(c => (
+        {found.state === "error" ? <NotLoaded what="Your clients did not load." onRetry={found.retry} className="py-5" /> : list.map(c => (
           <button key={c.id} type="button" onClick={() => onPick(c)}
             className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-[12px] hover:bg-[#F5F3FA] text-left">
             <span className="w-8 h-8 rounded-full bg-[#E6F0FB] text-[#1F5C99] text-[13px] font-bold flex items-center justify-center">{c.firstName[0]?.toUpperCase()}</span>
@@ -179,6 +173,7 @@ export function ClientPicker({ client, onPick, mode, setMode, newClient, setNewC
             <ArrowRight className="w-4 h-4 text-[#A29DB3]" />
           </button>
         ))}
+        {found.state === "loading" && !list.length && <p role="status" className="px-2.5 py-3 text-sm text-[#6B6680]">Loading your clients…</p>}
         {!busy && list.length === 0 && <p className="px-2.5 py-3 text-sm text-[#A29DB3]">{q.trim() ? "No client found." : "No clients yet."}</p>}
       </div>
       <button type="button" onClick={() => { setMode("new"); const d = q.replace(/\D/g, ""); setNewClient({ ...blankClientForm, ...(d.length >= 6 ? { phone: q.trim() } : { firstName: q.trim() }) }); }}
@@ -197,7 +192,8 @@ export async function saveNewClient(nc: ClientFormData): Promise<{ id: string } 
       source: nc.source || undefined, referrerId: nc.source === "referral" && nc.referrer ? nc.referrer.id : undefined,
       address: nc.address.trim() || undefined, occupation: nc.occupation.trim() || undefined, companyName: nc.companyName.trim() || undefined,
       vipStatus: nc.vipStatus, notes: nc.notes.trim() || undefined, internalNotes: nc.internalNotes.trim() || undefined,
-    }) });
+    }) }).catch(() => null);
+  if (!r) return { error: "No internet, so the client was not saved. Try again." };
   const d = await r.json().catch(() => ({}));
   if (!r.ok) return { error: Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save the client." };
   return { id: d.id };
@@ -738,7 +734,6 @@ export function ProgramDrawer({ open, onClose, onSaved, teamMembers = NO_PEOPLE,
   const [error, setError] = useState("");
   // Settings → Programs → "Warn about double booking": other programs on the same dates.
   const [warnClash, setWarnClash] = useState(false);
-  const [clashes, setClashes] = useState<{ date: string; names: string[] }[]>([]);
   /** People and gear the other programs took in this program's shifts; what is free; double use. */
   const [gearCheck, setGearCheck] = useState<GearCheck | null>(null);
   const [openBill, setOpenBill] = useState<string | null>(null);
@@ -1181,17 +1176,8 @@ export function ProgramDrawer({ open, onClose, onSaved, teamMembers = NO_PEOPLE,
   const datedDays = days.filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
   const dateKey = [...new Set(datedDays.map(d => d.date.slice(0, 10)))].join(",");
   const ownId = initialBooking?.id;
-  useEffect(() => {
-    if (!open || !warnClash || !dateKey) { setClashes([]); return; }
-    let live = true;
-    apiFetch(`${API}/leads/availability?dates=${dateKey}`).then(r => (r.ok ? r.json() : null)).then(d => {
-      if (!live || !d) return;
-      setClashes((d.dates ?? []).map((x: { date: string; programs: { id: string; name: string }[] }) => ({
-        date: x.date, names: (x.programs ?? []).filter(p => p.id !== ownId).map(p => p.name),
-      })).filter((x: { names: string[] }) => x.names.length));
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [open, warnClash, dateKey, ownId]);
+  const onDates = useAvailability(open && warnClash && dateKey ? dateKey.split(",") : []);
+  const clashes = (onDates.data?.dates ?? []).map(x => ({ date: x.date, names: x.programs.filter(p => p.id !== ownId).map(p => p.name) })).filter(x => x.names.length);
 
   // Ask again a moment after the days, shifts or people change.
   const checkKey = JSON.stringify(days.map(d => [d.id, d.date, d.shifts.map(s => [s.id, s.label, s.start, s.end, s.assignments.map(a => [a.id, a.setup, (a.gear ?? []).map(g => `${g.ownerId}:${g.itemId ?? ""}`)])])]));
@@ -1487,6 +1473,7 @@ export function ProgramDrawer({ open, onClose, onSaved, teamMembers = NO_PEOPLE,
 
               <Section n={3} title="Days & team" sub="Each day, its shifts, and who works them" done={step3 && people > 0} name="days"
                 right={days.length > 0 ? <button type="button" onClick={() => addDay()} className="h-9 px-3.5 rounded-full bg-white text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(22,18,40,.06)]"><Plus className="w-3.5 h-3.5" />Day</button> : undefined}>
+                {onDates.state === "error" && <NotFresh what="We couldn't check if you already have a program on these dates." onRetry={onDates.retry} />}
                 {clashes.length > 0 && (
                   <div role="status" className="mb-3 px-4 py-3 rounded-[14px] bg-[#FBF2FA] text-[#7A2A6C] text-[13px]">
                     <p className="font-semibold">You already have a program on {clashes.length === 1 ? "this date" : "these dates"}</p>

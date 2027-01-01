@@ -7,13 +7,15 @@
  *  • Album designer — a team member gets the album as work
  *  • Family link — a view-only page for the family
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen, Check, CheckCircle2, CloudUpload, Copy, ExternalLink, FolderOpen, Laptop, Loader2, MessageCircle, RotateCcw, TriangleAlert, Users,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { isRec, listOf, useRecord, useSection, type Read } from "@/lib/use-section";
 import { CARD_SHADOW, Initial, Tile, type TileColor } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, inputCls } from "@/components/ui/form-kit";
 import { isPicked, type GalleryDetail, type Handoff } from "@/lib/photos";
@@ -46,8 +48,11 @@ const Bar = ({ pct, color = "bg-[#1F8A5B]" }: { pct: number; color?: string }) =
   <div className="h-2 rounded-full bg-[#F1EFF6] overflow-hidden"><div className={cn("h-full rounded-full transition-[width] duration-500", color)} style={{ width: `${Math.max(3, pct)}%` }} /></div>
 );
 
+const readHandoff: Read<Handoff> = v => (isRec(v) && ["drive", "designer", "share"].every(k => v[k] === null || isRec(v[k])) ? v as unknown as Handoff : null);
+
 export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: () => void }) {
-  const [h, setH] = useState<Handoff | null>(null);
+  /** Null = not known (yet): never read as "no copy", "no designer" or "no link". */
+  const rec = useRecord(`${API}/photo-selection/${g.id}/handoff`, readHandoff), { data: h, load, put: setH } = rec;
   const [busy, setBusy] = useState<"" | "drive" | "share">("");
   const [designer, setDesigner] = useState(false);
   const [sorting, setSorting] = useState<SortProgress | null>(null);
@@ -59,24 +64,22 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
   const picked = useMemo(() => g.photos.filter(p => isPicked(p.m)), [g.photos]);
   const onDrive = picked.filter(p => p.d).length;
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/photo-selection/${g.id}/handoff`).catch(() => null);
-    if (r?.ok) setH(await r.json());
-  }, [g.id]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); }, [load]);
   const running = h?.drive?.state === "running";
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(load, 2000);
-    return () => clearInterval(t);
-  }, [running, load]);
+    if (!running || rec.busy) return;
+    // The next question only after the answer to this one; slower while none comes.
+    const t = setTimeout(() => void load(), rec.failed ? 6000 : 2000);
+    return () => clearTimeout(t);
+  }, [running, rec.busy, rec.failed, load]);
 
   async function post(path: string, body?: unknown) {
     const r = await apiFetch(`${API}/photo-selection/${g.id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
-    if (!r?.ok) { notify(errText(d ?? {}, "Something went wrong"), { error: true }); return null; }
-    setH(d); return d as Handoff;
+    // No answer: it may have worked or not, so what is there now is looked up.
+    if (!r?.ok) { notify(r ? errText(d ?? {}, "Something went wrong") : "No answer came, so we are checking what is there now.", { error: true }); if (!r) void load(); return null; }
+    const now = readHandoff(d, new URLSearchParams());
+    if (now) setH(now); else void load();
+    return d as Handoff;
   }
   async function toDrive() { setBusy("drive"); try { await post("to-drive"); } finally { setBusy(""); } }
   async function share(on: boolean) { setBusy("share"); try { const d = await post("share", { on }); if (d) notify(on ? "Family link is on" : "Family link is off"); } finally { setBusy(""); } }
@@ -105,17 +108,24 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
   const none = picked.length === 0;
   const wa = h?.share ? `https://wa.me/?text=${encodeURIComponent(`Here are the photos from ${g.program?.name ?? g.title}: ${h.share.url}`)}` : null;
 
+  /** In a card while it is not known what is there. */
+  const unknown = (what: string) => (rec.failed
+    ? <p className="text-[12.5px] leading-snug text-[#8A5A00] bg-[#FFF6E5] rounded-[12px] px-3 py-2.5">{what}</p>
+    : <p role="status" className="h-10 text-[12.5px] text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Looking…</p>);
+
   return (
     <section className="mb-5" aria-label="After the client has chosen">
       <div className="flex items-baseline justify-between gap-3 px-1 mb-2">
         <h2 className="text-[13px] font-bold text-[#4A4658]">Get the chosen photos</h2>
         {none && <span className="text-[12.5px] text-[#6B6680]">Ready once the client chooses</span>}
       </div>
+      {rec.failed && <NotFresh className="mb-3" onRetry={rec.retry} busy={rec.busy}
+        what={!h ? "We couldn't load what was done with the chosen photos: the Drive copy, the designer and the family link are not known." : running ? "The newest numbers of the copy did not come. The copy itself may go on; we keep trying." : "This could not be refreshed. What you see here is from before."} />}
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {/* Drive */}
         <Card icon={CloudUpload} color="green" title="Copy to Google Drive" dim={none || onDrive === 0}
           sub={`Into "Album selection → Selected" in ${g.program ? "the program's" : `${g.client.firstName}'s`} Drive folder: the album, then Holud, Wedding… with a text list of the file names. Originals stay as they are.`}>
-          {d?.state === "running" ? (
+          {!h ? unknown("Not known if they were copied already.") : d?.state === "running" ? (
             <>
               <div className="flex justify-between text-[12.5px] text-[#4A4658]"><span className="inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Copying {d.done} / {d.total}</span><span className="text-[#6B6680]">You can leave</span></div>
               <Bar pct={d.total ? (d.done / d.total) * 100 : 0} />
@@ -181,7 +191,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
         {/* Designer — only with a program: it gives the member paid work (a client-only selection has no money; Faisal 6-DEC-2026) */}
         {g.program && <Card icon={BookOpen} color="orchid" title="Album designer" dim={none}
           sub="A team member gets the album as work in their app, with the chosen photos and your note.">
-          {h?.designer ? (
+          {!h ? unknown("Not known if a designer has it already.") : h.designer ? (
             <>
               <div className="flex items-center gap-2.5 rounded-[14px] bg-[#F7F5FB] px-3 py-2.5">
                 <Initial name={h.designer.name} size={32} />
@@ -201,7 +211,7 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
         {/* Family */}
         <Card icon={Users} color="blue" title="Family link"
           sub="A page the family can open to see the photos. They can&apos;t change anything.">
-          {h?.share ? (
+          {!h ? unknown("Not known if there is a link already.") : h.share ? (
             <>
               <div className="flex items-center gap-2 rounded-full bg-[#F5F3FA] p-1 pl-3">
                 <p className="flex-1 min-w-0 text-[12.5px] text-[#4A4658] truncate">{h.share.url}</p>
@@ -226,27 +236,22 @@ export function HandoffPanel({ g, onChanged }: { g: GalleryDetail; onChanged?: (
   );
 }
 
+const readTeam = listOf<Member>(x => isRec(x) && typeof x.id === "string" && typeof x.firstName === "string");
 type Member = { id: string; firstName: string; lastName?: string | null; memberRoles?: string[]; isActive?: boolean; email?: string | null };
 const ROLE: Record<string, string> = { photo_editor: "Photo editor", video_editor: "Video editor", photographer: "Photographer", cinematographer: "Cinematographer" };
 
 function DesignerDrawer({ g, current, pickedCount, onClose, onSaved }: {
   g: GalleryDetail; current: Handoff["designer"]; pickedCount: number; onClose: () => void; onSaved: (h: Handoff) => void;
 }) {
-  const [members, setMembers] = useState<Member[] | null>(null);
+  const team = useSection(`${API}/team`, readTeam);
+  const members = useMemo(() => team.data && team.data.filter(m => m.isActive !== false)
+    // Photo editors first
+    .sort((a, b) => Number((b.memberRoles ?? []).includes("photo_editor")) - Number((a.memberRoles ?? []).includes("photo_editor"))), [team.data]);
   const [userId, setUserId] = useState(current?.userId ?? "");
   const [deadline, setDeadline] = useState(current?.deadline ?? "");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    apiFetch(`${API}/team`).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then((d: Member[]) => {
-      const list = (Array.isArray(d) ? d : []).filter(m => m.isActive !== false);
-      // Photo editors first
-      list.sort((a, b) => Number((b.memberRoles ?? []).includes("photo_editor")) - Number((a.memberRoles ?? []).includes("photo_editor")));
-      setMembers(list);
-    }).catch(() => { setMembers([]); setError("The team did not load. Close this and open it again."); });
-  }, []);
 
   async function save() {
     if (!userId) { setError("Choose who designs the album."); jumpToField(); return; }
@@ -278,7 +283,7 @@ function DesignerDrawer({ g, current, pickedCount, onClose, onSaved }: {
       }>
       {error && <p role="alert" className="mb-4 text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{error}</p>}
       <FormGroup title="Who designs it" note="They see it in their app under Editing, with “Album” to deliver. They also get an email.">
-        {members === null ? (
+        {team.state === "error" ? <NotLoaded what="Your team did not load." onRetry={team.retry} /> : members === null ? (
           <div className="px-4 py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>
         ) : members.length === 0 ? (
           <p className="px-4 py-4 text-[13px] text-[#6B6680]">No team members yet. Add them in Team.</p>

@@ -7,15 +7,18 @@
  * Two tabs: "On a date" (people and gear: working / off / free, by shift) and "All gear" (the register with history).
  */
 import { Hint } from "@/components/ui/hint";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, Camera, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Lightbulb, Loader2, Mic, Move3d, Package, Plane,
   Plus, Trash2, UserRound, Users, Wrench,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { askFor, isRec, nums, useSection, type Read, type Section } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
+import { jumpToField } from "@/lib/jump-to-field";
 import { cn } from "@/lib/utils";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, localDateStr } from "@/lib/format";
 import { timeRange } from "@/lib/shifts";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW, EmptyState, MainButton, PageHeader, RowsSkeleton, SearchField, Tile, type TileColor } from "@/components/ui/apple";
@@ -48,6 +51,28 @@ type Board = {
 };
 type History = { rent?: number; rows: (Place & { date: string; usedBy: string })[]; users: { name: string; times: number }[]; programs: number };
 
+const lists = (v: Record<string, unknown>, keys: string[]) => keys.every(k => Array.isArray(v[k]));
+const readRegister: Read<Register> = v => (isRec(v) && typeof v.today === "string" && lists(v, ["kinds", "units", "owners"]) && (v.units as unknown[]).every(u => isRec(u) && typeof u.key === "string" && typeof u.name === "string") ? v as unknown as Register : null);
+/** The answer names its date: another day's board is never taken for this one. */
+const readBoard: Read<Board> = (v, q) => (isRec(v) && typeof v.date === "string" && typeof v.today === "string" && (!q.get("date") || v.date === q.get("date")) && lists(v, ["people", "gear", "clashes", "programs", "shifts"]) ? v as unknown as Board : null);
+const readHistory: Read<History> = v => (nums(v, ["programs"]) && lists(v, ["rows", "users"]) ? v as unknown as History : null);
+
+/** A price as people write it: "45000", "45,000.50", "৪৫,০০০". null = left empty; undefined = not an amount (never read as empty). */
+export function readPrice(text: string): number | null | undefined {
+  const t = text.trim().replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09E6));
+  if (!t) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(t) && !/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d{1,2})?$/.test(t)) return undefined;
+  const n = Number(t.replace(/,/g, ""));
+  return n <= 9_999_999_999.99 ? n : undefined;
+}
+const TOO_LONG = 30_000;
+/** Sends a change. null = no answer came (no internet, or too slow): it may or may not have been saved. */
+async function send(url: string, method: string, body?: unknown): Promise<Response | null> {
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), TOO_LONG);
+  try { return await apiFetch(url, { method, signal: stop.signal, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) }); }
+  catch { return null; } finally { clearTimeout(late); }
+}
+
 const KIND: Record<Kind, { name: string; icon: React.ElementType; color: TileColor }> = {
   camera: { name: "Camera", icon: Camera, color: "ink" }, light: { name: "Light setup", icon: Lightbulb, color: "orchid" },
   gimbal: { name: "Gimbal", icon: Move3d, color: "blue" }, drone: { name: "Drone", icon: Plane, color: "teal" },
@@ -70,17 +95,12 @@ const shiftText = (p: { shift: string; start: string | null; end: string | null 
 
 export default function EquipmentPage() {
   const [tab, setTab] = useState<"date" | "all">("date");
-  const [reg, setReg] = useState<Register | null>(null);
   const [form, setForm] = useState<{ unit?: Unit } | null>(null);
-  /** Goes up after a change so the board for the date is read again. */
-  const [ver, setVer] = useState(0);
-
-  const loadReg = useCallback(async () => {
-    const r = await apiFetch(`${API}/equipment/register`).catch(() => null);
-    if (r?.ok) setReg(await r.json());
-  }, []);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void loadReg(); }, [loadReg]);
+  /** Goes up after a change: the register and the board are asked for again. */
+  const [gen, setGen] = useState(0);
+  const all = useSection(`${API}/equipment/register`, readRegister, gen), reg = all.data;
+  /** The day and the shift on the board: they stay while gear is changed and while the other tab is open. */
+  const [view, setView] = useState<View>({ date: "", shift: null });
 
   const tabs = [{ id: "date" as const, label: "Free on a date", icon: CalendarDays }, { id: "all" as const, label: "All gear", icon: Wrench, n: reg?.units.filter(u => u.state !== "out").length }];
 
@@ -101,11 +121,12 @@ export default function EquipmentPage() {
         ); })}
       </div>
 
+      {all.state === "error" && tab === "date" && <div className="mb-4 bg-white rounded-[20px]"><NotLoaded what="Your gear list did not load, so shifts that need a change are not shown." onRetry={all.retry} className="py-5" /></div>}
       {(reg?.attention?.length ?? 0) > 0 && <NeedsChange list={reg!.attention!} />}
 
-      {tab === "date" ? <DateBoard key={ver} /> : <AllGear reg={reg} onOpen={u => setForm({ unit: u })} onAdd={() => setForm({})} />}
+      {tab === "date" ? <DateBoard view={view} onView={setView} gen={gen} /> : <AllGear all={all} onOpen={u => setForm({ unit: u })} onAdd={() => setForm({})} />}
 
-      {form && <GearDrawer unit={form.unit} onClose={() => setForm(null)} onSaved={async text => { notify(text); setForm(null); setVer(v => v + 1); await loadReg(); }} />}
+      {form && <GearDrawer unit={form.unit} known={reg?.units.map(u => u.key) ?? null} onClose={unsure => { setForm(null); if (unsure) setGen(g => g + 1); }} onSaved={text => { notify(text); setForm(null); setGen(g => g + 1); }} />}
     </div>
   );
 }
@@ -160,34 +181,58 @@ function Count({ n, label, tone }: { n: number; label: string; tone: "free" | "o
   const cls = tone === "free" ? "text-[#1F8A5B]" : tone === "out" ? "text-[#1F5C99]" : tone === "off" ? "text-[#7A4800]" : "text-[#6B6680]";
   return <span className="inline-flex items-baseline gap-1"><b className={cn("text-[15px] tabular-nums", cls)}>{n}</b><span className="text-[12.5px] text-[#6B6680]">{label}</span></span>;
 }
-function DateBoard() {
-  const [date, setDate] = useState("");
-  const [shift, setShift] = useState("");
-  const [b, setB] = useState<Board | null>(null);
-  const [loading, setLoading] = useState(true);
+type Shift = Board["shifts"][number];
+type View = { /** "" = today, as the studio's clock has it */ date: string; /** null = any time that day */ shift: Shift | null };
+function DateBoard({ view, onView, gen }: { view: View; onView: (change: (v: View) => View) => void; gen: number }) {
+  const [known, setKnown] = useState<{ today: string; shifts: Shift[] } | null>(null);
+  // The shift as Settings have it now; one that is not there any more is "any time".
+  const shift = view.shift && (known ? known.shifts.find(x => x.id === view.shift!.id) ?? null : view.shift);
+  const qs = new URLSearchParams({ ...(view.date ? { date: view.date } : {}), ...(shift ? { label: shift.name, ...(shift.start && shift.end ? { start: shift.start, end: shift.end } : {}) } : {}) });
+  const board = useSection(`${API}/equipment/board?${qs}`, readBoard, gen), b = board.data;
+  // The studio's day and its shifts stay for the buttons while another day is on its way.
+  if (b && (known?.today !== b.today || known.shifts !== b.shifts)) setKnown({ today: b.today, shifts: b.shifts });
+  const setDate = (date: string) => onView(v => ({ ...v, date }));
+  const setShift = (s: Shift | null) => onView(v => ({ ...v, shift: s }));
   /** Find by name; show everyone, only the free or only the busy; gear by kind or by owner; which rows are open. */
   const [find, setFind] = useState("");
   const [show, setShow] = useState<"all" | "free" | "busy">("all");
   const [by, setBy] = useState<"kind" | "owner">("kind");
   const [opened, setOpened] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    let live = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
-    const s = b?.shifts.find(x => x.id === shift);
-    const qs = new URLSearchParams({ ...(date ? { date } : {}), ...(s ? { label: s.name, ...(s.start && s.end ? { start: s.start, end: s.end } : {}) } : {}) });
-    apiFetch(`${API}/equipment/board?${qs}`).then(r => (r.ok ? r.json() : null)).then((d: Board | null) => { if (live && d) { setB(d); if (!date) setDate(d.date); } }).catch(() => {}).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-    // The list of shifts comes with the first answer; choosing one asks again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, shift]);
-
-  if (!b) return loading ? <RowsSkeleton n={5} /> : <EmptyState icon={CalendarDays} title="Couldn't load this" text="Check your connection and open the page again." />;
-  const day = date || b.date;
+  const today = known?.today ?? localDateStr(), day = view.date || today;
   const chip = (on: boolean) => cn("h-10 px-3.5 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0 transition-colors", on ? "bg-[#17151F] text-white" : "bg-white text-[#4A4658] hover:bg-[#F5F3FA]");
-  const anyGear = b.gear.length > 0;
 
+  /* The date and the shift: one card. It is always there, so a day that did not load can be left. */
+  const head = (
+    <div className={cn("bg-white rounded-[20px] p-3 sm:p-4 mb-3", CARD_SHADOW)}>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setDate(addDays(day, -1))} aria-label="The day before" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronLeft className="w-5 h-5" /></button>
+        <label className="relative flex-1 min-w-0 text-center cursor-pointer rounded-[14px] py-1 hover:bg-[#F7F5FB]">
+          <span className="block text-[16px] sm:text-[18px] font-bold text-[#17151F] truncate">{longDate(day)}</span>
+          <span className="text-[12.5px] text-[#6B6680] inline-flex items-center gap-1.5 justify-center"><CalendarDays className="w-3.5 h-3.5" />
+            {day === today ? "Today" : day === addDays(today, 1) ? "Tomorrow" : day < today ? "In the past" : `In ${Math.round((asDate(day).getTime() - asDate(today).getTime()) / 86400000)} days`} · tap to change</span>
+          <input type="date" value={day} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Choose a date"
+            onClick={e => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* opens the usual way */ } }}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+        </label>
+        {day !== today && <button type="button" onClick={() => setDate(today)} className="h-11 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold flex-shrink-0">Today</button>}
+        <button type="button" onClick={() => setDate(addDays(day, 1))} aria-label="The day after" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronRight className="w-5 h-5" /></button>
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto mt-3 pt-3 border-t border-[#EEEBF4] [scrollbar-width:none]" role="tablist" aria-label="Shift">
+        <button type="button" role="tab" aria-selected={!shift} onClick={() => setShift(null)} className={chip(!shift)}>Any time that day</button>
+        {(known?.shifts ?? []).map(s => (
+          <button key={s.id} type="button" role="tab" aria-selected={shift?.id === s.id} onClick={() => setShift(shift?.id === s.id ? null : s)} className={chip(shift?.id === s.id)}>
+            {s.name}{s.start && s.end && <span className={cn("text-[12px] font-medium", shift?.id === s.id ? "text-white/70" : "text-[#A29DB3]")}>{timeRange(s.start, s.end)}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  if (!b) return <div>{head}{board.state === "error"
+    ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what={`Who and what is free on ${longDate(day)}${shift ? ` (${shift.name})` : ""} did not load.`} onRetry={board.retry} className="py-14" /></div>
+    : <div role="status" aria-label="Loading"><RowsSkeleton n={5} /></div>}</div>;
+
+  const anyGear = b.gear.length > 0;
   const q = find.trim().toLowerCase();
   const hit = (...words: (string | undefined)[]) => !q || words.some(w => (w ?? "").toLowerCase().includes(q));
   const want = (state: "free" | "busy") => show === "all" || show === state;
@@ -216,31 +261,9 @@ function DateBoard() {
     .sort((x, y) => (x.id === "studio" ? -1 : y.id === "studio" ? 1 : x.name.localeCompare(y.name)));
 
   return (
-    <div className={cn("transition-opacity", loading && "opacity-60")}>
-      {/* The date and the shift: one card */}
-      <div className={cn("bg-white rounded-[20px] p-3 sm:p-4 mb-3", CARD_SHADOW)}>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setDate(addDays(day, -1))} aria-label="The day before" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronLeft className="w-5 h-5" /></button>
-          <label className="relative flex-1 min-w-0 text-center cursor-pointer rounded-[14px] py-1 hover:bg-[#F7F5FB]">
-            <span className="block text-[16px] sm:text-[18px] font-bold text-[#17151F] truncate">{longDate(day)}</span>
-            <span className="text-[12.5px] text-[#6B6680] inline-flex items-center gap-1.5 justify-center"><CalendarDays className="w-3.5 h-3.5" />
-              {day === b.today ? "Today" : day === addDays(b.today, 1) ? "Tomorrow" : day < b.today ? "In the past" : `In ${Math.round((asDate(day).getTime() - asDate(b.today).getTime()) / 86400000)} days`} · tap to change</span>
-            <input type="date" value={day} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Choose a date"
-              onClick={e => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch { /* opens the usual way */ } }}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-          </label>
-          {day !== b.today && <button type="button" onClick={() => setDate(b.today)} className="h-11 px-4 rounded-full bg-[#F5F3FA] text-[#17151F] text-[13px] font-semibold flex-shrink-0">Today</button>}
-          <button type="button" onClick={() => setDate(addDays(day, 1))} aria-label="The day after" className="w-11 h-11 rounded-full bg-[#F5F3FA] text-[#17151F] inline-flex items-center justify-center flex-shrink-0"><ChevronRight className="w-5 h-5" /></button>
-        </div>
-        <div className="flex gap-1.5 overflow-x-auto mt-3 pt-3 border-t border-[#EEEBF4] [scrollbar-width:none]" role="tablist" aria-label="Shift">
-          <button type="button" role="tab" aria-selected={!shift} onClick={() => setShift("")} className={chip(!shift)}>Any time that day</button>
-          {b.shifts.map(s => (
-            <button key={s.id} type="button" role="tab" aria-selected={shift === s.id} onClick={() => setShift(shift === s.id ? "" : s.id)} className={chip(shift === s.id)}>
-              {s.name}{s.start && s.end && <span className={cn("text-[12px] font-medium", shift === s.id ? "text-white/70" : "text-[#A29DB3]")}>{timeRange(s.start, s.end)}</span>}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div aria-busy={board.busy} className={cn("transition-opacity", board.busy && "opacity-60")}>
+      {head}
+      {board.busy && <p role="status" className="mb-3 px-1 text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Getting what is free now…</p>}
 
       {/* The day at a glance */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -461,7 +484,8 @@ function Pill({ title, sub, tone, icon: Icon }: { title: string; sub?: string; t
 
 /* ───────── All gear ───────── */
 
-function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Unit) => void; onAdd: () => void }) {
+function AllGear({ all, onOpen, onAdd }: { all: Section<Register>; onOpen: (u: Unit) => void; onAdd: () => void }) {
+  const reg = all.data;
   const [q, setQ] = useState("");
   const [owner, setOwner] = useState<"all" | "studio" | "team">("all");
   const [kind, setKind] = useState<Kind | "">("");
@@ -472,7 +496,8 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
     return (reg?.units ?? []).filter(u => (owner === "all" || (owner === "studio") === (u.ownerId === "studio")) && (!kind || u.kind === kind)
       && (!w || `${u.name} ${u.ownerName} ${u.inside} ${u.brand ?? ""} ${u.model ?? ""} ${u.serialNumber ?? ""} ${KIND[u.kind].name}`.toLowerCase().includes(w)));
   }, [reg, q, owner, kind]);
-  if (!reg) return <RowsSkeleton n={6} />;
+  if (all.state === "error") return <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your gear did not load." onRetry={all.retry} className="py-14" /></div>;
+  if (!reg) return <div role="status" aria-label="Loading"><RowsSkeleton n={6} /></div>;
   if (reg.units.length === 0) return (
     <EmptyState icon={Wrench} title="No gear in the list yet" text="Add the studio's cameras, light setups, gimbals and drones here. Each team member's own gear is added in their profile (Team) and shows here too."
       action={<MainButton icon={Plus} onClick={onAdd}>Add studio gear</MainButton>} />
@@ -486,7 +511,8 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
         .sort((x, y) => (x.studio ? -1 : y.studio ? 1 : x.title.localeCompare(y.title)))
     : (Object.keys(KIND) as Kind[]).map(k => ({ id: `k:${k}`, title: KIND[k].name, sub: "", icon: KIND[k].icon, color: KIND[k].color, units: list.filter(u => u.kind === k), studio: false })).filter(g => g.units.length > 0);
   return (
-    <div>
+    <div aria-busy={all.busy} className={cn("transition-opacity", all.busy && "opacity-60")}>
+      {all.busy && <p role="status" className="mb-3 px-1 text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Getting the newest list…</p>}
       {/* How many of each kind */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         {kinds.map(k => { const c = KIND[k.id]; const on = kind === k.id; return (
@@ -524,7 +550,7 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
               </button>
               {open && <div className="divide-y divide-[#EEEBF4] border-t border-[#EEEBF4]">
                 {g.units.map(u => { const c = KIND[u.kind]; return (
-            <button key={u.key} type="button" onClick={() => onOpen(u)} className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[68px] hover:bg-[#F7F5FB]">
+            <button key={u.key} type="button" disabled={all.busy} onClick={() => onOpen(u)} className="w-full text-left flex items-center gap-3 px-4 py-3 min-h-[68px] hover:bg-[#F7F5FB]">
               <Tile icon={c.icon} color={c.color} size={40} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[14.5px] font-semibold text-[#17151F] truncate">{u.name}</span>
@@ -548,7 +574,7 @@ function AllGear({ reg, onOpen, onAdd }: { reg: Register | null; onOpen: (u: Uni
 
 /* ───────── One unit: add / change, and where it went ───────── */
 
-function GearDrawer({ unit, onClose, onSaved }: { unit?: Unit; onClose: () => void; onSaved: (text: string) => void }) {
+function GearDrawer({ unit, known, onClose, onSaved }: { unit?: Unit; /** The gear in the list when this was opened (null: it had not loaded). */ known: string[] | null; /** unsure: a change got no answer, so the lists are asked for again. */ onClose: (unsure: boolean) => void; onSaved: (text: string) => void }) {
   const studio = !unit || unit.ownerId === "studio";
   const [name, setName] = useState(unit?.name ?? "");
   const [kind, setKind] = useState<Kind>(unit?.kind ?? "camera");
@@ -556,59 +582,81 @@ function GearDrawer({ unit, onClose, onSaved }: { unit?: Unit; onClose: () => vo
   const [inside, setInside] = useState(unit?.inside ?? "");
   const [lend, setLend] = useState(unit?.lend ?? false);
   const [more, setMore] = useState({ brand: unit?.brand ?? "", model: unit?.model ?? "", serialNumber: unit?.serialNumber ?? "", purchaseDate: unit?.purchaseDate?.slice(0, 10) ?? "", purchasePrice: unit?.purchasePrice != null ? String(unit.purchasePrice) : "", currentValue: unit?.currentValue != null ? String(unit.currentValue) : "" });
-  const [saving, setSaving] = useState(false);
-  const [hist, setHist] = useState<History | null>(null);
+  const [busy, setBusy] = useState<"" | "save" | "remove">("");
+  const [error, setError] = useState("");
+  /** Goes up when a mistake is in the purchase details: they open, so it can be seen. */
+  const [openMore, setOpenMore] = useState(0);
+  const past = useSection(unit ? `${API}/equipment/history?key=${encodeURIComponent(unit.key)}` : "", readHistory), hist = past.data;
+  /** All of it is here; 40 at a time are shown. */
+  const [shown, setShown] = useState(40);
+  /** The gear of before this form opened, and whether an add got no answer: then the list is looked at before it is added again. */
+  const before = useRef(known), unsure = useRef(false);
 
-  useEffect(() => {
-    if (!unit) return;
-    apiFetch(`${API}/equipment/history?key=${encodeURIComponent(unit.key)}`).then(r => (r.ok ? r.json() : null)).then(d => d && setHist(d)).catch(() => {});
-  }, [unit]);
+  /** While a change is on its way the form stays: what came of it is said here. */
+  const close = () => { if (!busy) onClose(unsure.current); };
 
   async function save() {
-    if (saving) return;
-    if (studio && name.trim().length < 2) { notify("Write the name of the gear", { error: true }); return; }
-    setSaving(true);
+    if (busy) return;
+    const stop = (msg: string, field: string) => { setError(msg); if (field !== "name" && !document.querySelector(`[data-field="${field}"]`)) setOpenMore(n => n + 1); jumpToField(field); };
+    if (studio && name.trim().length < 2) return stop("Write the name of the gear.", "name");
+    const price = readPrice(more.purchasePrice), worth = readPrice(more.currentValue);
+    if (studio && price === undefined) return stop("The price paid is not a number. Write it like 45000 or 45000.50, or leave it empty.", "purchasePrice");
+    if (studio && worth === undefined) return stop("Worth now is not a number. Write it like 45000 or 45000.50, or leave it empty.", "currentValue");
+    setBusy("save"); setError("");
     try {
-      let r: Response;
-      if (studio) {
-        const num = (v: string) => (v.trim() === "" ? null : Number(v));
-        const body = {
+      // The last try to add it got no answer: if it is in the list, it was saved then.
+      if (!unit && unsure.current) {
+        const { data } = await askFor(`${API}/equipment/register`, readRegister, new AbortController());
+        if (!data) { setError("Still no answer. Nothing you wrote is lost; check your internet and press Add gear again."); return; }
+        const same = data.units.filter(u => u.ownerId === "studio" && u.name === name.trim());
+        if (before.current ? same.some(u => !before.current!.includes(u.key)) : same.length > 0 && !(await askConfirm({ message: `“${name.trim()}” is in your gear list. Add one more with this name?` }))) { onSaved("Added to your gear"); return; }
+        unsure.current = false;
+      }
+      const r = studio
+        ? await send(unit ? `${API}/equipment/${unit.itemId}` : `${API}/equipment`, unit ? "PATCH" : "POST", {
           name: name.trim(), category: kind, status: state === "service" ? "maintenance" : state === "out" ? "retired" : "available", notes: inside.trim() || null,
           brand: more.brand.trim() || null, model: more.model.trim() || null, serialNumber: more.serialNumber.trim() || null,
-          purchaseDate: more.purchaseDate || undefined, purchasePrice: num(more.purchasePrice), currentValue: num(more.currentValue),
-        };
-        r = await apiFetch(unit ? `${API}/equipment/${unit.itemId}` : `${API}/equipment`, { method: unit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      } else {
-        r = await apiFetch(`${API}/equipment/member-gear`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ memberId: unit!.ownerId, itemId: unit!.itemId, lend, state, inside: inside.trim() }) });
-      }
-      if (!r.ok) { notify(await err(r), { error: true }); return; }
+          // null clears it; a field that is left out stays as it is.
+          purchaseDate: more.purchaseDate || null, purchasePrice: price, currentValue: worth,
+        })
+        : await send(`${API}/equipment/member-gear`, "PATCH", { memberId: unit!.ownerId, itemId: unit!.itemId, lend, state, inside: inside.trim() });
+      if (!r) { unsure.current = true; setError("No answer came, so it may not be saved. Nothing you wrote is lost; check your internet and try again."); return; }
+      if (!r.ok) { setError(await err(r)); return; }
       onSaved(unit ? "Saved" : "Added to your gear");
-    } finally { setSaving(false); }
+    } finally { setBusy(""); }
   }
   async function remove() {
-    if (!unit || !studio) return;
+    if (!unit || !studio || busy) return;
     if (!(await askConfirm({ message: `Remove “${unit.name}” from your gear? Programs that already used it keep their record.`, danger: true }))) return;
-    const r = await apiFetch(`${API}/equipment/${unit.itemId}`, { method: "DELETE" });
-    if (!r.ok) { notify(await err(r), { error: true }); return; }
-    onSaved("Removed");
+    setBusy("remove"); setError("");
+    try {
+      const r = await send(`${API}/equipment/${unit.itemId}`, "DELETE");
+      if (!r) { unsure.current = true; setError("No answer came, so it may not be removed. Check your internet and try again."); return; }
+      // Not there any more: it was removed already (by the try before, or by someone else).
+      if (!r.ok && r.status !== 404) { setError(await err(r)); return; }
+      onSaved("Removed");
+    } finally { setBusy(""); }
   }
 
   const c = KIND[kind];
   const rent = unit?.rents ? Object.entries(unit.rents).filter(([, v]) => v > 0).map(([u, v]) => `${formatCurrency(v)} ${u.replace("per_", "a ")}`).join(" · ") : "";
   return (
-    <FormDrawer open onClose={onClose} icon={c.icon} color={c.color} title={unit ? unit.name : "Add studio gear"}
+    <FormDrawer open onClose={close} icon={c.icon} color={c.color} title={unit ? unit.name : "Add studio gear"}
       sub={unit ? (studio ? "Studio gear" : `${unit.ownerName}'s own gear`) : "One entry is one unit that goes out as a whole"}
       footer={
-        <>
-          <button type="button" onClick={onClose} className="h-11 px-5 rounded-full bg-[#F5F3FA] text-[#17151F] text-sm font-semibold">Cancel</button>
-          <button type="button" onClick={save} disabled={saving} className="flex-1 h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{unit ? "Save" : "Add gear"}
+        <div className="flex-1 min-w-0">
+          {error && <div role="alert" className="mb-3 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#8A2340] text-sm font-medium">{error}</div>}
+          <div className="flex gap-3">
+          <button type="button" onClick={close} disabled={!!busy} className="h-11 px-5 rounded-full bg-[#F5F3FA] text-[#17151F] text-sm font-semibold disabled:opacity-45">Cancel</button>
+          <button type="button" onClick={save} disabled={!!busy} className="flex-1 h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45">
+            {busy === "save" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}{unit ? "Save" : "Add gear"}
           </button>
-        </>
+          </div>
+        </div>
       }>
       {studio ? (
         <FormGroup title="The gear">
-          <Field label="Name" required hint="Your own name for it. A camera goes with its lens — no need to list lenses separately.">
+          <Field label="Name" name="name" required hint="Your own name for it. A camera goes with its lens — no need to list lenses separately.">
             {id => <input id={id} value={name} onChange={e => setName(e.target.value)} maxLength={200} placeholder={kind === "camera" ? "e.g. Sony A7 IV with 24-70" : kind === "light" ? "e.g. Godox light setup 1" : "e.g. DJI RS 3"} className={inputCls} />}
           </Field>
           <Field label="Kind">{() => <PillPicker label="Kind" value={kind} onChange={v => setKind(v)} options={(Object.keys(KIND) as Kind[]).map(k => ({ value: k, label: KIND[k].name, icon: KIND[k].icon }))} />}</Field>
@@ -634,23 +682,29 @@ function GearDrawer({ unit, onClose, onSaved }: { unit?: Unit; onClose: () => vo
       </FormGroup>
 
       {studio && (
-        <MoreDetails title="Purchase details" sub="Brand, serial number, price">
+        <MoreDetails key={openMore} defaultOpen={openMore > 0} title="Purchase details" sub="Brand, serial number, price">
           <FormGroup>
             <Field label="Brand">{id => <input id={id} value={more.brand} onChange={e => setMore(m => ({ ...m, brand: e.target.value }))} maxLength={100} className={inputCls} />}</Field>
             <Field label="Model">{id => <input id={id} value={more.model} onChange={e => setMore(m => ({ ...m, model: e.target.value }))} maxLength={100} className={inputCls} />}</Field>
             <Field label="Serial number">{id => <input id={id} value={more.serialNumber} onChange={e => setMore(m => ({ ...m, serialNumber: e.target.value }))} maxLength={100} className={inputCls} />}</Field>
-            <Field label="Bought on">{id => <input id={id} type="date" value={more.purchaseDate} onChange={e => setMore(m => ({ ...m, purchaseDate: e.target.value }))} className={inputCls} />}</Field>
-            <Field label="Price paid">{id => <input id={id} inputMode="decimal" value={more.purchasePrice} onChange={e => setMore(m => ({ ...m, purchasePrice: e.target.value.replace(/[^\d.]/g, "") }))} className={inputCls} />}</Field>
-            <Field label="Worth now">{id => <input id={id} inputMode="decimal" value={more.currentValue} onChange={e => setMore(m => ({ ...m, currentValue: e.target.value.replace(/[^\d.]/g, "") }))} className={inputCls} />}</Field>
+            <Field label="Bought on">{id => (
+              <div className="flex items-center gap-2">
+                <input id={id} type="date" value={more.purchaseDate} onChange={e => setMore(m => ({ ...m, purchaseDate: e.target.value }))} className={cn(inputCls, "flex-1")} />
+                {more.purchaseDate && <button type="button" onClick={() => setMore(m => ({ ...m, purchaseDate: "" }))} className="h-11 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[13px] font-semibold text-[#17151F] flex-shrink-0">Clear date</button>}
+              </div>
+            )}</Field>
+            <Field label="Price paid" name="purchasePrice">{id => <input id={id} inputMode="decimal" value={more.purchasePrice} onChange={e => setMore(m => ({ ...m, purchasePrice: e.target.value }))} className={inputCls} />}</Field>
+            <Field label="Worth now" name="currentValue">{id => <input id={id} inputMode="decimal" value={more.currentValue} onChange={e => setMore(m => ({ ...m, currentValue: e.target.value }))} className={inputCls} />}</Field>
           </FormGroup>
         </MoreDetails>
       )}
 
       {unit && (
         <FormGroup title="Where it went" note={hist && hist.rows.length > 0 ? `${hist.rows.length} time${hist.rows.length === 1 ? "" : "s"} on ${hist.programs} program${hist.programs === 1 ? "" : "s"}${hist.users.length ? ` · most used by ${hist.users[0].name}` : ""}${hist.rent ? ` · rent earned ${formatCurrency(hist.rent)}` : ""}` : undefined}>
-          {!hist ? <div className="px-4 py-5 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>
+          {past.state === "error" ? <NotLoaded what="Where it went did not load." onRetry={past.retry} className="py-6" />
+            : !hist ? <div role="status" aria-label="Loading" className="px-4 py-5 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#A29DB3]" /></div>
             : hist.rows.length === 0 ? <p className="px-4 py-4 text-[14px] text-[#6B6680]">Not used on a program yet. It shows here as soon as someone is put on a shift with it.</p>
-            : hist.rows.slice(0, 40).map((r, i) => (
+            : hist.rows.slice(0, shown).map((r, i) => (
               <Link key={i} href={`/programs/${r.bookingId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#F7F5FB]">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14px] font-semibold text-[#17151F] truncate">{shortDate(r.date)} · {r.name || r.number}{r.day ? ` · ${r.day}` : ""}</span>
@@ -659,11 +713,17 @@ function GearDrawer({ unit, onClose, onSaved }: { unit?: Unit; onClose: () => vo
                 <ChevronRight className="w-4 h-4 text-[#A29DB3] flex-shrink-0" />
               </Link>
             ))}
+          {hist && hist.rows.length > shown && (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <p className="text-[12.5px] text-[#6B6680] tabular-nums">{shown} of {hist.rows.length}</p>
+              <button type="button" onClick={() => setShown(n => n + 40)} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[13px] font-semibold text-[#17151F]">Show more</button>
+            </div>
+          )}
         </FormGroup>
       )}
 
       {unit && studio && (
-        <button type="button" onClick={remove} className="mx-auto mb-2 h-11 px-5 rounded-full text-[#C2304F] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#FDECEF]"><Trash2 className="w-4 h-4" />Remove this gear</button>
+        <button type="button" onClick={remove} disabled={!!busy} className="disabled:opacity-45 mx-auto mb-2 h-11 px-5 rounded-full text-[#C2304F] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#FDECEF]">{busy === "remove" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Remove this gear</button>
       )}
     </FormDrawer>
   );

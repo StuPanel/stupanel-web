@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team and Team pay as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay and Equipment as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -41,6 +41,7 @@ import Programs from "../src/app/(app)/programs/page";
 import ProgramPage from "../src/app/(app)/programs/[id]/page";
 import { dueOf, leftOf } from "../src/lib/program-money";
 import { placeIn } from "../src/app/(app)/leads/_components/lead-kit";
+import Equipment, { readPrice } from "../src/app/(app)/equipment/page";
 import { goTo, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
@@ -939,4 +940,112 @@ test("Member note: one person's note never goes to another", async () => {
   auto = memberRest; const Both = () => memberAt(useSearchParams().get("m")!); goTo("/x?m=N3"); await open(<Both />); await waiting("/team/N3/profile").answer(memberData("N3"));
   await put(noteBox(), "about N3"); await act(async () => goTo("/x?m=N4")); await waiting("/team/N4/profile").answer(memberData("N4", {}, "N4 note")); assert.equal(noteBox().value, "N4 note");
   assert.deepEqual(noteSaves().map(a => a.path), ["/team/N3/admin-notes"]); await noteSaves()[0].answer({}); assert.equal(noteBox().value, "N4 note");
+});
+
+// ─── Equipment ───────────────────────────────────────────────────────
+
+const unit = (id: string, more: object = {}) => ({ key: `studio:${id}`, ownerId: "studio", ownerName: "Studio", itemId: id, name: `Camera ${id}`, kind: "camera", state: "ok", lend: false, inside: "Two batteries", rents: null,
+  brand: null, model: null, serialNumber: null, purchaseDate: "2030-02-03T00:00:00.000Z", purchasePrice: 45000.5, currentValue: 30000, timesOut: 0, programs: 0, outToday: false, next: null, last: null, ...more });
+const register = (units: object[], more: object = {}) => ({ today: "2031-01-05", kinds: [{ id: "camera", name: "Camera", total: units.length, studio: units.length, members: 0 }], units, owners: [{ id: "studio", name: "Studio" }], attention: [], ...more });
+const shifts = [{ id: "s1", name: "Day", start: "10:00", end: "16:00" }, { id: "s2", name: "Night", start: "18:00", end: "23:00" }];
+const board = (date: string, free: string, more: object = {}) => ({ date, today: "2031-01-05", people: [{ role: "photographer", total: 1, working: [], off: [], free: [{ id: "x", name: free }] }], gear: [], clashes: [], programs: [], shifts, ...more });
+const past = (n: number, more: object = {}) => ({ rent: 0, programs: n, users: [{ name: "Made Up", times: n }], rows: Array.from({ length: n }, (_, i) => ({ date: "2030-01-01", bookingId: `b${i}`, number: `PRG-${i}`, name: `Wedding ${i}.`, day: "", shift: "Day", start: null, end: null, usedBy: "Made Up" })), ...more });
+const change = (method: string) => { const a = asks.filter(x => !x.done && x.method === method).pop(); assert.ok(a, `no ${method} is waiting`); return a; };
+const changes = (method: string) => asks.filter(x => x.method === method).length;
+const gearBox = (label: string) => { const l = [...document.querySelectorAll("label")].find(x => (x.textContent ?? "").replace(" *", "").trim() === label); assert.ok(l, `no field ${label}`); return document.getElementById(l.htmlFor) as HTMLInputElement; };
+/** All gear, with one camera open. */
+async function openGear(u: object = unit("a"), rows: object = past(0)) {
+  await open(<Equipment />); await waiting("/equipment/board").answer(board("2031-01-05", "Today person")); await waiting("/equipment/register").answer(register([u]));
+  await press(/^All gear/); await press(/^Camera aCamera/); await waiting("/equipment/history").answer(rows);
+}
+
+test("Equipment: quick day changes end on the last one; the old day is never under the new date", async () => {
+  await open(<Equipment />); await waiting("/equipment/register").answer(register([unit("a")]));
+  await waiting("/equipment/board").answer(board("2031-01-05", "Sunday person")); has("Sunday person", "Sunday, 5 January 2031");
+  await press("The day after"); const six = waiting("/equipment/board", { date: "2031-01-06" }); not("Sunday person"); has("Monday, 6 January 2031");
+  await press("The day after"); await waiting("/equipment/board", { date: "2031-01-07" }).answer(board("2031-01-07", "Tuesday person"));
+  await six.answer(board("2031-01-06", "Monday person")); has("Tuesday person", "7 January 2031"); not("Monday person");
+});
+
+test("Equipment: quick shift changes end on the last one", async () => {
+  await open(<Equipment />); await waiting("/equipment/register").answer(register([])); await waiting("/equipment/board").answer(board("2031-01-05", "Any time person"));
+  await press(/^Day/); const day = waiting("/equipment/board", { label: "Day", start: "10:00", end: "16:00" }); not("Any time person");
+  await press(/^Night/); await waiting("/equipment/board", { label: "Night", start: "18:00" }).answer(board("2031-01-05", "Night person"));
+  await day.answer(board("2031-01-05", "Day person")); has("Night person"); not("Day person");
+});
+
+test("Equipment: a day that did not load says so, can be tried again or left; another day's answer is not taken", async () => {
+  await open(<Equipment />); await waiting("/equipment/register").answer(register([])); await waiting("/equipment/board").answer(board("2031-01-05", "Sunday person"));
+  await press("The day after"); await waiting("/equipment/board", { date: "2031-01-06" }).answer({ message: "x" }, 500); has("free on Monday, 6 January 2031 did not load"); not("Sunday person", "People free");
+  await press("Load it again"); await waiting("/equipment/board", { date: "2031-01-06" }).cut(); has("did not load");
+  await press("Load it again"); await waiting("/equipment/board", { date: "2031-01-06" }).answer(board("2031-01-05", "Wrong day person")); has("did not load"); not("Wrong day person");
+  await press("The day before"); await waiting("/equipment/board", { date: "2031-01-05" }).answer(board("2031-01-05", "Back again")); has("Back again"); not("did not load");
+});
+
+test("Equipment: a gear list that did not load is not loading for ever, and not empty", async () => {
+  await open(<Equipment />); await waiting("/equipment/board").answer(board("2031-01-05", "A person")); await waiting("/equipment/register").answer({}, 500);
+  has("Your gear list did not load, so shifts that need a change are not shown."); await press(/^All gear/); has("Your gear did not load."); not("No gear in the list yet");
+  await press("Load it again"); await waiting("/equipment/register").answer(register([unit("a")])); has("Camera a"); not("did not load");
+});
+
+test("Equipment: after a change the list is asked for again; if that fails the old list is not shown as current", async () => {
+  await openGear(); await put(gearBox("Name"), "Camera new"); await press("Save"); await change("PATCH").answer({}); has("Getting the newest list");
+  await waiting("/equipment/register").cut(); has("Your gear did not load."); not("Camera a");
+  await press("Load it again"); await waiting("/equipment/register").answer(register([unit("a", { name: "Camera new" })])); has("Camera new");
+});
+
+test("Equipment: a history that did not load says so and can be tried again; every time it went out can be seen", async () => {
+  await openGear(unit("a"), { message: "x" }); has("Where it went did not load."); not("Not used on a program yet. It shows");
+  await press("Load it again"); await waiting("/equipment/history", { key: "studio:a" }).cut(); has("Where it went did not load.");
+  await press("Load it again"); await waiting("/equipment/history").answer(past(95)); has("95 times on 95 programs", "Wedding 39.", "40 of 95"); not("Wedding 40.");
+  await press("Show more"); has("Wedding 79.", "80 of 95"); await press("Show more"); has("Wedding 94."); not("Show more");
+});
+
+test("Equipment: the bought date can be taken away; what is not touched is sent as it was", async () => {
+  await openGear(); await press(/^Purchase details/); assert.equal(gearBox("Bought on").value, "2030-02-03");
+  await press("Clear date"); assert.equal(gearBox("Bought on").value, ""); await press("Save");
+  const b = change("PATCH").body as Record<string, unknown>; assert.deepEqual([b.purchaseDate, b.purchasePrice, b.currentValue], [null, 45000.5, 30000]);
+});
+
+test("Equipment: a price that is not a number is not saved and clears nothing; an emptied one is cleared", async () => {
+  for (const [t, v] of [["", null], ["45000", 45000], ["45,000.50", 45000.5], ["1,25,000", 125000], ["৪৫,০০০", 45000], ["0", 0], ["1.2.3", undefined], ["1.234", undefined], ["12,5", undefined], [".", undefined], ["-5", undefined], ["abc", undefined], ["1e5", undefined], ["99999999999", undefined]] as const) assert.equal(readPrice(t), v, t);
+  await openGear(); await press(/^Purchase details/);
+  await put(gearBox("Price paid"), "1.2.3"); await press("Save"); has("The price paid is not a number."); assert.equal(changes("PATCH"), 0);
+  // Also when the purchase details were closed again: they open, so the mistake can be seen.
+  await press(/^Purchase details/); await press("Save"); assert.equal(gearBox("Price paid").value, "1.2.3"); assert.equal(changes("PATCH"), 0);
+  await put(gearBox("Price paid"), ""); await put(gearBox("Worth now"), "12,5"); await press("Save"); has("Worth now is not a number."); assert.equal(changes("PATCH"), 0);
+  await put(gearBox("Worth now"), "29,500.25"); await press("Save"); const b = change("PATCH").body as Record<string, unknown>; assert.deepEqual([b.purchasePrice, b.currentValue], [null, 29500.25]);
+});
+
+test("Equipment: no internet while saving keeps what was written; a second press sends nothing twice", async () => {
+  await openGear(); await put(gearBox("Name"), "Renamed"); await press("Save"); await press("Save"); assert.equal(changes("PATCH"), 1);
+  assert.ok((button("Cancel") as HTMLButtonElement).disabled); await press("Close"); assert.equal(gearBox("Name").value, "Renamed");
+  await change("PATCH").cut(); has("No answer came, so it may not be saved."); assert.equal(gearBox("Name").value, "Renamed");
+  await press("Save"); await change("PATCH").answer({ message: "Made-up reason" }, 400); has("Made-up reason"); assert.equal(gearBox("Name").value, "Renamed");
+  await press("Save"); await change("PATCH").answer({}); not("Made-up reason"); assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("Equipment: an add that got no answer is looked for before it is added again", async () => {
+  const add = async () => { await press(/^Add studio gear/); await put(gearBox("Name"), "Camera a"); await press("Add gear"); await change("POST").cut(); has("may not be saved"); await press("Add gear"); };
+  await open(<Equipment />); await waiting("/equipment/board").answer(board("2031-01-05", "P")); await waiting("/equipment/register").answer(register([unit("a")]));
+  // It was saved after all: one with this name that was not there before.
+  await add(); await waiting("/equipment/register").answer(register([unit("a"), unit("b", { name: "Camera a" })])); assert.equal(changes("POST"), 1); assert.equal(document.querySelector('[role="dialog"]'), null);
+  await waiting("/equipment/register").answer(register([unit("a"), unit("b", { name: "Camera a" })]));
+  // It was not: then it is sent again.
+  await add(); await waiting("/equipment/register").answer(register([unit("a"), unit("b", { name: "Camera a" })])); await tick(5); assert.equal(changes("POST"), 3); await change("POST").answer({});
+});
+
+test("Equipment: removing without internet says so, and gear that is gone already counts as removed", async () => {
+  w.confirm = () => true; await openGear(); const yes = async () => { await press("Remove this gear"); await tick(5); };
+  await yes(); await press("Save"); assert.equal(changes("PATCH"), 0); await change("DELETE").cut(); has("may not be removed"); assert.equal(gearBox("Name").value, "Camera a");
+  await yes(); await change("DELETE").answer({ message: "Not Found" }, 404); assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("Equipment: the chosen day and shift stay after gear is changed, and on the other tab", async () => {
+  await open(<Equipment />); await waiting("/equipment/register").answer(register([unit("a")])); await waiting("/equipment/board").answer(board("2031-01-05", "P"));
+  await press("The day after"); await waiting("/equipment/board", { date: "2031-01-06" }).answer(board("2031-01-06", "P")); await press(/^Night/);
+  await waiting("/equipment/board", { date: "2031-01-06", label: "Night" }).answer(board("2031-01-06", "Night person"));
+  await press(/^Add studio gear/); await put(gearBox("Name"), "Camera b"); await press("Add gear"); await change("POST").answer({});
+  has("Night person", "Getting what is free now"); await waiting("/equipment/board", { date: "2031-01-06", label: "Night", start: "18:00" }).answer(board("2031-01-06", "Newest person")); has("Newest person", "Monday, 6 January 2031");
+  await press(/^All gear/); await press(/^Free on a date/); await waiting("/equipment/board", { date: "2031-01-06", label: "Night" }).answer(board("2031-01-06", "Newest person")); has("Newest person");
 });

@@ -42,5 +42,9 @@ jobs:
       - name: Team pay
         run: pnpm run test:pay
 
+      # Made-up money and a made-up slow server: late, failed and out-of-order answers on Accounts, Payments and Reports.
+      - name: Money pages
+        run: pnpm run test:money
+
 # No build job here (Faisal 28-NOV-2026, free minutes ran out): Vercel already builds every pull request
 # (its "Vercel" check), so GitHub building it again only spent minutes.

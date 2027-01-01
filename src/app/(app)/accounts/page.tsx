@@ -4,10 +4,12 @@
  * Accounts: where the studio's money is, and every taka in and out by day (reorganized 22-DEC-2026).
  * Top to bottom: the accounts → the month (or year, all time, dates) → what came in and went out → the lines, day by day.
  */
-import { Suspense, createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createElement, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Loader2, Pencil, Plus, Star, UserRound, Wallet, X } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { isRec, nums, usePages, useSection, type Read, type Section } from "@/lib/use-section";
+import { Keep, NotLoaded } from "@/components/ui/section-state";
 import { localDateStr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AccountForm as PayAccountForm } from "@/components/pay-accounts/account-form";
@@ -28,6 +30,13 @@ type Drawer =
   | { kind: "transfer" }
   | { kind: "line"; line: Line }
   | null;
+
+type Sum = { in: number; out: number; kinds: KindSum[] };
+type LinePage = { data: Line[]; days: Days; totals: { in: number; out: number }; meta: { total: number; page: number; totalPages: number } };
+const readAccounts: Read<{ accounts: Account[]; total: number }> = v => (nums(v, ["total"]) && Array.isArray(v.accounts) && v.accounts.every(a => nums(a, ["balance", "openingBalance"])) ? v as unknown as { accounts: Account[]; total: number } : null);
+const readSum: Read<Sum> = v => (isRec(v) && nums(v.totals, ["in", "out"]) && Array.isArray(v.kinds) && v.kinds.every(k => nums(k, ["amount"])) ? { in: v.totals.in as number, out: v.totals.out as number, kinds: v.kinds as KindSum[] } : null);
+const readLines: Read<LinePage> = v => (isRec(v) && Array.isArray(v.data) && v.data.every(l => nums(l, ["amount"])) && isRec(v.days) && nums(v.totals, ["in", "out"]) && nums(v.meta, ["total", "page", "totalPages"]) ? v as unknown as LinePage : null);
+const lastPage = (p: LinePage) => p.meta.totalPages;
 
 const two = (n: number) => String(n).padStart(2, "0");
 /** First and last day of the period ("" = no limit). */
@@ -63,7 +72,6 @@ function Rolling({ value }: { value: number }) {
 function AccountsInner() {
   const q = useSearchParams();
   const now = new Date();
-  const [data, setData] = useState<{ accounts: Account[]; total: number } | null>(null);
   const [accountId, setAccountId] = useState("");
   const [dir, setDir] = useState<Dir>(q.get("tab") === "out" ? "out" : "all");
   const [kind, setKind] = useState<Kind | null>(null);
@@ -71,14 +79,6 @@ function AccountsInner() {
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
 
-  const [sum, setSum] = useState<{ in: number; out: number; kinds: KindSum[] } | null>(null);
-  const [lines, setLines] = useState<Line[] | null>(null);
-  const [days, setDays] = useState<Days>({});
-  const [totals, setTotals] = useState({ in: 0, out: 0 });
-  const [meta, setMeta] = useState({ total: 0, page: 1, totalPages: 1 });
-  const [busy, setBusy] = useState(true);
-  const [more, setMore] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [drawer, setDrawer] = useState<Drawer>(null);
 
   useEffect(() => { const t = setTimeout(() => setSearch(typed.trim()), typed ? 300 : 0); return () => clearTimeout(t); }, [typed]);
@@ -99,46 +99,19 @@ function AccountsInner() {
     return qs.toString();
   }, [base, kind, dir, search]);
 
-  // Answers can come back out of order when filters are tapped fast: only the newest one counts.
-  const seq = useRef({ lines: 0, sum: 0 });
-  const get = useCallback(async (path: string) => {
-    const r = await apiFetch(`${API}${path}`).catch(() => null);
-    return r?.ok ? r.json() : null;
-  }, []);
-  const loadAccounts = useCallback(async () => { const d = await get("/accounts"); if (d) setData(d); else setFailed(true); }, [get]);
-  const loadSum = useCallback(async () => {
-    const n = ++seq.current.sum;
-    const d = await get(`/accounts/transactions?${base}&limit=1`);
-    if (n === seq.current.sum && d) setSum({ ...d.totals, kinds: d.kinds ?? [] });
-  }, [get, base]);
-  /** Pages 1…upTo, so a list opened further down stays as long after a change. */
-  const loadLines = useCallback(async (upTo = 1) => {
-    const n = ++seq.current.lines;
-    setBusy(true); setFailed(false);
-    const all = await Promise.all(Array.from({ length: upTo }, (_, i) => get(`/accounts/transactions?${query}&page=${i + 1}`)));
-    if (n !== seq.current.lines) return;
-    setBusy(false); setMore(false);
-    if (all.some(d => !d)) { setFailed(true); return; }
-    const last = all[all.length - 1];
-    setLines(all.flatMap(d => d.data)); setDays(Object.assign({}, ...all.map(d => d.days))); setTotals(last.totals);
-    setMeta({ ...last.meta, page: Math.min(upTo, last.meta.totalPages) });
-  }, [get, query]);
-  const showMore = async () => {
-    const n = ++seq.current.lines;
-    setMore(true);
-    const d = await get(`/accounts/transactions?${query}&page=${meta.page + 1}`);
-    if (n !== seq.current.lines) return;
-    setMore(false);
-    if (!d) { setFailed(true); return; }
-    setLines(l => { const have = new Set((l ?? []).map(x => x.id)); return [...(l ?? []), ...d.data.filter((x: Line) => !have.has(x.id))]; });
-    setDays(x => ({ ...x, ...d.days })); setMeta(d.meta);
-  };
+  /** Goes up when something was saved: every part is asked for again. */
+  const [gen, setGen] = useState(0);
+  const accs = useSection(`${API}/accounts`, readAccounts, gen), data = accs.data;
+  const sum = useSection(`${API}/accounts/transactions?${base}${base ? "&" : ""}limit=1`, readSum, gen);
+  const book = usePages(`${API}/accounts/transactions?${query}`, readLines, lastPage, gen), busy = book.busy;
+  const { lines, days, meta } = useMemo(() => {
+    if (!book.data) return { lines: null, days: {} as Days, meta: null };
+    const seen = new Set<string>(), last = book.data[book.data.length - 1];
+    // A line written meanwhile can push one onto the next page too: it is shown once.
+    return { lines: book.data.flatMap(p => p.data).filter(l => !seen.has(l.id) && !!seen.add(l.id)), days: Object.assign({}, ...book.data.map(p => p.days)) as Days, meta: { ...last.meta, totals: last.totals } };
+  }, [book.data]);
 
-  useEffect(() => { loadAccounts(); }, [loadAccounts]);
-  useEffect(() => { loadSum(); }, [loadSum]);
-  useEffect(() => { loadLines(); }, [loadLines]);
-  const reload = () => { loadAccounts(); loadSum(); loadLines(meta.page); };
-  const done = () => { setDrawer(null); reload(); };
+  const done = () => { setDrawer(null); setGen(g => g + 1); };
 
   const active = useMemo(() => (data?.accounts ?? []).filter(a => a.isActive), [data]);
   const sel = data?.accounts.find(a => a.id === accountId);
@@ -184,7 +157,8 @@ function AccountsInner() {
           <button type="button" onClick={() => setDrawer({ kind: "account" })} disabled={!data} className="sp-press h-10 px-3 -mr-1 rounded-full text-[14px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1 hover:bg-white/70"><Plus className="w-4 h-4" />Add account</button>
         </div>
         <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-3 -mx-3 px-3 pt-1 pb-6 -mb-4 [scrollbar-width:none] sm:mx-0 sm:px-0 sm:pb-1 sm:mb-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:overflow-visible">
-          {!data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[108px] sm:h-[98px] min-w-[224px] sm:min-w-0 rounded-[20px]" />) : (
+          {accs.state === "error" ? <div className={cn("w-full sm:col-span-full bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your accounts did not load, so their balances are not known." onRetry={accs.retry} /></div>
+          : !data ? [0, 1, 2].map(i => <div key={i} className="sp-skel h-[108px] sm:h-[98px] min-w-[224px] sm:min-w-0 rounded-[20px]" />) : (
             <>
               <button type="button" aria-pressed={!accountId} onClick={() => setAccountId("")}
                 className={cn("sp-press snap-start min-w-[224px] sm:min-w-0 min-h-[108px] sm:min-h-[98px] text-left rounded-[20px] px-4 py-3.5 flex flex-col bg-[#0F5B56] text-white shadow-[0_14px_30px_-16px_rgba(15,91,86,.7)] outline-offset-2", accountId && "opacity-75 hover:opacity-100")}>
@@ -227,10 +201,10 @@ function AccountsInner() {
       {/* ── The period: what came in, what went out ── */}
       <section aria-label="In and out" className="mb-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <h2 className="text-[18px] font-extrabold tracking-[-0.01em] text-[#17151F]">{sel ? sel.name : "In and out"}</h2>
+          <h2 className="text-[18px] font-extrabold tracking-[-0.01em] text-[#17151F]">{sel ? sel.name : accountId ? "This account" : "In and out"}</h2>
           <PeriodPicker value={period} onChange={setPeriod} />
         </div>
-        <Summary sum={sum} inAccount={!!sel} kind={kind} onKind={k => { setKind(k); setDir("all"); }} />
+        <Summary s={sum} inAccount={!!accountId} kind={kind} onKind={k => { setKind(k); setDir("all"); }} />
       </section>
 
       {/* ── Every line, day by day ── */}
@@ -244,16 +218,15 @@ function AccountsInner() {
           <SearchField value={typed} onChange={setTyped} placeholder="Search name, program or note" className="w-full md:w-72 md:ml-auto mb-4" busy={busy && !!typed} />
         </div>
 
-        {filtered && lines && !busy && meta.total > 0 && (
+        {filtered && meta && !busy && meta.total > 0 && (
           <p className="sp-fade-in px-1 mb-3 text-[13px] text-[#6B6680] tabular-nums">
-            {!sel && dir === "transfer" ? <>Transferred <b className="text-[#17151F]">{money(totals.out)}</b> between your accounts</> : <>
-            {meta.total} {meta.total === 1 ? "entry" : "entries"}{totals.in > 0 && <> · in <b className="text-[#1F8A5B]">{money(totals.in)}</b></>}{totals.out > 0 && <> · out <b className="text-[#C2304F]">{money(totals.out)}</b></>}</>}
+            {!accountId && dir === "transfer" ? <>Transferred <b className="text-[#17151F]">{money(meta.totals.out)}</b> between your accounts</> : <>
+            {meta.total} {meta.total === 1 ? "entry" : "entries"}{meta.totals.in > 0 && <> · in <b className="text-[#1F8A5B]">{money(meta.totals.in)}</b></>}{meta.totals.out > 0 && <> · out <b className="text-[#C2304F]">{money(meta.totals.out)}</b></>}</>}
           </p>
         )}
 
-        {failed && <p role="alert" className="mb-3 rounded-2xl bg-white px-4 py-3 text-[14px] text-[#17151F]">Some of this could not be loaded. <button type="button" onClick={() => reload()} className="font-semibold text-[#5B3FD0] hover:underline">Try again</button></p>}
-
-        {!lines ? (!failed && <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}><RowsSkeleton n={5} /></div>) : lines.length === 0 ? (
+        {book.state === "error" ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="These entries did not load." onRetry={book.retry} className="py-14" /></div>
+        : !lines || !meta ? <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}><RowsSkeleton n={5} /></div> : lines.length === 0 ? (
           <div className={cn("transition-opacity", busy && "opacity-60")}>
             {filtered
               ? <EmptyState icon={Wallet} title="Nothing matches" text="Try another word or take the filter off." action={<button type="button" onClick={clear} className="sp-press h-11 px-5 rounded-full bg-[#EEEBF4] text-[14px] font-semibold text-[#17151F]">Show everything</button>} />
@@ -272,14 +245,14 @@ function AccountsInner() {
                   </p>
                 </div>
                 <div className={cn("bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
-                  {g.rows.map(l => <LineRow key={l.id} l={l} showAccount={!sel} onOpen={() => setDrawer({ kind: "line", line: l })} />)}
+                  {g.rows.map(l => <LineRow key={l.id} l={l} showAccount={!accountId} onOpen={() => setDrawer({ kind: "line", line: l })} />)}
                 </div>
               </div>
             ))}
-            {meta.page < meta.totalPages ? (
+            {book.more !== "no" ? (
               <div className="flex flex-col items-center gap-2 pt-1 pb-4">
-                <button type="button" onClick={showMore} disabled={more} className={cn("sp-press h-11 px-6 rounded-full bg-white text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2 disabled:opacity-70", CARD_SHADOW)}>{more && <Loader2 className="w-4 h-4 animate-spin" />}Show more</button>
-                <p className="text-xs text-[#6B6680] tabular-nums">{lines.length} of {meta.total}</p>
+                <button type="button" onClick={book.showMore} disabled={busy || book.more === "loading"} className={cn("sp-press h-11 px-6 rounded-full bg-white text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2 disabled:opacity-70", CARD_SHADOW)}>{book.more === "loading" && <Loader2 className="w-4 h-4 animate-spin" />}Show more</button>
+                {book.more === "error" ? <p role="alert" className="text-[13px] text-[#C2304F]">The next ones did not load. Press again.</p> : <p className="text-xs text-[#6B6680] tabular-nums">{lines.length} of {meta.total}</p>}
               </div>
             ) : sel && period.mode === "all" && !filtered && sel.openingBalance !== 0 && (
               <p className="px-1 pb-4 text-[13px] text-[#6B6680]">{sel.name} started with <b className="text-[#17151F] tabular-nums">{money(sel.openingBalance)}</b>.</p>
@@ -364,8 +337,13 @@ function PeriodPicker({ value: p, onChange }: { value: Period; onChange: (p: Per
   );
 }
 
-function Summary({ sum, inAccount, kind, onKind }: { sum: { in: number; out: number; kinds: KindSum[] } | null; inAccount: boolean; kind: Kind | null; onKind: (k: Kind | null) => void }) {
-  if (!sum) return <div className="sp-skel h-[180px] rounded-[20px]" />;
+function Summary({ s, inAccount, kind, onKind }: { s: Section<Sum>; inAccount: boolean; kind: Kind | null; onKind: (k: Kind | null) => void }) {
+  return <Keep ready={!!s.data}>{s.data ? <SumCard sum={s.data} inAccount={inAccount} kind={kind} onKind={onKind} />
+    : s.state === "error" ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="What came in and went out did not load." onRetry={s.retry} className="py-14" /></div>
+    : <div role="status" aria-label="Loading" className="sp-skel h-[180px] rounded-[20px]" />}</Keep>;
+}
+
+function SumCard({ sum, inAccount, kind, onKind }: { sum: Sum; inAccount: boolean; kind: Kind | null; onKind: (k: Kind | null) => void }) {
   const net = sum.in - sum.out;
   return (
     <div className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)}>

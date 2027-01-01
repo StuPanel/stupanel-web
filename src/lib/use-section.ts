@@ -1,0 +1,109 @@
+"use client";
+
+/**
+ * One part of a page that comes from the API. It remembers what it was asked for: an answer to an older question is
+ * never shown, and a part that did not come says so instead of looking empty or zero.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api";
+
+export type Rec = Record<string, unknown>;
+export const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Every one of these is a real number: a missing amount must never be read as zero. */
+export const nums = (v: unknown, keys: string[]): v is Rec => isRec(v) && keys.every(k => typeof v[k] === "number" && Number.isFinite(v[k]));
+
+/** Reads an answer: null when it is not what was asked for. `q` is what the asked address says after the "?". */
+export type Read<T> = (v: unknown, q: URLSearchParams) => T | null;
+export const listOf = <T,>(good: (x: unknown) => boolean): Read<T[]> => v => (Array.isArray(v) && v.every(good) ? v as T[] : null);
+
+const TOO_LONG = 30_000;
+/** Asks once. No internet, cut off, too slow, an error or not readable: no data. */
+export async function askFor<T>(url: string, read: Read<T>, stop: AbortController): Promise<{ data: T | null; status: number }> {
+  const timer = setTimeout(() => stop.abort(), TOO_LONG);
+  let status = 0;
+  try {
+    const r = await apiFetch(url, { signal: stop.signal });
+    status = r.status;
+    return { data: r.ok ? read(await r.json(), new URL(url, window.location.origin).searchParams) : null, status };
+  } catch { return { data: null, status }; }
+  finally { clearTimeout(timer); }
+}
+
+export type Section<T> = {
+  state: "idle" | "loading" | "error" | "ready"; data: T | null;
+  /** The same question is asked again (after a change): what is shown stays until the new answer. */ busy: boolean;
+  /** HTTP status of a failed answer; 0 = none came. */ status: number;
+  retry: () => void;
+};
+
+/** `url` "" asks nothing. A higher `gen` asks the same again (something was saved). */
+export function useSection<T>(url: string, read: Read<T>, gen = 0): Section<T> {
+  const [tries, setTries] = useState(0);
+  const [got, setGot] = useState<{ asked: string; url: string; data: T | null; status: number } | null>(null);
+  const asked = `${gen}|${tries}|${url}`;
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    const stop = new AbortController();
+    askFor(url, read, stop).then(r => { if (live) setGot({ asked, url, ...r }); });
+    return () => { live = false; stop.abort(); };
+  }, [asked, url, read]);
+  const retry = useCallback(() => setTries(t => t + 1), []);
+  // Only the answer to what is asked now counts; until it is here this part is loading.
+  const now = got?.asked === asked ? got : null, before = !now && got?.url === url ? got.data : null;
+  return {
+    state: !url ? "idle" : now ? (now.data === null ? "error" : "ready") : before !== null ? "ready" : "loading",
+    data: url ? now?.data ?? before : null, busy: !!url && !now, status: now?.status ?? 0, retry,
+  };
+}
+
+export type Pages<T> = Omit<Section<T[]>, "data"> & {
+  /** Every loaded page, first to last, all of one question. */ data: T[] | null;
+  more: "no" | "can" | "loading" | "error"; showMore: () => void;
+};
+
+/**
+ * A list that grows with "Show more". All its pages belong to one question: with another one it starts again at the
+ * first page, and a "more" still on its way is dropped. Asked again after a change, it stays as long as it was.
+ */
+export function usePages<T>(url: string, read: Read<T>, lastOf: (page: T) => number, gen = 0): Pages<T> {
+  const [tries, setTries] = useState(0);
+  const [got, setGot] = useState<{ asked: string; url: string; data: T[] | null; status: number } | null>(null);
+  const [extra, setExtra] = useState<{ asked: string; state: "loading" | "error" } | null>(null);
+  const asked = `${gen}|${tries}|${url}`;
+  const open = useRef({ url: "", pages: 1 });
+  const stopMore = useRef<AbortController | null>(null);
+  const pageAt = (n: number) => `${url}${url.includes("?") ? "&" : "?"}page=${n}`;
+  useEffect(() => {
+    let live = true;
+    const stop = new AbortController(), many = open.current.url === url ? open.current.pages : 1;
+    Promise.all(Array.from({ length: many }, (_, i) => askFor(`${url}${url.includes("?") ? "&" : "?"}page=${i + 1}`, read, stop))).then(all => {
+      if (!live) return;
+      const bad = all.find(x => x.data === null);
+      let data = bad ? null : all.map(x => x.data as T);
+      // Fewer pages than before (lines were deleted): the empty ones at the end go.
+      if (data) { data = data.slice(0, Math.max(1, lastOf(data[data.length - 1]))); open.current = { url, pages: data.length }; }
+      setGot({ asked, url, data, status: (bad ?? all[0]).status });
+    });
+    return () => { live = false; stop.abort(); stopMore.current?.abort(); stopMore.current = null; };
+  }, [asked, url, read, lastOf]);
+  const retry = useCallback(() => setTries(t => t + 1), []);
+  const now = got?.asked === asked ? got : null, before = !now && got?.url === url ? got.data : null;
+  const data = now?.data ?? before, left = !!data && data.length < lastOf(data[data.length - 1]);
+  const waiting = extra?.asked === asked ? extra.state : null;
+  const showMore = () => {
+    // While the list itself is on its way there is nothing to add to.
+    if (!now?.data || !left || stopMore.current) return;
+    const stop = new AbortController(), at = now.data.length + 1;
+    stopMore.current = stop; setExtra({ asked, state: "loading" });
+    askFor(pageAt(at), read, stop).then(r => {
+      if (stopMore.current !== stop) return; // another question was asked meanwhile
+      stopMore.current = null;
+      if (r.data === null) { setExtra({ asked, state: "error" }); return; }
+      const page = r.data;
+      open.current = { url, pages: at };
+      setExtra(null); setGot(g => (g?.asked === asked && g.data ? { ...g, data: [...g.data, page] } : g));
+    });
+  };
+  return { state: now ? (now.data === null ? "error" : "ready") : before ? "ready" : "loading", data, busy: !now, status: now?.status ?? 0, retry, more: !left ? "no" : waiting ?? "can", showMore };
+}

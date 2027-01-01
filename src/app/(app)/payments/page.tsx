@@ -3,14 +3,14 @@
 import { ReceiverPicker } from "@/components/activity/receiver-picker";
 import { apiFetch } from "@/lib/api";
 
-import { Suspense, useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Plus, Search, CreditCard, Loader2, AlertTriangle, MoreHorizontal,
   Edit3, Trash2, Banknote, Clock, Smartphone, Receipt as ReceiptIcon,
   Building2, CheckCircle2, TrendingUp, Calendar, FileText, Wallet,
 } from "lucide-react";
-import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
+import { Chips, EmptyState, CARD_SHADOW, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField, StatCard, Tile } from "@/components/ui/apple";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -23,6 +23,8 @@ import { ClaimsToCheck } from "./_components/claims";
 import { AccountPicker } from "@/components/account-picker";
 import { ProgramPicker, toPickProgram, type PickProgram } from "@/components/program-picker";
 import { API_URL as API } from "@/lib/api";
+import { isRec, nums, useSection, type Read, type Section } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -62,6 +64,16 @@ interface Stats {
   refunded?: number;
   methodBreakdown: { method: string; total: number; count: number }[];
 }
+
+/** One page of payments, and the studio's totals that come with it. */
+type PaymentList = { rows: Payment[]; total: number; stats: Stats };
+const readPayments: Read<PaymentList> = v => {
+  if (!isRec(v) || !Array.isArray(v.data) || !v.data.every(p => isRec(p) && typeof p.id === "string") || !nums(v.meta, ["total"])) return null;
+  const s = v.meta.stats;
+  if (!nums(s, ["totalCollected", "thisMonth"]) || !Array.isArray(s.methodBreakdown) || !s.methodBreakdown.every(m => nums(m, ["total", "count"]))) return null;
+  return { rows: v.data as Payment[], total: v.meta.total as number, stats: s as unknown as Stats };
+};
+const readPrograms: Read<PickProgram[]> = v => (isRec(v) && Array.isArray(v.data) ? v.data.map(toPickProgram) : null);
 
 // ─── Config ─────────────────────────────────────────────────────────────────
 
@@ -105,20 +117,24 @@ function fmt(n: number, cur?: string) { return formatCurrency(n, cur); }
 function clientName(c: Client) { return [c.firstName, c.lastName].filter(Boolean).join(" "); }
 function today() { return localDateStr(); }
 
+const NO_PROGRAMS: PickProgram[] = [];
+
 // ─── Record Payment Drawer ────────────────────────────────────────────────
 
 function PaymentDrawer({
-  open, onClose, onSaved, editing, bookings, preset,
+  open, onClose, onSaved, editing, programs, preset,
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
   editing?: Payment | null;
-  bookings: Booking[];
+  /** The programs to choose from; they can still be on their way, or not have come. */
+  programs: Section<PickProgram[]>;
   /** From Payments → Due: this program, its due amount as a final payment. */
   preset?: { bookingId: string; amount: number } | null;
 }) {
   const isEdit = !!editing;
+  const bookings = programs.data ?? NO_PROGRAMS;
 
   const blank = {
     bookingId: "", amount: "", currency: getStudioCurrency(),
@@ -178,16 +194,10 @@ function PaymentDrawer({
   }
 
   // The program of a payment being changed, or of "Record" on the due list, can be older than the list: it is asked for.
-  const missing = open && form.bookingId && picked?.id !== form.bookingId && !bookings.some(b => b.id === form.bookingId) ? form.bookingId : "";
-  useEffect(() => {
-    if (!missing) return;
-    let live = true;
-    apiFetch(`${API}/bookings?id=${missing}`).then(r => (r.ok ? r.json() : null))
-      .then(d => { if (live && d?.data?.[0]) setPicked(toPickProgram(d.data[0])); }).catch(() => {});
-    return () => { live = false; };
-  }, [missing]);
+  const missing = open && programs.state !== "loading" && form.bookingId && picked?.id !== form.bookingId && !bookings.some(b => b.id === form.bookingId) ? form.bookingId : "";
+  const one = useSection(missing ? `${API}/bookings?id=${missing}` : "", readPrograms);
 
-  const selectedBooking = bookings.find(b => b.id === form.bookingId) ?? (picked?.id === form.bookingId ? picked : undefined);
+  const selectedBooking = bookings.find(b => b.id === form.bookingId) ?? (picked?.id === form.bookingId ? picked : undefined) ?? one.data?.find(b => b.id === form.bookingId);
   const remaining = selectedBooking
     ? Math.max(0, selectedBooking.grandTotal - selectedBooking.paidAmount)
     : null;
@@ -253,8 +263,9 @@ function PaymentDrawer({
 
         <FormGroup>
           <Field label="Program" required name="booking">{id => (
-            <ProgramPicker id={id} programs={picked ? [picked, ...bookings] : bookings} value={form.bookingId} onChange={handleBookingChange} />
+            <ProgramPicker id={id} state={programs.state} onRetry={programs.retry} programs={[...(picked ? [picked] : []), ...(one.data ?? []), ...bookings]} value={form.bookingId} onChange={handleBookingChange} />
           )}</Field>
+          {one.state === "error" && <NotLoaded what="This payment's program did not load." onRetry={one.retry} className="py-5" />}
         </FormGroup>
 
         {remaining !== null && remaining > 0 && (
@@ -445,7 +456,8 @@ function PaymentListRow({
 
 // ─── Numbers ──────────────────────────────────────────────────────────────────
 
-function StatsRow({ stats, currency = "BDT" }: { stats: Stats; currency?: string }) {
+/** `currency` is the studio's own (Settings): these are its totals. Each payment below keeps its own currency. */
+function StatsRow({ stats, currency }: { stats: Stats; currency: string }) {
   const topMethod = [...stats.methodBreakdown].sort((a, b) => b.total - a.total)[0];
   const top = topMethod ? METHOD_CONFIG[topMethod.method as PaymentMethod] : null;
   return (
@@ -466,14 +478,11 @@ export default function PaymentsPage() {
 }
 
 function Payments() {
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState<Stats>({ totalCollected: 0, thisMonth: 0, methodBreakdown: [] });
-  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [methodFilter, setMethodFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+  /** What the list shows. Another word or method always starts at its first page, in one step. */
+  const [ask, setAsk] = useState({ search: "", method: "", page: 1 });
+  /** Goes up when something was saved: everything here is asked for again. */
+  const [gen, setGen] = useState(0);
 
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Payment | null>(null);
@@ -483,64 +492,46 @@ function Payments() {
   const params = useSearchParams();
   const [view, setView] = useState<"received" | "due">(params.get("view") === "due" ? "due" : "received");
   const [preset, setPreset] = useState<{ bookingId: string; amount: number } | null>(null);
-  const [duesKey, setDuesKey] = useState(0);
-  const { companyName, user } = useAuth();
-  const showReceiver = payments.some(p => p.receiver && p.receiver.id !== user?.id);
+  const { companyName, user, currency } = useAuth();
 
   const LIMIT = 20;
 
-  const fetchPayments = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: String(LIMIT),
-        ...(search && { search }),
-        ...(methodFilter && { paymentMethod: methodFilter }),
-      });
-      const res = await apiFetch(`${API}/payments?${params}`, { headers: { "Content-Type": "application/json" } });
-      if (!res.ok) return;
-      const data = await res.json();
-      setPayments(data.data ?? []);
-      setTotal(data.meta?.total ?? 0);
-      if (data.meta?.stats) setStats(data.meta.stats);
-    } catch { /* silent */ }
-    finally { setLoading(false); }
-  }, [page, search, methodFilter]);
+  useEffect(() => {
+    const t = setTimeout(() => setAsk(a => (a.search === search.trim() ? a : { ...a, search: search.trim(), page: 1 })), search.trim() ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [search]);
+  const list = useSection(`${API}/payments?${new URLSearchParams({ page: String(ask.page), limit: String(LIMIT), ...(ask.search && { search: ask.search }), ...(ask.method && { paymentMethod: ask.method }) })}`, readPayments, gen);
+  const programs = useSection(`${API}/bookings?limit=100&sort=newest`, readPrograms, gen);
 
-  const fetchBookings = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${API}/bookings?limit=100&sort=newest`, { headers: { "Content-Type": "application/json" } });
-      if (!res.ok) return;
-      const data = await res.json();
-      setBookings((data.data ?? []).map(toPickProgram));
-    } catch { /* silent */ }
-  }, []);
-
-  useEffect(() => { fetchPayments(); }, [fetchPayments]);
-  useEffect(() => { fetchBookings(); }, [fetchBookings]);
-  useEffect(() => { setPage(1); }, [search, methodFilter]);
+  // The totals are the whole studio's, whatever the list is filtered by: they stay while another page loads.
+  const [stats, setStats] = useState<Stats | null>(null);
+  if (list.data && list.data.stats !== stats) setStats(list.data.stats);
+  const payments = list.data?.rows ?? [];
+  const showReceiver = payments.some(p => p.receiver && p.receiver.id !== user?.id);
+  const pages = Math.ceil((list.data?.total ?? 0) / LIMIT);
+  // The last payment of the last page was deleted: show the page before it.
+  const beyond = !!list.data && !list.busy && pages > 0 && ask.page > pages;
+  if (beyond) setAsk(a => ({ ...a, page: pages }));
 
   function openNew() { setEditTarget(null); setPreset(null); setDrawer(true); }
   function openEdit(p: Payment) { setEditTarget(p); setPreset(null); setDrawer(true); }
-  function onSaved() { fetchPayments(); fetchBookings(); setDuesKey(k => k + 1); }
+  function onSaved() { setGen(g => g + 1); }
   function recordFor(p: DueProgram) { setEditTarget(null); setPreset({ bookingId: p.id, amount: p.due }); setDrawer(true); }
   function switchView(v: "received" | "due") {
     setView(v);
     window.history.replaceState(null, "", v === "due" ? "?view=due" : window.location.pathname);
   }
 
-  const totalPages = Math.ceil(total / LIMIT);
 
   return (
     <div>
       <PageHeader icon={CreditCard} color="green" title="Payments"
-        sub={view === "due" ? "Clients with money due" : total ? `${total} payment${total === 1 ? "" : "s"}` : "Money you received"}>
-        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder={view === "due" ? "Search client or program" : "Search payments"} />
+        sub={view === "due" ? "Clients with money due" : list.data?.total ? `${list.data.total} payment${list.data.total === 1 ? "" : "s"}` : "Money you received"}>
+        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} busy={view === "received" && (search.trim() !== ask.search || (!!ask.search && list.busy))} placeholder={view === "due" ? "Search client or program" : "Search payments"} />
         <MainButton icon={Plus} onClick={openNew}>Record payment</MainButton>
       </PageHeader>
 
-      <ClaimsToCheck refreshKey={duesKey} focus={params.get("claim")} onRecorded={onSaved} />
+      <ClaimsToCheck refreshKey={gen} focus={params.get("claim")} onRecorded={onSaved} />
 
       <div role="tablist" aria-label="Payments" className="mb-6 inline-flex p-1 rounded-full bg-white/80 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
         {([["received", "Received", Banknote], ["due", "Due", Clock]] as const).map(([id, label, Icon]) => (
@@ -553,20 +544,22 @@ function Payments() {
       </div>
 
       {view === "due" ? (
-        <DuesView search={search} refreshKey={duesKey} studioName={companyName} onRecord={recordFor} />
+        <DuesView search={search} refreshKey={gen} studioName={companyName} onRecord={recordFor} />
+      ) : list.state === "error" ? (
+        <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your payments and their totals did not load." onRetry={list.retry} className="py-14" /></div>
       ) : (<>
-      <StatsRow stats={stats} />
+      {stats ? <StatsRow stats={stats} currency={currency} /> : <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-7" aria-hidden>{[0, 1, 2, 3].map(i => <div key={i} className="sp-skel h-[112px] rounded-[20px]" />)}</div>}
 
-      <Chips label="Filter by method" value={methodFilter || "all"} onChange={v => setMethodFilter(v === "all" ? "" : v)}
+      <Chips label="Filter by method" value={ask.method || "all"} onChange={v => setAsk(a => ({ ...a, method: v === "all" ? "" : v, page: 1 }))}
         options={[{ value: "all", label: "All methods" }, ...Object.entries(METHOD_CONFIG).map(([k, v]) => ({ value: k, label: v.label,
           // Methods never used are hidden (counts come with the list).
-          count: stats.methodBreakdown.length ? stats.methodBreakdown.find(m => m.method === k)?.count ?? 0 : undefined }))]} />
+          count: stats?.methodBreakdown.length ? stats.methodBreakdown.find(m => m.method === k)?.count ?? 0 : undefined }))]} />
 
-      {loading ? (
+      {!list.data || beyond ? (
         <RowsSkeleton n={6} />
       ) : payments.length === 0 ? (
-        search || methodFilter ? (
-          <EmptyState icon={Search} title={search ? `No payments match "${search}"` : "No payments with this method"} text="Try another word or method." />
+        ask.search || ask.method ? (
+          <EmptyState icon={Search} title={ask.search ? `No payments match "${ask.search}"` : "No payments with this method"} text="Try another word or method." />
         ) : (
           <EmptyState icon={CreditCard} title="No payments yet" text="Record the first payment from a client."
             action={<MainButton icon={Plus} onClick={openNew}>Record payment</MainButton>} />
@@ -578,7 +571,7 @@ function Payments() {
         </Group>
       )}
 
-      <Pager page={page} pages={totalPages} onChange={setPage} />
+      <Pager page={ask.page} pages={pages} onChange={page => setAsk(a => ({ ...a, page }))} />
       </>)}
 
       {/* Drawers */}
@@ -587,13 +580,13 @@ function Payments() {
         onClose={() => { setDrawer(false); setEditTarget(null); setPreset(null); }}
         onSaved={onSaved}
         editing={editTarget}
-        bookings={bookings}
+        programs={programs}
         preset={preset}
       />
       <DeleteDialog
         payment={deleteTarget}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={fetchPayments}
+        onDeleted={onSaved}
       />
     </div>
   );

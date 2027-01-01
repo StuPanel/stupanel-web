@@ -5,13 +5,15 @@
  * Numbers on top (total due, overdue, coming up, clients), a filter, then one row per client.
  * Tap a client to see each program's total / paid / due with "Record payment" and a WhatsApp reminder.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, CalendarClock, CheckCircle2, ChevronDown, Copy, ExternalLink, PenLine, MessageCircle, Plus, Search, Users, Wallet,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { isRec, nums, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { fmtDate, formatCurrency } from "@/lib/format";
 import { waLink } from "@/lib/portal-session";
 import { DUE_CATEGORY, dueReminderText, type PayTo } from "@/lib/due-reminder";
@@ -35,14 +37,14 @@ type Dues = {
   totals: { due: number; overdue: number; upcoming: number; clients: number; programs: number };
   clients: DueClient[];
 };
+const readDues: Read<Dues> = v => (isRec(v) && nums(v.totals, ["due", "overdue", "upcoming", "clients", "programs"]) && Array.isArray(v.clients) && v.clients.every(c => nums(c, ["due", "overdue"]) && Array.isArray(c.programs)) ? v as unknown as Dues : null);
 type Filter = "all" | "overdue" | "upcoming";
 
 export function DuesView({ search, refreshKey, studioName, onRecord }: {
   search: string; refreshKey: number; studioName: string;
   onRecord: (p: DueProgram) => void;
 }) {
-  const [d, setD] = useState<Dues | null>(null);
-  const [failed, setFailed] = useState(false);
+  const dues = useSection(`${API}/payments/dues`, readDues, refreshKey), d = dues.data;
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<string | null>(null);
   // The studio's own reminder wording (WhatsApp template "due_reminder"); null = the default.
@@ -54,14 +56,6 @@ export function DuesView({ search, refreshKey, studioName, onRecord }: {
       setTpl(t ? { id: t.id, body: t.body } : null);
     }).catch(() => {});
   }, []);
-
-  const load = useCallback(() => {
-    apiFetch(`${API}/payments/dues`)
-      .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then((x: Dues) => { setD(x); setFailed(false); })
-      .catch(() => setFailed(true));
-  }, []);
-  useEffect(() => { load(); }, [load, refreshKey]);
 
   const cur = d?.currency;
   const m = (n: number) => formatCurrency(n, cur);
@@ -78,7 +72,7 @@ export function DuesView({ search, refreshKey, studioName, onRecord }: {
       .filter(c => !q || c.name.toLowerCase().includes(q) || (c.phone ?? "").includes(q) || c.programs.some(p => p.number.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)));
   }, [d, filter, search]);
 
-  if (failed) return <EmptyState icon={AlertTriangle} title="Couldn't load what's due" text="Please try again in a moment." />;
+  if (dues.state === "error") return <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="What clients still owe did not load." onRetry={dues.retry} className="py-14" /></div>;
   if (!d) return <RowsSkeleton n={6} />;
 
   const t = d.totals;

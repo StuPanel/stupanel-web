@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices and Quotes as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients and Leads as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -13,7 +13,7 @@ for (const k of ["window", "document", "HTMLElement", "Element", "Node", "Event"
   Object.defineProperty(globalThis, k, { value: k === "window" ? w : typeof w[k] === "function" && /^[a-z]/.test(k) ? w[k].bind(w) : w[k], configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurable: true });
 class Quiet { observe() {} unobserve() {} disconnect() {} }
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: Quiet, IntersectionObserver: Quiet });
+Object.assign(globalThis, { self: w, CSS: { escape: (x: string) => x }, IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: Quiet, IntersectionObserver: Quiet });
 w.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
 w.HTMLElement.prototype.scrollIntoView = () => {};
 
@@ -28,6 +28,11 @@ import Accounts from "../src/app/(app)/accounts/page";
 import Reports from "../src/app/(app)/reports/page";
 import Invoices from "../src/app/(app)/invoices/page";
 import Quotes from "../src/app/(app)/quotes/page";
+import Clients from "../src/app/(app)/clients/page";
+import ClientPage from "../src/app/(app)/clients/[id]/page";
+import Leads from "../src/app/(app)/leads/page";
+import { placeIn } from "../src/app/(app)/leads/_components/lead-kit";
+import { goTo, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
 let meLate: () => boolean = () => false;
@@ -63,7 +68,7 @@ async function put(el: Element | null, value: string) {
 /** The request still waiting for an answer. */
 const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.method === "GET" && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
 
-beforeEach(() => { asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; localStorage.setItem("access_token", "made-up"); });
+beforeEach(() => { went.length = 0; goTo("/"); asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; localStorage.setItem("access_token", "made-up"); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; });
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -464,4 +469,177 @@ test("Edit quote: the studio's defaults change nothing in a made quote", async (
   await press("Edit"); await tick(5); await usual(); await waiting(SET).answer(setup);
   const got = [byLabel("Tax").value, byLabel("Valid until").value, terms()[0], named("Advance").value];
   assert.deepEqual(got, ["4", "2031-04-04", "Made term", "100"]);
+});
+
+// ─── Clients ─────────────────────────────────────────────────────────────────
+
+const person = (id: string, more: object = {}) => ({ id, firstName: id, lastName: null, phone: "01700000000", vipStatus: false, createdAt: "2031-01-01T00:00:00Z", bookings: [], ...more });
+const people = (names: string[], total = names.length) => ({ data: names.map(n => person(n)), meta: { total, vipCount: 2 } });
+const searchBox = () => document.querySelector('input[type="search"]');
+
+test("Clients: a failed load is not an empty studio; Retry brings it", async () => {
+  await open(<Clients />);
+  await waiting("/clients").answer({}, 500);
+  has("Your clients did not load."); not("No clients yet");
+  await press("Load it again"); not("did not load"); await waiting("/clients").cut(); has("did not load"); not("No clients yet");
+  await press("Load it again"); await waiting("/clients").answer(people(["Rina"])); has("Rina", "1 client"); not("did not load");
+});
+
+test("Clients: words, filter and pages end on the last choice, whatever answers last", async () => {
+  await open(<Clients />);
+  await waiting("/clients").answer(people(["First"], 45)); has("1 of 3");
+  await press("Next"); const two = waiting("/clients", { page: "2" });
+  await put(searchBox(), "ri"); await tick(320); const ri = waiting("/clients", { search: "ri", page: "1" });
+  await put(searchBox(), "rina"); await tick(320); await waiting("/clients", { search: "rina", page: "1" }).answer(people(["Rina"])); has("Rina");
+  await ri.answer(people(["Ripon"])); await two.answer(people(["Page two"], 45)); has("Rina"); not("Ripon", "Page two");
+  assert.equal(asks.filter(a => a.q.get("search") && a.q.get("page") !== "1").length, 0);
+  await press(/^VIP/); const vip = waiting("/clients", { vipStatus: "true" }); await press(/^All clients/);
+  await waiting("/clients", { vipStatus: "" , search: "rina" }).answer(people(["Rina again"])); await vip.answer({ data: [], meta: { total: 0 } }); has("Rina again"); not("No clients");
+});
+
+const prog = (id: string, more: object = {}) => ({ id, bookingNumber: id, eventName: id, eventDate: "2031-02-01T00:00:00Z", status: "confirmed", grandTotal: "100", paidAmount: "100", currency: "BDT", due: 0, ...more });
+const profile = (id: string, more: object = {}) => ({ ...person(id), bookings: [], stats: { programs: 0, total: 0, paid: 0, due: 0, nextProgram: null }, owing: [], referrals: [], todos: [], ledger: [], ledgerTotal: 0, quotes: [], contracts: [], galleries: [], music: [], ...more });
+/** A client with 101 programs: the page has 100 of them, and the one that owes is the last. */
+const many = () => { const all = Array.from({ length: 101 }, (_, i) => prog(`P${i + 1}`)); all[100] = prog("P101", { paidAmount: "40", due: 60 }); return { all, body: profile("Rina", { bookings: all.slice(0, 100), owing: [all[100]], stats: { programs: 101, total: 10100, paid: 10040, due: 60, nextProgram: all[0] } }) }; };
+const here = (id: string) => <ClientPage params={Object.assign(Promise.resolve({ id }), { status: "fulfilled", value: { id } }) as Promise<{ id: string }>} />;
+const tabOf = (name: RegExp) => act(async () => { ([...document.querySelectorAll('[aria-label="Client sections"] [role="tab"]')].find(b => name.test(b.textContent ?? "")) as HTMLButtonElement).click(); });
+
+test("Client: 101 programs are all counted; the history comes in pages of its own", async () => {
+  const { all, body } = many();
+  await open(here("Rina")); await waiting("/clients/Rina/profile").answer(body);
+  has("101 programs", "৳60", "of ৳10,100", "All 101");
+  await tabOf(/^Programs/); const page = (n: number) => ({ data: all.slice((n - 1) * 50, n * 50), meta: { total: 101, page: n, totalPages: 3 } });
+  const first = waiting("/clients/Rina/programs", { page: "1" }); has("101 programs"); not("No programs yet");
+  await first.answer(page(1)); has("50 of 101");
+  await press("Show more"); await waiting("/clients/Rina/programs", { page: "2" }).cut(); has("The next ones did not load", "৳10,100");
+  await press("Show more"); await waiting("/clients/Rina/programs", { page: "2" }).answer(page(2));
+  await press("Show more"); await waiting("/clients/Rina/programs", { page: "3" }).answer(page(3)); has("P101", "৳60 due"); not("Show more");
+  // Paying is for the program that owes, though it is not among the 100 of the page.
+  await press("Record payment"); assert.equal((document.querySelector('input[inputmode="decimal"], input[type="number"]') as HTMLInputElement).value, "60");
+});
+
+test("Client: an inquiry, a quote or a cancelled program is not due and can't be picked for a payment", async () => {
+  const rows = [prog("Inq", { status: "inquiry", paidAmount: "0", due: 0 }), prog("Quo", { status: "quote_sent", paidAmount: "0", due: 0 }), prog("Can", { status: "cancelled", paidAmount: "30", due: 0 })];
+  for (const old of [false, true]) { // `old`: an answer without the new fields still follows the rule
+    const body = profile("Rina", { bookings: old ? rows.map(r => ({ ...r, due: undefined })) : rows, stats: { programs: 3, total: 30, paid: 30, due: 0, nextProgram: null }, ...(old ? { owing: undefined } : {}) });
+    await open(here("Rina")); await waiting("/clients/Rina/profile").answer(body);
+    has("All paid"); not("Record payment", " due", "Still due");
+    await tabOf(/^Programs/); await waiting("/clients/Rina/programs").answer({ data: body.bookings, meta: { total: 3, totalPages: 1 } }); has("Inq", "Quo", "Can"); not("৳100 due", "৳70 due");
+    if (!old) { await act(async () => root.unmount()); document.body.innerHTML = ""; }
+  }
+});
+
+test("Client: money history in pages, and only the kind picked last", async () => {
+  const row = (id: string, type: string) => ({ id, type, date: "2031-01-01T00:00:00Z", title: id, sub: "", amount: 5, currency: "BDT" });
+  await open(here("Rina")); await waiting("/clients/Rina/profile").answer(profile("Rina", { ledger: [row("a", "payment")], ledgerTotal: 61 }));
+  await tabOf(/^Money/); await waiting("/clients/Rina/ledger").answer({ data: [row("Newest", "payment")], meta: { total: 61, totalPages: 2 } }); has("Newest", "1 of 61");
+  await press("Invoices"); const inv = waiting("/clients/Rina/ledger", { type: "invoice" }); await press("Payments");
+  await waiting("/clients/Rina/ledger", { type: "payment" }).answer({ data: [row("Only payment", "payment")], meta: { total: 1, totalPages: 1 } });
+  await inv.answer({ data: [row("Only invoice", "invoice")], meta: { total: 1, totalPages: 1 } }); has("Only payment"); not("Only invoice");
+});
+
+test("Client: offline or a server error is not \"not found\"; a retry that works shows the client", async () => {
+  await open(here("Rina")); await waiting("/clients/Rina/profile").cut();
+  has("This client did not load."); not("Client not found");
+  await press("Load it again"); not("did not load"); await waiting("/clients/Rina/profile").answer({}, 503); has("This client did not load."); not("not found");
+  await press("Load it again"); await waiting("/clients/Rina/profile").answer(profile("Rina")); has("Rina"); not("did not load", "not found");
+});
+test("Client: one that is gone says so", async () => {
+  await open(here("Rina")); await waiting("/clients/Rina/profile").answer({ message: "Client not found" }, 404); has("Client not found"); not("did not load");
+});
+
+test("Client: going to another client drops the answer and the open form of the one before", async () => {
+  const Both = () => here(useSearchParams().get("c")!), to = (id: string) => goTo(`/clients?c=${id}`);
+  to("Rina");
+  await open(<Both />); const late = waiting("/clients/Rina/profile");
+  await act(async () => to("Mitu")); await waiting("/clients/Mitu/profile").answer(profile("Mitu")); has("Mitu");
+  await late.answer(profile("Rina")); has("Mitu"); not("Rina");
+  // From one that is gone to one that is there.
+  await act(async () => to("Gone")); await waiting("/clients/Gone/profile").answer({}, 404); has("Client not found");
+  await act(async () => to("Sumi")); not("not found"); await waiting("/clients/Sumi/profile").answer(profile("Sumi")); has("Sumi");
+});
+
+// ─── Leads ───────────────────────────────────────────────────────────────────
+
+const lead = (id: string, more: object = {}) => ({ id, name: id, phone: null, email: null, eventType: null, eventDates: [], venue: null, budget: null, source: "facebook", referredBy: null, stage: "new", position: 0, lostReason: null, followUpAt: null, lastContactAt: null, notes: null, activity: [], clientId: null, bookingId: null, quoteId: null, seenAt: "2031-01-01", openedAt: "2031-01-01", createdAt: "2031-01-01T00:00:00Z", ...more });
+type L = ReturnType<typeof lead>;
+const boardOf = (leads: L[], hidden = { booked: 0, lost: 0 }) => ({ leads: leads.map((l, i) => ({ ...l, position: i })), hidden, stats: { open: leads.length, openValue: 0, newThisWeek: 0, won: 0, lost: 0, winRate: null, followUpsDue: 0, overdue: 0, perStage: {}, sources: [{ source: "facebook", total: 3, won: 0 }, { source: "website", total: 3, won: 0 }], lostReasons: [] } });
+const leadRest = (a: Ask) => (a.path.startsWith("/companies") || a.path.endsWith("/opened") || a.path === "/leads/seen" ? {} : undefined);
+const col = (n = 0) => [...document.querySelectorAll("#lead-board > div")][n] as HTMLElement;
+const cardsIn = (n = 0) => [...col(n).querySelectorAll("[data-lead]")].map(c => c.getAttribute("data-lead"));
+const sent = (path: string) => asks.filter(a => a.path === path && a.method === "PATCH").pop()!;
+/** Drags a card of the board and lets it go over (or, with "", under) a card of the column. */
+async function drag(id: string, overId: string, n = 0) {
+  const fire = (el: Element, type: string, y = 0) => act(async () => { const e = new w.Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { clientY: y, dataTransfer: { setData() {} } }); el.dispatchEvent(e); });
+  const all = [...col(n).querySelectorAll<HTMLElement>("[data-lead]")];
+  all.forEach((c, i) => { c.getBoundingClientRect = () => ({ top: i * 100, height: 80 }) as DOMRect; });
+  await fire(document.querySelector(`#lead-board [data-lead="${id}"]`)!, "dragstart");
+  const y = overId ? all.findIndex(c => c.dataset.lead === overId) * 100 + 5 : 9999;
+  await fire(col(n), "dragover", y); await fire(col(n), "drop", y);
+}
+
+test("Leads: a failed first load is not an empty board; Retry brings it", async () => {
+  auto = leadRest; await open(<Leads />); await waiting("/leads").answer({}, 500);
+  has("Your leads did not load."); not("No leads yet");
+  await press("Load it again"); not("did not load"); await waiting("/leads").answer(boardOf([])); has("No leads yet");
+});
+
+test("Leads: the 30-day choice ends on the newest answer; a failed refresh keeps the board and says so", async () => {
+  auto = leadRest; await open(<Leads />); await waiting("/leads").answer(boardOf([lead("Now"), lead("Won", { stage: "booked" })], { booked: 1, lost: 0 }));
+  await press(/^Booked: 1/); await press("Show 1 older"); await waiting("/leads", { older: "1" }).cut();
+  has("The newest leads did not load", "Now", "Show 1 older"); not("No leads yet");
+  await press("Load it again"); await waiting("/leads", { older: "1" }).answer(boardOf([lead("Now"), lead("Won", { stage: "booked" }), lead("Ancient", { stage: "booked" })]));
+  has("Ancient", "Hide older than 30 days"); not("did not load");
+});
+
+test("Leads: an answer from before a move never puts the card back; a refused move does", async () => {
+  auto = leadRest; await open(<Leads />); await waiting("/leads").answer(boardOf([lead("A"), lead("B"), lead("C")]));
+  await drag("C", "A"); assert.deepEqual(cardsIn(), ["C", "A", "B"]); await sent("/leads/C/move").answer({});
+  const old = waiting("/leads"); // asked for after the first move, still on its way
+  await drag("B", "C"); assert.deepEqual(cardsIn(), ["B", "C", "A"]);
+  await old.answer(boardOf([lead("C"), lead("A"), lead("B")])); assert.deepEqual(cardsIn(), ["B", "C", "A"]);
+  // A second move waits for the first, so the server gets them in this order.
+  await drag("A", "B"); assert.equal(asks.some(a => a.path === "/leads/A/move"), false);
+  await sent("/leads/B/move").answer({}); assert.deepEqual(cardsIn(), ["A", "B", "C"]);
+  await sent("/leads/A/move").answer({ message: "No" }, 500); await waiting("/leads").cut();
+  assert.deepEqual(cardsIn(), ["A", "B", "C"]); has("may be out of date");
+  await press("Load it again"); await waiting("/leads").answer(boardOf([lead("B"), lead("C"), lead("A")])); assert.deepEqual(cardsIn(), ["B", "C", "A"]); not("out of date");
+});
+
+test("Leads: with a filter on, a card goes between the cards that are seen; the hidden ones keep their order", async () => {
+  auto = leadRest; const web = { source: "website" };
+  await open(<Leads />); await waiting("/leads").answer(boardOf([lead("h1"), lead("A", web), lead("h2"), lead("B", web), lead("h3"), lead("C", web), lead("h4")]));
+  await press(/^Website/); assert.deepEqual(cardsIn(), ["A", "B", "C"]);
+  await drag("C", "B"); assert.deepEqual(cardsIn(), ["A", "C", "B"]);
+  assert.deepEqual(sent("/leads/C/move").body, { stage: "new", position: 1, afterId: "A", beforeId: "B" });
+  await press("All"); assert.deepEqual(cardsIn().slice(0, 6), ["h1", "A", "C", "h2", "B", "h3"]);
+  await sent("/leads/C/move").answer({}); await waiting("/leads").answer(boardOf([lead("h1"), lead("A", web), lead("C", web), lead("h2"), lead("B", web), lead("h3"), lead("h4")]));
+  await press(/^Website/); await drag("A", ""); assert.deepEqual(sent("/leads/A/move").body, { stage: "new", position: 2, afterId: "B" });
+  await sent("/leads/A/move").answer({}); await waiting("/leads").answer(boardOf([lead("h1"), lead("C", web), lead("h2"), lead("B", web), lead("A", web), lead("h3"), lead("h4")]));
+  await drag("A", "C"); assert.deepEqual(sent("/leads/A/move").body, { stage: "new", position: 0, beforeId: "C" }); assert.deepEqual(cardsIn(), ["A", "C", "B"]);
+});
+
+test("Leads: the place among all cards, seen and hidden", () => {
+  const ids = ["h1", "A", "h2", "B", "h3"];
+  assert.equal(placeIn(ids, { index: 1, afterId: "A", beforeId: "B" }), 2); assert.equal(placeIn(ids, { index: 0, beforeId: "A" }), 1);
+  assert.equal(placeIn(ids, { index: 2, afterId: "B" }), 4); assert.equal(placeIn(ids, { index: 1, afterId: "gone", beforeId: "B" }), 3);
+  assert.equal(placeIn(ids, { index: 9, afterId: "gone" }), 5); assert.equal(placeIn([], { index: 3 }), 0);
+});
+
+test("Leads: a link opens exactly its lead, also one the board does not have or while the board is late", async () => {
+  auto = leadRest; goTo("/leads?open=Old"); await open(<Leads />); has("Opening the lead…");
+  await waiting("/leads/Old").answer(lead("Old", { name: "Old wedding", stage: "booked" })); has("Old wedding"); not("Opening the lead");
+  assert.deepEqual(went, ["/leads"]);
+  await waiting("/leads").answer(boardOf([lead("Here")])); has("Old wedding", "Here");
+  // One the board has opens at once.
+  const before = asks.length; await act(async () => goTo("/leads?open=Here")); assert.equal(asks.slice(before).some(a => a.path === "/leads/Here"), false); assert.equal(went.length, 2);
+});
+
+test("Leads: a link to a lead that is gone, or that did not load, says so; the newer link wins", async () => {
+  auto = leadRest; goTo("/leads?open=Gone"); await open(<Leads />); await waiting("/leads").answer(boardOf([lead("Here")]));
+  await waiting("/leads/Gone").answer({}, 404); has("Lead not found"); await press("See all leads"); not("Lead not found"); assert.deepEqual(went, ["/leads"]);
+  await act(async () => goTo("/leads?open=X")); await waiting("/leads/X").cut(); has("The lead did not load"); not("not found");
+  await press("Try again"); const x = waiting("/leads/X");
+  await act(async () => goTo("/leads?open=Y")); await waiting("/leads/Y").answer(lead("Y", { name: "Lead Y" })); has("Lead Y");
+  await x.answer(lead("X", { name: "Lead X" })); has("Lead Y"); not("Lead X");
 });

@@ -1,8 +1,6 @@
 "use client";
 
-import { apiFetch } from "@/lib/api";
-
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Search, Plus, Phone, Star, MoreHorizontal, Users, Camera, User, Edit3, Trash2, Eye } from "lucide-react";
 import { Chips, EmptyState, Group, MainButton, PageHeader, Pager, RowsSkeleton, SearchField } from "@/components/ui/apple";
@@ -10,36 +8,21 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { isRec, nums, useListAsk, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { ClientDrawer, DeleteDialog, fullName, type Client } from "./_components/client-drawer";
 
+const LIMIT = 20;
+const readList: Read<{ rows: Client[]; total: number; vipCount?: number }> = v => (isRec(v) && Array.isArray(v.data) && v.data.every(c => isRec(c) && typeof c.id === "string" && typeof c.firstName === "string") && nums(v.meta, ["total"])
+  ? { rows: v.data as unknown as Client[], total: v.meta.total as number, vipCount: typeof v.meta.vipCount === "number" ? v.meta.vipCount : undefined } : null);
+
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-
-
 
 function initials(c: Client) {
   const f = c.firstName?.[0] ?? "";
   const l = (c.lastName ?? "").split(/\s+/).find(w => /^[\p{L}\p{N}]/u.test(w))?.[0] ?? "";
   return (f + l).toUpperCase() || "?";
-}
-
-const AVATAR_COLORS = [
-  "bg-[#EEE8FD] text-[#5B3FD0]",
-  "bg-[#E7F5EE] text-[#1F8A5B]",
-  "bg-[#E8F0FA] text-[#1F5C99]",
-  "bg-[#EEE8FD] text-[#5B3FD0]",
-  "bg-[#FFF3E0] text-[#9A5B00]",
-  "bg-[#F7E9F4] text-[#9E3A8C]",
-  "bg-[#E3F2F1] text-[#126B66]",
-  "bg-[#FFF3E0] text-[#9A5B00]",
-];
-
-function avatarColor(id: string) {
-  let n = 0;
-  for (let i = 0; i < id.length; i++) n += id.charCodeAt(i);
-  return AVATAR_COLORS[n % AVATAR_COLORS.length];
 }
 
 // ─── Client row (Apple style) ───────────────────────────────────────────────
@@ -100,41 +83,22 @@ function ClientListRow({
 export default function ClientsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [clients, setClients] = useState<Client[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [vipOnly, setVipOnly] = useState(false);
+  const ask = useListAsk();
+  /** Goes up when something was saved: the list is asked for again. */
+  const [gen, setGen] = useState(0);
+  const saved = () => setGen(g => g + 1);
+  const list = useSection(`${API}/clients?${new URLSearchParams({ page: String(ask.page), limit: String(LIMIT), ...(ask.search && { search: ask.search }), ...(ask.filter === "vip" && { vipStatus: "true" }) })}`, readList, gen);
+  // The VIP count is the whole studio's, whatever the list is filtered by: it stays while another page loads.
   const [vipCount, setVipCount] = useState<number | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
+  if (list.data && list.data.vipCount !== vipCount) setVipCount(list.data.vipCount);
+  const total = list.data?.total ?? 0, pages = Math.ceil(total / LIMIT);
+  // The last one of the last page is gone: show the page before it.
+  const beyond = !!list.data && !list.busy && pages > 0 && ask.page > pages;
+  if (beyond) ask.setPage(pages);
 
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Client | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
-
-  const LIMIT = 20;
-
-  const fetchClients = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: String(LIMIT),
-        ...(search && { search }),
-        ...(vipOnly && { vipStatus: "true" }),
-      });
-      const res = await apiFetch(`${API}/clients?${params}`, { headers: { "Content-Type": "application/json" } });
-      if (!res.ok) return;
-      const data = await res.json();
-      setClients(data.data ?? []);
-      setTotal(data.meta?.total ?? 0);
-      if (typeof data.meta?.vipCount === "number") setVipCount(data.meta.vipCount);
-    } catch { /* silent */ }
-    finally { setLoading(false); }
-  }, [page, search, vipOnly]);
-
-  useEffect(() => { fetchClients(); }, [fetchClients]);
-  useEffect(() => { setPage(1); }, [search, vipOnly]);
 
   // Old links (?view=id) go to the client's page
   useEffect(() => {
@@ -145,31 +109,31 @@ export default function ClientsPage() {
   function openNew() { setEditTarget(null); setDrawer(true); }
   function openEdit(c: Client) { setEditTarget(c); setDrawer(true); }
 
-  const totalPages = Math.ceil(total / LIMIT);
-
   return (
     <div>
       <PageHeader icon={Users} color="blue" title="Clients"
         sub={total ? `${total} client${total === 1 ? "" : "s"}` : "Everyone you work with"}>
-        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search name or phone" />
+        <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={ask.typed} onChange={ask.setTyped} busy={ask.typing || (!!ask.search && list.busy)} placeholder="Search name or phone" />
         <MainButton icon={Plus} onClick={openNew}>Add client</MainButton>
       </PageHeader>
 
-      <Chips label="Filter clients" value={vipOnly ? "vip" : "all"} onChange={v => setVipOnly(v === "vip")}
+      <Chips label="Filter clients" value={ask.filter || "all"} onChange={v => ask.setFilter(v === "all" ? "" : v)}
         options={[{ value: "all", label: "All clients" }, { value: "vip", label: "VIP", dot: "var(--tx-9E3A8C, #9E3A8C)", count: vipCount }]} />
 
-      {loading ? (
+      {list.state === "error" ? (
+        <div className="bg-white rounded-[20px]"><NotLoaded what="Your clients did not load." onRetry={list.retry} className="py-14" /></div>
+      ) : !list.data || beyond ? (
         <RowsSkeleton n={6} />
-      ) : clients.length === 0 ? (
-        search || vipOnly ? (
-          <EmptyState icon={Search} title={search ? `No clients match "${search}"` : "No VIP clients yet"} text="Try another name or phone number." />
+      ) : list.data.rows.length === 0 ? (
+        ask.search || ask.filter ? (
+          <EmptyState icon={Search} title={ask.search ? `No clients match "${ask.search}"` : "No VIP clients yet"} text="Try another name or phone number." />
         ) : (
           <EmptyState icon={User} title="No clients yet" text="Add your first client to get started."
             action={<MainButton icon={Plus} onClick={openNew}>Add client</MainButton>} />
         )
       ) : (
         <Group>
-          {clients.map(c => (
+          {list.data.rows.map(c => (
             <ClientListRow key={c.id} client={c}
               onView={c => router.push(`/clients/${c.id}`)}
               onEdit={openEdit}
@@ -178,20 +142,20 @@ export default function ClientsPage() {
         </Group>
       )}
 
-      <Pager page={page} pages={totalPages} onChange={setPage} />
+      {list.data && !beyond && <Pager page={ask.page} pages={pages} onChange={ask.setPage} />}
 
       {/* Drawers & Dialogs */}
       <ClientDrawer
         open={drawer}
         onClose={() => { setDrawer(false); setEditTarget(null); }}
-        onSaved={fetchClients}
+        onSaved={saved}
         editing={editTarget}
         onOpenExisting={id => { setDrawer(false); setEditTarget(null); router.push(`/clients/${id}`); }}
       />
       <DeleteDialog
         client={deleteTarget}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={fetchClients}
+        onDeleted={saved}
       />
     </div>
   );

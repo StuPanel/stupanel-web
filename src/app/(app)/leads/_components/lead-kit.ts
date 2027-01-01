@@ -68,6 +68,13 @@ export const STAGES: { key: LeadStage; label: string; color: string; soft: strin
   { key: "booked", label: "Booked", color: "#1F8A5B", soft: "#E2F4EA" },
   { key: "lost", label: "Lost", color: "var(--tx-6B6680, #6B6680)", soft: "var(--tx-EEEBF4, #EEEBF4)" },
 ];
+/** Where a card was dropped: under which seen card, over which one, and the place by number when neither is there. */
+export type Place = { index: number; afterId?: string; beforeId?: string };
+/** The same place among all cards of the column, also the ones a filter hides. The server uses this same rule. */
+export function placeIn(ids: string[], p: Place): number {
+  const above = p.afterId ? ids.indexOf(p.afterId) : -1, below = p.beforeId ? ids.indexOf(p.beforeId) : -1;
+  return above >= 0 ? above + 1 : below >= 0 ? below : Math.max(0, Math.min(p.index, ids.length));
+}
 export const stageOf = (k: string) => STAGES.find(s => s.key === k) ?? STAGES[0];
 
 export const LOST_REASONS = [

@@ -117,6 +117,13 @@ export function localDateStr(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** An amount inside a sentence, in any currency a studio can work in: "৳12,500", "$1.2M", "AED 500". */
+const AMOUNT = new RegExp(`(${[...new Set(Object.values(CURRENCY_SYMBOLS).map(x => x.trim()).filter(x => x && !/^[A-Za-z]+$/.test(x)))].sort((a, b) => b.length - a.length).map(esc).join("|")}|\\b(?:${CURRENCY_OPTIONS.map(c => c.value).join("|")})(?=\\s))\\s?-?\\d(?:[\\d,.]*\\d)?[KMBL]?`, "g");
+/** "Hide amounts": the words stay, the numbers do not. */
+export const hideAmounts = (text: string) => text.replace(AMOUNT, "$1 ••••");
+export const hiddenAmount = (currency = studioCurrency) => `${currencySymbol(currency).trim()} ••••`;
+
 /** Left padding for a money box with the currency sign inside it (wider for codes like "AED"). */
 export function currencyPad(currency = studioCurrency): string | undefined {
   return currencySymbol(currency).trim().length > 1 ? "3.25rem" : undefined;

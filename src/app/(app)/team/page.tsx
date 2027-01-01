@@ -7,10 +7,12 @@ import { Chips, EmptyState, Group, MainButton, PageHeader, RowsSkeleton, SearchF
 
 import { apiFetch } from "@/lib/api";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Plus, Trash2, Edit3, MoreHorizontal, MessageCircle, KeyRound, UserCheck, UserX, Shield, Tag, Search, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { isRec, useSection, type Read, type Rec } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
 import { Avatar } from "@/components/ui/profile-kit";
 import { WaitingCostsLink, useWaitingCosts } from "@/components/team-costs";
 import { offOn, todayStr } from "@/lib/member-prefs";
@@ -28,6 +30,13 @@ import { waNumber } from "@/lib/phone";
 import { notify } from "@/components/feedback";
 
 
+
+const readTeam: Read<Member[]> = v => (Array.isArray(v) && v.every(m => isRec(m) && typeof m.id === "string" && typeof m.firstName === "string" && Array.isArray(m.memberRoles)) ? v as Member[] : null);
+const readRoles: Read<string[]> = v => (Array.isArray(v) && v.every(r => typeof r === "string") ? v as string[] : null);
+const readRules: Read<Rec> = v => (isRec(v) ? v : null);
+/** What each person is owed now; someone who is not in it is owed nothing. */
+const readOwed: Read<Record<string, number>> = v => (isRec(v) && Object.values(v).every(n => typeof n === "number" && Number.isFinite(n)) ? v as Record<string, number> : null);
+const NOBODY: Member[] = [], NO_ROLES: string[] = [], NO_OWED: Record<string, number> = {};
 
 // ─── Action Menu ───────────────────────────────────────────────────────────────
 function ActionMenu({ member, onEdit, onReset, onToggle, onDelete }: {
@@ -149,11 +158,11 @@ function OwnerRow({ m, name, photo, status, customRoles, canChange, onOpen }: { 
 }
 
 function MemberRow({ m, customRoles, payMode, owed, onView, onEdit, onReset, onToggle, onDelete }: {
-  m: Member; customRoles: string[]; payMode: string; owed: number;
+  m: Member; customRoles: string[]; /** null: not known yet, so no price is shown. */ payMode: string | null; owed: number;
   onView: () => void; onEdit: () => void; onReset: () => void; onToggle: () => void; onDelete: () => void;
 }) {
   const main = roleConfig(m.memberRoles[0] ?? "assistant", customRoles);
-  const rates = rateLine(m, customRoles, payMode);
+  const rates = payMode === null ? null : rateLine(m, customRoles, payMode);
   const wa = m.phone ? `https://wa.me/${waNumber(m.phone)}` : null;
   return (
     <div role="button" tabIndex={0} onClick={onView} onKeyDown={e => { if (e.key === "Enter") onView(); }}
@@ -198,45 +207,40 @@ function MemberRow({ m, customRoles, payMode, owed, onView, onEdit, onReset, onT
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function TeamPage() {
   const waitingCosts = useWaitingCosts();
-  const [everyone, setMembers] = useState<Member[]>([]);
+  /** Goes up when something was saved: the team, the roles and what is owed are asked for again, each by itself. */
+  const [gen, setGen] = useState(0);
+  const changed = () => setGen(g => g + 1);
+  const team = useSection(`${API}/team`, readTeam, gen), roles = useSection(`${API}/team/custom-roles`, readRoles, gen);
+  const owes = useSection(`${API}/team/owed`, readOwed, gen), rules = useSection(`${API}/companies/settings`, readRules);
+  const everyone = team.data ?? NOBODY, owed = owes.data ?? NO_OWED;
   // The owner has their own row on top; the list and its counts are the team.
   const ownerRow = everyone.find(m => m.isOwner), members = everyone.filter(m => !m.isOwner);
   const { user } = useAuth(), myWork = useMyWork();
   const [join, setJoin] = useState(false);
   const amOwner = user?.role === "owner";
-  const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Member | null>(null);
   const [resetTarget, setResetTarget] = useState<Member | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const router = useRouter();
-  const [customRoles, setCustomRoles] = useState<string[]>([]);
+  // The member form can add a role: shown at once, until the list is read again.
+  const [customRoles, setCustomRoles] = useState<string[]>(NO_ROLES), [readAt, setReadAt] = useState<string[] | null>(null);
+  if (roles.data && roles.data !== readAt) { setReadAt(roles.data); setCustomRoles(roles.data); }
   /** Settings → Team & pay: per shift, or per program. */
-  const [payMode, setPayMode] = useState("per_shift");
-  useEffect(() => { apiFetch(`${API}/companies/settings`).then(r => r.ok ? r.json() : null).then(d => { if (d?.teamPay?.mode) setPayMode(d.teamPay.mode); }).catch(() => {}); }, []);
+  const payMode = rules.data ? (rules.data as { teamPay?: { mode?: string } }).teamPay?.mode ?? "per_shift" : rules.status === 403 ? "per_shift" : null;
+  // 403: a manager without that part of the studio; nothing failed.
+  const lost = [
+    { what: "What you owe your team did not load, so no amount is shown.", s: owes }, { what: "Your pay settings did not load, so the prices are not shown.", s: rules },
+    { what: "Your own roles did not load, so some role names or filters may be missing.", s: roles },
+  ].filter(x => x.s.state === "error" && x.s.status !== 403);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
-  const [owed, setOwed] = useState<Record<string, number>>({});
 
-  const fetchMembers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [mRes, crRes] = await Promise.all([
-        apiFetch(`${API}/team`),
-        apiFetch(`${API}/team/custom-roles`),
-      ]);
-      if (mRes.ok) setMembers(await mRes.json());
-      if (crRes.ok) setCustomRoles(await crRes.json());
-      // What the studio still owes each member for programs (same rule as their profile).
-      apiFetch(`${API}/team/owed`).then(r => (r.ok ? r.json() : {})).then((d: Record<string, number>) => setOwed(d && typeof d === "object" ? d : {})).catch(() => {});
-    } finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { fetchMembers(); }, [fetchMembers]);
   useEffect(() => {
-    window.addEventListener(TEAM_CHANGED, fetchMembers);
-    return () => window.removeEventListener(TEAM_CHANGED, fetchMembers);
-  }, [fetchMembers]);
+    const again = () => setGen(g => g + 1);
+    window.addEventListener(TEAM_CHANGED, again);
+    return () => window.removeEventListener(TEAM_CHANGED, again);
+  }, []);
 
   async function toggleStatus(m: Member) {
     const r = await apiFetch(`${API}/team/${m.id}/toggle-status`, { method: "PATCH", headers: { "Content-Type": "application/json" } }).catch(() => null);
@@ -245,7 +249,7 @@ export default function TeamPage() {
       const b = r ? await r.json().catch(() => ({})) : {};
       notify((Array.isArray(b.message) ? b.message[0] : b.message) || "Couldn't change it. Please try again.", { error: true });
     }
-    fetchMembers();
+    changed();
   }
 
   function openAdd() { setEditTarget(null); setDrawer(true); }
@@ -275,16 +279,18 @@ export default function TeamPage() {
 
   return (
     <div>
-      <PageHeader icon={HeaderIcon} color="blue" title="Team" sub={<>{members.filter(m => m.isActive).length} active · {members.length} total{totalOwed > 0 && <> · <span className="font-semibold text-[#C2304F]">{formatCurrency(totalOwed)} to pay</span></>}</>}>
-        {members.length > 0 && <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search name, username, phone" />}
+      <PageHeader icon={HeaderIcon} color="blue" title="Team" sub={!team.data ? "The people who shoot and edit for you" : <>{members.filter(m => m.isActive).length} active · {members.length} total{totalOwed > 0 && <> · <span className="font-semibold text-[#C2304F]">{formatCurrency(totalOwed)} to pay</span></>}</>}>
+        {(members.length > 0 || !!search) && <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search name, username, phone" />}
         <MainButton icon={Plus} onClick={openAdd}>Add member</MainButton>
       </PageHeader>
       <WaitingCostsLink n={waitingCosts} />
-      {!loading && (amOwner || (ownerRow && ownerRow.memberRoles.length > 0)) && (
+      {!!team.data && (amOwner || (ownerRow && ownerRow.memberRoles.length > 0)) && (
         <OwnerRow m={ownerRow} name={ownerRow ? `${ownerRow.firstName} ${ownerRow.lastName ?? ""}`.trim() : `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim() || "You"} photo={ownerRow?.avatarUrl}
           status={myWork} customRoles={customRoles} canChange={amOwner} onOpen={() => setJoin(true)} />
       )}
-      {amOwner && <JoinDrawer open={join} status={myWork} onClose={() => setJoin(false)} onSaved={fetchMembers} />}
+      {amOwner && <JoinDrawer open={join} status={myWork} onClose={() => setJoin(false)} onSaved={changed} />}
+
+      {lost.map(x => <div key={x.what} className="mb-4 bg-white rounded-[20px]"><NotLoaded what={x.what} onRetry={x.s.retry} className="py-5" /></div>)}
 
       {members.length > 0 && (
         <Chips label="Filter by role" value={roleFilter} onChange={setRoleFilter}
@@ -292,7 +298,9 @@ export default function TeamPage() {
             ...roleStats.filter(r => r.count > 0).map(r => ({ value: r.id, label: r.label, count: r.count }))]} />
       )}
 
-      {loading ? (
+      {team.state === "error" ? (
+        <div className="bg-white rounded-[20px]"><NotLoaded what="Your team did not load." onRetry={team.retry} className="py-14" /></div>
+      ) : !team.data ? (
         <RowsSkeleton n={6} />
       ) : members.length === 0 ? (
         <EmptyState icon={Shield} title="No team members yet" text="Add photographers, editors and cinematographers."
@@ -313,9 +321,9 @@ export default function TeamPage() {
         </Group>
       )}
 
-      <MemberDrawer open={drawer} onClose={() => { setDrawer(false); setEditTarget(null); }} onSaved={fetchMembers} editing={editTarget} customRoles={customRoles} onCustomRolesChange={setCustomRoles} />
-      <ResetPassDialog member={resetTarget} onClose={() => setResetTarget(null)} onDone={fetchMembers} />
-      <DeleteDialog member={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={fetchMembers} />
+      <MemberDrawer open={drawer} onClose={() => { setDrawer(false); setEditTarget(null); }} onSaved={changed} editing={editTarget} customRoles={customRoles} onCustomRolesChange={setCustomRoles} />
+      <ResetPassDialog member={resetTarget} onClose={() => setResetTarget(null)} onDone={changed} />
+      <DeleteDialog member={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={changed} />
     </div>
   );
 }

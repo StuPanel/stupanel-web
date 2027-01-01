@@ -7,7 +7,7 @@
  */
 import { EmailProblemNote } from "@/components/email-problem-note";
 import { MemberSitePanel } from "@/components/team/member-site-panel";
-import { use, useCallback, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -15,6 +15,9 @@ import {
   MoreHorizontal, Phone, Send, Trash2, UserCheck, UserX, Wallet, AtSign,
 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
+import { isRec, nums, useRecord, useSection, type Read, type Rec } from "@/lib/use-section";
+import { NotLoaded, Waiting } from "@/components/ui/section-state";
+import { useNote } from "@/lib/note-saver";
 import { cn } from "@/lib/utils";
 import { formatCurrency, fmtDate } from "@/lib/format";
 import { DateBox, TILE } from "@/components/ui/apple";
@@ -33,12 +36,36 @@ import { DaysOffList, PastRateRequests, PayoutView, RateRequestCard, waitingRequ
 import { dayRange, todayStr, type MemberPrefs } from "@/lib/member-prefs";
 import { rolesText } from "@/lib/member-levels";
 
+/** How the note is doing: it says "Saved" only when the server has it. */
+function NoteState({ note, onRetry }: { note: { state: string; gone?: boolean } | null; onRetry: () => void }) {
+  if (!note) return <span className="text-[12.5px] text-[#8A8599]">Only you and managers see this</span>;
+  if (note.state === "saved") return <span role="status" className="text-[12.5px] font-semibold text-[#1F8A5B]">Saved</span>;
+  if (note.state !== "failed") return <span role="status" className="text-[12.5px] text-[#6B6680] inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />{note.state === "saving" ? "Saving…" : "Not saved yet"}</span>;
+  return (
+    <span role="alert" className="text-[12.5px] font-semibold text-[#C2304F] inline-flex items-center gap-2">{note.gone ? "Not saved: they are not on the team" : "Not saved"}
+      <button type="button" onClick={onRetry} className="h-8 px-3 rounded-full bg-[#FDECEF] hover:bg-[#F8D5DC] text-[12.5px]">Try again</button>
+    </span>
+  );
+}
+
 const cap = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const TABS = ["overview", "programs", "payments", "prices", "about", "website"] as const;
 type Tab = (typeof TABS)[number];
 
+const readProfile: Read<ProfileData> = v => (isRec(v) && isRec(v.member) && typeof v.member.id === "string" && typeof v.member.firstName === "string" && Array.isArray(v.member.memberRoles) && isRec(v.stats) && Array.isArray(v.programs) ? v as unknown as ProfileData : null);
+const readPays: Read<MemberPayment[]> = v => (Array.isArray(v) && v.every(p => nums(p, ["amount"]) && typeof p.id === "string" && Array.isArray(p.parts)) ? v as MemberPayment[] : null);
+const readBrought: Read<{ clients: number; programs: number }> = v => (nums(v, ["clients", "programs"]) ? v as unknown as { clients: number; programs: number } : null);
+const readRoles: Read<string[]> = v => (Array.isArray(v) && v.every(x => typeof x === "string") ? v as string[] : null);
+const readRules: Read<Rec> = v => (isRec(v) ? v : null);
+const NO_PAYS: MemberPayment[] = [];
+
 export default function TeamMemberPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // Another person is another page: nothing of the one before (an open form, an answer on its way) is carried over.
+  return <MemberPage key={id} id={id} />;
+}
+
+function MemberPage({ id }: { id: string }) {
   const router = useRouter();
   const sp = useSearchParams();
   const { user } = useAuth();
@@ -46,12 +73,17 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const canPay = mayPay(user), canSalary = mayPay(user, "salary");
   const [openTab, setTab] = useTab<Tab>(`/team/${id}`, TABS, sp.get("tab"));
 
-  const [data, setData] = useState<ProfileData | null>(null);
+  // The owner's own work has its own page.
+  const mine = isOwner && user?.id === id, from = (path: string) => (mine ? "" : `${API}${path}`);
+  const record = useRecord(from(`/team/${id}/profile`), readProfile), data = record.data;
+  /** Goes up with every change: the payments are asked for again, with the numbers. */
+  const [gen, setGen] = useState(0);
+  const load = () => { setGen(g => g + 1); return record.load(); };
+  const paidList = useSection(from(`/team/${id}/payments`), readPays, gen), pays = paidList.data ?? NO_PAYS;
   const [prefsOverride, setPrefs] = useState<MemberPrefs | null>(null);
-  const [pays, setPays] = useState<MemberPayment[]>([]);
-  const [missing, setMissing] = useState(false);
-  const [customRoles, setCustomRoles] = useState<string[]>([]);
-  const [typeNames, setTypeNames] = useState<Record<string, string>>({});
+  const roles = useSection(from("/team/custom-roles"), readRoles), rules = useSection(from("/companies/settings"), readRules);
+  const [addedRoles, setCustomRoles] = useState<string[] | null>(null), customRoles = addedRoles ?? roles.data ?? [];
+  const typeNames = useMemo(() => Object.fromEntries(((rules.data?.workTypes ?? []) as { id: string; name: string; active?: boolean }[]).map(w => [w.id, w.active === false ? `${w.name} (turned off)` : w.name])) as Record<string, string>, [rules.data]);
   const [more, setMore] = useState(false);
   const moreRef = useDismiss<HTMLDivElement>(more, () => setMore(false));
   const [payOpen, setPayOpen] = useState(false);
@@ -62,57 +94,28 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   /** Clients and programs this member brought to the studio (referrals). */
-  const [brought, setBrought] = useState<{ clients: number; programs: number } | null>(null);
-  const [notes, setNotes] = useState("");
-  const [notesState, setNotesState] = useState<"" | "saving" | "saved">("");
-  const notesTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const notesLoaded = useRef(false);
+  const came = useSection(from(`/referrers/member/${id}`), readBrought), brought = came.data;
+  // Private notes save by themselves; what is not saved yet outlives this page (lib/note-saver.ts).
+  const notes = useNote(user?.id ?? "", id, data?.member.firstName ?? "this person");
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/team/${id}/profile`).catch(() => null);
-    if (!r || r.status === 404 || r.status === 403) { setMissing(true); return; }
-    if (r.ok) {
-      const d: ProfileData = await r.json();
-      setData(d);
-      if (!notesLoaded.current) { setNotes(d.member.adminNotes ?? ""); notesLoaded.current = true; }
-    }
-    const p = await apiFetch(`${API}/team/${id}/payments`).catch(() => null);
-    if (p?.ok) setPays(await p.json());
-  }, [id]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
-    apiFetch(`${API}/referrers/member/${id}`).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setBrought(d); }).catch(() => {});
-    apiFetch(`${API}/team/custom-roles`).then(r => (r.ok ? r.json() : [])).then(d => { if (Array.isArray(d)) setCustomRoles(d); }).catch(() => {});
-    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)).then(d => {
-      if (Array.isArray(d?.workTypes)) setTypeNames(Object.fromEntries(d.workTypes.map((w: { id: string; name: string; active?: boolean }) => [w.id, w.active === false ? `${w.name} (turned off)` : w.name])));
-    }).catch(() => {});
-    return () => clearTimeout(notesTimer.current);
-  }, [load, id]);
-
-  function onNotes(v: string) {
-    setNotes(v); setNotesState("");
-    clearTimeout(notesTimer.current);
-    notesTimer.current = setTimeout(async () => {
-      setNotesState("saving");
-      try {
-        const r = await apiFetch(`${API}/team/${id}/admin-notes`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: v }) });
-        setNotesState(r.ok ? "saved" : "");
-      } catch { setNotesState(""); }
-    }, 1000);
-  }
-
-  // The owner's own work has its own page.
-  const mine = isOwner && user?.id === id;
   useEffect(() => { if (mine) router.replace("/my-work"); }, [mine, router]);
   if (mine) return <ProfileSkeleton label="Opening My work" />;
-  if (missing) return (
+  if (record.failed && record.status === 403) return (
+    <div className="max-w-md mx-auto pt-16">
+      <Empty icon={UserX} title="You can't open this page" text="Ask the studio owner to let you see the team."><Link href="/dashboard" className={softBtn}><ArrowLeft className="w-4 h-4" />Home</Link></Empty>
+    </div>
+  );
+  if (record.failed && record.status === 404) return (
     <div className="max-w-md mx-auto pt-16">
       <Empty icon={UserX} title="Team member not found" text="They may have been removed."><Link href="/team" className={softBtn}><ArrowLeft className="w-4 h-4" />All team</Link></Empty>
     </div>
   );
-  if (!data) return <ProfileSkeleton label="Loading team member" />;
+  if (!data) return record.failed ? (
+    <div className="max-w-md mx-auto pt-16">
+      <div className={card}><NotLoaded what="This team member did not load. Check your internet and try again." onRetry={record.retry} className="py-12" /></div>
+      <div className="mt-4 flex justify-center"><Link href="/team" className={softBtn}><ArrowLeft className="w-4 h-4" />All team</Link></div>
+    </div>
+  ) : <ProfileSkeleton label="Loading team member" />;
 
   const m = data.member;
   const st = data.stats;
@@ -178,7 +181,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "programs", label: "Programs", count: programs.length },
-    ...(seesPay ? [{ id: "payments" as Tab, label: "Payments", count: pays.length }] : []),
+    ...(seesPay ? [{ id: "payments" as Tab, label: "Payments", count: paidList.data?.length }] : []),
     { id: "prices", label: "Prices & gear" },
     { id: "about", label: "About" },
     // Their place on the studio website and their ID card QR (only people with a member ID)
@@ -220,6 +223,8 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
           <ArrowLeft className="w-4 h-4" />Team
         </Link>
       </div>
+
+      {record.failed && <div className={cn(card, "mb-4")}><NotLoaded what="The newest numbers of this person did not load. What you see may be old." onRetry={record.retry} className="py-5" /></div>}
 
       <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-5 lg:items-start">
         {/* ── Left: who + money ─────────────────────────────────────────── */}
@@ -307,6 +312,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                   <b>{m.firstName} can&apos;t work</b> {offSoon.map(d => `${dayRange(d)}${d.note ? ` (${d.note})` : ""}`).join(", ")}.
                 </p>
               )}
+              {came.state === "error" && came.status !== 403 && <div className={cn(card, "mb-6")}><NotLoaded what="Who they brought to your studio did not load." onRetry={came.retry} className="py-5" /></div>}
               {brought && <BroughtCard memberId={m.id} firstName={m.firstName} {...brought} />}
               <Section title="Coming up" action={upcoming.length > 3 ? <button type="button" onClick={() => setTab("programs")} className={linkBtn}>All {upcoming.length}<ChevronRight className="w-3.5 h-3.5" /></button> : undefined}>
                 {upcoming.length ? <List>{upcoming.slice(0, 3).map(upcomingRow)}</List> : (
@@ -314,6 +320,9 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 )}
               </Section>
 
+              {seesPay && seesPrograms && paidList.state === "error" && paidList.status !== 403 && (
+                <Section title="Latest payments"><div className={card}><NotLoaded what="Their payments did not load." onRetry={paidList.retry} className="py-6" /></div></Section>
+              )}
               {pays.length > 0 && (
                 <Section title="Latest payments" action={<button type="button" onClick={() => setTab("payments")} className={linkBtn}>See all<ChevronRight className="w-3.5 h-3.5" /></button>}>
                   <List>{pays.slice(0, 3).map(p => { const t = payText(p); return (
@@ -322,10 +331,9 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 </Section>
               )}
 
-              <Section title="Private notes"
-                action={notesState === "saving" ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6B6680]" /> : notesState === "saved" ? <span className="text-[12.5px] font-semibold text-[#1F8A5B]">Saved</span> : <span className="text-[12.5px] text-[#8A8599]">Only you and managers see this</span>}>
+              <Section title="Private notes" action={<NoteState note={notes.note} onRetry={notes.save} />}>
                 <div className={cn(card, "p-3")}>
-                  <textarea value={notes} onChange={e => onNotes(e.target.value)} rows={3} aria-label="Private notes"
+                  <textarea value={notes.note?.text ?? m.adminNotes ?? ""} onChange={e => notes.type(e.target.value)} onBlur={() => { if (notes.note?.state === "waiting") notes.save(); }} rows={3} aria-label="Private notes"
                     placeholder="Attendance, behaviour, special arrangements…" className={inputCls + " h-auto py-2.5 resize-none"} />
                 </div>
               </Section>
@@ -360,7 +368,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                 ))}
               </div>
               {seesPrograms && <Section title="Payments for programs" action={canPay ? <button type="button" onClick={() => setPayOpen(true)} className={linkBtn}><HandCoins className="w-3.5 h-3.5" />Pay</button> : undefined}>
-                {pays.length ? (
+                {!paidList.data ? <div className={card}><Waiting s={paidList} /></div> : pays.length ? (
                   <List>{pays.map(p => { const t = payText(p); return (
                     <div key={p.id} className="flex items-center gap-3 pl-4 pr-2 py-3">
                       {payLead}
@@ -395,6 +403,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
 
           {tab === "prices" && (
             <>
+              {rules.state === "error" && rules.status !== 403 && <div className={cn(card, "mb-4")}><NotLoaded what="Your program types did not load, so their names are missing here." onRetry={rules.retry} className="py-5" /></div>}
               <Section title="Prices" action={<button type="button" onClick={() => edit("pay")} className={linkBtn}><Edit3 className="w-3.5 h-3.5" />Edit</button>}>
                 {!monthly && rates.length === 0 ? (
                   <Empty icon={Wallet} title="No prices set" text="Set what they get per program, day or shift."><button type="button" onClick={() => edit("pay")} className={softBtn}>Set prices</button></Empty>
@@ -403,7 +412,7 @@ export default function TeamMemberPage({ params }: { params: Promise<{ id: strin
                     {monthly > 0 && <Row icon={Wallet} color="green" title="Monthly salary" sub="Every month" right={<span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(monthly)}</span>} />}
                     {rates.map((r, i) => { const rc = role(r.roleId); return (
                       <Row key={`${r.roleId}-${r.rateType}-${r.workType ?? ""}-${i}`} icon={rc.icon} color={rc.tile} title={rc.label}
-                        sub={`${unitLabel(r.roleId, r.rateType, r.label)} · ${r.workType ? (typeNames[r.workType] ?? "Deleted program type") : "All programs"}`}
+                        sub={`${unitLabel(r.roleId, r.rateType, r.label)} · ${r.workType ? (typeNames[r.workType] ?? (rules.data ? "Deleted program type" : "One program type")) : "All programs"}`}
                         right={<>
                           {r.withSetup != null ? (<>
                             <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums whitespace-nowrap">{formatCurrency(Number(r.withSetup))}<span className="text-[12px] font-medium text-[#6B6680]"> with setup</span></span>

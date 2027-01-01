@@ -7,14 +7,16 @@
  * Desktop: identity and money stay in a left column; phone: one column with tabs that stick.
  */
 import { EmailProblemNote } from "@/components/email-problem-note";
-import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft, ArrowLeft, BellRing, BookImage, Camera, CalendarDays, ChevronRight, CircleAlert, Edit3, FileSignature, FileText,
-  Link2, Mail, MapPin, MessageCircle, MoreHorizontal, Music2, Phone, Plus, Receipt, ScrollText, Star, Trash2, UserX, Wallet,
+  Link2, Mail, MapPin, Loader2, MessageCircle, MoreHorizontal, Music2, Phone, Plus, Receipt, ScrollText, Star, Trash2, UserX, Wallet,
 } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { amounts, isRec, nums, usePages, useSection, type Pages, type Read } from "@/lib/use-section";
+import { NotLoaded, Waiting } from "@/components/ui/section-state";
 import { cn } from "@/lib/utils";
 import { formatCurrency, fmtDate, localDateStr } from "@/lib/format";
 import { DateBox } from "@/components/ui/apple";
@@ -31,13 +33,16 @@ import type { Booking } from "../../programs/_components/types";
 import { ClientDrawer, DeleteDialog, fullName, type Client } from "../_components/client-drawer";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-type Program = { id: string; bookingNumber: string; eventName?: string | null; eventDate?: string | null; status: string; grandTotal: number | string; paidAmount: number | string; currency?: string };
+type Program = { id: string; bookingNumber: string; eventName?: string | null; eventDate?: string | null; status: string; grandTotal: number | string; paidAmount: number | string; currency?: string;
+  /** What is still owed on it, by the studio's money rules (0 for an inquiry, a quote or a cancelled one). */ due?: number };
 type Todo = { kind: "money" | "contract" | "quote" | "photos" | "music"; tone: "amber" | "violet" | "red"; title: string; sub: string; href: string; external?: boolean };
 type LedgerRow = { id: string; type: "invoice" | "payment"; date: string; title: string; sub: string; amount: number; currency: string; state?: string; due?: number; href?: string };
 type Profile = Client & {
   facebookProfile?: string;
   bookings: Program[];
-  stats: { programs: number; total: number; paid: number; due: number; nextProgram: { id: string; eventName?: string; eventDate?: string } | null };
+  stats: { programs: number; total: number; paid: number; due: number; nextProgram: Partial<Program> & { id: string } | null };
+  /** Every program that still owes, also the ones not in `bookings` (that has the newest 100). */ owing?: Program[];
+  ledgerTotal?: number;
   referrals: { id: string; firstName: string; lastName?: string; createdAt: string }[];
   todos: Todo[];
   ledger: LedgerRow[];
@@ -46,6 +51,16 @@ type Profile = Client & {
   galleries: { id: string; title: string; status: string; picked: number; eventName?: string | null; createdAt: string }[];
   music: { id: string; bookingId: string; status: string; eventName?: string | null; submittedAt?: string | null; clientOnly?: boolean }[];
 };
+/** Not owed in these states: not booked yet, or cancelled. */
+const NOT_OWING = ["inquiry", "quote_sent", "cancelled", "refunded"];
+const dueOf = (b: Program) => b.due ?? (NOT_OWING.includes(b.status) ? 0 : Math.max(0, Number(b.grandTotal) - Number(b.paidAmount)));
+const isProgram = (b: unknown) => amounts(b, ["grandTotal", "paidAmount"]) && typeof b.id === "string";
+const readProfile: Read<Profile> = v => (isRec(v) && typeof v.id === "string" && typeof v.firstName === "string" && nums(v.stats, ["programs", "total", "paid", "due"])
+  && Array.isArray(v.bookings) && v.bookings.every(isProgram) && ["todos", "ledger", "quotes", "contracts", "galleries", "music", "referrals"].every(k => Array.isArray(v[k])) ? v as unknown as Profile : null);
+type Page<T> = { rows: T[]; total: number; pages: number };
+const pageOf = <T,>(good: (x: unknown) => boolean): Read<Page<T>> => v => (isRec(v) && Array.isArray(v.data) && v.data.every(good) && nums(v.meta, ["total", "totalPages"]) ? { rows: v.data as T[], total: v.meta.total as number, pages: v.meta.totalPages as number } : null);
+const readPrograms = pageOf<Program>(isProgram), readLedger = pageOf<LedgerRow>(x => nums(x, ["amount"]) && typeof x.id === "string");
+const lastPage = (p: Page<unknown>) => p.pages;
 type Tab = "overview" | "programs" | "money" | "documents" | "about";
 
 // ─── Small pieces ────────────────────────────────────────────────────────────
@@ -66,15 +81,50 @@ const MUSIC: Record<string, { label: string; tone: keyof typeof CHIP }> = { open
 const TODO_ICON: Record<Todo["kind"], React.ElementType> = { money: Wallet, contract: FileSignature, quote: FileText, photos: BookImage, music: Music2 };
 const TODO_TONE: Record<Todo["tone"], string> = { red: "bg-[#FDECEF] text-[#C2304F]", violet: "bg-[#EEE8FD] text-[#5B3FD0]", amber: "bg-[#FFF3E0] text-[#9A5B00]" };
 
+/** A history that grows with "Show more": its rows, or that it did not load, or that there are none. */
+function History<T>({ list, row, empty }: { list: Pages<Page<T>>; row: (x: T) => React.ReactNode; empty: React.ReactNode }) {
+  if (!list.data) return <div className={card}><Waiting s={list} /></div>;
+  const rows = list.data.flatMap(p => p.rows), total = list.data[list.data.length - 1].total;
+  if (!rows.length) return empty;
+  return (
+    <>
+      <List>{rows.map(row)}</List>
+      {list.more !== "no" && (
+        <div className="flex flex-col items-center gap-2 pt-4">
+          <button type="button" onClick={list.showMore} disabled={list.busy || list.more === "loading"} className="sp-press h-11 px-6 rounded-full bg-white text-[14px] font-semibold text-[#17151F] inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.06)] disabled:opacity-70">{list.more === "loading" && <Loader2 className="w-4 h-4 animate-spin" />}Show more</button>
+          {list.more === "error" ? <p role="alert" className="text-[13px] text-[#C2304F]">The next ones did not load. Press again.</p> : <p className="text-xs text-[#6B6680] tabular-nums">{rows.length} of {total}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+function ProgramHistory({ id, gen, row, empty }: { id: string; gen: number; row: (b: Program) => React.ReactNode; empty: React.ReactNode }) {
+  return <History list={usePages(`${API}/clients/${id}/programs`, readPrograms, lastPage, gen)} row={row} empty={empty} />;
+}
+function MoneyHistory({ id, type, gen, row, empty }: { id: string; type: string; gen: number; row: (r: LedgerRow) => React.ReactNode; empty: React.ReactNode }) {
+  return <History list={usePages(`${API}/clients/${id}/ledger${type === "all" ? "" : `?type=${type}`}`, readLedger, lastPage, gen)} row={row} empty={empty} />;
+}
+
 // ─── Page ────────────────────────────────────────────────────────────────────
 export default function ClientProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // Another client is another page: nothing of the one before (an open form, an answer on its way) is carried over.
+  return <ClientProfile key={id} id={id} />;
+}
+
+function ClientProfile({ id }: { id: string }) {
   const router = useRouter();
   const sp = useSearchParams();
   const [tab, setTab] = useTab<Tab>(`/clients/${id}`, ["overview", "programs", "money", "documents", "about"], sp.get("tab"));
 
-  const [c, setC] = useState<Profile | null>(null);
-  const [missing, setMissing] = useState(false);
+  /** Goes up when something was saved: the client and the open history are asked for again. */
+  const [gen, setGen] = useState(0);
+  const load = () => setGen(g => g + 1);
+  const whole = useSection(`${API}/clients/${id}/profile`, readProfile, gen);
+  // What was last loaded stays (and says it is old) when asking again fails.
+  const [kept, setKept] = useState<Profile | null>(null);
+  if (whole.data && whole.data !== kept) setKept(whole.data);
+  const failed = whole.state === "error", missing = failed && whole.status === 404, c = whole.data ?? kept;
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // ?portal=1 (the link in a client's "Forgot your code?" WhatsApp message) opens their portal code.
@@ -86,25 +136,20 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
   const payRef = useDismiss<HTMLDivElement>(payPick, () => setPayPick(false));
   const [ledgerFilter, setLedgerFilter] = useState<"all" | "invoice" | "payment">("all");
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/clients/${id}/profile`).catch(() => null);
-    if (!r || r.status === 404) { setMissing(true); return; }
-    if (r.ok) setC(await r.json());
-  }, [id]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(); }, [load]);
-
-  const owing = useMemo(() => (c?.bookings ?? []).filter(b => !["cancelled", "refunded"].includes(b.status) && Number(b.grandTotal) - Number(b.paidAmount) > 0.009), [c]);
-
   if (missing) return (
     <div className="max-w-md mx-auto pt-16">
       <Empty icon={UserX} title="Client not found" text="They may have been deleted."><Link href="/clients" className={softBtn}><ArrowLeft className="w-4 h-4" />All clients</Link></Empty>
     </div>
   );
-  if (!c) return <ProfileSkeleton label="Loading client" />;
+  if (!c) return failed ? (
+    <div className="max-w-md mx-auto pt-16">
+      <div className={card}><NotLoaded what="This client did not load. Check your internet and try again." onRetry={whole.retry} className="py-12" /></div>
+      <div className="mt-4 flex justify-center"><Link href="/clients" className={softBtn}><ArrowLeft className="w-4 h-4" />All clients</Link></div>
+    </div>
+  ) : <ProfileSkeleton label="Loading client" />;
 
   const name = fullName(c);
-  const st = c.stats;
+  const st = c.stats, owing = c.owing ?? c.bookings.filter(b => dueOf(b) > 0.009);
   const pct = st.total > 0 ? Math.min(100, Math.round((st.paid / st.total) * 100)) : 0;
   const src = CLIENT_SOURCES.find(s => s.value === c.source);
   const ref = c.referrer;
@@ -117,14 +162,15 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
       </span>
     : (c.referredByClientName || c.referredByName || null);
   const today = localDateStr();
-  const upcoming = c.bookings.filter(b => b.eventDate && b.eventDate.slice(0, 10) >= today && !["cancelled", "refunded"].includes(b.status)).sort((a, b) => a.eventDate!.localeCompare(b.eventDate!));
-  const focus = upcoming[0] ?? c.bookings[0];
+  // The next one is found among all their programs, not only the ones loaded here.
+  const next = isProgram(st.nextProgram) ? st.nextProgram as Program : c.bookings.filter(b => b.eventDate && b.eventDate.slice(0, 10) >= today && !["cancelled", "refunded"].includes(b.status)).sort((a, b) => a.eventDate!.localeCompare(b.eventDate!))[0];
+  const focus = next ?? c.bookings[0];
   const docCount = c.quotes.length + c.contracts.length + c.galleries.length + c.music.length;
-  const ledger = c.ledger.filter(r => ledgerFilter === "all" || r.type === ledgerFilter);
+  const ledgerTotal = c.ledgerTotal ?? c.ledger.length;
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
-    { id: "programs", label: "Programs", count: c.bookings.length },
-    { id: "money", label: "Money", count: c.ledger.length },
+    { id: "programs", label: "Programs", count: st.programs },
+    { id: "money", label: "Money", count: ledgerTotal },
     { id: "documents", label: "Documents", count: docCount },
     { id: "about", label: "About" },
   ];
@@ -134,7 +180,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
   }
 
   const programRow = (b: Program) => {
-    const due = Math.max(0, Number(b.grandTotal) - Number(b.paidAmount));
+    const due = dueOf(b);
     const cfg = STATUS_CFG[b.status];
     return (
       <Row key={b.id} href={`/programs?view=${b.id}`} lead={<DateBox date={b.eventDate} />}
@@ -142,7 +188,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
         sub={<span className="inline-flex items-center gap-1.5"><span className={cn("w-1.5 h-1.5 rounded-full", cfg?.dot ?? "bg-[#B5B0C4]")} />{cfg?.label ?? b.status} · {b.bookingNumber}</span>}
         right={<>
           <span className="text-[14.5px] font-bold text-[#17151F] tabular-nums">{formatCurrency(Number(b.grandTotal), b.currency)}</span>
-          {Number(b.grandTotal) > 0 && (due > 0
+          {Number(b.grandTotal) > 0 && !NOT_OWING.includes(b.status) && (due > 0
             ? <span className="text-[12px] font-semibold text-[#C2304F] tabular-nums">{formatCurrency(due, b.currency)} due</span>
             : <span className="text-[12px] font-semibold text-[#1F8A5B]">Paid</span>)}
         </>} />
@@ -170,6 +216,8 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
           <ArrowLeft className="w-4 h-4" />Clients
         </Link>
       </div>
+
+      {failed && <div className={cn(card, "mb-4")}><NotLoaded what="The newest numbers of this client did not load. What you see may be old." onRetry={whole.retry} className="py-5" /></div>}
 
       <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-5 lg:items-start">
         {/* ── Left: who + money ─────────────────────────────────────────── */}
@@ -243,7 +291,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
                       {owing.map(b => (
                         <button key={b.id} role="menuitem" type="button" onClick={() => { setPayPick(false); setPayFor(b); }} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-[12px] text-left hover:bg-[#F5F3FA]">
                           <span className="text-sm font-semibold text-[#17151F] truncate">{b.eventName || b.bookingNumber}</span>
-                          <span className="text-[12.5px] font-semibold text-[#C2304F] tabular-nums flex-shrink-0">{formatCurrency(Number(b.grandTotal) - Number(b.paidAmount), b.currency)}</span>
+                          <span className="text-[12.5px] font-semibold text-[#C2304F] tabular-nums flex-shrink-0">{formatCurrency(dueOf(b), b.currency)}</span>
                         </button>
                       ))}
                     </div>
@@ -272,8 +320,8 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
 
           {tab === "overview" && (
             <>
-              <Section title={!focus ? undefined : upcoming[0] ? "Next program" : "Latest program"}
-                action={c.bookings.length > 1 ? <button type="button" onClick={() => setTab("programs")} className={linkBtn}>All {c.bookings.length}<ChevronRight className="w-3.5 h-3.5" /></button> : undefined}>
+              <Section title={!focus ? undefined : next ? "Next program" : "Latest program"}
+                action={st.programs > 1 ? <button type="button" onClick={() => setTab("programs")} className={linkBtn}>All {st.programs}<ChevronRight className="w-3.5 h-3.5" /></button> : undefined}>
                 {focus ? <List>{programRow(focus)}</List> : (
                   <Empty icon={Camera} title="No programs yet" text="Book their first shoot or event.">
                     <button type="button" onClick={() => router.push(`/programs?newFor=${c.id}`)} className={softBtn}><Plus className="w-4 h-4" />New program</button>
@@ -303,13 +351,13 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
           )}
 
           {tab === "programs" && (
-            <Section title={`${c.bookings.length} program${c.bookings.length === 1 ? "" : "s"}`}
+            <Section title={`${st.programs} program${st.programs === 1 ? "" : "s"}`}
               action={<button type="button" onClick={() => router.push(`/programs?newFor=${c.id}`)} className={linkBtn}><Plus className="w-3.5 h-3.5" />New program</button>}>
-              {c.bookings.length ? <List>{c.bookings.map(programRow)}</List> : (
+              <ProgramHistory id={id} gen={gen} row={programRow} empty={
                 <Empty icon={Camera} title="No programs yet" text="Book their first shoot or event.">
                   <button type="button" onClick={() => router.push(`/programs?newFor=${c.id}`)} className={softBtn}><Plus className="w-4 h-4" />New program</button>
                 </Empty>
-              )}
+              } />
             </Section>
           )}
 
@@ -339,9 +387,9 @@ export default function ClientProfilePage({ params }: { params: Promise<{ id: st
                   </span>
                 }
                 action={<a href={`/statement/${c.id}`} target="_blank" rel="noopener noreferrer" className={linkBtn}><ScrollText className="w-3.5 h-3.5" />Statement</a>}>
-                {ledger.length ? <List>{ledger.map(ledgerRow)}</List> : (
-                  <Empty icon={Wallet} title={c.ledger.length ? "Nothing in this list" : "No money yet"} text={c.ledger.length ? undefined : "Invoices and payments show here, newest first."} />
-                )}
+                <MoneyHistory id={id} type={ledgerFilter} gen={gen} row={ledgerRow} empty={
+                  <Empty icon={Wallet} title={ledgerTotal ? "Nothing in this list" : "No money yet"} text={ledgerTotal ? undefined : "Invoices and payments show here, newest first."} />
+                } />
               </Section>
             </>
           )}

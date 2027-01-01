@@ -103,7 +103,7 @@ async function sendQuoteNow(q: Quote) {
 
 // ─── View Drawer ───────────────────────────────────────────────────────────────
 function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
-  quote: Quote; onClose: () => void; onEdit: () => void; onRefresh: () => void;
+  quote: Quote; onClose: () => void; /** With the quote as it is now, not as the list had it. */ onEdit: (q: Quote) => void; onRefresh: () => void;
 }) {
   /** Goes up when something was done with it: asked for again. */
   const [gen, setGen] = useState(0);
@@ -148,7 +148,7 @@ function ViewDrawer({ quote, onClose, onEdit, onRefresh }: {
   // A sent quote can be changed: the client sees the new version on the same link.
   async function editSent() {
     if (["sent", "viewed"].includes(q.status) && !(await askConfirm({ title: "Change a sent quote?", message: "The client sees the new version on the same link. Tell them it changed.", confirmLabel: "Edit" }))) return;
-    onEdit();
+    onEdit(q);
   }
 
   const chip = STATUS_HEX[q.status] ?? STATUS_HEX.draft;
@@ -698,7 +698,7 @@ function QuotesPageInner() {
         <QuoteForm quote={editTarget as QuoteForForm | null} prefill={editTarget ? null : prefill} resume={!editTarget && resume} onClose={() => { setShowCreate(false); setEditTarget(null); setPrefill(null); setResume(false); }} onSaved={(q) => { setResume(false); onSaved(q); }} />
       )}
       {/* A new one for each quote opened: nothing of the last one can show. */}
-      {viewTarget && <ViewDrawer key={viewTarget.id} quote={viewTarget} onClose={() => setViewTarget(null)} onEdit={() => { setEditTarget(viewTarget); setViewTarget(null); }} onRefresh={load} />}
+      {viewTarget && <ViewDrawer key={viewTarget.id} quote={viewTarget} onClose={() => setViewTarget(null)} onEdit={q => { setEditTarget(q); setViewTarget(null); }} onRefresh={load} />}
     </div>
   );
 }

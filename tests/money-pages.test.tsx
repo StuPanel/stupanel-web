@@ -52,7 +52,7 @@ async function open(page: React.ReactNode) {
   await tick(5);
 }
 const text = () => document.body.textContent ?? "";
-const has = (...t: string[]) => t.forEach(x => assert.ok(text().includes(x), `should show "${x}", shows: ${text().slice(0, 900)}`));
+const has = (...t: string[]) => t.forEach(x => assert.ok(text().includes(x), `should show "${x}", shows: ${text().slice(-2500)}`));
 const not = (...t: string[]) => t.forEach(x => assert.ok(!text().includes(x), `should not show "${x}"`));
 const button = (name: string | RegExp) => { const b = [...document.querySelectorAll("button")].find(e => { const t = (e.getAttribute("aria-label") ?? e.textContent ?? "").trim(); return typeof name === "string" ? t === name : name.test(t); }); assert.ok(b, `no button ${name}`); return b as HTMLButtonElement; };
 const press = (name: string | RegExp) => act(async () => { button(name).click(); });
@@ -386,4 +386,82 @@ test("Quotes: one that does not load never shows another one", async () => {
   await act(async () => rows()[0].click()); await waiting("/quotes/qQ-1").answer({ ...offer("Q-1"), items: [{ id: "x", name: "First package", qty: 1, unitPrice: 900, total: 900 }] }); has("First package");
   await press("Close"); await act(async () => rows()[1].click()); await waiting("/quotes/qQ-2").answer({ message: "x" }, 500); has("This quote did not load."); not("First package");
   await press("Load it again"); await waiting("/quotes/qQ-2").answer({ ...offer("Q-2"), items: [{ id: "y", name: "Second package", qty: 1, unitPrice: 900, total: 900 }] }); has("Second package");
+});
+
+// ─── New quote ───────────────────────────────────────────────────────────────
+
+const SET = "/companies/settings";
+const quoteStudio = { ...studio, defaultTerms: "1. 30% advance required to confirm.\n2. No refunds.", defaultValidityDays: 10, defaultAdvancePercent: 30 };
+const setup = { workTypes: [{ id: "w1", name: "Wedding", events: [] }], quotes: { advanceMode: "later", advanceNote: "Studio line" } };
+/** The form asks for the studio when it opens, and again when its window is looked at: both get the answer. */
+const usual = async () => { waiting(ME); for (const a of asks.filter(x => !x.done && x.path === ME)) await a.answer(quoteStudio); };
+const named = (label: string) => { const el = document.querySelector(`[aria-label="${label}"]`); assert.ok(el, `no ${label}`); return el as HTMLInputElement; };
+const byLabel = (start: string) => { const l = [...document.querySelectorAll("label")].find(x => x.textContent?.startsWith(start)) as HTMLLabelElement | undefined; assert.ok(l?.htmlFor, `no field ${start}`); return document.getElementById(l.htmlFor) as HTMLInputElement; };
+const terms = () => [...document.querySelectorAll('textarea[aria-label^="Term "]')].map(t => (t as HTMLTextAreaElement).value);
+const radio = (name: string) => [...document.querySelectorAll('[role="radio"]')].find(r => r.textContent === name) as HTMLButtonElement;
+async function newQuote(draft: object = {}) {
+  lateStudio(); auto = a => (a.path === "/drafts/quote" && a.method === "GET" ? draft : a.path === "/packages" || a.path === "/service-catalog" ? [] : undefined);
+  await open(<Quotes />); await tick(5); await waiting("/quotes").answer(offers(["Q-1"]));
+  await press("data" in draft ? "Continue" : "New quote"); await tick(5);
+}
+/** A line with a price, so there is an advance to speak of. */
+async function priced() { await press("Another line"); await put(named("Line name"), "Shoot"); await put(named("Shoot price"), "1000"); }
+
+test("New quote: the studio's defaults fill what is untouched", async () => {
+  await newQuote(); await priced(); await usual(); await waiting(SET).answer(setup);
+  assert.deepEqual([byLabel("Tax").value, byLabel("Valid until").value, named("The line under the advance").value, radio("Can pay later").getAttribute("aria-checked")], ["15", dayAfter(10), "Studio line", "true"]);
+  assert.deepEqual(terms(), ["30% advance can be paid later. Accept the quote now to hold your date.", "No refunds."]);
+});
+
+test("New quote: late defaults leave alone what was typed", async () => {
+  await newQuote(); await priced();
+  await put(byLabel("Tax"), "5"); await put(byLabel("Valid until"), "2031-12-31"); await put(named("Term 1"), "My own first term"); const mineNow = terms();
+  await act(async () => radio("My own words").click()); await put(named("The line under the advance"), "Half now, half later"); await put(named("Advance"), "444");
+  await usual(); await waiting(SET).answer(setup);
+  assert.deepEqual([byLabel("Tax").value, byLabel("Valid until").value, named("The line under the advance").value, radio("My own words").getAttribute("aria-checked"), named("Advance").value], ["5", "2031-12-31", "Half now, half later", "true", "444"]);
+  assert.deepEqual(terms(), mineNow); has("Your usual advance is 30%");
+  // The studio's own line still waits behind its way of showing the advance.
+  await act(async () => radio("Can pay later").click()); assert.equal(named("The line under the advance").value, "Studio line");
+});
+
+test("New quote: a tax emptied on purpose stays empty; the rest is filled", async () => {
+  await newQuote(); await put(byLabel("Tax"), "5"); await put(byLabel("Tax"), ""); await usual();
+  assert.deepEqual([byLabel("Tax").value, byLabel("Valid until").value, terms()[1]], ["", dayAfter(10), "No refunds."]);
+});
+
+test("New quote: terms that come after the advance was chosen follow the choice", async () => {
+  await newQuote(); await priced(); await act(async () => radio("Can pay later").click()); await usual();
+  assert.deepEqual(terms(), ["30% advance can be paid later. Accept the quote now to hold your date.", "No refunds."]);
+  await waiting(SET).answer({ ...setup, quotes: { advanceMode: "required", advanceNote: "" } }); assert.equal(radio("Can pay later").getAttribute("aria-checked"), "true");
+  await act(async () => radio("Needed to book").click()); assert.deepEqual(terms(), ["30% advance required to confirm.", "No refunds."]);
+});
+
+test("New quote: an Undo of the changed terms also holds for terms that come later", async () => {
+  await newQuote(); await priced(); await act(async () => radio("Can pay later").click()); await press("Undo"); await usual();
+  assert.deepEqual(terms(), ["30% advance required to confirm.", "No refunds."]);
+});
+
+test("New quote: late defaults leave a kept draft alone", async () => {
+  await newQuote({ data: { taxPercent: "7", validUntil: "2031-06-01", terms: "1. Draft term", advanceMode: "custom", advanceNote: "Draft line", lines: [{ id: "x", name: "Shoot", qty: 1, unitPrice: 1000, total: 1000 }], days: [] } });
+  await usual(); await waiting(SET).answer(setup);
+  assert.deepEqual([byLabel("Tax").value, byLabel("Valid until").value, named("The line under the advance").value, terms()], ["7", "2031-06-01", "Draft line", ["Draft term"]]);
+  has("Your usual advance is 30%");
+});
+
+test("New quote: what does not come is named and asked again alone; a first tap alone keeps no draft", async () => {
+  await newQuote(); await act(async () => { byLabel("Tax").dispatchEvent(new w.Event("pointerdown", { bubbles: true })); });
+  await waiting(SET).answer(setup); await waiting(ME).answer({ message: "x" }, 500); has("Did not load: your usual VAT, terms and valid-until days."); not("program types and");
+  const before = asks.length; await press("Load it again"); assert.deepEqual(asks.slice(before).map(a => a.path), [ME]);
+  await usual(); not("Did not load"); assert.equal(byLabel("Tax").value, "15");
+  await tick(1300); assert.equal(asks.filter(a => a.method === "PUT").length, 0);
+});
+
+test("Edit quote: the studio's defaults change nothing in a made quote", async () => {
+  lateStudio(); auto = a => (noDraft(a) ?? (a.path === "/packages" || a.path === "/service-catalog" ? [] : undefined));
+  await open(<Quotes />); await waiting("/quotes").answer(offers(["Q-1"]));
+  await act(async () => (document.querySelector('[role="button"]') as HTMLElement).click());
+  await waiting("/quotes/qQ-1").answer({ ...offer("Q-1", { status: "draft" }), taxPercent: "4", validUntil: "2031-04-04", termsAndConditions: "1. Made term", advanceRequired: "100", advanceMode: "custom", advanceNote: "Made line", items: [{ id: "x", name: "Shoot", qty: 1, unitPrice: 900, total: 900 }] });
+  await press("Edit"); await tick(5); await usual(); await waiting(SET).answer(setup);
+  const got = [byLabel("Tax").value, byLabel("Valid until").value, terms()[0], named("Advance").value];
+  assert.deepEqual(got, ["4", "2031-04-04", "Made term", "100"]);
 });

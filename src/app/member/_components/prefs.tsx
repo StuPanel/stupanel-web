@@ -27,7 +27,7 @@ async function send(path: string, method: string, body?: unknown): Promise<Membe
 
 // ─── Days I can't work ──────────────────────────────────────────────────────
 /** `own`: the studio owner's own days (My work). */
-export function DaysOffSection({ prefs, onChange, own }: { own?: boolean; prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
+export function DaysOffSection({ prefs, onChange, own, locked }: { own?: boolean; /** The list is from before: saving it again could bring back or lose a day. */ locked?: boolean; prefs: MemberPrefs; onChange: (p: MemberPrefs) => void }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -65,16 +65,16 @@ export function DaysOffSection({ prefs, onChange, own }: { own?: boolean; prefs:
   }
 
   return (
-    <Section title="Days I can't work" action={list.length > 0 ? <button type="button" onClick={start} className={linkBtn}><Plus className="w-3.5 h-3.5" />Add</button> : undefined}>
+    <Section title="Days I can't work" action={list.length > 0 ? <button type="button" onClick={start} disabled={locked} className={linkBtn}><Plus className="w-3.5 h-3.5" />Add</button> : undefined}>
       {list.length === 0 ? (
         <Empty icon={CalendarOff} title="No days off" text={own ? "Going away or busy? Add the days, and you show as off when a shift is given." : "Going away or busy? Add the days, so the studio doesn't give you a shift then."}>
-          <button type="button" onClick={start} className={softBtn}><Plus className="w-4 h-4" />Add days off</button>
+          <button type="button" onClick={start} disabled={locked} className={softBtn}><Plus className="w-4 h-4" />Add days off</button>
         </Empty>
       ) : (
         <List>
           {list.map(d => (
             <Row key={d.id} icon={CalendarOff} color="red" title={dayRange(d)} sub={d.note || (d.from <= today ? "Today" : own ? "Shown when a shift is given" : "The studio sees this")}
-              right={<button type="button" onClick={() => remove(d)} aria-label={`Remove ${dayRange(d)}`} className="w-9 h-9 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F]"><Trash2 className="w-4 h-4" /></button>} />
+              right={<button type="button" disabled={locked} onClick={() => remove(d)} aria-label={`Remove ${dayRange(d)}`} className="w-9 h-9 rounded-full flex items-center justify-center text-[#A29DB3] hover:bg-[#FDECEF] hover:text-[#C2304F]"><Trash2 className="w-4 h-4" /></button>} />
           ))}
         </List>
       )}

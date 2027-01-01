@@ -2,17 +2,18 @@
 
 import { ProgramTypeText } from "@/components/program-type";
 import { SideBadge, sideLabel } from "@/lib/coverage-side";
-import { useState, useEffect } from "react";
 import {
   AlertTriangle, ArrowRight, Camera, CalendarDays, CheckCircle2, Clock, HardDrive, Hourglass,
-  LayoutDashboard, MapPin, MessageCircle, Play, ReceiptText, TrendingUp, Video, Wallet,
+  LayoutDashboard, Loader2, MapPin, MessageCircle, Play, ReceiptText, TrendingUp, Video, Wallet,
 } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { isRec, listOf, nums, useRecord, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded, Waiting } from "@/components/ui/section-state";
 import { formatCurrency, fmtDate } from "@/lib/format";
-import { DateBox, EmptyState, Group, ListRow, PageHeader, StatCard, type TileColor } from "@/components/ui/apple";
+import { DateBox, Group, ListRow, PageHeader, StatCard, type TileColor } from "@/components/ui/apple";
 import { Chip, List, Row, Section, card, linkBtn } from "@/components/ui/profile-page";
 import { cn } from "@/lib/utils";
-import { NextUp, Spinner, StatusBadge, daysUntil } from "../_components/kit";
+import { NextUp, StatusBadge, daysUntil } from "../_components/kit";
 import { TodayCard, WeekStrip, type Week } from "./my-week";
 import type { MemberPrefs } from "@/lib/member-prefs";
 import Link from "next/link";
@@ -57,37 +58,29 @@ function todoText(t: Todo): { icon: React.ElementType; color: string; title: str
   }
 }
 
+const readDash: Read<DashData> = v => (nums(v, ["total", "upcoming"]) && isRec(v.statusCounts) && Array.isArray(v.recentUpcoming) ? v as unknown as DashData : null);
+const readEarnings: Read<EarningStats> = v => (isRec(v) && nums(v.stats, ["totalEarned", "pendingAmount", "thisMonthEarned", "totalPaid"]) ? v.stats as unknown as EarningStats : null);
+const readHome: Read<Home> = v => (isRec(v) && Array.isArray(v.todos) && nums(v.editing, ["active", "notStarted", "inProgress", "waiting", "changes", "approved"]) && nums(v.messages, ["unread"]) ? v as unknown as Home : null);
+const readRaw: Read<{ todos: RawTodo[]; unknown?: number }> = v => (isRec(v) && Array.isArray(v.todos) ? v as unknown as { todos: RawTodo[]; unknown?: number } : null);
+const readClaims = listOf<CostTodo>(c => isRec(c) && typeof c.id === "string" && typeof c.status === "string");
+const readWeek: Read<Week> = v => (isRec(v) && Array.isArray(v.days) && v.days.length > 0 && v.days.every(d => isRec(d) && Array.isArray(d.items)) ? v as unknown as Week : null);
+const readPrefs: Read<MemberPrefs> = v => (isRec(v) && Array.isArray(v.daysOff) ? v as unknown as MemberPrefs : null);
+
+/** A part of the page that did not come. */
+const Missing = ({ what, onRetry }: { what: string; onRetry: () => void }) => <div className={cn(card, "mb-5")}><NotLoaded what={what} onRetry={onRetry} className="py-5" /></div>;
+
 export default function MemberDashboardPage() {
-  const [data, setData] = useState<DashData | null>(null);
-  const [earnings, setEarnings] = useState<EarningStats | null>(null);
-  const [home, setHome] = useState<Home | null>(null);
-  const [week, setWeek] = useState<Week | null>(null);
-  const [prefs, setPrefs] = useState<MemberPrefs | null>(null);
-  const [rawTodos, setRawTodos] = useState<RawTodo[]>([]);
-  const [costTodos, setCostTodos] = useState<CostTodo[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Each part comes, fails and is tried again on its own. Raw files ask Google Drive, so they can take longer.
+  const dash = useSection(`${API}/member/dashboard`, readDash), pay = useSection(`${API}/member/earnings`, readEarnings), work = useSection(`${API}/member/home`, readHome);
+  const raw = useSection(`${API}/member/home/raw`, readRaw), claims = useSection(`${API}/member/claims`, readClaims);
+  const wk = useRecord(`${API}/member/week`, readWeek), pr = useRecord(`${API}/member/prefs`, readPrefs);
+  const data = dash.data, earnings = pay.data, home = work.data, week = wk.data, prefs = pr.data;
+  const rawTodos = raw.data?.todos ?? [];
+  // A cost the studio declined — fix it and send again.
+  const costTodos = (claims.data ?? []).filter(c => c.status === "rejected");
 
-  useEffect(() => {
-    const get = (path: string) => apiFetch(`${API}${path}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    Promise.all([get("/member/dashboard"), get("/member/earnings"), get("/member/home"), get("/member/week")])
-      .then(([dash, earn, hm, wk]) => {
-        if (dash) setData(dash);
-        if (earn?.stats) setEarnings(earn.stats);
-        if (hm?.editing) setHome(hm);
-        if (Array.isArray(wk?.days)) setWeek(wk);
-      }).finally(() => setLoading(false));
-    get("/member/prefs").then(d => { if (Array.isArray(d?.daysOff)) setPrefs(d); });
-    // Asks Google Drive, so it comes on its own and never holds the page back.
-    get("/member/home/raw").then(d => { if (Array.isArray(d?.todos)) setRawTodos(d.todos); });
-    // A cost the studio declined — fix it and send again.
-    get("/member/claims").then(d => { if (Array.isArray(d)) setCostTodos(d.filter((c: CostTodo) => c.status === "rejected")); });
-  }, []);
-
-  if (loading) return <Spinner />;
-  if (!data) return <EmptyState icon={LayoutDashboard} title="Couldn't load your dashboard" text="Check your internet and refresh the page." />;
-
-  const activeCount = ACTIVE.reduce((s, k) => s + (data.statusCounts[k] ?? 0), 0);
-  const next = data.recentUpcoming[0] ?? null;
+  const activeCount = data ? ACTIVE.reduce((s, k) => s + (data.statusCounts[k] ?? 0), 0) : 0;
+  const next = data?.recentUpcoming[0] ?? null;
   const nextDays = next ? daysUntil(next.eventDate) : null;
   const todos = home?.todos ?? [];
   const todoCount = todos.length + rawTodos.length + costTodos.length;
@@ -105,6 +98,11 @@ export default function MemberDashboardPage() {
           sub={`${next.typeName ? `${next.typeName} · ` : ""}${sideLabel(next.coverageSide) ? `${sideLabel(next.coverageSide)} · ` : ""}${next.client.firstName} ${next.client.lastName ?? ""} · ${next.dayName ? `${next.dayName}, ` : ""}${fmtDate(next.eventDate)}${next.eventLocation ? ` · ${next.eventLocation}` : ""}`} />
       )}
 
+      {work.state === "error" && <Missing what="Your editing work, what to do now and your studio messages did not load." onRetry={work.retry} />}
+      {claims.state === "error" && <Missing what="Your costs did not load, so one the studio declined would not show here." onRetry={claims.retry} />}
+      {raw.state === "error" ? <Missing what="Your raw files could not be checked, so files you still have to upload would not show here." onRetry={raw.retry} />
+        : !!raw.data?.unknown && <Missing what={`The raw files of ${plural(raw.data.unknown, "program")} could not be checked, so files you still have to upload may not show here.`} onRetry={raw.retry} />}
+      {(work.state === "loading" || claims.state === "loading" || raw.state === "loading") && <p role="status" className="mb-3 px-1 text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Checking what you have to do…</p>}
       {todoCount > 0 && (
         <Section title={`To do now · ${todoCount}`}>
           <List>
@@ -121,19 +119,25 @@ export default function MemberDashboardPage() {
         </Section>
       )}
 
+      {!week && (wk.failed ? <Missing what="Your week did not load, so it is not known here if you have work." onRetry={wk.retry} /> : <div className={cn(card, "mb-7")}><Waiting s={{ state: "loading", retry: wk.retry }} /></div>)}
+      {week && pr.failed && !prefs && <Missing what="Your days off did not load, so they can't be changed here yet." onRetry={pr.retry} />}
       {week && (
         <WeekStrip week={week} prefs={prefs} onPrefs={p => {
-          setPrefs(p);
-          setWeek(w => (w ? { ...w, days: w.days.map(d => ({ ...d, off: p.daysOff.find(o => d.date >= o.from && d.date <= o.to) ?? null })) } : w));
+          pr.patch(() => p);
+          wk.patch(w => ({ ...w, days: w.days.map(d => ({ ...d, off: p.daysOff.find(o => d.date >= o.from && d.date <= o.to) ?? null })) }));
         }} />
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
+      {dash.state === "error" && <Missing what="Your programs did not load." onRetry={dash.retry} />}
+      {dash.state === "loading" && <div className={cn(card, "mb-5")}><Waiting s={dash} /></div>}
+      {data && <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
         <StatCard icon={Camera} color="deep" label="All programs" value={data.total} href="/member/programs" />
         <StatCard icon={CalendarDays} color="red" label="Next 30 days" value={data.upcoming} href="/member/schedule" />
         <div className="col-span-2 lg:col-span-1"><StatCard icon={Clock} color="teal" label="Active" value={activeCount} /></div>
-      </div>
+      </div>}
 
+      {pay.state === "error" && <Missing what="Your pay did not load." onRetry={pay.retry} />}
+      {pay.state === "loading" && <div className={cn(card, "mb-5")}><Waiting s={pay} /></div>}
       {earnings && (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-7">
           <StatCard icon={TrendingUp} color="green" label="Earned this month" value={formatCurrency(earnings.thisMonthEarned)} href="/member/earnings" />
@@ -180,7 +184,7 @@ export default function MemberDashboardPage() {
         </div>
       )}
 
-      <Group title="Coming up" action={<Link href="/member/programs" className="text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1">All programs <ArrowRight className="w-3.5 h-3.5" /></Link>}>
+      {data && <Group title="Coming up" action={<Link href="/member/programs" className="text-[13px] font-semibold text-[#5B3FD0] inline-flex items-center gap-1">All programs <ArrowRight className="w-3.5 h-3.5" /></Link>}>
         {data.recentUpcoming.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-[#A29DB3]">No programs coming up.</p>
         ) : data.recentUpcoming.map(b => (
@@ -189,7 +193,7 @@ export default function MemberDashboardPage() {
               <span className="block text-xs font-normal text-[#6B6680] truncate"><ProgramTypeText name={b.typeName} />{b.client.firstName} {b.client.lastName ?? ""}{b.dayName ? ` · ${b.dayName}` : ""}{b.eventLocation ? <> · <MapPin className="inline w-3 h-3 -mt-0.5" /> {b.eventLocation}</> : null}</span></span></span>}
             right={<StatusBadge status={b.status} />} />
         ))}
-      </Group>
+      </Group>}
     </div>
   );
 }

@@ -1,13 +1,13 @@
 "use client";
 
 import { ProgramTypeText } from "@/components/program-type";
-import { useState, useEffect, useCallback } from "react";
 import { BookOpen, CalendarDays, Image as ImageIcon, Video, Wand2 } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { isRec } from "@/lib/use-section";
 import { fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Chips, EmptyState, Group, ListRow, PageHeader, Pager, RowsSkeleton } from "@/components/ui/apple";
 import { LoadFailed } from "../_components/kit";
+import { readListed, useListed } from "../_components/lists";
 import { waitsFor, type EditStart } from "../_components/edit-info";
 
 const ASSIGNMENT_STATUS: Record<string, { label: string; badge: string }> = {
@@ -46,39 +46,18 @@ const FILTERS = [
   { value: "delivered", label: "Delivered" },
 ];
 
+const readEditing = readListed<EditingAssignment>(a => typeof a.status === "string" && isRec(a.booking) && isRec(a.booking.client));
+
 export default function EditingPage() {
-  const [assignments, setAssignments] = useState<EditingAssignment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  // Jobs in each state (sent with the list): filters with none are hidden.
-  const [counts, setCounts] = useState<Record<string, number> | null>(null);
-
-  const fetchEditing = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page) });
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      const r = await apiFetch(`${API}/member/editing?${params}`);
-      if (!r.ok) throw new Error();
-      const d = await r.json();
-      setAssignments(d.data ?? d ?? []); setPages(d?.meta?.totalPages ?? 1); if (d?.meta?.statusCounts) setCounts(d.meta.statusCounts);
-      setFailed(false);
-    } catch { setFailed(true); }
-    finally { setLoading(false); }
-  }, [statusFilter, page]);
-
-  useEffect(() => { fetchEditing(); }, [fetchEditing]);
+  const { list, count, filter, page, setFilter, setPage } = useListed("/member/editing", readEditing), assignments = list.data?.rows ?? [];
 
   return (
     <div>
       <PageHeader icon={Wand2} color="blue" title="Editing" sub="Photo editing, album design and video editing given to you" />
-      <Chips label="Filter by status" value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1); }} options={FILTERS.map(f => ({ ...f, count: !counts || f.value === "all" ? undefined : f.value.split(",").reduce((n, s) => n + (counts[s] ?? 0), 0) }))} />
+      <Chips label="Filter by status" value={filter} onChange={setFilter} options={FILTERS.map(f => ({ ...f, count: count(f.value) }))} />
 
-      {loading ? <RowsSkeleton n={4} /> : failed ? <LoadFailed what="your editing work" onRetry={fetchEditing} /> : assignments.length === 0 ? (
-        <EmptyState icon={Wand2} title="No editing work" text="When the studio gives you editing, it shows up here." />
+      {list.state === "error" ? <LoadFailed what="your editing work" onRetry={list.retry} /> : !list.data ? <div role="status" aria-label="Loading"><RowsSkeleton n={4} /></div> : assignments.length === 0 ? (
+        <EmptyState icon={Wand2} title={filter === "all" ? "No editing work" : "No editing work here"} text={filter === "all" ? "When the studio gives you editing, it shows up here." : "Try another filter."} />
       ) : (
         <Group>
           {assignments.map(a => {
@@ -104,7 +83,7 @@ export default function EditingPage() {
           })}
         </Group>
       )}
-      {!failed && <div className="mt-4"><Pager page={page} pages={pages} onChange={setPage} /></div>}
+      {list.data && <div className="mt-4"><Pager page={page} pages={list.data.pages} onChange={setPage} /></div>}
     </div>
   );
 }

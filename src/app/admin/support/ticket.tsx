@@ -64,6 +64,10 @@ export function Ticket({ id, saved, onBack, onChanged, onOpen }: { id: string; s
     return () => { live = false; clearInterval(t); };
   }, [id, soon]);
 
+  // Something changed at the end (sending, not known, not sent): whoever reads there sees it.
+  const ending = draft.out.map(o => o.key + o.state).join() + talk.failed, { atEnd } = talk;
+  useEffect(() => { if (atEnd) toEnd(); }, [ending]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function change(path: "status" | "assign" | "priority" | "category", value: string) {
     if (going[path] !== undefined) return;
     setGoing(g => ({ ...g, [path]: value }));
@@ -138,7 +142,7 @@ export function Ticket({ id, saved, onBack, onChanged, onOpen }: { id: string; s
             const ours = m.senderType !== "studio";
             return (
               <div key={m.id} className={cn("flex", ours ? "justify-end" : "justify-start")}>
-                <div className={cn("max-w-[85%] xl:max-w-[75%] rounded-2xl px-3.5 py-2.5", m.isInternal ? "bg-amber-500/15 ring-1 ring-amber-500/40" : ours ? "bg-indigo-600/35" : "bg-slate-700/70")}>
+                <div className={cn("max-w-[85%] xl:max-w-[75%] rounded-2xl px-3.5 py-2.5 text-slate-200", m.isInternal ? "bg-amber-500/15 ring-1 ring-amber-500/40" : ours ? "bg-indigo-600/35" : "bg-slate-700/70")}>
                   <p className={cn("text-xs mb-0.5", m.isInternal ? "text-amber-200" : "text-slate-300")}>{m.isInternal && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}<b className="font-semibold">{m.senderName}</b>{m.isInternal && " (team note)"} <span className="text-slate-400">{when(m.createdAt)}</span></p>
                   {m.content && <p className="text-[15px] leading-relaxed text-white whitespace-pre-wrap break-words">{m.content}</p>}
                   <MessagePictures list={m.attachments} />

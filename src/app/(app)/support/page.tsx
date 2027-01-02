@@ -79,7 +79,7 @@ function Support() {
           <div className={cn(openId && "hidden lg:block")}>
             <SearchField value={ask.typed} onChange={ask.setTyped} busy={ask.typing} placeholder="Title or ticket number" className="mb-3" />
             <Chips label="Which tickets" value={filter} onChange={ask.setFilter}
-              options={[{ value: "", label: "All", count: stats?.total }, { value: "live", label: "Open", count: live }, { value: "done", label: "Solved", count: stats ? stats.resolved + stats.closed : undefined }]} />
+              options={[{ value: "", label: "All", count: stats?.total }, { value: "live", label: "Open", count: stats ? live : undefined }, { value: "done", label: "Solved", count: stats ? stats.resolved + stats.closed : undefined }]} />
             {counts.failed && <p role="alert" className="mb-3 px-1 text-[13px] text-[#8A5200]">{stats ? "The counts are from before." : "The counts did not load."} <button type="button" onClick={() => void loadCounts()} className="font-semibold underline underline-offset-2">Count again</button></p>}
             {list.failed && rows && <NotFresh className="mb-3" what="Your tickets could not be read again. What you see is from before." onRetry={() => void loadList()} />}
             {!rows && list.failed ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your tickets did not load." onRetry={() => void loadList()} className="py-10" /></div>
@@ -153,6 +153,10 @@ function Conversation({ id, onBack, onChanged }: { id: string; onBack: () => voi
   });
   const { settle } = draft;
   useEffect(() => { if (list) settle(list.flatMap(m => (m.key ? [m.key] : []))); }, [list, settle]);
+
+  // Something changed at the end (sending, not known, not sent): whoever reads there sees it.
+  const ending = draft.out.map(o => o.key + o.state).join() + talk.failed, { atEnd } = talk;
+  useEffect(() => { if (atEnd) toEnd(); }, [ending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function send() {
     if (draft.sending) return;

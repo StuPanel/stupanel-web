@@ -50,7 +50,7 @@ export function PictureTray({ pics, dark }: { pics: Pics; dark?: boolean }) {
           </div>
         ))}
       </div>
-      {bad.length > 0 && <p role="alert" className={cn("text-[13px] mt-1.5", dark ? "text-red-300" : "text-[#C2304F]")}>{bad.length === 1 ? "1 picture is not up yet" : `${bad.length} pictures are not up yet`}: {bad[0].why ?? "Try again."} Nothing is sent without {bad.length === 1 ? "it" : "them"} unless you take {bad.length === 1 ? "it" : "them"} away.</p>}
+      {bad.length > 0 && <p role="alert" className={cn("text-[13px] mt-1.5", dark ? "text-red-300" : "text-[#C2304F]")}>{bad.length === 1 ? "1 picture is not up yet" : `${bad.length} pictures are not up yet`}: {bad[0].why ?? "Try again."}</p>}
     </div>
   );
 }

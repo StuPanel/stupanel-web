@@ -46,7 +46,7 @@ function Desk() {
   return (
     <div className="p-4 sm:p-6 md:p-8 pb-28 sm:pb-8">
       <div className={cn("flex flex-wrap items-center gap-3 mb-4", openId && tab === "tickets" && "hidden lg:flex")}>
-        <h1 className="flex-1 text-2xl font-bold text-white">Support</h1>
+        <h1 className="flex-1 min-w-fit text-2xl font-bold text-white">Support</h1>
         <SettingsLink href="/admin/settings/support" />
         {canReply && <button type="button" onClick={() => setWriting(true)} className="h-10 px-4 rounded-full bg-slate-700 hover:bg-slate-600 text-white text-[13px] font-semibold inline-flex items-center gap-1.5"><PenLine className="w-4 h-4" />Write to a studio</button>}
         <div role="tablist" aria-label="Support" className="w-full flex gap-1.5 overflow-x-auto [scrollbar-width:none]">

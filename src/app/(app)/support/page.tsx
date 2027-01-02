@@ -6,18 +6,28 @@
  */
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Check, LifeBuoy, Loader2, MessageCircle, Plus, Send, Star } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, LifeBuoy, Loader2, MessageCircle, Plus, Send, Star } from "lucide-react";
 import { CARD_SHADOW, Chips, EmptyState, MainButton, PageHeader, Pager, RowsSkeleton, SearchField } from "@/components/ui/apple";
 import { Field, FormDrawer, FormGroup, inputCls, PillPicker } from "@/components/ui/form-kit";
-import { MessagePictures, PictureButton, PictureTray, usePictures } from "@/components/support/pictures";
+import { MessagePictures, PictureButton, PictureTray, pastePictures } from "@/components/support/pictures";
+import { Outbox } from "@/components/support/outbox";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { API_URL as API } from "@/lib/api";
+import { askFor, isRec, nums, useListAsk, type Read, type Rec } from "@/lib/use-section";
+import { usePolled, useSeen } from "@/lib/chat-thread";
+import { sendJson } from "@/lib/saver";
+import { went, whyNot } from "@/lib/confirmed";
+import { useSupportDraft } from "@/lib/support-draft";
+import { useTalk } from "@/lib/support-talk";
+import { isSupportTab } from "@/lib/support-tab";
 import { askConfirm, notify } from "@/components/feedback";
-import { ago, CATEGORIES, categoryLabel, sendKey, SUPPORT_READ_EVENT, supportApi, when, type Picture } from "@/lib/support";
+import { ago, CATEGORIES, categoryLabel, SUPPORT_READ_EVENT, supportApi, when, type Picture } from "@/lib/support";
 import { cn } from "@/lib/utils";
 
 type Status = "open" | "in_progress" | "waiting" | "resolved" | "closed";
 interface Ticket { id: string; ticketNumber: string; subject: string; status: Status; priority: string; category: string; createdAt: string; lastMessageAt: string; unread: boolean; _count: { messages: number }; messages: { content: string; senderType: string }[] }
-interface Msg { id: string; senderType: string; kind: string; content: string; createdAt: string; mine: boolean; senderName: string; attachments: Picture[] }
-interface Detail extends Omit<Ticket, "unread" | "_count" | "messages"> { rating: number | null; ratingNote: string | null; more: boolean; messages: Msg[] }
+interface Msg { id: string; senderType: string; kind: string; content: string; createdAt: string; mine: boolean; /** Its own send, when this person wrote it. */ key?: string; senderName: string; attachments: Picture[] }
+interface Detail extends Omit<Ticket, "unread" | "_count" | "messages"> { rating: number | null; ratingNote: string | null; more: boolean; unread: boolean; messages: Msg[] }
 interface Stats { open: number; inProgress: number; waiting: number; resolved: number; closed: number; total: number; unread: number; note: string }
 
 const STATUS: Record<Status, { label: string; cls: string }> = {
@@ -28,7 +38,10 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
   closed: { label: "Closed", cls: "bg-[#EEEBF4] text-[#5E5970]" },
 };
 const Badge = ({ s }: { s: Status }) => <span className={cn("inline-flex items-center h-6 px-2.5 rounded-full text-xs font-semibold whitespace-nowrap", STATUS[s]?.cls)}>{STATUS[s]?.label ?? s}</span>;
-const uploadPicture = (form: FormData) => supportApi<Picture>("/files", { form });
+const isTicket = (v: unknown) => isRec(v) && typeof v.id === "string" && typeof v.subject === "string" && typeof v.status === "string" && Array.isArray(v.messages);
+const readList: Read<{ items: Ticket[]; pages: number }> = v => (isRec(v) && Array.isArray(v.items) && v.items.every(isTicket) && typeof v.pages === "number" ? { items: v.items as Ticket[], pages: Math.max(1, v.pages) } : null);
+const readStats: Read<Stats> = v => (nums(v, ["open", "inProgress", "waiting", "resolved", "closed", "total"]) && typeof v.note === "string" ? v as unknown as Stats : null);
+const readTicket: Read<Detail> = v => (isTicket(v) && typeof (v as Rec).more === "boolean" && ((v as Rec).messages as unknown[]).every(m => isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string" && typeof m.content === "string") ? v as unknown as Detail : null);
 const visible = () => document.visibilityState === "visible";
 
 export default function SupportPage() {
@@ -37,30 +50,16 @@ export default function SupportPage() {
 
 function Support() {
   const router = useRouter(), path = usePathname(), openId = useSearchParams().get("ticket");
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [rows, setRows] = useState<Ticket[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"" | "live" | "done">("");
-  const [q, setQ] = useState(""), [search, setSearch] = useState("");
-  const [page, setPage] = useState(1), [pages, setPages] = useState(1);
+  const ask = useListAsk(), { search, page, setPage } = ask, filter = ask.filter as "" | "live" | "done";
   const [making, setMaking] = useState(false);
-  const turn = useRef(0);
-
-  useEffect(() => { const t = setTimeout(() => { setSearch(q.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
-  const load = useCallback(async () => {
-    const mine = ++turn.current;
-    try {
-      const qs = new URLSearchParams({ page: String(page), ...(filter && { status: filter }), ...(search && { search }) });
-      const [list, s] = await Promise.all([supportApi<{ items: Ticket[]; pages: number }>(`/tickets?${qs}`), supportApi<Stats>("/stats")]);
-      if (mine !== turn.current) return; // an older answer must not cover a newer one
-      setRows(list.items); setPages(list.pages || 1); setStats(s); setFailed(null);
-    } catch (e) { if (mine === turn.current) setFailed((e as Error).message); }
-  }, [page, filter, search]);
-  useEffect(() => {
-    const first = setTimeout(load, 0);
-    const t = setInterval(() => { if (visible()) void load(); }, 60_000);
-    return () => { clearTimeout(first); clearInterval(t); };
-  }, [load]);
+  // The list and the counts: each with its own answer, its own trouble and its own "again".
+  const list = usePolled(`${API}/support/tickets?${new URLSearchParams({ page: String(page), ...(filter && { status: filter }), ...(search && { search }) })}`, useCallback((url: string, stop: AbortController) => askFor(url, readList, stop), []), 60_000);
+  const counts = usePolled(`${API}/support/stats`, useCallback((url: string, stop: AbortController) => askFor(url, readStats, stop), []), 60_000);
+  const rows = list.data?.items ?? null, pages = list.data?.pages ?? 1, stats = counts.data;
+  const { load: loadList } = list, { load: loadCounts } = counts;
+  const load = useCallback(() => { void loadList(); void loadCounts(); }, [loadList, loadCounts]);
+  // Tickets moved out of this filter meanwhile: the last page that is still there.
+  useEffect(() => { if (list.data && page > list.data.pages) setPage(list.data.pages); }, [list.data, page, setPage]);
 
   const go = (id: string | null) => router.push(id ? `${path}?ticket=${id}` : path, { scroll: false });
   const live = stats ? stats.open + stats.inProgress + stats.waiting : 0;
@@ -73,20 +72,21 @@ function Support() {
         </PageHeader>
       </div>
 
-      {failed && !rows ? (
-        <EmptyState icon={LifeBuoy} title="Tickets could not be loaded" text={failed} action={<MainButton onClick={() => { setFailed(null); void load(); }}>Try again</MainButton>} />
-      ) : stats && stats.total === 0 && !openId ? (
+      {stats?.total === 0 && rows?.length === 0 && !filter && !search && !openId ? (
         <EmptyState icon={MessageCircle} title="How can we help?" text="Tell us what is not working or what you want to know. Pictures of the screen help a lot." action={<MainButton icon={Plus} onClick={() => setMaking(true)}>Write to StuPanel</MainButton>} />
       ) : (
         <div className="lg:grid lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:gap-5 lg:items-start">
           <div className={cn(openId && "hidden lg:block")}>
-            <SearchField value={q} onChange={setQ} placeholder="Title or ticket number" className="mb-3" />
-            <Chips label="Which tickets" value={filter} onChange={v => { setFilter(v); setPage(1); }}
-              options={[{ value: "", label: "All", count: stats?.total }, { value: "live", label: "Open", count: live }, { value: "done", label: "Solved", count: stats ? stats.resolved + stats.closed : undefined }]} />
-            {!rows ? <RowsSkeleton n={4} /> : rows.length === 0 ? (
+            <SearchField value={ask.typed} onChange={ask.setTyped} busy={ask.typing} placeholder="Title or ticket number" className="mb-3" />
+            <Chips label="Which tickets" value={filter} onChange={ask.setFilter}
+              options={[{ value: "", label: "All", count: stats?.total }, { value: "live", label: "Open", count: stats ? live : undefined }, { value: "done", label: "Solved", count: stats ? stats.resolved + stats.closed : undefined }]} />
+            {counts.failed && <p role="alert" className="mb-3 px-1 text-[13px] text-[#8A5200]">{stats ? "The counts are from before." : "The counts did not load."} <button type="button" onClick={() => void loadCounts()} className="font-semibold underline underline-offset-2">Count again</button></p>}
+            {list.failed && rows && <NotFresh className="mb-3" what="Your tickets could not be read again. What you see is from before." onRetry={() => void loadList()} />}
+            {!rows && list.failed ? <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="Your tickets did not load." onRetry={() => void loadList()} className="py-10" /></div>
+              : !rows ? <RowsSkeleton n={4} /> : rows.length === 0 ? (
               <p className={cn("bg-white rounded-[20px] py-10 px-6 text-center text-sm text-[#6B6680]", CARD_SHADOW)}>{search ? `No ticket matches "${search}".` : "No tickets here."}</p>
             ) : (
-              <ul className={cn("bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4]", CARD_SHADOW)}>
+              <ul aria-busy={ask.typing} className={cn("bg-white rounded-[20px] overflow-hidden divide-y divide-[#EEEBF4] transition-opacity", CARD_SHADOW, ask.typing && "opacity-50")}>
                 {rows.map(t => {
                   const last = t.messages[0], isNew = t.unread && t.id !== openId;
                   return (
@@ -116,69 +116,73 @@ function Support() {
           )}
         </div>
       )}
-      {making && <NewTicket onClose={() => setMaking(false)} onMade={id => { setMaking(false); void load(); go(id); }} />}
+      {making && <NewTicket onClose={() => setMaking(false)} onMade={id => { setMaking(false); load(); go(id); }} />}
     </div>
   );
 }
 
 function Conversation({ id, onBack, onChanged }: { id: string; onBack: () => void; onChanged: () => void }) {
-  const [d, setD] = useState<Detail | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [err, setErr] = useState("");
-  const [older, setOlder] = useState<Msg[]>([]), [moreOld, setMoreOld] = useState<boolean | null>(null);
-  const key = useRef(sendKey());
-  const box = useRef<HTMLDivElement>(null), lastId = useRef("");
+  const talk = useTalk<Msg, Detail>({ url: `${API}/support/tickets/${id}?ack=0`, read: readTicket, older: m => `${API}/support/tickets/${id}?ack=0&before=${m}` });
+  const { d, list, lastId, box, load, soon, patch, toEnd } = talk;
+  const [err, setErr] = useState(""), [solving, setSolving] = useState(false);
   const changed = useRef(onChanged);
   useEffect(() => { changed.current = onChanged; }, [onChanged]);
-  const pics = usePictures(uploadPicture, setErr);
+  const front = useSeen();
 
-  const load = useCallback(async () => {
-    try {
-      const t = await supportApi<Detail>(`/tickets/${id}`);
-      setD(t); setFailed(null);
-      const last = t.messages.at(-1)?.id ?? "";
-      if (last !== lastId.current) {
-        lastId.current = last;
-        requestAnimationFrame(() => box.current?.scrollTo({ top: box.current.scrollHeight }));
-        window.dispatchEvent(new Event(SUPPORT_READ_EVENT));
-        changed.current();
-      }
-    } catch (e) { setFailed((e as Error).message); }
-  }, [id]);
+  useEffect(() => { const t = setInterval(() => { if (visible()) soon(); }, 15_000); return () => clearInterval(t); }, [soon]);
+  // Another message: the list beside it shows it too.
+  useEffect(() => { if (lastId) changed.current(); }, [lastId]);
+
+  // An answer is read once it is on the screen, and only up to the message that is. Not by StuPanel itself on a visit.
+  const telling = useRef(false), unread = !!d?.unread;
   useEffect(() => {
-    const first = setTimeout(load, 0);
-    const t = setInterval(() => { if (visible()) void load(); }, 15_000);
-    return () => { clearTimeout(first); clearInterval(t); };
-  }, [load]);
+    if (!unread || !lastId || !front || !talk.atEnd || telling.current || isSupportTab()) return;
+    telling.current = true;
+    void sendJson("POST", `/support/tickets/${id}/seen`, { messageId: lastId }).then(r => {
+      telling.current = false;
+      if (!went(r) || r.data?.unread !== false) return; // not surely read: said again with the next look
+      patch(x => ({ ...x, unread: false }));
+      window.dispatchEvent(new Event(SUPPORT_READ_EVENT)); changed.current();
+    });
+  }, [d, unread, lastId, front, talk.atEnd, id, patch]);
 
-  async function send() {
-    if (sending || pics.busy || (!text.trim() && !pics.ready.length)) return;
-    setSending(true); setErr("");
-    try {
-      await supportApi(`/tickets/${id}/reply`, { body: { content: text.trim(), key: key.current, ...(pics.ready.length ? { files: pics.ready } : {}) } });
-      key.current = sendKey(); setText(""); pics.clear();
-      await load();
-    } catch (e) { setErr((e as Error).message); } // the text stays, nothing typed is lost
-    setSending(false);
+  const draft = useSupportDraft({
+    name: id, upload: "/support/files",
+    post: o => sendJson("POST", `/support/tickets/${id}/reply`, { content: o.text, key: o.key, ...o.extra, ...(o.files.length ? { files: o.files } : {}) }),
+    onHere: load,
+  });
+  const { settle } = draft;
+  useEffect(() => { if (list) settle(list.flatMap(m => (m.key ? [m.key] : []))); }, [list, settle]);
+
+  // Something changed at the end (sending, not known, not sent): whoever reads there sees it.
+  const ending = draft.out.map(o => o.key + o.state).join() + talk.failed, { atEnd } = talk;
+  useEffect(() => { if (atEnd) toEnd(); }, [ending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function send() {
+    if (draft.sending) return;
+    const why = draft.send(lastId ? { seen: lastId } : {});
+    setErr(why); if (!why) toEnd();
   }
   async function solve() {
     if (!await askConfirm({ title: "Is it solved?", message: "You can write here again any time and it opens again.", confirmLabel: "Yes, solved", cancelLabel: "Not yet" })) return;
-    try { await supportApi(`/tickets/${id}/solve`, { method: "POST" }); await load(); } catch (e) { notify((e as Error).message, { error: true }); }
-  }
-  async function loadOlder() {
-    const first = older[0] ?? d?.messages[0];
-    if (!first) return;
-    try { const p = await supportApi<Detail>(`/tickets/${id}?before=${encodeURIComponent(first.createdAt)}`); setOlder(o => [...p.messages, ...o]); setMoreOld(p.more); } catch (e) { notify((e as Error).message, { error: true }); }
+    setSolving(true);
+    const r = await sendJson("POST", `/support/tickets/${id}/solve`, lastId ? { seen: lastId } : {}), now = await load();
+    setSolving(false);
+    if (!went(r) && (!now || !["resolved", "closed"].includes(now.status))) notify(whyNot(r, now ? "No answer came, and the ticket is still open. Press Solved again." : "No answer came, so it may or may not be solved. Look again in a moment."), { error: true });
+    changed.current();
   }
 
-  if (!d) return failed
-    ? <EmptyState icon={LifeBuoy} title="This ticket could not be opened" text={failed} action={<MainButton onClick={onBack}>All tickets</MainButton>} />
+  if (!d || !list) return talk.failed && !talk.busy
+    ? <div className={cn("bg-white rounded-[20px] py-12 px-6 text-center", CARD_SHADOW)} role="alert">
+        <p className="text-base font-bold text-[#17151F]">{talk.status === 404 ? "This ticket is not here" : "This ticket did not load"}</p>
+        <p className="text-sm text-[#6B6680] mt-1">{talk.status === 404 ? "It may belong to somebody else in your studio." : "Nothing in it is changed."}</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {talk.status !== 404 && <MainButton onClick={talk.retry}>Load it again</MainButton>}
+          <button type="button" onClick={onBack} className="h-11 px-5 rounded-full bg-[#F1EFF6] text-sm font-semibold text-[#17151F]">All tickets</button>
+        </div>
+      </div>
     : <RowsSkeleton n={3} />;
   const done = d.status === "resolved" || d.status === "closed";
-  const seen = new Set(d.messages.map(m => m.id));
-  const all = [...older.filter(m => !seen.has(m.id)), ...d.messages];
 
   return (
     <section aria-label={d.subject} className={cn("bg-white rounded-[20px] flex flex-col overflow-hidden h-[calc(100dvh-190px)] min-h-[440px] lg:h-[calc(100dvh-210px)]", CARD_SHADOW)}>
@@ -188,12 +192,14 @@ function Conversation({ id, onBack, onChanged }: { id: string; onBack: () => voi
           <h2 className="text-[17px] font-bold text-[#17151F] leading-snug break-words">{d.subject}</h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5"><Badge s={d.status} /><span className="text-xs text-[#6B6680]">{d.ticketNumber}, {categoryLabel(d.category).toLowerCase()}, {when(d.createdAt)}</span></div>
         </div>
-        {!done && <button type="button" onClick={solve} className="h-10 px-3.5 rounded-full bg-[#E0F4EA] hover:bg-[#CFECDD] text-[#14694A] text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0"><Check className="w-4 h-4" />Solved</button>}
+        {!done && <button type="button" onClick={solve} disabled={solving} className="disabled:opacity-60 h-10 px-3.5 rounded-full bg-[#E0F4EA] hover:bg-[#CFECDD] text-[#14694A] text-[13px] font-semibold inline-flex items-center gap-1.5 flex-shrink-0"><Check className="w-4 h-4" />Solved</button>}
       </header>
 
-      <div ref={box} className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
-        {(moreOld ?? d.more) && <button type="button" onClick={loadOlder} className="mx-auto block h-9 px-4 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#4A4658]">Older messages</button>}
-        {all.map(m => m.kind === "event" ? (
+      {talk.failed && !talk.busy && <NotFresh className="mx-3 mt-3" what="This ticket could not be read again. What you see is from before." onRetry={talk.retry} />}
+      <div className="relative flex-1 min-h-0">
+      <div ref={box} onScroll={talk.look} style={{ overflowAnchor: "none" }} className="h-full overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
+        {talk.older !== "no" && <div className="text-center">{talk.older === "error" && <p role="alert" className="text-[13px] text-[#8A5200] mb-1.5">The older messages did not load.</p>}<button type="button" onClick={talk.showOlder} disabled={talk.older === "loading"} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#4A4658] inline-flex items-center gap-2">{talk.older === "loading" && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}{talk.older === "error" ? "Try again" : "Older messages"}</button></div>}
+        {list.map(m => m.kind === "event" ? (
           <p key={m.id} className="text-center text-xs text-[#6B6680] py-1">{m.senderType === "studio" ? `${m.mine ? "You" : m.senderName}: ${m.content.charAt(0).toLowerCase()}${m.content.slice(1)}` : m.content}, {when(m.createdAt)}</p>
         ) : (
           <div key={m.id} className={cn("flex", m.senderType === "studio" ? "justify-end" : "justify-start")}>
@@ -204,28 +210,31 @@ function Conversation({ id, onBack, onChanged }: { id: string; onBack: () => voi
             </div>
           </div>
         ))}
+        <Outbox draft={draft} />
+      </div>
+      {talk.below && <button type="button" onClick={toEnd} className="absolute bottom-3 left-1/2 -translate-x-1/2 h-10 px-4 rounded-full bg-[#5B3FD0] text-white text-[13px] font-semibold shadow-lg inline-flex items-center gap-1.5"><ArrowDown className="w-4 h-4" aria-hidden />New message</button>}
       </div>
 
       {done && <Rate key={d.status} d={d} onSaved={load} />}
       <div className="px-3 sm:px-4 pt-3 pb-3 border-t border-[#EEEBF4]">
         <div className="flex items-end gap-2">
-          <PictureButton pics={pics} />
-          <textarea value={text} onChange={e => setText(e.target.value)} onPaste={pics.onPaste} rows={1} maxLength={10000} aria-label="Your message"
+          <PictureButton pics={draft.pics} onError={setErr} />
+          <textarea value={draft.text} onChange={e => { draft.setText(e.target.value); if (err) setErr(""); }} onPaste={pastePictures(draft.pics, setErr)} rows={1} maxLength={10000} aria-label="Your message"
             placeholder={done ? "Still not right? Write here and it opens again" : "Write a message"}
-            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
             style={{ fieldSizing: "content" } as React.CSSProperties}
             className={cn(inputCls, "h-auto min-h-[44px] max-h-40 py-2.5 resize-none flex-1 text-base sm:text-[15px]")} />
-          <button type="button" onClick={send} disabled={sending || pics.busy || (!text.trim() && !pics.ready.length)} aria-label="Send"
-            className="w-11 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white flex items-center justify-center flex-shrink-0">{sending ? <Loader2 className="w-[18px] h-[18px] animate-spin" /> : <Send className="w-[18px] h-[18px]" />}</button>
+          <button type="button" onClick={send} disabled={draft.sending || draft.pics.busy || (!draft.text.trim() && !draft.pics.items.length)} aria-label="Send"
+            className="w-11 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-40 text-white flex items-center justify-center flex-shrink-0">{draft.sending ? <Loader2 className="w-[18px] h-[18px] animate-spin" /> : <Send className="w-[18px] h-[18px]" />}</button>
         </div>
-        <PictureTray pics={pics} />
-        {(err || failed) && <p role="alert" className="text-[13px] text-[#C2304F] mt-2 px-1">{err || failed}</p>}
+        <PictureTray pics={draft.pics} />
+        {err && <p role="alert" className="text-[13px] text-[#C2304F] mt-2 px-1">{err}</p>}
       </div>
     </section>
   );
 }
 
-function Rate({ d, onSaved }: { d: Detail; onSaved: () => Promise<void> }) {
+function Rate({ d, onSaved }: { d: Detail; onSaved: () => Promise<unknown> }) {
   const [stars, setStars] = useState(d.rating ?? 0), [note, setNote] = useState(d.ratingNote ?? ""), [edit, setEdit] = useState(!d.rating), [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
@@ -255,41 +264,52 @@ function Rate({ d, onSaved }: { d: Detail; onSaved: () => Promise<void> }) {
 }
 
 function NewTicket({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
-  const [subject, setSubject] = useState(""), [content, setContent] = useState("");
-  const [category, setCategory] = useState("general"), [priority, setPriority] = useState("medium");
-  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  const key = useRef(sendKey());
-  const pics = usePictures(uploadPicture, setErr);
-  async function send() {
-    if (busy) return;
+  const [err, setErr] = useState("");
+  // Closed while it was on its way: it is sent, but the person is somewhere else now.
+  const open = useRef(false);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  // What is written stays by itself, also when this window is closed; a send without an answer stays the same one send.
+  const draft = useSupportDraft({
+    name: "new", upload: "/support/files",
+    post: o => sendJson("POST", "/support/tickets", { content: o.text, key: o.key, ...o.extra, ...(o.files.length ? { files: o.files } : {}) }),
+    onHere: (_, data) => { if (typeof data?.id !== "string") return; notify("Your ticket is sent"); if (open.current) onMade(data.id); },
+  });
+  const sent = draft.out[0], now = sent?.extra ?? draft.extra, word = (k: string, or = "") => (typeof now[k] === "string" ? now[k] as string : or);
+  const subject = word("subject"), category = word("category", "general"), priority = word("priority", "medium"), content = sent?.text ?? draft.text;
+  const held = !!sent && sent.state !== "no", going = !!sent && (sent.state === "sending" || sent.state === "here");
+  // Refused, so nothing was made: the words go back into the form, with the reason.
+  const { edit } = draft, refusedKey = sent?.state === "no" ? sent.key : "", why = sent?.why ?? "";
+  useEffect(() => { if (!refusedKey) return; edit(refusedKey, now); setErr(why); }, [refusedKey]); // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
+  const put = (x: Rec) => { draft.setExtra(x); if (err) setErr(""); };
+  function send() {
+    if (going) return;
+    if (sent) { setErr(""); draft.again(sent.key); return; }
     if (!subject.trim() || !content.trim()) return setErr("Write a title and what happened.");
-    setBusy(true); setErr("");
-    try {
-      const t = await supportApi<{ id: string }>("/tickets", { body: { subject: subject.trim(), content: content.trim(), category, priority, key: key.current, page: window.location.pathname, ...(pics.ready.length ? { files: pics.ready } : {}) } });
-      onMade(t.id);
-    } catch (e) { setErr((e as Error).message); setBusy(false); }
+    setErr(draft.send({ subject: subject.trim(), category, priority, page: window.location.pathname }));
   }
-  async function close() {
-    if ((subject.trim() || content.trim()) && !await askConfirm({ title: "Leave without sending?", message: "What you wrote is not kept.", confirmLabel: "Leave", cancelLabel: "Keep writing" })) return;
-    onClose();
-  }
+  const some = !held && !!(subject || content || draft.pics.items.length);
   return (
-    <FormDrawer open onClose={close} icon={LifeBuoy} color="teal" title="New ticket" sub="We answer here and by email"
+    <FormDrawer open onClose={onClose} icon={LifeBuoy} color="teal" title="New ticket" sub="We answer here and by email"
       footer={<div className="w-full">
         {err && <p role="alert" className="text-[13px] text-[#C2304F] mb-2.5">{err}</p>}
-        <button type="button" onClick={send} disabled={busy || pics.busy} className="w-full h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Send to StuPanel</button>
+        {sent?.state === "unsure" && <p role="alert" className="text-[13px] text-[#8A5200] mb-2.5">No answer came, so your ticket may already be there. Press the button again: it never becomes two.</p>}
+        <button type="button" onClick={send} disabled={going || draft.pics.busy} className="w-full h-12 rounded-full bg-[#7D5CEF] hover:bg-[#6143CF] disabled:opacity-50 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2">{going ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}{sent?.state === "unsure" ? "Send it again" : "Send to StuPanel"}</button>
+        {some && <p className="text-xs text-[#6B6680] text-center mt-2.5">Kept here until you send it. <button type="button" onClick={() => { draft.clear(); setErr(""); }} className="font-semibold underline underline-offset-2">Clear it</button></p>}
+        {sent?.state === "unsure" && <p className="text-center mt-2.5"><button type="button" onClick={() => draft.forget(sent.key)} className="text-xs font-semibold text-[#6B6680] underline underline-offset-2">Take it away and write another one</button></p>}
       </div>}>
+      <fieldset disabled={held} className="min-w-0 disabled:opacity-60">
       <FormGroup>
-        <Field label="What is it about?">{() => <PillPicker label="What is it about" value={category} onChange={setCategory} options={CATEGORIES.map(c => ({ value: c.value as string, label: c.label }))} />}</Field>
-        <Field label="Title" required>{id => <input id={id} value={subject} onChange={e => setSubject(e.target.value)} maxLength={255} placeholder="Invoice does not print" className={inputCls} />}</Field>
+        <Field label="What is it about?">{() => <PillPicker label="What is it about" value={category} onChange={v => put({ category: v })} options={CATEGORIES.map(c => ({ value: c.value as string, label: c.label }))} />}</Field>
+        <Field label="Title" required>{id => <input id={id} value={subject} onChange={e => put({ subject: e.target.value })} maxLength={255} placeholder="Invoice does not print" className={inputCls} />}</Field>
         <Field label="What happened?" required hint="What did you press, and what did you see?">
-          {id => <textarea id={id} value={content} onChange={e => setContent(e.target.value)} onPaste={pics.onPaste} rows={6} maxLength={10000} className={cn(inputCls, "h-auto py-3 resize-y min-h-[130px]")} />}
+          {id => <textarea id={id} value={content} onChange={e => { draft.setText(e.target.value); if (err) setErr(""); }} onPaste={pastePictures(draft.pics, setErr)} rows={6} maxLength={10000} className={cn(inputCls, "h-auto py-3 resize-y min-h-[130px]")} />}
         </Field>
-        <div className="px-4 py-3.5"><PictureButton pics={pics} label="Add pictures" /><PictureTray pics={pics} /></div>
+        <div className="px-4 py-3.5"><PictureButton pics={draft.pics} onError={setErr} label="Add pictures" /><PictureTray pics={draft.pics} />{sent && sent.pics.length > 0 && <p className="text-[13px] text-[#6B6680] pt-2">{sent.pics.length} picture{sent.pics.length > 1 ? "s" : ""} in it</p>}</div>
       </FormGroup>
       <FormGroup>
-        <Field label="Can you still work?">{() => <PillPicker label="Can you still work" value={priority} onChange={setPriority} options={[{ value: "low", label: "Just a question" }, { value: "medium", label: "Yes, but it is a problem" }, { value: "high", label: "No, I am stuck" }]} />}</Field>
+        <Field label="Can you still work?">{() => <PillPicker label="Can you still work" value={priority} onChange={v => put({ priority: v })} options={[{ value: "low", label: "Just a question" }, { value: "medium", label: "Yes, but it is a problem" }, { value: "high", label: "No, I am stuck" }]} />}</Field>
       </FormGroup>
+      </fieldset>
     </FormDrawer>
   );
 }

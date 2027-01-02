@@ -6,14 +6,19 @@
  *  • ProgramPage — the cover, then one part at a time in tabs: Overview · Files · Album · Music · Payment.
  *    On a computer the cover, the next step and the summary stay on the left; the tab fills the right.
  */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL as API } from "@/lib/api";
+import { useSeen } from "@/lib/chat-thread";
+import { useStudioDay, studioDate } from "@/lib/studio-clock";
+import { isRec } from "@/lib/use-section";
+import { NotFresh } from "@/components/ui/section-state";
 import { HowToPay } from "@/components/pay-accounts/how-to-pay";
 import { Corrections } from "./portal-corrections";
 import { SideBadge, cleanSide } from "@/lib/coverage-side";
-import { ArrowLeft, CheckCircle, RotateCcw, ChevronRight, ExternalLink, FileSignature, Images, MapPin, MessageCircle, Music2, Package, Receipt } from "lucide-react";
+import { ArrowLeft, CheckCircle, ChevronRight, ExternalLink, FileSignature, Images, MapPin, MessageCircle, Music2, Package, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StuckBar } from "@/components/ui/stuck-bar";
-import { fmtDate } from "@/lib/format";
-import { waLink } from "@/lib/portal-session";
+import { portalHeaders, waLink } from "@/lib/portal-session";
 import type { ClientGalleryCard } from "@/lib/photos";
 import type { ClientMusic } from "@/lib/music";
 import { PortalPhotos } from "./portal-photos";
@@ -23,10 +28,11 @@ import { Cover } from "./portal-cover";
 import { FilesSoon, LockedFiles } from "./portal-gallery";
 import { FilesOver } from "@/components/delivery/until";
 import { ProgramFiles } from "./portal-program-files";
+import { PaymentHistory } from "./portal-history";
 import { CARD, NextStep } from "./portal-todo";
 import {
   INV_STATUS, STEPS, chipOf, deliveryStatus, dueOf, filesLocked, filesOpen, hasPrice, inDrive, isUpcoming, money, programName, stepOf, whenText, workDone,
-  type PortalBooking, type PortalContract, type PortalInvoice, type PortalPayment, type PortalRefund, type Studio, type Todo,
+  type PortalBooking, type PortalContract, type PortalCorrections, type PortalInvoice, type Studio, type Todo,
 } from "./portal-data";
 import { DocRow, PaymentBar, RowList, StatusChip } from "./portal-ui";
 
@@ -35,7 +41,7 @@ export type ProgramTab = "overview" | "files" | "album" | "music" | "payment";
 export const dateRange = (b: PortalBooking) => {
   if (!b.eventDate) return "Date to be set";
   const end = b.eventEndDate && b.eventEndDate.slice(0, 10) !== b.eventDate.slice(0, 10) ? b.eventEndDate : null;
-  return end ? `${fmtDate(b.eventDate)} – ${fmtDate(end)}` : fmtDate(b.eventDate);
+  return end ? `${studioDate(b.eventDate)} – ${studioDate(end)}` : studioDate(b.eventDate);
 };
 const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Boolean);
 
@@ -98,13 +104,22 @@ export function ProgramCard({ b, todos, studio, steps, onOpen }: { b: PortalBook
 // ─── The program page ────────────────────────────────────────────────────────
 
 export function ProgramPage({
-  b, token, brand, studio, todos, invoices, payments, refunds = [], contracts, photos, music: chosen, tab, open, only, onSeen, onTab, onBack, onChanged, onTodo,
+  b, token, brand, studio, todos, invoices, paid, contracts, photos, music: chosen, tab, open, only, stamp, onSeen, onCorrections, onReload, onMusicRefresh, onTab, onBack, onChanged, onTodo,
 }: {
   b: PortalBooking; token: string; brand: string; studio: Studio; todos: Todo[];
-  invoices: PortalInvoice[]; payments: PortalPayment[]; refunds?: PortalRefund[]; contracts: PortalContract[];
+  invoices: PortalInvoice[]; contracts: PortalContract[];
+  /** Money came in (or was given back) for it, and the studio shows that. */
+  paid: boolean;
   photos: ClientGalleryCard[]; music?: ClientMusic;
-  /** The client is looking at the files now. */
-  onSeen?: (bookingId: string) => void;
+  /** Goes up each time the portal was read again. */
+  stamp: number;
+  /** The server knows now that the client looked at the files; `added` are still new. */
+  onSeen: (bookingId: string, now: { seenAt: string; added: number }) => void;
+  /** What the server answered after a change was asked for. */
+  onCorrections: (bookingId: string, c: PortalCorrections) => void;
+  /** Reads the portal again. */
+  onReload: () => void;
+  onMusicRefresh: () => void;
   /** null = the page picks: the files when they are open, else the overview. */
   tab: ProgramTab | null;
   /** The client's only program: back goes Home. */
@@ -113,10 +128,11 @@ export function ProgramPage({
   open?: string;
   onTab: (t: ProgramTab) => void; onBack: () => void; onChanged: () => void; onTodo: (t: Todo) => void;
 }) {
+  useStudioDay();
   const due = dueOf(b);
   const ds = deliveryStatus(b);
   const cancelled = ds === "cancelled";
-  const hasMoney = (Number(b.grandTotal) > 0 && ds !== "not_started") || invoices.length > 0 || payments.length > 0;
+  const hasMoney = (Number(b.grandTotal) > 0 && ds !== "not_started") || invoices.length > 0 || paid;
   const kinds = new Set(todos.map(t => t.kind));
   const done = workDone(b), ready = filesOpen(b);
   // The work is finished: the songs are only something to look back at, and nothing is left to choose.
@@ -191,22 +207,22 @@ export function ProgramPage({
             </>
           )}
 
-          {current === "files" && <Files b={b} due={due} token={token} brand={brand} studio={studio} onSeen={() => onSeen?.(b.id)} />}
+          {current === "files" && <Files b={b} due={due} token={token} brand={brand} studio={studio} stamp={stamp} onSeen={now => onSeen(b.id, now)} onCorrections={c => onCorrections(b.id, c)} onReload={onReload} />}
 
           {current === "album" && (
             <section className={cn(CARD, "p-3 sm:p-4")} aria-label="Album photos">
-              <PortalPhotos token={token} galleries={photos} brand={brand} onChanged={onChanged} autoOpen={photosOpen} />
+              <PortalPhotos key={photosOpen ?? "list"} token={token} galleries={photos} brand={brand} onChanged={onChanged} autoOpen={photosOpen} />
             </section>
           )}
 
           {current === "music" && music && (
             <section className={cn(CARD, "p-3 sm:p-4")} aria-label="Music">
-              <PortalMusic token={token} music={music} brand={brand} onChanged={onChanged} autoOpen={open === "music"} />
+              <PortalMusic key={open === "music" ? "open" : "row"} token={token} music={music} brand={brand} onChanged={onChanged} onRefresh={onMusicRefresh} autoOpen={open === "music"} />
             </section>
           )}
 
           {current === "payment" && (
-            <Payment b={b} token={token} due={due} cancelled={cancelled} studio={studio} invoices={invoices} payments={payments} refunds={refunds} />
+            <Payment b={b} token={token} due={due} cancelled={cancelled} studio={studio} invoices={invoices} paid={paid} stamp={stamp} />
           )}
         </div>
       </div>
@@ -244,7 +260,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
     }] : []),
     ...contracts.map(c => ({
       key: `c${c.id}`, icon: FileSignature, name: c.title || "Agreement", href: `/c/${c.publicToken}`,
-      sub: c.status === "signed" ? `Signed${c.signedAt ? ` ${fmtDate(c.signedAt)}` : ""}` : "Please read and sign",
+      sub: c.status === "signed" ? `Signed${c.signedAt ? ` ${studioDate(c.signedAt)}` : ""}` : "Please read and sign",
       tone: c.status === "signed" ? "text-[#17754D]" : "text-[#9A5B00]",
     })),
   ];
@@ -288,7 +304,7 @@ function Days({ b }: { b: PortalBooking }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {days.map((d, i) => (
           <div key={i} className={cn(CARD, "px-4 py-3")}>
-            <p className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{d.date ? fmtDate(d.date) : "Date to be set"}</p>
+            <p className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{d.date ? studioDate(d.date) : "Date to be set"}</p>
             <p className="text-[15px] font-bold text-[#17151F] truncate">{d.name || `Day ${i + 1}`}</p>
             {d.location && <p className="text-[12.5px] text-[#6B6680] leading-snug [overflow-wrap:anywhere]">{d.location}</p>}
             {cleanSide(d.side) && cleanSide(d.side) !== cleanSide(b.coverageSide) && <p className="mt-1"><SideBadge side={d.side} /></p>}
@@ -299,28 +315,58 @@ function Days({ b }: { b: PortalBooking }) {
   );
 }
 
-function Files({ b, due, token, brand, studio, onSeen }: { b: PortalBooking; due: number; token: string; brand: string; studio: Studio; onSeen?: () => void }) {
+/** Tells the server what is really on the screen, while the page is in front. Only its answer makes files "seen". */
+function useFilesSeen({ b, token, drive, mark, stamp, onSeen, onChanged }: { b: PortalBooking; token: string; drive: boolean; mark: string | null; stamp: number; onSeen: (now: { seenAt: string; added: number }) => void; onChanged: () => void }) {
+  const front = useSeen(), d = b.delivery;
+  const stored = d?.r2Files.filter(f => f.viewUrl).map(f => f.id) ?? [], links = d?.links.filter(l => l.url).map(l => l.id) ?? [];
+  const shown = JSON.stringify({ drive: drive ? mark : null, stored, links }), any = (drive && !!mark) || stored.length > 0 || links.length > 0;
+  const told = useRef(""), act = useRef({ onSeen, onChanged });
+  useEffect(() => { act.current = { onSeen, onChanged }; });
+  useEffect(() => {
+    if (!front || !any || told.current === shown) return;
+    let live = true;
+    fetch(`${API}/public/portal/${token}/files/${b.id}/seen`, { method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: `{"shown":${shown}}` })
+      .then(async r => {
+        const v: unknown = r.ok ? await r.json() : null;
+        if (!live || !isRec(v)) return;
+        told.current = shown;
+        if (typeof v.seenAt === "string" && typeof v.added === "number") act.current.onSeen({ seenAt: v.seenAt, added: v.added });
+        // The studio changed the files between the list and now: read it again.
+        if (v.changed === true) act.current.onChanged();
+      }).catch(() => undefined);
+    return () => { live = false; };
+    // A mark that did not go through is tried again when the portal is read again, or the client comes back.
+  }, [front, any, shown, token, b.id, stamp]);
+}
+
+function Files({ b, due, token, brand, studio, stamp, onSeen, onCorrections, onReload }: {
+  b: PortalBooking; due: number; token: string; brand: string; studio: Studio; stamp: number;
+  onSeen: (now: { seenAt: string; added: number }) => void; onCorrections: (c: PortalCorrections) => void; onReload: () => void;
+}) {
   const d = b.delivery;
+  const [mark, setMark] = useState<string | null>(null);
+  const shown = useCallback((m: string | null) => setMark(m), []);
+  const open = !!d && !d.over && d.fullyPaid, drive = open && (inDrive(b) > 0 || d.drive === null);
+  useFilesSeen({ b: open ? b : { ...b, delivery: null }, token, drive, mark, stamp, onSeen, onChanged: onReload });
   if (!d) return <FilesSoon b={b} studio={studio} />;
   if (d.over) return <FilesOver until={d.until} studio={studio.name} phone={studio.phone} program={programName(b)} />;
   if (!d.fullyPaid) return <LockedFiles b={b} token={token} studio={studio} due={due} />;
-  // null = Drive could not be read just now: the page says so and can try again, never "nothing here".
-  const drive = inDrive(b) > 0 || d.drive === null;
   return (
     <div className="space-y-4">
-      {(drive || d.links.length > 0) && <ProgramFiles b={b} token={token} studio={studio} onSeen={onSeen} />}
+      {(drive || d.links.length > 0) && <ProgramFiles b={b} token={token} studio={studio} stamp={stamp} onShown={shown} onShut={onReload} />}
       {!workDone(b) && <p className={cn(CARD, "px-5 py-4 text-[14.5px] leading-relaxed text-[#4A4658]")}><b className="text-[#17151F]">More is on its way.</b> {studio.name} is still working on the rest. New files come here by themselves.</p>}
       {(d.r2Files.length > 0 || (!drive && !d.links.length && d.driveFolderUrl)) && (
         <DeliverySection delivery={{ ...d, driveFiles: [], links: [], note: null }} dueAmount={0} currency={b.currency} brand={brand} token={token} bookingId={b.id}
           studio={studio} programName={programName(b)} hidePay />
       )}
-      {b.corrections && b.corrections.items.length > 0 && <Corrections b={b} token={token} studio={studio} />}
+      {b.corrections ? b.corrections.items.length > 0 && <Corrections b={b} token={token} studio={studio} onAnswer={onCorrections} onReload={onReload} />
+        : b.correctionsFailed && <NotFresh what="Your change requests did not load." onRetry={onReload} />}
     </div>
   );
 }
 
-function Payment({ b, token, due, cancelled, studio, invoices, payments, refunds }: {
-  b: PortalBooking; token: string; due: number; cancelled: boolean; studio: Studio; invoices: PortalInvoice[]; payments: PortalPayment[]; refunds: PortalRefund[];
+function Payment({ b, token, due, cancelled, studio, invoices, paid, stamp }: {
+  b: PortalBooking; token: string; due: number; cancelled: boolean; studio: Studio; invoices: PortalInvoice[]; paid: boolean; stamp: number;
 }) {
   const ways = studio.payAccounts ?? [];
   const told = waLink(studio.phone, `Hi ${studio.name}, I've paid ${money(due, b.currency)} for ${programName(b)}.`);
@@ -341,26 +387,25 @@ function Payment({ b, token, due, cancelled, studio, invoices, payments, refunds
           )}
         </section>
       )}
-      {(invoices.length > 0 || payments.length > 0 || refunds.length > 0) && (
-        <section className={cn(CARD, "overflow-hidden")} aria-label="Invoices and receipts">
+      {invoices.length > 0 && (
+        <section className={cn(CARD, "overflow-hidden")} aria-label="Invoices">
           <RowList>
             {invoices.map(inv => (
               <DocRow key={inv.id} href={`/inv/${inv.publicToken}`} icon={Receipt} title={inv.invoiceNumber}
-                sub={inv.dueDate && Number(inv.balanceDue) > 0 && inv.status !== "void" ? `Pay by ${fmtDate(inv.dueDate)}` : fmtDate(inv.issueDate)}
+                sub={inv.dueDate && Number(inv.balanceDue) > 0 && inv.status !== "void" ? `Pay by ${studioDate(inv.dueDate)}` : studioDate(inv.issueDate)}
                 amount={money(inv.grandTotal, inv.currency)}
                 amountSub={inv.status === "void" ? <span className="text-[#8A8599] font-semibold">Cancelled</span>
                   : Number(inv.balanceDue) > 0 ? <span className="text-[#B42347] font-semibold">{money(inv.balanceDue, inv.currency)} due</span>
                   : <span className="text-[#17754D] font-semibold">Paid</span>}
                 chip={INV_STATUS[inv.status]} />
             ))}
-            {payments.map(p => (
-              <DocRow key={p.id} icon={CheckCircle} tone="green" title={`${money(p.amount, p.currency)} received`}
-                sub={<>{fmtDate(p.paymentDate)}{p.paymentMethod ? <span className="capitalize"> · {p.paymentMethod.replace(/_/g, " ")}</span> : null}{p.referenceNumber ? ` · Ref ${p.referenceNumber}` : ""}</>} />
-            ))}
-            {refunds.map(r => (
-              <DocRow key={r.id} icon={RotateCcw} title={`${money(r.amount, b.currency)} given back to you`} sub={fmtDate(r.refundDate)} />
-            ))}
           </RowList>
+        </section>
+      )}
+      {paid && (
+        <section className={cn(CARD, "overflow-hidden")} aria-label="Payments">
+          <h2 className="px-4 sm:px-5 pt-4 pb-2 text-[15px] font-extrabold tracking-[-0.01em] text-[#17151F]">Payments</h2>
+          <PaymentHistory token={token} booking={b.id} stamp={stamp} empty="Every payment the studio records shows here." />
         </section>
       )}
     </div>

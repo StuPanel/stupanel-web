@@ -3,7 +3,9 @@ import type { PayAccount } from "@/lib/pay-accounts";
  * Client portal data: the shapes the API sends, small helpers, and the "what you need to do"
  * list. Everything is grouped by program so a client with many programs sees each one on its own.
  */
-import { currencySymbol, fmtDate, localDateStr } from "@/lib/format";
+import { currencySymbol } from "@/lib/format";
+import { studioDay, studioNow, type StudioClock, studioDate } from "@/lib/studio-clock";
+import { isRec } from "@/lib/use-section";
 import { daysLeft } from "@/lib/delivery";
 import type { ClientGalleryCard } from "@/lib/photos";
 import type { ClientMusic } from "@/lib/music";
@@ -49,6 +51,8 @@ export type PortalBooking = {
   cover?: { url: string; x: number; y: number } | null;
   /** Changes the client may ask for on delivered work (null = not on this program). */
   corrections?: PortalCorrections | null;
+  /** They could not be read just now (not the same as none). */
+  correctionsFailed?: boolean;
 };
 export type CorrectionItem = {
   type: string; label: string; state: "can_ask" | "open" | "used_up"; used: number; left: number | null;
@@ -65,9 +69,12 @@ export type PortalInvoice = {
   id: string; invoiceNumber: string; status: string;
   grandTotal: number; paidAmount: number; balanceDue: number;
   currency: string; issueDate: string; dueDate?: string; publicToken: string; bookingId?: string | null;
+  /** "quotation" = an offer, nothing is owed on it. */ docType?: string;
 };
 /** Money the studio gave back to the client. */
-export type PortalRefund = { id: string; amount: number | string; refundDate: string; bookingId: string };
+export type PortalRefund = { id: string; amount: number | string; refundDate: string; bookingId: string; currency?: string };
+/** What is paid and what is left, in one currency: the same numbers on Home and on Money. */
+export type PortalMoney = { currency: string; paid: number; due: number; total: number };
 
 export type PortalPayment = {
   id: string; amount: number; currency: string;
@@ -83,7 +90,7 @@ export interface PortalData {
   client: { firstName: string; lastName?: string; email?: string; phone?: string; avatarUrl?: string };
   company: {
     name: string; email?: string; phone?: string; address?: string;
-    city?: string; logoUrl?: string; primaryColor?: string; currency: string;
+    city?: string; country?: string | null; logoUrl?: string; primaryColor?: string; currency: string;
     portalWelcomeMessage?: string; bkashNumber?: string | null; nagadNumber?: string | null; payAccounts?: PayAccount[];
     portalShowQuotes?: boolean; portalShowInvoices?: boolean;
     portalShowPayments?: boolean; portalShowMessages?: boolean;
@@ -97,13 +104,20 @@ export interface PortalData {
   invoices: PortalInvoice[];
   payments: PortalPayment[];
   refunds?: PortalRefund[];
-  /** Everything paid, minus what was given back (also when the studio doesn't show the list). */
-  paidTotal?: number;
+  /** Everything paid (less what was given back) and everything left to pay, the studio's currency first. */
+  money?: PortalMoney[];
+  clock?: StudioClock;
   /** Messages from the studio not read yet. */
   unread?: number;
   /** Agreements the studio sent (never drafts). */
   contracts?: PortalContract[];
 }
+
+/** The answer of the API, only when it is a whole portal. */
+export const readPortal = (v: unknown): PortalData | null =>
+  isRec(v) && isRec(v.client) && isRec(v.company) && ["bookings", "quotes", "invoices", "payments"].every(k => Array.isArray(v[k])) ? v as unknown as PortalData : null;
+/** "৳2,340 and $172" */
+export const moneyList = (l: PortalMoney[], k: "paid" | "due" | "total") => l.filter(m => m[k]).map(m => money(m[k], m.currency)).join(" and ");
 
 export const studioOf = (d: PortalData): Studio => ({
   name: d.company.name, phone: d.company.phone, bkashNumber: d.company.bkashNumber, nagadNumber: d.company.nagadNumber, payAccounts: d.company.payAccounts ?? [],
@@ -146,7 +160,7 @@ export const filesLocked = (b: PortalBooking) => deliveryStatus(b) !== "cancelle
 /** The studio still has to do something for it: it is coming, or being made. */
 export const isActive = (b: PortalBooking) => deliveryStatus(b) !== "cancelled" && !workDone(b);
 
-const today = () => localDateStr();
+const today = () => studioDay();
 const lastDay = (b: PortalBooking) => (b.eventEndDate ?? b.eventDate ?? "").slice(0, 10);
 const firstDay = (b: PortalBooking) => (b.eventDate ?? "").slice(0, 10);
 
@@ -239,10 +253,13 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
   }
   for (const g of photos) {
     if (g.status !== "open" || (g.bookingId && off.has(g.bookingId))) continue;
-    const left = g.deadline ? Math.ceil((new Date(g.deadline).getTime() - Date.now()) / 86400000) : null;
+    const until = g.deadline ? Date.parse(g.deadline) : null;
+    // The time to choose is over: nothing can be chosen any more, so it is not something to do.
+    if (until !== null && until < studioNow()) continue;
+    const left = until === null ? null : daysLeft(studioDay(until), today());
     out.push({
       key: `p${g.id}`, kind: "photos", title: g.picked ? "Finish choosing your album photos" : "Choose your album photos",
-      sub: [(g.bookingId ? name.get(g.bookingId) : null) ?? g.program, left !== null && left >= 0 ? (left === 0 ? "last day today" : `${left} day${left > 1 ? "s" : ""} left`) : null].filter(Boolean).join(" · "),
+      sub: [(g.bookingId ? name.get(g.bookingId) : null) ?? g.program, left !== null ? (left <= 0 ? "last day today" : `${left} day${left > 1 ? "s" : ""} left`) : null].filter(Boolean).join(" · "),
       bookingId: g.bookingId ?? undefined, part: "photos", galleryId: g.id, soon: left !== null && left <= 2,
     });
   }
@@ -274,7 +291,7 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
     if (!day || owed <= 0 || ["void", "paid"].includes(i.status) || (i.bookingId && (off.has(i.bookingId) || locked.has(i.bookingId) || (b && dueOf(b) <= 0)))) continue;
     const n = daysLeft(day, now);
     if (n > 7) continue;
-    out.push({ key: `i${i.id}`, kind: "pay", title: `Pay ${money(owed, i.currency)}`, sub: `${b ? programName(b) : i.invoiceNumber} · ${n < 0 ? `was due ${fmtDate(day)}` : n === 0 ? "due today" : `by ${fmtDate(day)}`}`,
+    out.push({ key: `i${i.id}`, kind: "pay", title: `Pay ${money(owed, i.currency)}`, sub: `${b ? programName(b) : i.invoiceNumber} · ${n < 0 ? `was due ${studioDate(day)}` : n === 0 ? "due today" : `by ${studioDate(day)}`}`,
       ...(b ? { bookingId: b.id, part: "money" as const } : { href: `/inv/${i.publicToken}` }), soon: n <= 0 });
   }
   for (const b of d.bookings) {

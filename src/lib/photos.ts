@@ -74,7 +74,7 @@ export type ClientGalleryCard = {
 export type ClientGallery = {
   id: string; title: string; status: GalleryStatus; deadline: string | null; welcome: string | null; allowNotes: boolean; allowLove?: boolean;
   clientNote: string | null; submittedAt: string | null; takenAt: string | null; reopenRequestedAt: string | null;
-  studio: string; canChange: boolean; lockedWhy: string;
+  studio: string; canChange: boolean; lockedWhy: string; clock?: { now: string; offset: number };
   /** For the welcome screen */
   studioLogo?: string | null; clientName?: string;
   /** The studio's city, under its name; noBrand: its plan takes the "Sent with StuPanel" line off */

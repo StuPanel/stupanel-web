@@ -4,7 +4,7 @@
  * What the client needs to do, one thing at a time: the most important one big, with one button;
  * anything else waits in a short list under it. One tap takes them to the right place.
  */
-import { CheckCircle2, ChevronRight } from "lucide-react";
+import { CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Todo, TodoKind } from "./portal-data";
 
@@ -56,6 +56,16 @@ export function AllDone() {
         <p className="text-[15px] font-bold text-[#17151F]">Nothing to do right now</p>
         <p className="text-[13px] text-[#6B6680]">When the studio needs something from you, it shows here.</p>
       </div>
+    </section>
+  );
+}
+
+/** Before the photos and the music answered: not "nothing to do" yet. */
+export function Checking() {
+  return (
+    <section role="status" className={cn(CARD, "px-4 sm:px-5 py-4 flex items-center gap-3")}>
+      <span className="w-10 h-10 rounded-full bg-[#F3F3F1] flex items-center justify-center flex-shrink-0"><Loader2 className="w-5 h-5 animate-spin text-[#6B6680]" aria-hidden="true" /></span>
+      <p className="text-[14px] text-[#4A4658]">Checking what is next…</p>
     </section>
   );
 }

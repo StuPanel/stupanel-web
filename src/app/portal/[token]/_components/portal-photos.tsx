@@ -19,6 +19,10 @@ import { portalPhotoApi, type SelectApi } from "@/lib/select-api";
 import { PhotoViewer } from "@/components/photo-viewer";
 import { useSeen } from "./use-seen";
 import { useBackClose } from "@/lib/back-stack";
+import { NEED_CODE, isRefusal, keepHere, readKept, sendPick, soon, useHasKept, useLeaveGuard } from "@/lib/kept-draft";
+import { LeaveUnsaved, NotSavedBar } from "@/components/public/not-saved";
+import { setStudioClock, studioDate, studioNow } from "@/lib/studio-clock";
+import { isRec } from "@/lib/use-section";
 import { useCoverFirst } from "@/lib/cover-first";
 import { API_URL as API } from "@/lib/api";
 import { albumProgress, drivePhoto, findPhotos, foldersOf, photoNumbers, isPicked, protectedPhoto, saveOf, thumbOf, timeLeft, viewOf, withProtected, zoomOf, type ClientGallery, type ClientGalleryCard, type GPhoto, type Mark } from "@/lib/photos";
@@ -72,7 +76,7 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
     <>
       {galleries.map(g => {
         const done = g.status === "submitted" || g.status === "taken";
-        const left = g.status === "open" || g.status === "submitted" ? timeLeft(g.deadline) : null;
+        const left = g.status === "open" || g.status === "submitted" ? timeLeft(g.deadline, studioNow()) : null;
         return (
           <div key={g.id} className="mx-4 sm:mx-5 mb-4 rounded-2xl overflow-hidden border border-[#EEEBF4]" style={{ backgroundColor: `${brand}0D` }}>
             {(g.pk ? g.coverIds?.length : g.covers.length) ? (
@@ -95,10 +99,11 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
                   {left && <span className={cn("ml-1.5 font-semibold", left.soon ? "text-[#C2304F]" : "text-[#6B6680]")}>· {left.text}</span>}
                 </p>
               </div>
-              <button type="button" onClick={() => setOpen(g.id)} className="h-10 px-4 rounded-full text-white text-sm font-semibold flex-shrink-0 hover:opacity-90" style={{ backgroundColor: brand }}>
+              <button type="button" onClick={() => setOpen(g.id)} className="h-11 px-4 rounded-full text-white text-sm font-semibold flex-shrink-0 hover:opacity-90" style={{ backgroundColor: brand }}>
                 {done ? t.see : g.picked ? t.continue : t.open}
               </button>
             </div>
+            <LeftUnsaved of={keptKey(portalPhotoApi(token, g.id))} />
           </div>
         );
       })}
@@ -108,6 +113,18 @@ export function PortalPhotos({ token, galleries, brand, onChanged, autoOpen }: {
           onClose={() => { setOpen(null); onChanged(); }} />, document.body)}
     </>
   );
+}
+
+const keptKey = (api: SelectApi) => api.url("");
+/** Closed before everything was saved (the phone's Back with no internet): it waits here. */
+function LeftUnsaved({ of }: { of: string }) {
+  return useHasKept(of) ? <p role="status" className="px-3.5 pb-3 -mt-1 text-[12.5px] font-semibold text-[#8A5200]">Your last choices are not saved yet. Open it to save them.</p> : null;
+}
+type Change = { id: string; mark?: Mark | null; note?: string | null };
+/** What was kept in this tab, only when it can be read. */
+function keptOf(key: string): { changes: Change[]; note: string | null } | null {
+  const v = readKept(key);
+  return isRec(v) && Array.isArray(v.changes) ? { changes: v.changes.filter((c): c is Change => isRec(c) && typeof c.id === "string"), note: typeof v.note === "string" ? v.note : null } : null;
 }
 
 /** The full-screen chooser. Without onClose (a direct link) there is nothing to go back to, so no close button. */
@@ -136,10 +153,16 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [sending, setSending] = useState(false);
   const [thanks, setThanks] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [why, setWhy] = useState("");
+  const [why2, setWhy] = useState(""), [askBusy, setAskBusy] = useState(false);
   const [asked, setAsked] = useState(false);
-  const queue = useRef(new Map<string, { id: string; mark?: Mark | null; note?: string | null }>());
+  const queue = useRef(new Map<string, Change>()), onWay = useRef<{ changes: Change[]; note: boolean }>({ changes: [], note: false });
   const noteDirty = useRef(false);
+  const key = keptKey(api);
+  /** StuPanel said no to these changes (sent from another phone, the time is over…): they wait for the client to decide. */
+  const refused = useRef(false);
+  const [why, setWhyNot] = useState(""), [count, setCount] = useState(0);
+  /** Closing waits for the last save; "ask" = it did not go through. */
+  const [leaving, setLeaving] = useState<"" | "wait" | "ask">("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -178,18 +201,43 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   const [cmpSel, setCmpSel] = useState<string[]>([]);
   const [cmpOpen, setCmpOpen] = useState(false);
 
+  const noteNow = useRef("");
+  const unsaved = useCallback(() => queue.current.size + onWay.current.changes.length + Number(noteDirty.current || onWay.current.note), []);
+  /** Keeps what is not saved in this tab, and says how much that is. */
+  const keep = useCallback(() => {
+    const n = unsaved(), all = new Map<string, Change>();
+    for (const c of [...onWay.current.changes, ...queue.current.values()]) all.set(c.id, { ...all.get(c.id), ...c });
+    setCount(n);
+    if (!api.preview) keepHere(key, n ? { changes: [...all.values()], note: noteDirty.current || onWay.current.note ? noteNow.current : null } : null);
+  }, [api, key, unsaved]);
+  const turn = useRef(0), here = useRef(false), again = useRef<() => void>(() => undefined);
   const load = useCallback(async () => {
-    setFailed(false); setOffline(false);
+    const mine = ++turn.current;
+    if (!here.current) { setFailed(false); setOffline(false); }
     // No internet or a busy server is not a dead link: "Try again", never "ask for a new link".
     const r = await (api.fetch ?? fetch)(api.url(""), { headers: api.headers() }).catch(() => null);
-    if (!r || r.status >= 500 || r.status === 429) { setOffline(true); return; }
+    if (mine !== turn.current) return;
+    // The photos are on the screen already: what is there stays.
+    if (!r || r.status >= 500 || r.status === 429 || (here.current && !r.ok)) { if (!here.current) setOffline(true); return; }
     try {
       if (!r.ok) throw new Error();
       const d: ClientGallery = await r.json();
-      setG(withProtected(d, API)); onLoaded?.(d); if (!noteDirty.current) setNote(d.clientNote ?? ""); setAsked(!!d.reopenRequestedAt);
+      if (mine !== turn.current) return;
+      if (!here.current && !api.preview) {
+        const was = keptOf(key), ids = new Set(d.photos.map(p => p.id));
+        for (const c of was?.changes ?? []) if (ids.has(c.id)) queue.current.set(c.id, c);
+        if (was?.note != null) { noteDirty.current = true; noteNow.current = was.note; setNote(was.note); }
+        // Kept from before, but the choice is closed now: the client is told, and decides.
+        if (was && unsaved()) { if (d.canChange) again.current(); else { refused.current = true; setWhyNot(d.lockedWhy); setSave("error"); } }
+        keep();
+      }
+      here.current = true; setStudioClock(d.clock);
+      const mineOver = d.canChange ? new Map([...onWay.current.changes, ...queue.current.values()].map(c => [c.id, c])) : new Map<string, Change>();
+      setG(withProtected(mineOver.size ? { ...d, photos: d.photos.map(p => { const c = mineOver.get(p.id); return c ? { ...p, ...(c.mark !== undefined ? { m: c.mark } : {}), ...(c.note !== undefined ? { no: c.note } : {}) } : p; }) } : d, API));
+      onLoaded?.(d); if (!noteDirty.current && !onWay.current.note) { setNote(d.clientNote ?? ""); noteNow.current = d.clientNote ?? ""; } setAsked(!!d.reopenRequestedAt);
       setAlbum(a => a || d.albums[0]?.id || "");
-    } catch { setFailed(true); onFailed?.(); }
-  }, [api, onLoaded, onFailed]);
+    } catch { if (mine === turn.current && !here.current) { setFailed(true); onFailed?.(); } }
+  }, [api, key, keep, unsaved, onLoaded, onFailed]);
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -205,66 +253,67 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
     toastTimer.current = setTimeout(() => setToast(""), 3200);
   };
 
-  /** The note as typed now (a save that starts later must not send an older one). */
-  const noteNow = useRef("");
-  useEffect(() => { noteNow.current = note; }, [note]);
+  /** Goes up when the client gives changes up: a save that fails after that does not bring them back. */
+  const given = useRef(0);
   const saving = useRef<Promise<boolean>>(Promise.resolve(true));
   const pushOnce = useCallback(async () => {
     if (!queue.current.size && !noteDirty.current) return true;
     // The studio's preview: the marks stay on this screen only.
-    if (api.preview) { queue.current.clear(); noteDirty.current = false; setSave("saved"); return true; }
+    if (api.preview) { queue.current.clear(); noteDirty.current = false; setSave("saved"); keep(); return true; }
+    if (refused.current) return false;
     const changes = [...queue.current.values()].slice(0, 400);
     for (const c of changes) queue.current.delete(c.id);
-    const withNote = noteDirty.current;
-    noteDirty.current = false;
+    const withNote = noteDirty.current, gen = given.current;
+    noteDirty.current = false; onWay.current = { changes, note: withNote };
     const body = JSON.stringify({ changes, ...(withNote ? { clientNote: noteNow.current } : {}) });
     setSave("saving");
-    let r: Response | null = null;
-    try {
-      // keepalive: a choice made just before the page is closed still arrives (browsers allow it up to 64 KB)
-      r = await fetch(api.url("/marks"), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body, keepalive: body.length < 60_000 });
-    } catch { /* no internet */ }
-    const d = r ? await r.json().catch(() => ({})) : {};
-    if (!r?.ok) {
-      if (r && r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 408) {
-        // StuPanel said no (sent from another phone, the time is over…): show how it really is now.
-        queue.current.clear();
-        setSave("idle");
-        say(typeof d.message === "string" ? d.message : t.notSaved);
-        void loadRef.current();
-        return false;
-      }
-      // Nothing is lost: kept here and tried again by itself.
+    // keepalive: a choice made just before the page is closed still arrives (browsers allow it up to 64 KB)
+    const r = await sendPick(api.url("/marks"), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body, keepalive: body.length < 60_000 });
+    if (gen !== given.current) return true;
+    onWay.current = { changes: [], note: false };
+    if (!r.ok) {
+      // Nothing is lost: kept here, and tried again by itself unless StuPanel said no.
       for (const c of changes) queue.current.set(c.id, { ...c, ...(queue.current.get(c.id) ?? {}) });
       if (withNote) noteDirty.current = true;
-      setSave("error");
+      const no = isRefusal(r.status);
+      refused.current = no; setWhyNot(r.status === 401 ? NEED_CODE : no ? r.why : "");
+      setSave("error"); keep();
+      // Show how it really is now.
+      if (no && r.status !== 401) void loadRef.current();
       return false;
     }
+    const d = r.data as { refused?: { id: string; album: string; max: number }[]; albums?: { id: string; picked: number }[] };
     if (d.refused?.length) {
-      const ids = new Set(d.refused.map((x: { id: string }) => x.id));
+      const ids = new Set(d.refused.map(x => x.id)), last = d.refused[0];
       setG(x => (x ? { ...x, photos: x.photos.map(p => (ids.has(p.id) ? { ...p, m: null } : p)) } : x));
-      setFull({ album: d.refused[0].album, max: d.refused[0].max, why: "blocked" });
+      setFull({ album: last.album, max: last.max, why: "blocked" });
     }
-    if (Array.isArray(d.albums)) setG(x => (x ? { ...x, albums: x.albums.map(a => ({ ...a, picked: d.albums.find((y: { id: string; picked: number }) => y.id === a.id)?.picked ?? a.picked })) } : x));
-    setSave("saved");
+    if (Array.isArray(d.albums)) setG(x => (x ? { ...x, albums: x.albums.map(a => ({ ...a, picked: d.albums!.find(y => y.id === a.id)?.picked ?? a.picked })) } : x));
+    setSave("saved"); setWhyNot(""); keep();
     return true;
-  }, [api, t]);
+  }, [api, keep]);
   /** One save at a time: "Send" waits for a save that is still on its way, so no choice arrives after it is locked. */
   const flush = useCallback(() => {
     const next = saving.current.then(async () => {
       let ok = await pushOnce();
-      while (ok && queue.current.size) ok = await pushOnce();
+      while (ok && (queue.current.size || noteDirty.current)) ok = await pushOnce();
       return ok;
     });
     saving.current = next.catch(() => false);
     return saving.current;
   }, [pushOnce]);
+  const retrySave = () => { refused.current = false; return flush(); };
+  /** The client gives up what could not be saved: back to what the studio has. */
+  const giveUp = () => { given.current++; onWay.current = { changes: [], note: false }; queue.current.clear(); noteDirty.current = false; refused.current = false; setWhyNot(""); setSave("idle"); keep(); };
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { void flush(); }, 600);
   }, [flush]);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => { again.current = schedule; }, [schedule]);
+  // Closed another way (the phone's Back): what was tapped in the last moment still goes out.
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); void flush(); }, [flush]);
+  useLeaveGuard(save === "error" && count > 0);
   // Not saved (no internet): tried again every few seconds and as soon as the phone is back online.
   useEffect(() => {
     if (save !== "error") return;
@@ -374,7 +423,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       if (n + 1 === a.maxPicks && !a.allowExtra && !toldFull.current.has(a.id)) { toldFull.current.add(a.id); setTimeout(() => setFull({ album: a.name, max: a.maxPicks!, why: "done" }), 650); }
     }
     setG(x => (x ? { ...x, photos: x.photos.map(y => (y.id === p.id ? { ...y, m: nextMark } : y)) } : x));
-    queue.current.set(p.id, { ...(queue.current.get(p.id) ?? { id: p.id }), mark: nextMark });
+    queue.current.set(p.id, { ...(queue.current.get(p.id) ?? { id: p.id }), mark: nextMark }); keep();
     schedule();
     return true;
   }
@@ -423,23 +472,27 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   }, [cmpOpen, full]);
   const cmpPhotos = useMemo(() => cmpSel.map(id => g?.photos.find(p => p.id === id)).filter((p): p is GPhoto => !!p), [cmpSel, g?.photos]);
 
-  function setPhotoNote(p: GPhoto, text: string) {
-    setG(x => (x ? { ...x, photos: x.photos.map(y => (y.id === p.id ? { ...y, no: text || null } : y)) } : x));
-    queue.current.set(p.id, { ...(queue.current.get(p.id) ?? { id: p.id }), note: text || null });
+  /** Each letter counts at once; the photos behind are drawn again a moment later (there can be thousands). */
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function setPhotoNote(p: GPhoto, text: string, now = false) {
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    const draw = () => setG(x => (x && (x.photos.find(y => y.id === p.id)?.no ?? null) !== (text || null) ? { ...x, photos: x.photos.map(y => (y.id === p.id ? { ...y, no: text || null } : y)) } : x));
+    if (now) { draw(); return; }
+    noteTimer.current = setTimeout(draw, 300);
+    queue.current.set(p.id, { ...(queue.current.get(p.id) ?? { id: p.id }), note: text || null }); keep();
     schedule();
   }
 
-  function typeNote(text: string) { setNote(text); noteDirty.current = true; schedule(); }
+  function typeNote(text: string) { setNote(text); noteNow.current = text; noteDirty.current = true; keep(); schedule(); }
 
   async function send() {
     if (sending) return;
     setSending(true);
     try {
-      if (!(await flush())) { say(t.notSent); return; }
+      if (!(await flush())) { say(why || t.notSent); return; }
       if (api.preview) { setReviewing(false); setThanks(true); return; }
-      const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() }).catch(() => null);
-      const d = r ? await r.json().catch(() => ({})) : {};
-      if (!r?.ok) { say(r && typeof d.message === "string" ? d.message : t.notSent); if (r?.status === 400) void load(); return; }
+      const r = await sendPick(api.url("/submit"), { method: "POST", headers: api.headers() });
+      if (!r.ok) { say(r.status === 401 ? NEED_CODE : r.why || t.notSent); if (r.status === 400) void load(); return; }
       setReviewing(false); setThanks(true); setAsked(false);
       // Sent = locked at once on this screen too (the buttons stayed until the page was opened again)
       setG(x => (x ? { ...x, status: "submitted", submittedAt: new Date().toISOString(), canChange: false } : x));
@@ -447,18 +500,31 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   }
   async function askChange() {
     if (api.preview) { setAsked(true); setAsking(false); say(t.asked); return; }
-    const r = await fetch(api.url("/reopen"), {
-      method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ reason: why }),
-    }).catch(() => null);
-    if (r?.ok) { setAsked(true); setAsking(false); say(t.asked); return; }
-    const d = r ? await r.json().catch(() => ({})) : {};
-    say(r && r.status !== 429 && typeof d.message === "string" ? d.message : t.notAsked);
+    if (askBusy) return;
+    setAskBusy(true);
+    const r = await sendPick(api.url("/reopen"), { method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ reason: why2 }) });
+    setAskBusy(false);
+    if (r.ok) { setAsked(true); setAsking(false); say(t.asked); return; }
+    // What was written stays in the box.
+    say(r.status === 401 ? NEED_CODE : r.why || t.notAsked);
     // The studio opened it again meanwhile: show it open
-    if (r?.status === 400) { setAsking(false); void load(); }
+    if (r.status === 400) { setAsking(false); void load(); }
   }
-  async function close() { await flush(); onClose?.(); }
+  /** Nothing is thrown away by closing: it waits for the last save, and asks when that does not go through. */
+  async function close(again = false) {
+    if (leaving === "wait") return;
+    if (!unsaved()) { onClose?.(); return; }
+    setLeaving("wait");
+    if (await soon(again ? retrySave() : flush())) { setLeaving(""); onClose?.(); } else setLeaving("ask");
+  }
+  // It went through after all, or the client gave it up: then it closes, as was asked.
+  const shutNow = useRef(onClose);
+  useEffect(() => { shutNow.current = onClose; });
+  useEffect(() => { if (leaving === "ask" && count === 0) shutNow.current?.(); }, [leaving, count]);
+  // The phone's Back on the welcome screen leaves the photos: the same question first.
+  useBackClose(!!onClose && intro === "show" && save === "error" && count > 0, () => void close());
 
-  const left = g && (g.status === "open" || g.status === "submitted") ? timeLeft(g.deadline) : null;
+  const left = g && (g.status === "open" || g.status === "submitted") ? timeLeft(g.deadline, studioNow()) : null;
   const totalPicked = (g?.photos ?? []).filter(p => isPicked(p.m)).length;
   const loved = (g?.photos ?? []).filter(p => p.m === "important").length;
   /** The side card on wide screens: the last 8 chosen photos of the album in view. */
@@ -516,7 +582,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
       {/* Top bar */}
       <header className="flex-shrink-0 bg-white/85 backdrop-blur-xl border-b border-[#F1EFF6]">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">
-          {onClose && <button type="button" onClick={close} aria-label={t.close} className="w-10 h-10 rounded-full hover:bg-[#F1EFF6] flex items-center justify-center text-[#33303F]"><ArrowLeft className="w-5 h-5" /></button>}
+          {onClose && <button type="button" onClick={() => void close()} disabled={leaving === "wait"} aria-label={t.close} className="w-10 h-10 rounded-full hover:bg-[#F1EFF6] flex items-center justify-center text-[#33303F]">{leaving === "wait" ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowLeft className="w-5 h-5" />}</button>}
           {g && <StudioMark name={g.studio} logo={g.studioLogo} size={36} ring />}
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-bold text-[#17151F] truncate">{g?.title ?? "…"}</p>
@@ -552,6 +618,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
           <div className="max-w-6xl xl:max-w-[1360px] mx-auto px-3 sm:px-5 pt-4 pb-32 xl:flex xl:items-start xl:gap-6">
           <div className="flex-1 min-w-0">
             {/* Messages */}
+            {save === "error" && count > 0 && <NotSavedBar className="mb-3" text={why ? `${why} ${count === 1 ? "One change" : `${count} changes`} you made here ${count === 1 ? "is" : "are"} not saved.` : `${count === 1 ? "One change is" : `${count} changes are`} not saved yet. We keep trying; do not close this page.`} onRetry={() => void retrySave()} onDiscard={why ? () => { giveUp(); void load(); } : undefined} />}
             {g.welcome && <div className="mb-3 rounded-2xl bg-white p-4 text-[14px] text-[#33303F] shadow-sm flex gap-2.5"><MessageSquareText className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: brand }} /><p className="whitespace-pre-line">{g.welcome}</p></div>}
             {locked && (
               <div className="mb-3 rounded-2xl bg-[#17151F] text-white p-4 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -846,7 +913,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         const go = () => { setCover("all"); setIntro("leaving"); setTimeout(() => setIntro("gone"), 420); };
         return (
           <ClientWelcome studio={g.studio} logo={g.studioLogo} pic={picBig} picSmall={picSmall} focus={g.coverFocus}
-            onClose={onClose ? close : undefined} closeLabel={t.close}
+            onClose={onClose ? () => void close() : undefined} closeLabel={t.close}
             label={locked ? t.coverLabelDone : t.coverLabel} title={g.program?.name || g.title}
             chips={[
               { icon: Images, text: t.coverPhotos(g.photos.length) },
@@ -854,7 +921,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             ]}
             hello={<><span className="font-bold">{t.hi(g.clientName ?? "")}</span> {!locked ? g.welcome || t.coverReady
               : g.status === "taken" ? t.coverTaken(totalPicked)
-              : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? new Date(g.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "")
+              : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? studioDate(g.submittedAt) : "")
               : t.coverOver}</>}
             button={locked ? t.look : totalPicked ? t.goOn : t.start} onStart={go} leaving={intro === "leaving"} showBrand={!g.noBrand} />
         );
@@ -939,6 +1006,10 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         </div>
       )}
 
+      {leaving === "ask" && count > 0 && (
+        <LeaveUnsaved what={count === 1 ? "One change is" : `${count} changes are`} why={why} busy={save === "saving"} onRetry={() => void close(true)} onStay={() => setLeaving("")} onDiscard={giveUp} />
+      )}
+
       {/* Toast */}
       {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[90] max-w-[92vw] px-4 py-2.5 rounded-2xl bg-[#17151F] text-white text-[13.5px] shadow-xl sp-pop-in">{toast}</div>}
 
@@ -973,7 +1044,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
               {locked && <p className="text-center text-[13px] text-white/70">{isPicked(vp.m) ? t.picked : vp.m === "rejected" ? t.rejected : ""}</p>}
               {g.allowNotes && !locked && (
                 <input key={vp.id} defaultValue={vp.no ?? ""} maxLength={500} placeholder={t.notePh} aria-label={t.note}
-                  onBlur={e => { if ((e.target.value || null) !== (vp.no || null)) setPhotoNote(vp, e.target.value.trim()); }}
+                  onChange={e => setPhotoNote(vp, e.target.value.trim())} onBlur={e => setPhotoNote(vp, e.target.value.trim(), true)}
                   onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                   className="w-full h-11 px-4 rounded-full bg-white/10 text-white placeholder:text-white/40 text-[14px] outline-none focus:bg-white/15" />
               )}
@@ -1061,11 +1132,11 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         <div className="fixed inset-0 z-[85] bg-black/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 sp-fade-in" onClick={() => setAsking(false)}>
           <div className="w-full max-w-sm bg-white rounded-[28px] p-5 sp-pop-in" onClick={e => e.stopPropagation()}>
             <p className="text-[17px] font-bold text-[#17151F]">{t.ask}</p>
-            <textarea value={why} maxLength={500} rows={3} onChange={e => setWhy(e.target.value)} placeholder={t.why}
+            <textarea value={why2} maxLength={500} rows={3} onChange={e => setWhy(e.target.value)} placeholder={t.why}
               className="mt-3 w-full px-3.5 py-2.5 rounded-xl bg-[#F7F5FB] text-[14px] outline-none border border-transparent focus:bg-white focus:border-[#B5B0C4] resize-none" />
             <div className="flex gap-2 mt-3">
               <button type="button" onClick={() => setAsking(false)} className="flex-1 h-11 rounded-full bg-[#F1EFF6] text-[#33303F] text-[14px] font-semibold">{t.close}</button>
-              <button type="button" onClick={askChange} className="flex-1 h-11 rounded-full text-white text-[14px] font-semibold" style={{ backgroundColor: brand }}>{t.askSend}</button>
+              <button type="button" onClick={askChange} disabled={askBusy} className="flex-1 h-11 rounded-full text-white text-[14px] font-semibold" style={{ backgroundColor: brand, opacity: askBusy ? 0.6 : 1 }}>{askBusy ? t.sending : t.askSend}</button>
             </div>
           </div>
         </div>

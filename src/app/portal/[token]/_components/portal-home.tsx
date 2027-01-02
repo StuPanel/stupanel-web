@@ -5,17 +5,18 @@
  * Money (what is paid and due, per program, with invoices, receipts and quotes),
  * and the navigation (top tabs on a computer, a bottom bar on a phone).
  */
-import { CalendarDays, CheckCircle, CreditCard, FileText, Home, MessageCircle, Receipt, RotateCcw, Wallet } from "lucide-react";
+import { studioDate } from "@/lib/studio-clock";
+import { CalendarDays, CheckCircle, CreditCard, FileText, Home, MessageCircle, Receipt, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fmtDate } from "@/lib/format";
 import { EmptyState, StatCard } from "@/components/ui/apple";
 import {
-  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesLocked, filesNew, filesOpen, hasPrice, isActive, isUpcoming, money, programName, quoteOpen, todosFor,
+  INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesLocked, filesNew, filesOpen, hasPrice, isActive, isUpcoming, money, moneyList, programName, quoteOpen, todosFor,
   type PortalBooking, type PortalData, type Todo,
 } from "./portal-data";
 import { ProgramCard } from "./portal-program";
 import { FilesRow, ReadyCard } from "./portal-ready";
-import { AllDone, CARD, NextStep } from "./portal-todo";
+import { PaymentHistory } from "./portal-history";
+import { AllDone, CARD, Checking, NextStep } from "./portal-todo";
 import { DocRow, RowList, Section } from "./portal-ui";
 
 export type View = "home" | "programs" | "money" | "chat";
@@ -52,8 +53,10 @@ function groupsOf(all: PortalBooking[]) {
 
 // ─── Home ────────────────────────────────────────────────────────────────────
 
-export function HomeView({ data, todos, onTodo, onOpen, onView }: {
+export function HomeView({ data, todos, known, onTodo, onOpen, onView }: {
   data: PortalData; todos: Todo[];
+  /** Is `todos` everything? "asking" = photos or music are not here yet, "no" = a part did not load (said above). */
+  known: "yes" | "asking" | "no";
   onTodo: (t: Todo) => void; onOpen: (id: string, tab?: "files") => void; onView: (v: View) => void;
 }) {
   const { upcoming, making, files, finished } = groupsOf(data.bookings);
@@ -70,12 +73,8 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
   const more = data.bookings.length > list.length + top.length + shownSaved.length;
   // The large card already says how many days are left.
   const steps = todos.filter(t => t.kind !== "save" || !top.some(b => b.id === t.bookingId));
-  const live = data.bookings.filter(hasPrice);
-  const totalDue = live.reduce((s, b) => s + dueOf(b), 0);
-  const totalAll = live.reduce((s, b) => s + Number(b.grandTotal), 0);
-  const c = data.company.currency;
+  const sums = data.money ?? [], owing = sums.filter(m => m.due > 0);
   const studio = data.company.name;
-  const paidAll = totalAll - totalDue;
   // Red is for money that something waits for; a program months ahead is not late.
   const pressing = todos.some(t => t.kind === "pay");
   const all = more && <button type="button" onClick={() => onView("programs")} className="h-9 px-2 -mr-2 text-[13px] font-semibold text-[#5B3FD0] hover:underline">All {data.bookings.length}</button>;
@@ -103,7 +102,7 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
         </section>
       )}
       {/* Said after the programs: what is coming matters more than that nothing is asked. */}
-      {!steps.length && !top.length && data.bookings.length > 0 && <AllDone />}
+      {!steps.length && !top.length && data.bookings.length > 0 && (known === "yes" ? <AllDone /> : known === "asking" && <Checking />)}
       {shownSaved.length > 0 && (
         <section aria-label="Your photos and films">
           <div className="px-1 mb-2.5 flex items-center justify-between min-h-9">
@@ -117,23 +116,28 @@ export function HomeView({ data, todos, onTodo, onOpen, onView }: {
       )}
       {!list.length && !shownSaved.length && all && <div className="flex justify-end">{all}</div>}
 
-      {totalAll > 0 && (
+      {sums.length > 0 && (
         <button type="button" onClick={() => onView("money")}
-          className="lg:hidden w-full px-1 flex items-center justify-between gap-3 text-[13.5px] text-[#6B6680] hover:text-[#17151F]">
-          <span className="tabular-nums">Paid {money(totalAll - totalDue, c)} of {money(totalAll, c)}{totalDue > 0 && <> · <b className={pressing ? "text-[#B42347]" : "text-[#17151F]"}>{money(totalDue, c)} left</b></>}</span>
-          <span className="font-semibold text-[#17151F]">Money ›</span>
+          className="lg:hidden w-full px-1 flex items-center justify-between gap-3 text-left text-[13.5px] text-[#6B6680] hover:text-[#17151F]">
+          <span className="tabular-nums">{sums.map(m => <span key={m.currency} className="block">Paid {money(m.paid, m.currency)} of {money(m.total, m.currency)}{m.due > 0 && <> · <b className={pressing ? "text-[#B42347]" : "text-[#17151F]"}>{money(m.due, m.currency)} left</b></>}</span>)}</span>
+          <span className="font-semibold text-[#17151F] flex-shrink-0">Money ›</span>
         </button>
       )}
     </div>
 
     {/* Computer: money and the studio's contact sit beside the programs, so the page is not half empty. */}
     <aside className="hidden lg:block space-y-4 sticky top-24">
-      {totalAll > 0 && (
+      {sums.length > 0 && (
         <section aria-label="Money" className={cn(CARD, "p-5")}>
-          <p className="text-[12.5px] font-semibold text-[#6B6680]">{totalDue > 0 ? "Still to pay" : "Money"}</p>
-          <p className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", totalDue > 0 ? (pressing ? "text-[#B42347]" : "text-[#17151F]") : "text-[#17754D]")}>{totalDue > 0 ? money(totalDue, c) : "All paid"}</p>
-          <div className="mt-4 h-1.5 rounded-full bg-[#F0EEF3] overflow-hidden"><div className="h-full rounded-full bg-[#1F8A5B]" style={{ width: `${Math.min(100, Math.round((paidAll / totalAll) * 100))}%` }} /></div>
-          <p className="mt-2 flex justify-between text-[13px] text-[#6B6680] tabular-nums"><span>Paid <b className="text-[#17754D]">{money(paidAll, c)}</b></span><span>of <b className="text-[#17151F]">{money(totalAll, c)}</b></span></p>
+          <p className="text-[12.5px] font-semibold text-[#6B6680]">{owing.length ? "Still to pay" : "Money"}</p>
+          {owing.length ? owing.map(m => <p key={m.currency} className={cn("mt-1 text-[28px] font-extrabold tracking-[-0.02em] tabular-nums leading-none", pressing ? "text-[#B42347]" : "text-[#17151F]")}>{money(m.due, m.currency)}</p>)
+            : <p className="mt-1 text-[28px] font-extrabold tracking-[-0.02em] leading-none text-[#17754D]">All paid</p>}
+          {sums.map(m => (
+            <div key={m.currency}>
+              <div className="mt-4 h-1.5 rounded-full bg-[#F0EEF3] overflow-hidden"><div className="h-full rounded-full bg-[#1F8A5B]" style={{ width: `${m.total > 0 ? Math.max(0, Math.min(100, Math.round((m.paid / m.total) * 100))) : 0}%` }} /></div>
+              <p className="mt-2 flex justify-between text-[13px] text-[#6B6680] tabular-nums"><span>Paid <b className="text-[#17754D]">{money(m.paid, m.currency)}</b></span><span>of <b className="text-[#17151F]">{money(m.total, m.currency)}</b></span></p>
+            </div>
+          ))}
           <button type="button" onClick={() => onView("money")} className="mt-4 w-full h-11 rounded-2xl bg-[#F3F3F1] hover:bg-[#ECEAF0] text-[14px] font-bold text-[#17151F]">See payments and invoices</button>
         </section>
       )}
@@ -170,12 +174,12 @@ export function ProgramsView({ data, todos, onOpen }: { data: PortalData; todos:
 
 // ─── Money ───────────────────────────────────────────────────────────────────
 
-export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: string, part?: string) => void }) {
-  const c = data.company.currency;
-  const live = data.bookings.filter(hasPrice);
-  const totalDue = live.reduce((s, b) => s + dueOf(b), 0);
-  const refunds = data.refunds ?? [];
-  const totalPaid = data.paidTotal ?? data.payments.reduce((s, p) => s + Number(p.amount), 0) - refunds.reduce((s, r) => s + Number(r.amount), 0);
+/** Several currencies: the first large, the others under it. They are never added up. */
+const several = (words: string) => { const [first, ...rest] = words.split(" and "); return { value: first, sub: rest.length ? `and ${rest.join(" and ")}` : undefined }; };
+
+export function MoneyView({ data, token, stamp, onOpen }: { data: PortalData; token: string; /** Goes up each time the portal was read again. */ stamp: number; onOpen: (id: string, part?: string) => void }) {
+  const c = data.company.currency, sums = data.money ?? [];
+  const live = data.bookings.filter(hasPrice), owing = sums.some(m => m.due > 0);
   const name = new Map(data.bookings.map(b => [b.id, programName(b)]));
   const showInv = data.company.portalShowInvoices !== false;
   const showPay = data.company.portalShowPayments !== false;
@@ -185,8 +189,8 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
     <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start">
       <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <StatCard icon={Wallet} color="green" label="You've paid" value={money(totalPaid, c)} />
-        <StatCard icon={CreditCard} color={totalDue > 0 ? "red" : "green"} label="Still to pay" value={money(totalDue, c)} />
+        <StatCard icon={Wallet} color="green" label="You've paid" {...several(moneyList(sums, "paid") || money(0, c))} />
+        <StatCard icon={CreditCard} color={owing ? "red" : "green"} label="Still to pay" {...several(moneyList(sums, "due") || money(0, c))} />
       </div>
 
       {showQuotes && waiting.length > 0 && (
@@ -194,7 +198,7 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
           <RowList>
             {waiting.map(q => (
               <DocRow key={q.id} href={`/q/${q.publicToken}`} icon={FileText} title={q.quoteNumber}
-                sub={q.validUntil ? `Valid until ${fmtDate(q.validUntil)}` : fmtDate(q.createdAt)} amount={money(q.grandTotal, q.currency)} chip={QUOTE_STATUS[q.status]} />
+                sub={q.validUntil ? `Valid until ${studioDate(q.validUntil)}` : studioDate(q.createdAt)} amount={money(q.grandTotal, q.currency)} chip={QUOTE_STATUS[q.status]} />
             ))}
           </RowList>
         </Section>
@@ -207,7 +211,7 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
               const due = dueOf(b);
               return (
                 <DocRow key={b.id} onClick={() => onOpen(b.id, "money")} icon={CalendarDays} title={programName(b)}
-                  sub={`${b.eventDate ? fmtDate(b.eventDate) : "Date to be set"} · ${money(b.grandTotal, b.currency)} total`}
+                  sub={`${b.eventDate ? studioDate(b.eventDate) : "Date to be set"} · ${money(b.grandTotal, b.currency)} total`}
                   amountSub={due > 0 ? <span className="text-[#C2304F] font-bold text-[13px]">{money(due, b.currency)} due</span> : <span className="text-[#17754D] font-bold text-[13px] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>} />
               );
             })}
@@ -222,31 +226,18 @@ export function MoneyView({ data, onOpen }: { data: PortalData; onOpen: (id: str
           <RowList>
             {data.invoices.map(inv => (
               <DocRow key={inv.id} href={`/inv/${inv.publicToken}`} icon={Receipt} title={inv.invoiceNumber}
-                sub={[inv.bookingId ? name.get(inv.bookingId) : null, inv.dueDate && Number(inv.balanceDue) > 0 ? `Pay by ${fmtDate(inv.dueDate)}` : fmtDate(inv.issueDate)].filter(Boolean).join(" · ")}
+                sub={[inv.bookingId ? name.get(inv.bookingId) : null, inv.dueDate && Number(inv.balanceDue) > 0 ? `Pay by ${studioDate(inv.dueDate)}` : studioDate(inv.issueDate)].filter(Boolean).join(" · ")}
                 amount={money(inv.grandTotal, inv.currency)}
-                amountSub={Number(inv.balanceDue) > 0 ? <span className="text-[#C2304F] font-semibold">{money(inv.balanceDue, inv.currency)} due</span> : <span className="text-[#17754D] font-semibold">Paid</span>}
-                chip={INV_STATUS[inv.status]} />
+                amountSub={inv.docType === "quotation" ? undefined : Number(inv.balanceDue) > 0 ? <span className="text-[#C2304F] font-semibold">{money(inv.balanceDue, inv.currency)} due</span> : <span className="text-[#17754D] font-semibold">Paid</span>}
+                chip={inv.docType === "quotation" ? { label: "Quotation", color: "bg-[#F1EFF6] text-[#4A4658]" } : INV_STATUS[inv.status]} />
             ))}
           </RowList>
         </Section>
       )}
 
       {showPay && (
-        <Section title="Payments received" icon={CheckCircle} color="green">
-          {data.payments.length === 0 && refunds.length === 0
-            ? <p className="px-4 sm:px-5 pb-4 text-[13.5px] text-[#6B6680]">Every payment the studio records shows here.</p>
-            : (
-              <RowList>
-                {data.payments.map(p => (
-                  <DocRow key={p.id} icon={CheckCircle} tone="green" title={money(p.amount, p.currency)}
-                    sub={[fmtDate(p.paymentDate), p.bookingId ? name.get(p.bookingId) : null, p.paymentMethod ? p.paymentMethod.replace(/_/g, " ").replace(/^./, ch => ch.toUpperCase()) : null].filter(Boolean).join(" · ")} />
-                ))}
-                {refunds.map(r => (
-                  <DocRow key={r.id} icon={RotateCcw} title={`${money(r.amount, c)} given back to you`}
-                    sub={[fmtDate(r.refundDate), name.get(r.bookingId)].filter(Boolean).join(" · ")} />
-                ))}
-              </RowList>
-            )}
+        <Section title="Payments" icon={CheckCircle} color="green">
+          <PaymentHistory token={token} stamp={stamp} names={name} empty="Every payment the studio records shows here." />
         </Section>
       )}
       </div>
@@ -263,9 +254,9 @@ const NAV: { id: View; label: string; icon: React.ElementType }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
 ];
 
-export function PortalNav({ view, onView, chat, badge, unread = 0, one }: { /** New messages from the studio */ unread?: number; view: View | null; onView: (v: View) => void; chat: boolean; badge: number; /** The client has a single program: the tab opens it. */ one?: boolean }) {
+export function PortalNav({ view, onView, chat, badge, more, unread = 0, one }: { /** A part did not load: there may be more to do than `badge`. */ more?: boolean; /** New messages from the studio */ unread?: number; view: View | null; onView: (v: View) => void; chat: boolean; badge: number; /** The client has a single program: the tab opens it. */ one?: boolean }) {
   const items = NAV.filter(n => n.id !== "chat" || chat).map(n => (n.id === "programs" && one ? { ...n, label: "My program" } : n));
-  const numberOn = (id: View) => (id === "home" ? badge : id === "chat" ? unread : 0);
+  const numberOn = (id: View) => (id === "home" ? badge : id === "chat" ? unread : 0), plus = (id: View) => (id === "home" && more ? "+" : "");
   return (
     <>
       {/* Computer: tabs under the greeting */}
@@ -277,7 +268,7 @@ export function PortalNav({ view, onView, chat, badge, unread = 0, one }: { /** 
               className={cn("h-10 px-4 rounded-full text-[14px] font-semibold inline-flex items-center gap-2 transition-colors",
                 on ? "bg-[#17151F] text-white" : "bg-white/80 text-[#33303F] hover:bg-white shadow-[0_1px_2px_rgba(22,18,40,.06)]")}>
               <n.icon className="w-4 h-4" />{n.label}
-              {numberOn(n.id) > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center", on ? "bg-white text-[#17151F]" : "bg-[#C2304F] text-white")}>{numberOn(n.id)}</span>}
+              {numberOn(n.id) > 0 && <span className={cn("h-5 min-w-5 px-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center", on ? "bg-white text-[#17151F]" : "bg-[#C2304F] text-white")}>{numberOn(n.id)}{plus(n.id)}</span>}
             </button>
           );
         })}
@@ -292,7 +283,7 @@ export function PortalNav({ view, onView, chat, badge, unread = 0, one }: { /** 
                 className={cn("h-16 flex flex-col items-center justify-center gap-1 text-[11.5px] font-semibold relative", on ? "text-[#17151F]" : "text-[#8A8599]")}>
                 <span className="relative">
                   <n.icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 2} />
-                  {numberOn(n.id) > 0 && <span className="absolute -top-1.5 -right-2.5 h-4 min-w-4 px-1 rounded-full bg-[#C2304F] text-white text-[10px] font-bold inline-flex items-center justify-center">{numberOn(n.id)}</span>}
+                  {numberOn(n.id) > 0 && <span className="absolute -top-1.5 -right-2.5 h-4 min-w-4 px-1 rounded-full bg-[#C2304F] text-white text-[10px] font-bold inline-flex items-center justify-center">{numberOn(n.id)}{plus(n.id)}</span>}
                 </span>
                 {n.label}
               </button>

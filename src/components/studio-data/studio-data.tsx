@@ -11,6 +11,9 @@ import { AlertTriangle, Check, Download, Loader2, Mail, Trash2 } from "lucide-re
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
+import { isRec, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { went, whyNot } from "@/lib/confirmed";
 import { FormDrawer, inputCls } from "@/components/ui/form-kit";
 
 export type DataStatus = {
@@ -19,10 +22,11 @@ export type DataStatus = {
   counts: Record<"clients" | "programs" | "team" | "invoices" | "payments" | "quotes" | "contracts" | "photoSelections" | "songs" | "gear", number>;
   /** The deletion has begun: nothing can be downloaded or stopped any more. */
   deleting?: boolean;
-  /** When all the data was last downloaded (null = never). */
+  /** When StuPanel last made the file with all the data (null = never). It does not say that the file arrived. */
   lastExportAt?: string | null;
 };
-/** A download in the last 7 days counts as "you have your data". */
+export const readStatus: Read<DataStatus> = v => (isRec(v) && typeof v.studioName === "string" && typeof v.ownerEmail === "string" && typeof v.hasPassword === "boolean" && typeof v.deleteAfterDays === "number" && isRec(v.counts) && (v.scheduledFor === null || typeof v.scheduledFor === "string") ? v as DataStatus : null);
+/** A file made in the last 7 days is new enough to keep; whether it is really there only the owner can say. */
 const recentExport = (s: DataStatus) => !!s.lastExportAt && Date.now() - new Date(s.lastExportAt).getTime() < 7 * 86400000;
 type Creds = { password?: string; code?: string };
 const err = async (r: Response) => { const d = await r.json().catch(() => ({})); return (Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong"; };
@@ -37,11 +41,10 @@ export function Prove({ purpose, status, value, onChange, danger }: {
   const [sending, setSending] = useState(false);
   async function send() {
     setSending(true);
-    try {
-      const r = await apiFetch(`${API}/studio-data/code`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purpose }) });
-      if (!r.ok) { notify(await err(r), { error: true }); return; }
-      const d = await r.json(); setSent(d.to); notify(`Code sent to ${d.to}`);
-    } finally { setSending(false); }
+    const r = await sendJson("POST", "/studio-data/code", { purpose });
+    setSending(false);
+    if (!went(r)) return notify(whyNot(r, "No answer came. A code may be on its way: check your email, or ask for a new one."), { error: true });
+    const to = String(r.data?.to ?? status.ownerEmail); setSent(to); notify(`Code sent to ${to}`);
   }
   const ring = danger ? "focus:border-[#C2304F] focus:ring-[#C2304F]/15" : "";
   return mode === "password" ? (
@@ -66,8 +69,8 @@ export function Prove({ purpose, status, value, onChange, danger }: {
 }
 const ready = (c: Creds) => !!c.password || (c.code ?? "").length === 6;
 
-/** "Download all my data": proves it is the owner, then saves the Excel file. */
-export function ExportDrawer({ status, onClose, onDone }: { status: DataStatus; onClose: () => void; onDone?: () => void }) {
+/** "Download all my data": proves it is the owner, then hands the Excel file to the browser. That it is saved, StuPanel can't see. */
+export function ExportDrawer({ status, onClose, onStarted }: { status: DataStatus; onClose: () => void; /** The browser was given the file. */ onStarted?: () => void }) {
   const [creds, setCreds] = useState<Creds>({});
   const [busy, setBusy] = useState(false);
   async function go() {
@@ -77,13 +80,14 @@ export function ExportDrawer({ status, onClose, onDone }: { status: DataStatus; 
       const r = await apiFetch(`${API}/studio-data/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(creds) });
       if (!r.ok) { notify(await err(r), { error: true }); return; }
       const blob = await r.blob();
+      if (!blob.size) throw new Error();
       const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "StuPanel-data.xlsx";
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      notify("Your data is downloading");
-      onDone?.(); onClose();
-    } catch { notify("Couldn't download — check your internet and try again", { error: true }); }
+      notify(`The download has started: ${name}. Open the file to be sure you have it.`);
+      onStarted?.(); onClose();
+    } catch { notify("The file did not reach you, even if it was made. Check your internet and download it again.", { error: true }); }
     finally { setBusy(false); }
   }
   // On the body, so a parent with a transform (Settings) cannot shrink the drawer.
@@ -101,7 +105,7 @@ export function ExportDrawer({ status, onClose, onDone }: { status: DataStatus; 
         <span className="block mt-2 text-[#6B6680]">Not in the file: passwords and sign-in keys. Photos and videos stay in your Google Drive; the file has their names and links.</span>
       </div>
       <div className="bg-white rounded-[20px] p-4"><Prove purpose="export" status={status} value={creds} onChange={setCreds} /></div>
-      <p className="px-1 mt-3 text-xs text-[#6B6680]">For safety we email you each time all the data is downloaded.</p>
+      <p className="px-1 mt-3 text-xs text-[#6B6680]">For safety we email you each time this file is made.</p>
     </FormDrawer>,
     document.body,
   );
@@ -118,7 +122,11 @@ const TICKS: [string, string][] = [
 /** Deleting the studio: what goes → read and tick → name + password → a confirmation link by email. */
 export function DeleteDrawer({ status, onClose }: { status: DataStatus; onClose: () => void }) {
   const [step, setStep] = useState(1);
-  const [exported, setExported] = useState(() => recentExport(status));
+  const made = recentExport(status);
+  /** The browser began saving the file now. */
+  const [started, setStarted] = useState(false);
+  /** The owner looked and says the file is there. Only this counts as having the data. */
+  const [exported, setExported] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [ticks, setTicks] = useState<string[]>([]);
   const [name, setName] = useState("");
@@ -135,11 +143,10 @@ export function DeleteDrawer({ status, onClose }: { status: DataStatus; onClose:
   async function send() {
     if (!ticked || !nameOk || !ready(creds) || busy) return;
     setBusy(true);
-    try {
-      const r = await apiFetch(`${API}/studio-data/delete/request`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...creds, studioName: name, confirmations: ticks, exported }) });
-      if (!r.ok) { notify(await err(r), { error: true }); return; }
-      setSentTo((await r.json()).to); setStep(4);
-    } finally { setBusy(false); }
+    const r = await sendJson("POST", "/studio-data/delete/request", { ...creds, studioName: name, confirmations: ticks.filter(k => all.includes(k)), exported });
+    setBusy(false);
+    if (!went(r)) return notify(whyNot(r, "No answer came. The email may be on its way: check your inbox before you ask again. Nothing is deleted without the button in it."), { error: true });
+    setSentTo(String(r.data?.to ?? status.ownerEmail)); setStep(4);
   }
 
   const red = "flex-1 h-11 px-5 rounded-full bg-[#C2304F] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40";
@@ -168,15 +175,24 @@ export function DeleteDrawer({ status, onClose }: { status: DataStatus; onClose:
               <p className="text-[13.5px] text-[#4A4658] leading-relaxed">Only your name, email and phone number, so we can tell you about new features — and the bills you paid to StuPanel. The email you get when the studio is deleted has a link to remove your contact details too.</p>
             </div>
             <div className={cn("rounded-[20px] p-4", exported ? "bg-[#E9F5EF]" : "bg-white")}>
-              <p className="text-[14px] font-bold text-[#17151F]">{exported ? "Your data is downloaded" : "Download your data first"}</p>
-              <p className="text-[13px] text-[#6B6680] mt-1">{exported ? `${status.lastExportAt && recentExport(status) ? `Downloaded ${longDate(status.lastExportAt)}. ` : ""}Keep the Excel file safe — after deletion it is the only copy.` : "We strongly advise it. After deletion StuPanel cannot give you anything back."}</p>
-              {!exported && <button type="button" onClick={() => setExporting(true)} className="mt-3 h-11 px-4 rounded-full bg-[#1F8A5B] text-white text-sm font-semibold inline-flex items-center gap-1.5"><Download className="w-4 h-4" />Download all my data</button>}
+              <p className="text-[14px] font-bold text-[#17151F]">{exported ? "You have your data" : started ? "The download has started" : made ? "A file was made, but do you have it?" : "Download your data first"}</p>
+              <p className="text-[13px] text-[#6B6680] mt-1">{exported ? "Keep the Excel file safe: after deletion it is the only copy."
+                : started ? "StuPanel can't see if it was saved. Look in your downloads and open the file."
+                : made ? `StuPanel made the Excel file on ${longDate(status.lastExportAt!)}. We can't see if it was saved: find it and open it, or download it again.`
+                : "We strongly advise it. After deletion StuPanel cannot give you anything back."}</p>
+              {(started || made) && (
+                <label className="mt-3 flex items-start gap-2.5 text-[14px] text-[#17151F] cursor-pointer min-h-[24px]">
+                  <input type="checkbox" checked={exported} onChange={e => setExported(e.target.checked)} className="mt-0.5 w-5 h-5 accent-[#1F8A5B] flex-shrink-0" />
+                  <span>I opened the Excel file and I have it.</span>
+                </label>
+              )}
+              {!exported && <button type="button" onClick={() => setExporting(true)} className="mt-3 h-11 px-4 rounded-full bg-[#1F8A5B] text-white text-sm font-semibold inline-flex items-center gap-1.5"><Download className="w-4 h-4" />{started || made ? "Download again" : "Download all my data"}</button>}
             </div>
           </div>
         )}
         {step === 2 && (
           <div className="bg-white rounded-[20px] divide-y divide-[#EEEBF4] overflow-hidden">
-            {[...TICKS, ...(exported ? [] : [["no_export", "I did not download my data and I do not need it."] as [string, string]])].map(([k, t]) => {
+            {[...TICKS, ...(exported ? [] : [["no_export", "I do not have a file with my data, and I do not need it."] as [string, string]])].map(([k, t]) => {
               const on = ticks.includes(k);
               return (
                 <button key={k} type="button" role="checkbox" aria-checked={on} onClick={() => setTicks(on ? ticks.filter(x => x !== k) : [...ticks, k])}
@@ -207,7 +223,7 @@ export function DeleteDrawer({ status, onClose }: { status: DataStatus; onClose:
           </div>
         )}
       </FormDrawer>
-      {exporting && <ExportDrawer status={status} onClose={() => setExporting(false)} onDone={() => setExported(true)} />}
+      {exporting && <ExportDrawer status={status} onClose={() => setExporting(false)} onStarted={() => setStarted(true)} />}
     </>,
     document.body,
   );

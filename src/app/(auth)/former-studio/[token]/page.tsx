@@ -8,6 +8,7 @@
 import { use, useEffect, useState } from "react";
 import { CheckCircle2, Loader2, UserX } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
+import { NotLoaded } from "@/components/ui/section-state";
 
 export default function Page({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -16,11 +17,13 @@ export default function Page({ params }: { params: Promise<{ token: string }> })
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
 
+  const [failed, setFailed] = useState(false), [tries, setTries] = useState(0);
   useEffect(() => {
-    fetch(`${API}/studio-data/former/${encodeURIComponent(token)}`).then(r => r.json())
-      .then(d => setInfo({ found: !!d?.found, studioName: d?.studioName ?? null }))
-      .catch(() => setInfo({ found: false, studioName: null }));
-  }, [token]);
+    let live = true;
+    fetch(`${API}/studio-data/former/${encodeURIComponent(token)}`).then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(d => { if (!live) return; if (typeof d?.found === "boolean") setInfo({ found: d.found, studioName: d.studioName ?? null }); else setFailed(true); });
+    return () => { live = false; };
+  }, [token, tries]);
 
   async function remove() {
     setBusy(true); setError("");
@@ -34,7 +37,7 @@ export default function Page({ params }: { params: Promise<{ token: string }> })
 
   return (
     <div className="w-full max-w-md mx-auto">
-      {!info ? <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF] mx-auto" /> : done || !info.found ? (
+      {!info && failed ? <NotLoaded what="This did not load, so we can't say what is kept. Nothing is changed." onRetry={() => { setFailed(false); setTries(n => n + 1); }} /> : !info ? <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF] mx-auto" /> : done || !info.found ? (
         <div className="text-center">
           <span className="w-14 h-14 rounded-full bg-[#E9F5EF] text-[#1F8A5B] inline-flex items-center justify-center"><CheckCircle2 className="w-7 h-7" /></span>
           <h1 className="mt-4 text-[24px] font-bold text-[#17151F]">{done ? "Your contact details are removed" : "Nothing is kept"}</h1>

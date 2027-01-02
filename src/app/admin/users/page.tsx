@@ -5,9 +5,8 @@
  * opening it shows its people in order owner → manager → team → freelancer.
  * A search (studio, name, email, phone) opens the studios where a person matched.
  */
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Building2, ChevronDown, ChevronLeft, ChevronRight, Crown, Loader2, Search, ShieldCheck, UserCheck, UserX, X,
 } from "lucide-react";
@@ -16,10 +15,12 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { can, getPlatformUser } from "@/lib/platform-api";
+import { isRec, useKept, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { went, whyNot } from "@/lib/confirmed";
+import { AdminNotFresh, AdminNotLoaded, AdminWaiting } from "../_components/states";
 import { askConfirm, notify } from "@/components/feedback";
 
-function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
-function authH() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
 function fmtDate(d?: string | null) {
   if (!d) return "Never";
   return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -34,6 +35,9 @@ type Studio = {
   id: string; name: string; slug: string; createdAt: string; state: "open" | "suspended" | "deleting" | "archived"; ownerName: string | null;
   counts: { owner: number; manager: number; team: number; freelancer: number; total: number }; users: Person[];
 };
+
+type Found = { items: Studio[]; total: number; totalUsers: number; pages: number };
+const readFound: Read<Found> = v => (isRec(v) && Array.isArray(v.items) && v.items.every(x => isRec(x) && typeof x.id === "string" && Array.isArray(x.users) && isRec(x.counts)) && typeof v.total === "number" && typeof v.totalUsers === "number" && typeof v.pages === "number" ? v as Found : null);
 
 const KIND: Record<Kind, { label: string; plural: string; cls: string }> = {
   owner: { label: "Owner", plural: "owner", cls: "bg-amber-500/15 text-amber-300 border-amber-600/40" },
@@ -50,66 +54,49 @@ const STATE: Record<Studio["state"], { label: string; cls: string } | null> = {
 const work = (w: string) => w.replace(/_/g, " ");
 
 export default function AdminUsersPage() {
-  const router = useRouter();
-  const [items, setItems] = useState<Studio[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalUsers, setTotalUsers] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
   const [search, setSearch] = useState("");
-  const [asked, setAsked] = useState("");
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [ask, setAsk] = useState({ search: "", page: 1 }), asked = ask.search, page = ask.page;
+  const [gen, setGen] = useState(0);
+  const url = `${API}/admin/users/by-studio?${new URLSearchParams({ page: String(page), limit: "20", ...(asked && { search: asked }) })}`;
+  const list = useKept(url, readFound, gen), d = list.data, items = d?.items ?? [], total = d?.total ?? 0, pages = d?.pages ?? 1;
+  const [opened, setOpened] = useState<{ url: string; ids: Set<string> } | null>(null);
+  // A search opens the studios where a person matched; with one studio on the page, it is open. Once per page that came.
+  if (d && opened?.url !== url) setOpened({ url, ids: new Set(items.filter(x => (asked && x.users.some(u => u.matched)) || items.length === 1).map(x => x.id)) });
+  const open = opened?.url === url ? opened.ids : new Set<string>(), setOpen = (ids: Set<string>) => setOpened({ url, ids });
   const [busy, setBusy] = useState<string | null>(null);
-  const mayEdit = can(getPlatformUser(), "users.edit");
-
-  const load = useCallback(async (p = 1, s = "", keepOpen = false) => {
-    setLoading(true); setError("");
-    try {
-      const q = new URLSearchParams({ page: String(p), limit: "20", ...(s && { search: s }) });
-      const res = await fetch(`${API}/admin/users/by-studio?${q}`, { headers: authH() });
-      if (res.status === 401) { router.replace("/admin/login"); return; }
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(d.message || "Could not load."); return; }
-      const list: Studio[] = d.items ?? [];
-      setItems(list); setTotal(d.total ?? 0); setTotalUsers(d.totalUsers ?? 0); setPages(d.pages ?? 1); setPage(p); setAsked(s);
-      // A search opens the studios where a person matched; with one studio on the page, it is open.
-      if (!keepOpen) setOpen(new Set(list.filter(x => (s && x.users.some(u => u.matched)) || list.length === 1).map(x => x.id)));
-    } catch { setError("Couldn't reach StuPanel. Check your internet and try again."); }
-    finally { setLoading(false); }
-  }, [router]);
-
-  useEffect(() => { load(); }, [load]);
+  const mayEdit = can(getPlatformUser(), "users.edit"), held = !!busy || list.old;
+  const find = (word: string) => { setAsk({ search: word.trim(), page: 1 }); setGen(g => g + 1); };
+  if (d && !list.old && page > 1 && page > d.pages) setAsk(a => ({ ...a, page: Math.max(1, d.pages) }));
 
   async function patch(u: Person, body: Record<string, boolean>) {
+    if (held) return;
     const who = u.name || u.email || "this person";
     if (body.isActive === false && !(await askConfirm({ title: `Turn off ${who}'s sign-in?`, message: u.kind === "owner" ? "This is the studio's owner: they can't open their studio until you turn it back on." : "They can't sign in to this studio until you turn it back on.", confirmLabel: "Turn off", danger: true }))) return;
     if (body.isSuperAdmin === false && !(await askConfirm({ message: `Take the old admin mark off ${who}? Their studio sign-in stays.`, confirmLabel: "Take off" }))) return;
     setBusy(u.id);
-    const r = await fetch(`${API}/admin/users/${u.id}`, { method: "PATCH", headers: authH(), body: JSON.stringify(body) }).catch(() => null);
-    if (r?.ok) { notify("Saved."); await load(page, asked, true); }
-    else notify((await r?.json().catch(() => null))?.message || "Could not change it. Try again.", { error: true });
-    setBusy(null);
+    const r = await sendJson("PATCH", `/admin/users/${u.id}`, body);
+    setBusy(null); setGen(g => g + 1);
+    if (went(r)) notify("Saved.");
+    else notify(whyNot(r, `No answer came. The list is read again: it shows how ${who} is now.`), { error: true });
   }
-  const toggle = (id: string) => setOpen(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = (id: string) => { const n = new Set(open); if (n.has(id)) n.delete(id); else n.add(id); setOpen(n); };
   const allOpen = items.length > 0 && items.every(s => open.has(s.id));
 
   return (
     <div className="p-6 md:p-8 space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-white">Users</h1>
-        <p className="text-sm text-slate-400 mt-0.5">{asked ? `${total} studio${total === 1 ? "" : "s"} found for “${asked}”` : `${totalUsers} people in ${total} studio${total === 1 ? "" : "s"}`} — grouped by studio, newest first</p>
+        <p className="text-sm text-slate-400 mt-0.5">{!d ? "People in every studio" : asked ? `${total} studio${total === 1 ? "" : "s"} found for “${asked}”` : `${(d.totalUsers)} people in ${total} studio${total === 1 ? "" : "s"}`} — grouped by studio, newest first</p>
       </div>
 
-      <form onSubmit={e => { e.preventDefault(); load(1, search.trim()); }} className="flex gap-2 flex-wrap">
+      <form onSubmit={e => { e.preventDefault(); find(search); }} className="flex gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
           <Input value={search} onChange={e => setSearch(e.target.value)} aria-label="Search studio, name, email or phone"
             placeholder="Search studio, name, email or phone…"
             className="pl-9 pr-9 bg-slate-800 border-slate-700 text-white placeholder:text-slate-600 h-10" />
           {(search || asked) && (
-            <button type="button" aria-label="Clear search" onClick={() => { setSearch(""); load(1, ""); }}
+            <button type="button" aria-label="Clear search" onClick={() => { setSearch(""); find(""); }}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-slate-400 hover:bg-slate-700 inline-flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>
           )}
         </div>
@@ -121,10 +108,9 @@ export default function AdminUsersPage() {
         )}
       </form>
 
-      {loading ? (
-        <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
-      ) : error ? (
-        <div className="text-center py-16 text-red-400 bg-slate-800 border border-slate-700 rounded-xl text-sm">{error}</div>
+      {list.failed && <AdminNotFresh what="The list could not be read again. What you see is from before, so nothing can be changed in it." onRetry={list.retry} busy={list.busy} />}
+      {!d ? (
+        list.state === "error" ? <AdminNotLoaded what="The people did not load." onRetry={list.retry} /> : <AdminWaiting />
       ) : items.length === 0 ? (
         <div className="text-center py-16 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl text-sm">{asked ? `Nothing found for “${asked}”` : "No studios yet"}</div>
       ) : (
@@ -178,13 +164,13 @@ export default function AdminUsersPage() {
                               {u.canLogIn ? fmtDate(u.lastLoginAt) : "No login"}
                             </div>
                             <div className={cn("flex items-center gap-1 ml-auto", !mayEdit && "hidden")}>
-                              <Button size="sm" variant="ghost" onClick={() => patch(u, { isActive: !u.isActive })} disabled={busy === u.id}
+                              <Button size="sm" variant="ghost" onClick={() => patch(u, { isActive: !u.isActive })} disabled={held}
                                 className={cn("h-8 px-2 gap-1 text-xs", u.isActive ? "text-red-400 hover:bg-red-900/20" : "text-emerald-400 hover:bg-emerald-900/20")}>
                                 {busy === u.id ? <Loader2 className="w-3 h-3 animate-spin" /> : u.isActive ? <UserX className="w-3 h-3" /> : <UserCheck className="w-3 h-3" />}
                                 {u.isActive ? "Disable" : "Enable"}
                               </Button>
                               {u.isSuperAdmin && (
-                                <Button size="sm" variant="ghost" onClick={() => patch(u, { isSuperAdmin: false })} disabled={busy === u.id}
+                                <Button size="sm" variant="ghost" onClick={() => patch(u, { isSuperAdmin: false })} disabled={held}
                                   className="h-8 px-2 gap-1 text-xs text-amber-400 hover:bg-amber-900/20"><ShieldCheck className="w-3 h-3" />Revoke admin</Button>
                               )}
                             </div>
@@ -203,12 +189,12 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      {pages > 1 && (
+      {d && pages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-xs text-slate-500">Page {page} of {pages} · {total} studios</p>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => load(page - 1, asked)} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1"><ChevronLeft className="w-3.5 h-3.5" />Prev</Button>
-            <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => load(page + 1, asked)} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">Next<ChevronRight className="w-3.5 h-3.5" /></Button>
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setAsk(a => ({ ...a, page: a.page - 1 }))} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1"><ChevronLeft className="w-3.5 h-3.5" />Prev</Button>
+            <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setAsk(a => ({ ...a, page: a.page + 1 }))} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">Next<ChevronRight className="w-3.5 h-3.5" /></Button>
           </div>
         </div>
       )}

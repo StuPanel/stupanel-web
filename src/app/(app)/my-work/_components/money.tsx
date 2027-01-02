@@ -21,7 +21,7 @@ const state = (r: MoneyRow): { tone: "green" | "grey" | "violet" | "blue"; text:
     : r.paid > 0 && r.paid + 0.009 >= r.bill ? { tone: "green", text: "Taken" }
     : { tone: "grey", text: "Not confirmed yet" };
 
-export function Money({ d, old, reload, me }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<void>; me: { id: string; firstName: string } }) {
+export function Money({ d, old, reload, me }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<unknown>; me: { id: string; firstName: string } }) {
   const [paying, setPaying] = useState(false);
   const [all, setAll] = useState(false);
   const [allTaken, setAllTaken] = useState(false);

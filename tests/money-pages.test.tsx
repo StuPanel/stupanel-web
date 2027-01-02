@@ -2796,3 +2796,134 @@ test("My cost: a photo that did not upload says so on the saved cost, and only t
 test("My costs: not loaded is not empty; all of them can be reached and the sums are of all", async () => {
   await open(<MyCosts title="Costs I paid for programs" canAdd={false} />); await waiting(MC).cut(); has("Your costs did not load."); await press("Load it again"); await waiting(MC).answer(claims1(Array.from({ length: 50 }, (_, i) => claim1(`q${i}`)), sums([230, 69000]), 230)); has("waiting ৳69,000", "(180 left)"); await press(/^Show more/); await waiting(MC, { skip: "50" }).answer(claims1(Array.from({ length: 50 }, (_, i) => claim1(`q${50 + i}`)), sums([230, 69000]), 230)); has("(130 left)");
 });
+
+// ─── My account, a studio's own data, and StuPanel's own panel ───────────────
+import { MyProfile } from "../src/components/account/my-profile";
+import { SignInSecurity } from "../src/components/account/sign-in-security";
+import { SignedInDevices, StudioSessions } from "../src/components/account/signed-in-devices";
+import { OwnershipPanel } from "../src/components/account/ownership-panel";
+import { DeleteDrawer, type DataStatus } from "../src/components/studio-data/studio-data";
+import { DataPane } from "../src/app/(app)/settings/_panes/data";
+import AdminStudios from "../src/app/admin/studios/page";
+import AdminUsers from "../src/app/admin/users/page";
+import AdminStudio from "../src/app/admin/studios/[id]/page";
+import AdminBilling from "../src/app/admin/billing/page";
+import { StudioDeletionsTab } from "../src/app/admin/_components/studio-deletions";
+import { sayWhy } from "../src/lib/call-api";
+
+const PF = "/profile", SEC = "/account/security", SESS = "/account/sessions", OWN = "/account/ownership";
+const person1 = (o: object = {}) => ({ id: "u1", email: "a@b.test", firstName: "Made", lastName: "Up", phone: "017", bio: null, role: "manager", isOwner: false, hasPassword: true, ...o });
+const fieldOf = (label: string) => { const l = [...document.querySelectorAll("label")].find(x => x.textContent!.trim().startsWith(label)); assert.ok(l, `no field ${label}`); return l.querySelector("input, textarea, select") as HTMLInputElement; };
+const withHost = (x: React.ReactNode) => open(<>{x}<FeedbackHost /></>);
+
+test("My profile: not loaded is never an empty form; an emptied box takes the value off and the rest is not sent", async () => {
+  await withHost(<MyProfile embedded />); await waiting(PF).cut(); has("Your profile did not load"); assert.equal(document.querySelectorAll("form").length, 0);
+  await press("Load it again"); await waiting(PF).answer(person1()); assert.equal(fieldOf("Phone").value, "017"); assert.equal(button("Save changes").disabled, true);
+  await put(fieldOf("Phone"), ""); await put(fieldOf("Last name"), "Upp "); await press("Save changes"); const a = sentAs("PATCH", PF); assert.deepEqual(a.body, { lastName: "Upp", phone: null });
+  await put(fieldOf("Last name"), "Upper"); await put(fieldOf("About"), "New line"); await a.answer({ id: "u1", email: "a@b.test", firstName: "Made", lastName: "Upp", phone: null, bio: null, role: "manager", isOwner: false });
+  has("Saved"); assert.equal(fieldOf("Last name").value, "Upper"); assert.equal(fieldOf("About").value, "New line"); assert.equal(fieldOf("Phone").value, "");
+  await press("Saved"); assert.deepEqual(sentAs("PATCH", PF).body, { lastName: "Upper", bio: "New line" });
+});
+test("My profile: no answer keeps what was typed and is not stuck; what StuPanel has then decides", async () => {
+  await withHost(<MyProfile embedded />); await waiting(PF).answer(person1()); await put(fieldOf("Phone"), "018"); await press("Save changes"); await sentAs("PATCH", PF).cut(); await waiting(PF).answer(person1()); has("may not be saved"); assert.equal(fieldOf("Phone").value, "018");
+  await press("Save changes"); await sentAs("PATCH", PF).answer({}, 502); await waiting(PF).answer(person1({ phone: "018" })); has("Saved"); not("may not be saved");
+  await put(fieldOf("Current password"), "old-pass"); await put(fieldOf("New password"), "new-pass-1"); await put(fieldOf("Type it again"), "new-pass-1"); await press("Change password"); await sentAs("PATCH", `${PF}/change-password`).cut(); has("may already be changed"); assert.equal(fieldOf("New password").value, "new-pass-1"); assert.equal(button("Change password").disabled, false); none("GET", PF);
+  await press("Change password"); await sentAs("PATCH", `${PF}/change-password`).answer({ message: "Current password is incorrect" }, 400); has("Current password is incorrect"); assert.equal(fieldOf("Current password").value, "old-pass");
+  await press("Change password"); await sentAs("PATCH", `${PF}/change-password`).answer({ message: "ok" }); has("Password changed"); assert.equal(fieldOf("New password").value, "");
+});
+
+const secure = (o: object = {}) => ({ email: "a@b.test", hasPassword: true, canChange: true, recovery: null, twoFactor: { on: false, app: false, email: false, backupLeft: 0 }, appSaved: false, ...o });
+test("Sign-in & security: not loaded, and really not there, are two things", async () => {
+  await withHost(<SignInSecurity />); await waiting(SEC).answer({}, 500); has("did not load", "Nothing is changed"); await press("Load it again"); await waiting(SEC).answer(secure()); has("Sign-in email", "a@b.test"); await shut();
+  await withHost(<SignInSecurity />); await waiting(SEC).answer(secure({ canChange: false })); has("This sign-in has no email"); not("did not load");
+});
+test("Sign-in & security: a change without an answer is told as it really is", async () => {
+  await withHost(<SignInSecurity />); await waiting(SEC).answer(secure()); await act(async () => { (document.querySelector('[aria-label="Code by email"]') as HTMLElement).click(); }); await put(document.querySelector("#pw-mail"), "pass"); await press("Turn on"); await sentAs("POST", "/account/2fa/email").cut(); await waiting(SEC).answer(secure()); has("nothing is changed yet"); assert.equal((document.querySelector("#pw-mail") as HTMLInputElement).value, "pass");
+  await press("Turn on"); await sentAs("POST", "/account/2fa/email").cut(); await waiting(SEC).answer(secure({ twoFactor: { on: true, app: false, email: true, backupLeft: 10 } })); has("2-step sign-in is on", "Your backup codes did not arrive"); assert.equal(document.querySelector("#pw-mail"), null);
+  await press("Change"); await put(document.querySelector('input[type="email"]'), "n@b.test"); await put(document.querySelector("#pw-email"), "pass"); await press("Send code to the new email"); const s = sentAs("POST", "/account/email-change"); await press("New codes"); has("Send code to the new email"); await s.answer({ sentTo: "n@b.test" }); await put(document.querySelector("#code-email"), "123456"); await press("Change my sign-in email"); await sentAs("POST", "/account/email-change/confirm").cut(); await waiting(SEC).answer(secure({ email: "n@b.test" })); has("You now sign in with n@b.test");
+});
+
+const device = (id: string, o: object = {}) => ({ id, device: `Made ${id}`, type: "phone", ip: null, country: null, lastUsedAt: "2026-12-01T00:00:00Z", signedInAt: `2026-12-01T00:00:0${id.length}Z`, current: false, ...o });
+test("Signed-in devices: not loaded is not 'only this device'; a sign-out without an answer is looked up", async () => {
+  await withHost(<SignedInDevices />); await waiting(SESS).answer({}, 500); has("we can't say where you are signed in"); not("Only this device"); await press("Load it again"); await waiting(SESS).answer([device("me", { current: true }), device("one"), device("four")]);
+  await press("Sign out Made one"); const a = sentAs("POST", `${SESS}/one/sign-out`); assert.equal(button("Sign out Made four").disabled, true); await a.cut(); await waiting(SESS).answer([device("me", { current: true }), device("four")]); has("Made one is signed out"); not("did not go through");
+  await press("Sign out Made four"); await sentAs("POST", `${SESS}/four/sign-out`).answer({}, 503); await waiting(SESS).answer([device("me", { current: true }), device("new4", { device: "Made four" })]); has("still signed in");
+  await press("Sign out Made four"); await sentAs("POST", `${SESS}/new4/sign-out`).answer({ ok: true }); await waiting(SESS).cut(); has("from before");
+});
+test("Who is signed in: only a no from StuPanel says 'only the owner'", async () => {
+  const P1 = "/account/studio-sessions"; await withHost(<StudioSessions />); await waiting(P1).cut(); has("we can't say where your team"); not("Only the studio owner", "Nobody else"); await press("Load it again"); await waiting(P1).answer([{ userId: "u9", name: "Rina", email: "r@b.test", isOwner: false, isMe: false, avatarUrl: null, devices: [device("one")] }]);
+  await press("Sign out everywhere"); await sayYes("Sign out everywhere"); await sentAs("POST", `${P1}/person/u9/sign-out`).cut(); await waiting(P1).answer([]); has("Rina is signed out everywhere", "Nobody else is signed in"); await shut(); await withHost(<StudioSessions />); await waiting(P1).answer({ message: "x" }, 403); has("Only the studio owner can see this");
+});
+
+const inviteOf = (to: string) => ({ id: "t1", toEmail: to, toName: null, keepOld: true, expiresAt: "2031-01-08T00:00:00Z" });
+test("Giving the studio: the waiting invitation and the team load apart; nothing chosen is lost", async () => {
+  await withHost(<OwnershipPanel />); await waiting(OWN).answer(null); has("we can't say if an invitation is waiting"); not("Give the studio"); await press("Load it again"); await waiting(OWN).answer({ pending: null }); await press("Give the studio"); await waiting(`${OWN}/candidates`).cut(); has("nobody can be chosen yet"); not("Nobody in your team");
+  await press("Load it again"); await waiting(`${OWN}/candidates`).answer([{ id: "m1", name: "Rina", email: "r@b.test", role: "staff" }]); await put(document.querySelector("select"), "m1"); await put(document.querySelector('input[type="password"]'), "pass"); await press("Send the invitation"); await sentAs("POST", OWN).cut(); await waiting(OWN).answer({ pending: null }); has("no invitation is waiting"); assert.equal(document.querySelector("select")!.value, "m1");
+  await press("Send the invitation"); await sentAs("POST", OWN).cut(); await waiting(OWN).answer({ pending: inviteOf("r@b.test") }); has("is waiting", "to accept"); not("no invitation is waiting. Try");
+  await press("Cancel"); await sentAs("POST", `${OWN}/cancel`).cut(); await waiting(OWN).answer({ pending: inviteOf("r@b.test") }); has("It is not cancelled yet", "to accept"); await press("Cancel"); await sentAs("POST", `${OWN}/cancel`).answer({}, 504); await waiting(OWN).answer({ pending: null }); has("you are still the owner", "Give the studio");
+});
+
+const dataOf = (o: object = {}) => ({ studioName: "Made Up", ownerEmail: "a@b.test", hasPassword: true, scheduledFor: null, requestedAt: null, requestedBy: null, daysLeft: null, deleteAfterDays: 15, lastExportAt: null, counts: { clients: 2, programs: 0, team: 0, invoices: 0, payments: 0, quotes: 0, contracts: 0, photoSelections: 0, songs: 0, gear: 0 }, ...o });
+test("Studio data: a file that was made or a download that began is not 'you have it'; only the owner says that", async () => {
+  await withHost(<DeleteDrawer status={dataOf({ lastExportAt: new Date().toISOString() }) as DataStatus} onClose={() => {}} />); has("A file was made, but do you have it?"); not("Your data is downloaded", "You have your data"); await press("Continue"); has("I do not have a file with my data"); await press("Back");
+  await act(async () => { (document.querySelector('input[type="checkbox"]') as HTMLElement).click(); }); has("You have your data"); await press("Continue"); not("I do not have a file"); for (const b of [...document.querySelectorAll('[role="checkbox"]')]) await act(async () => { (b as HTMLElement).click(); });
+  await press("Continue"); await put(document.querySelector("#del-name"), "made up"); await put(document.querySelector("#pw-delete"), "pass"); await press("Send me the confirmation email"); const a = sentAs("POST", "/studio-data/delete/request"); assert.equal((a.body as { exported: boolean }).exported, true); assert.equal((a.body as { confirmations: string[] }).confirmations.length, 5); await a.cut(); has("The email may be on its way"); assert.equal((document.querySelector("#pw-delete") as HTMLInputElement).value, "pass"); await shut();
+  await withHost(<DeleteDrawer status={dataOf() as DataStatus} onClose={() => {}} />); has("Download your data first"); assert.equal(document.querySelectorAll('input[type="checkbox"]').length, 0); await shut();
+  await withHost(<DataPane />); await waiting("/studio-data/status").answer({}, 500); has("This did not load"); not("Only the studio owner"); await press("Load it again"); await waiting("/studio-data/status").answer(dataOf()); has("Delete this studio");
+});
+
+const asTeam = () => { sessionStorage.setItem("admin_token", "made-up"); sessionStorage.setItem("platform_user", JSON.stringify({ permissions: ["*"] })); };
+const AS = "/admin/studios", stu = (id: string, o: object = {}) => ({ id, name: `Studio ${id}`, slug: id, email: null, isActive: true, createdAt: "2031-01-01", subscriptionStatus: "active", access: { state: "paid", daysLeft: 3 }, _count: { users: 1, bookings: 1, clients: 1 }, ...o });
+const studiosOf = (items: object[], total = items.length, pages = 1) => ({ items, total, pages });
+test("Super Admin, Studios: only the answer to what is asked now; old rows can't be changed", async () => {
+  asTeam(); await withHost(<AdminStudios />); await waiting(`${AS}/deletions`).answer({ waiting: [] }); await waiting(AS).answer(studiosOf([stu("a")], 40, 3)); has("Studio a", "40 in all"); await press("Next"); const two = waiting(AS, { page: "2" });
+  await put(document.querySelector("select"), "trial"); const t = waiting(AS, { status: "trial" }); assert.equal(t.q.get("page"), "1"); await t.answer(studiosOf([stu("b")])); await two.answer(studiosOf([stu("late")], 40, 3)); has("Studio b", "1 found"); not("Studio late");
+  await press("Suspend"); await sayYes("Suspend"); const s = sentAs("PATCH", `${AS}/b/suspend`); assert.equal(button("Delete").disabled, true); await s.cut(); await waiting(AS, { status: "trial" }).answer({}, 500); has("from before", "No answer came"); assert.equal(button("Suspend").disabled, true); await press("Load it again"); await waiting(AS).answer(studiosOf([stu("b", { isActive: false })])); await press("Activate"); await sentAs("PATCH", `${AS}/b/reactivate`).answer({ id: "b" }); await waiting(AS).answer(studiosOf([stu("b")])); has("Studio b is on again");
+});
+test("Super Admin, Archived: not loaded is not 'none'; a restore without an answer is looked up", async () => {
+  asTeam(); auto = a => (a.path === AS || a.path === `${AS}/deletions` ? a.path === AS ? studiosOf([]) : { waiting: [] } : undefined); const arch = (id: string) => stu(id, { archivedAt: "2031-01-01", daysLeft: 9, expired: false });
+  await withHost(<AdminStudios />); await press("Archived"); await waiting(`${AS}/archived`).answer({ message: "x" }, 500); has("The archived studios did not load"); not("No archived studios"); await press("Load it again"); await waiting(`${AS}/archived`).answer([arch("a"), arch("b")]); has("2 archived studios");
+  await press("Restore"); await sentAs("POST", `${AS}/a/restore`).cut(); await waiting(`${AS}/archived`).answer([arch("b")]); await waiting(`${AS}/a`).answer({ slug: "a", deletedAt: null }); has("Studio a is back", "1 archived studio");
+  await press("Delete"); await put(document.querySelector("#del-name"), "studio b"); await put(document.querySelector("#del-code"), "123456"); await sayYes("Delete"); await sentAs("POST", `${AS}/b/permanent-delete`).cut(); await waiting(`${AS}/b`).cut(); has("may or may not be deleted"); assert.equal((document.querySelector("#del-name") as HTMLInputElement).value, "studio b");
+});
+const usersOf = (word: string, on = true) => ({ total: 1, totalUsers: 9, pages: 1, items: [{ id: "s1", name: `Of ${word}`, slug: "s", createdAt: "2031-01-01", state: "open", ownerName: null, counts: { owner: 0, manager: 0, team: 1, freelancer: 0, total: 1 }, users: [{ id: "p1", name: "Rina", email: "r@b.test", username: null, phone: null, kind: "team", works: [], canLogIn: true, isActive: on, isSuperAdmin: false, createdAt: "2031-01-01", lastLoginAt: null, otherStudios: 0, matched: true }] }] });
+test("Super Admin, Users: the last word wins, and a change without an answer is not stuck", async () => {
+  asTeam(); const U = "/admin/users/by-studio"; await withHost(<AdminUsers />); await waiting(U).cut(); has("The people did not load"); not("0 people", "No studios yet"); const box = () => document.querySelector('[aria-label^="Search studio"]');
+  await put(box(), "ab"); await press("Search"); const one = waiting(U, { search: "ab" }); await put(box(), "abc"); await press("Search"); await waiting(U, { search: "abc" }).answer(usersOf("abc")); await one.answer(usersOf("ab")); has("Of abc", "Rina"); not("Of ab1");
+  await press("Disable"); await sayYes("Turn off"); const p = sentAs("PATCH", "/admin/users/p1"); assert.deepEqual(p.body, { isActive: false }); await p.cut(); await waiting(U).answer(usersOf("abc", false)); has("it shows how Rina is now", "Disabled"); assert.equal(button("Enable").disabled, false);
+});
+test("Super Admin, Being deleted: three lists, each with its own trouble and the real counts", async () => {
+  asTeam(); const D = `${AS}/deleted`, F = `${AS}/former`; await withHost(<StudioDeletionsTab />); await waiting(`${AS}/deletions`).cut(); await waiting(F).answer({}, 500); await waiting(D).answer({ rows: Array.from({ length: 50 }, (_, i) => ({ id: `d${i}`, name: `Gone ${i}`, requestedAt: null, deletedAt: "2031-01-01T00:00:00Z" })), total: 130, mark: "m" });
+  has("we can't say if there are any", "The former owners did not load", "130", "50 of 130 shown"); not("No studio is waiting", "No former owners yet"); await press("Show more"); await waiting(D, { skip: "50" }).answer({ rows: Array.from({ length: 50 }, (_, i) => ({ id: `d${50 + i}`, name: `Gone ${50 + i}`, requestedAt: null, deletedAt: "2031-01-01T00:00:00Z" })), total: 130, mark: "m" }); has("100 of 130 shown");
+  const again = [...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again"); assert.equal(again.length, 2); await act(async () => again[1].click()); await waiting(F).answer({ rows: [{ id: "f1", studioName: "Old one", ownerName: "Rina", ownerEmail: "r@b.test", ownerPhone: null, studioPhone: null, joinedAt: null, deletedAt: "2031-01-01T00:00:00Z", deletedBy: "owner" }], total: 1, mark: "m" });
+  await press("Remove Rina's contact details"); await press("Remove"); await sentAs("DELETE", `${F}/f1`).cut(); has("Press Remove again", "Remove these contact details?"); await press("Remove"); await sentAs("DELETE", `${F}/f1`).answer({ removed: true }); await waiting(F).answer({ rows: [], total: 0, mark: "n" }); has("No former owners yet");
+  assert.deepEqual(sayWhy(" Ticket 1 "), { "X-Reason": "Ticket 1" }); assert.match(sayWhy("মালিক\nফোনে")["X-Reason"], /^utf8:[\x20-\x7e]+$/);
+});
+
+const studioPage = (o: object = {}) => ({ studio: { ...stu("a"), storageUsedMb: 1, r2Enabled: false, r2StorageLimitMb: 0, currency: "USD", plan: { id: "p", name: "Pro", priceMonthly: "900", currency: "BDT" } }, counts: { programs: 1, clients: 1, users: 1, programsLast30: 0, clientPayments: 2, logins30: 1, planRequests: 73, tickets: 41 }, money: { planPaid: [{ currency: "USD", amount: 9 }, { currency: "BDT", amount: 700000 }], planPayments: 71, pendingRequests: 1, clientPaid: [{ currency: "USD", amount: 1200.5 }] }, activity: { lastLoginAt: null, daysSinceLogin: 1, lastProgramAt: null, health: 50 }, users: [], ...o });
+test("Super Admin, one studio: everything it ever paid, each currency on its own, and lists to their end", async () => {
+  asTeam(); setPath({ id: "a" }); await withHost(<AdminStudio />); await waiting("/admin/plans").answer([]); await waiting(`${AS}/a/overview`).cut(); has("This studio did not load"); await press("Load it again"); await waiting(`${AS}/a/overview`).answer(studioPage()); has("৳7,00,000 + $9", "71 payments in all · 1 waiting", "$1,200.5", "Plan payments73", "Support41"); not("৳7,00,009", "৳1,2");
+  await press(/^Plan payments/); const L = `${AS}/a/list/payments`, rows = (from: number, n: number) => ({ rows: Array.from({ length: n }, (_, i) => ({ id: `i${from + i}`, total: 9, currency: "USD", status: "paid", paymentMethod: "bkash", createdAt: "2031-01-01" })), total: 73, mark: "m" }); await waiting(L).cut(); has("The plan payments did not load"); not("No plan payments yet"); await press("Load it again"); await waiting(L).answer(rows(0, 30)); has("$9", "30 of 73 shown"); await press("Show more"); await waiting(L, { skip: "30" }).answer(rows(30, 30)); has("60 of 73 shown"); await press("Show more"); await waiting(L, { skip: "60" }).answer(rows(60, 13)); not("shown");
+});
+
+const BR = "/admin/billing/requests", BS = "/admin/billing/summary";
+const req1 = (id: string, o: object = {}) => ({ id, number: id, state: "pending", amount: 900, currency: "BDT", method: "bkash", trxId: `T${id}`, senderNumber: "017", planName: "Pro", interval: "monthly", rejectReason: null, submittedAt: "2031-01-01", approvedAt: null, periodEnd: null, company: { id: "a", name: `Studio ${id}`, email: null, phone: null }, ...o });
+const reqs = (rows: object[], total = rows.length) => ({ rows, total, mark: `m${total}` });
+const cur1 = (currency: string, total: number, o: object = {}) => ({ currency, total, count: 1, byMethod: { bkash: total }, byPlan: {}, pending: { count: 0, amount: 0 }, ...o });
+const planPays = async (rows: object[] = [req1("r1"), req1("r2", { currency: "USD", amount: 12.5 })], total = rows.length) => { asTeam(); await withHost(<AdminBilling />); await waiting(BS).answer({ byCurrency: [cur1("BDT", 1000)] }); await waiting(BR).answer(reqs(rows, total)); };
+test("Plan payments: not loaded is not 'none waiting'; the whole list and its real count", async () => {
+  asTeam(); await withHost(<AdminBilling />); await waiting(BR).answer({ message: "x" }, 500); has("we can't say if any are waiting"); not("No payments waiting"); await waiting(BS).cut(); has("The sums of these days did not load"); not("৳0");
+  await act(async () => { [...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again").pop()!.click(); }); await waiting(BR, { status: "pending" }).answer(reqs(Array.from({ length: 50 }, (_, i) => req1(`r${i}`)), 260)); has("Waiting260", "50 of 260 shown"); await press(/^All/); await waiting(BR, { status: "all" }).answer(reqs([], 0)); has("No payments yet.");
+});
+test("Plan payments: sums of the days of now, no currency added to another, and two days explained", async () => {
+  await planPays(); has("৳1,000", "$12.5", "The CSV goes by another day"); not("৳12.5"); const days = [...document.querySelectorAll('input[type="date"]')] as HTMLInputElement[], n = days[0].value; await put(days[0], "2026-01-01"); const slow = waiting(BS, { from: "2026-01-01" }); not("৳1,000"); await put(days[0], "2026-02-01"); await waiting(BS, { from: "2026-02-01" }).answer({ byCurrency: [cur1("BDT", 5), cur1("USD", 7)] }); await slow.answer({ byCurrency: [cur1("BDT", 99999)] }); has("৳5", "$7", "USD"); not("৳99,999", "৳12"); await put(days[0], "2099-01-01"); has("The first day is after the last one"); assert.ok(n);
+});
+test("Plan payments: one decision at a time; without an answer the request itself is asked", async () => {
+  await planPays(); await press("Confirm"); await sayYes("Yes, confirm"); const a = sentAs("POST", `${BR}/r1/approve`); for (const b of [...document.querySelectorAll("button")].filter(x => /^( )?(Confirm|Reject)$/.test(x.textContent!))) assert.equal(b.disabled, true);
+  await a.cut(); await waiting(`${BR}/r1`).answer(req1("r1", { state: "approved", periodEnd: "2031-02-01", freeDays: 2 })); has("Studio r1 is on, paid until", "2 free trial days"); await waiting(BS).answer({ byCurrency: [cur1("BDT", 1900)] }); await waiting(BR).cut(); has("nothing can be decided on it"); assert.equal((button(/Confirm$/) as HTMLButtonElement).disabled, true); await press("Load it again"); await waiting(BR).answer(reqs([req1("r3")]));
+  await press(/Confirm$/); await sayYes("Yes, confirm"); await sentAs("POST", `${BR}/r3/approve`).answer({ message: "This request has already been reviewed" }, 400); await waiting(`${BR}/r3`).answer(req1("r3", { state: "rejected", reviewedBy: "Rina" })); has("already rejected by Rina");
+});
+test("Plan payments: a rejection that did not go through keeps its reason", async () => {
+  await planPays([req1("r1")]); await press("Reject"); await put(document.querySelector("textarea"), "No money came"); await sayYes("Reject"); await sentAs("POST", `${BR}/r1/reject`).cut(); await waiting(`${BR}/r1`).answer(req1("r1")); has("still waiting. Your reason is still here"); assert.equal(document.querySelector("textarea")!.value, "No money came");
+  await press("Close"); await press("Reject"); assert.equal(document.querySelector("textarea")!.value, "No money came"); await sayYes("Reject"); assert.deepEqual(sentAs("POST", `${BR}/r1/reject`).body, { reason: "No money came" }); await sentAs("POST", `${BR}/r1/reject`).cut(); await waiting(`${BR}/r1`).answer(req1("r1", { state: "rejected", rejectReason: "No money came" })); has("Request rejected"); assert.equal(document.querySelector("textarea"), null);
+});

@@ -14,7 +14,7 @@ const MOST = 500;
 const at = (url: string, skip: number, take: number) => `${url}${url.includes("?") ? "&" : "?"}skip=${skip}&take=${take}`;
 
 /** The first `want` rows as they are now. When something was added or removed between two pieces, they are read once more. */
-async function readWhole<T extends { id: string }, X>(url: string, read: Read<Piece<T, X>>, want: number, stop: AbortController): Promise<Piece<T, X> | null> {
+export async function readWhole<T extends { id: string }, X>(url: string, read: Read<Piece<T, X>>, want: number, stop: AbortController): Promise<Piece<T, X> | null> {
   for (let round = 0; ; round++) {
     const all = await Promise.all(Array.from({ length: Math.ceil(want / MOST) }, (_, i) => askFor(at(url, i * MOST, Math.min(MOST, want - i * MOST)), read, stop)));
     if (all.some(x => !x.data)) return null;

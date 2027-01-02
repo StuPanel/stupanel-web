@@ -1,10 +1,10 @@
 "use client";
 
 /** Until when the files stay, and the studio's own words with the delivery. */
-import { useState } from "react";
 import { CalendarClock, CalendarX2, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fmtDate, localDateStr } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
+import { useStudioDay } from "@/lib/studio-clock";
 import { daysLeft } from "@/lib/delivery";
 import { waLink } from "@/lib/portal-session";
 
@@ -12,7 +12,7 @@ const leftText = (n: number) => (n <= 0 ? "Today is the last day" : n === 1 ? "T
 
 /** A calm line; in the last week it stands out, because then it is easy to lose everything. */
 export function UntilNote({ until, onSave, saveWord = "Save everything" }: { until?: string | null; onSave?: () => void; saveWord?: string }) {
-  const [now] = useState(() => localDateStr());
+  const now = useStudioDay();
   if (!until) return null;
   const n = daysLeft(until, now), soon = n <= 7;
   return (

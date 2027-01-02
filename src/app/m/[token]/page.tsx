@@ -6,7 +6,7 @@
  * other way round). The link opens only this one program's music.
  */
 import { LinkFailed } from "@/components/public/link-failed";
-import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Check, LayoutGrid, Link2Off, WifiOff, Music2, Phone } from "lucide-react";
 import { ClientWelcome, RecordArt } from "@/components/public/client-welcome";
 import { useBackClose } from "@/lib/back-stack";
@@ -20,6 +20,8 @@ import { linkMusicApi, linkMusicCover } from "@/lib/select-api";
 import { useCoverFirst } from "@/lib/cover-first";
 import { AlbumOpening } from "@/components/public/album-opening";
 import { limitOf, type ClientMusic } from "@/lib/music";
+import { isRec } from "@/lib/use-section";
+import { NotFresh } from "@/components/ui/section-state";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { PublicMessage, PublicShell } from "@/components/public/public-shell";
 import { PortalLink, type LinkBrand } from "@/components/public/portal-link";
@@ -31,7 +33,8 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const api = useMemo(() => linkMusicApi(token), [token]);
   /** The program's photo (from its photo selection), for the welcome screen */
   type Cover = { url?: string; drive?: string; path?: string; focus?: CoverFocus } | null;
-  const [data, setData] = useState<{ music: ClientMusic; brand: LinkBrand; cover?: Cover } | null>(null);
+  type Shown = { music: ClientMusic; brand: LinkBrand; cover?: Cover };
+  const [data, setData] = useState<Shown | null>(null);
   // Welcome screen first (Faisal's mock-up, same as photo choosing); Start opens the songs
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
   // Phone Back from the songs goes back to the welcome screen (like photo choosing)
@@ -40,13 +43,20 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const [offline, setOffline] = useState(false);
   const [first, setFirst] = useState(true);
 
-  const load = useCallback(() => {
-    fetch(api.url(""))
-      // Only "not found" is a dead link. No internet or a busy server: try again.
-      .then(async r => { if (r.ok) { setData(await r.json()); setOffline(false); } else if (r.status === 404 || r.status === 403 || r.status === 410) setFailed(true); else setOffline(true); })
-      .catch(() => setOffline(true));
+  const asking = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++asking.current;
+    const r = await fetch(api.url("")).catch(() => null), d: unknown = r?.ok ? await r.json().catch(() => null) : null;
+    // Asked again meanwhile: only the newest answer counts.
+    if (mine !== asking.current) return;
+    if (isRec(d) && isRec(d.music) && isRec(d.brand)) { setData(d as unknown as Shown); setOffline(false); }
+    // Only "not found" is a dead link. No internet or a busy server: try again.
+    else if (r && [403, 404, 410].includes(r.status)) setFailed(true);
+    else setOffline(true);
   }, [api]);
-  useEffect(() => { load(); }, [load]);
+  // The state is only set once the answer is here.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void load(); }, [load]);
 
   const c = data?.cover;
   const big = !data ? undefined : c?.url ? c.url : c?.drive ? drivePhoto(c.drive, 1600) : c?.path ? `${API_URL}${c.path.replace("{size}", "1600")}` : "";
@@ -100,6 +110,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
         </p>
       </header>
 
+      {offline && <NotFresh className="mb-4" what="Your songs could not be read again. What you see is from before." onRetry={() => void load()} />}
       <div className={`bg-white rounded-[26px] pt-5 ${CARD_SHADOW}`}>
         <div className="px-5 pb-4">
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-[#17151F]">Hi {brand.firstName || "there"}!</h1>
@@ -122,7 +133,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
             ))}
           </ol>
         )}
-        <PortalMusic hero api={api} music={music} brand={accent} autoOpen={first}
+        <PortalMusic hero api={api} music={music} brand={accent} autoOpen={first} onRefresh={load}
           onChanged={() => { setFirst(false); load(); }} />
       </div>
       {brand.phone && (

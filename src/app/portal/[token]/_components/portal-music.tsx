@@ -16,6 +16,10 @@ import { Bars, PlayerDock, clock, usePlayer } from "@/components/music/song-play
 const FIRST = 3;
 import { cn } from "@/lib/utils";
 import { portalMusicApi, type SelectApi } from "@/lib/select-api";
+import { NEED_CODE, isRefusal, keepHere, readKept, sendPick, soon, useHasKept, useLeaveGuard } from "@/lib/kept-draft";
+import { LeaveUnsaved, NotSavedBar } from "@/components/public/not-saved";
+import { isRec } from "@/lib/use-section";
+import { useBackClose } from "@/lib/back-stack";
 import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, splitSongs, toggleNoteTag, youtubeIdOf, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf, songKeyOf } from "@/lib/music";
 
 const T = {
@@ -28,6 +32,7 @@ const T = {
     full: (n: number) => n === 1 ? "You already chose the song for this video. To use this one instead, remove it first." : `You already chose ${n} songs for this video. To add this one, remove one of your picks first.`, seePicks: "My picks", limit: (n: number) => `${n} of ${n} chosen`, dup: "This song is already in this part.",
     usedIn: (p: string) => `Already chosen for ${p}`, alsoIn: (p: string) => `Also in ${p}`, moveHere: "Move it here", keepThere: "Keep it there", movedFrom: (p: string, n: number, cap: number) => `Moved here from ${p}${cap ? ` · ${n} of ${cap}` : ""}`,
     inOther: "In another video", onceWhy: "Each song can be used for one video only.", takenLeft: (n: number) => `${n === 1 ? "One song is" : `${n} songs are`} already chosen for another video and still in the box. Add ${n === 1 ? "it" : "one"} alone to move it here.`, notKept: (s: string, p: string) => `“${s}” is already chosen for ${p}, so it was not added here.`,
+    notSent: "Not sent. Check your internet and try again.", notAsked: "Your request was not sent. What you wrote is still here. Please try again.",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved — check your internet", next: "Next video", back: "Back", review: "Review & send",
     reviewTitle: "Check your songs", reviewSub: "This is what the studio will get.", empty: "No song chosen — the studio will pick one", warn: (l: string) => `You have not chosen a song for: ${l}. You can still send — the studio will choose for those.`,
     anyNote: "Anything else about the music? (optional)", send: "Send to the studio", sending: "Sending…", after: "After sending, the list is locked. You can ask the studio to open it again.",
@@ -59,7 +64,8 @@ function Thumb({ song, onPlay, playing, label }: { song: MusicSong; onPlay: () =
 }
 
 /** The music card. Inside the portal it uses the portal link; a direct link (/m/…) passes its own api and opens at once. */
-export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, hero }: {
+export function PortalMusic({ token, api, music, brand, onChanged, onRefresh, autoOpen, hero }: {
+  /** Reads `music` again while the songs stay open (the studio opened or closed the choice meanwhile). */ onRefresh?: () => void;
   token?: string; api?: SelectApi; music: ClientMusic; brand: string; onChanged: () => void; autoOpen?: boolean;
   /** The music link's own page: progress and one big button instead of the portal's small row. */
   hero?: boolean;
@@ -68,8 +74,9 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
   const sheetApi = useMemo(() => api ?? portalMusicApi(token ?? "", music.bookingId), [api, token, music.bookingId]);
   const t = T;
   const sent = music.status === "submitted";
+  const left = useHasKept(sheetApi.url("")) && !open && <p role="status" className={cn("text-[12.5px] font-semibold text-[#8A5200]", hero ? "mt-3 text-center" : "mx-4 sm:mx-5 -mt-2 mb-4 px-1")}>Your last songs are not saved yet. Open it to save them.</p>;
 
-  const sheet = open && createPortal(<MusicSheet api={sheetApi} music={music} brand={brand}
+  const sheet = open && createPortal(<MusicSheet api={sheetApi} music={music} brand={brand} onRefresh={onRefresh}
     onClose={() => { setOpen(false); onChanged(); }} />, document.body);
 
   if (hero) {
@@ -102,6 +109,7 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
             style={{ backgroundColor: brand, boxShadow: `0 10px 24px -12px ${brand}` }}>
             <Music2 className="w-[18px] h-[18px]" />{sent ? t.see : total ? t.change : t.open}
           </button>
+          {left}
         </div>
         {sheet}
       </>
@@ -126,19 +134,29 @@ export function PortalMusic({ token, api, music, brand, onChanged, autoOpen, her
           {sent ? t.see : music.counts.total ? t.change : t.open}
         </button>
       </div>
+      {left}
       {/* On the page itself — inside the program card a transform would trap the full-screen sheet. */}
       {sheet}
     </>
   );
 }
 
-function MusicSheet({ api, music, brand, onClose }: {
-  api: SelectApi; music: ClientMusic; brand: string; onClose: () => void;
+type Draft = { picks: Record<string, MusicPick[]>; note: string };
+/** Songs that were not saved when the page was left, only when they can be read. */
+function keptSongs(key: string): Draft | null {
+  const v = readKept(key);
+  return isRec(v) && typeof v.note === "string" && isRec(v.picks) && Object.values(v.picks).every(l => Array.isArray(l) && l.every(x => isRec(x) && typeof x.youtubeId === "string" && typeof x.title === "string")) ? v as unknown as Draft : null;
+}
+
+function MusicSheet({ api, music, brand, onClose, onRefresh }: {
+  api: SelectApi; music: ClientMusic; brand: string; onClose: () => void; onRefresh?: () => void;
 }) {
   const t = T;
-  const [picks, setPicks] = useState<Record<string, MusicPick[]>>(music.picks);
+  const key = api.url("");
+  const [start] = useState(() => keptSongs(key));
+  const [picks, setPicks] = useState<Record<string, MusicPick[]>>(music.status === "open" && start ? start.picks : music.picks);
   const [status, setStatus] = useState(music.status);
-  const [note, setNote] = useState(music.clientNote ?? "");
+  const [note, setNote] = useState((music.status === "open" ? start?.note : undefined) ?? music.clientNote ?? "");
   const [step, setStep] = useState(0); // parts.length = review
   const player = usePlayer({ bare: true });
   /** The song group open in this part (hand-picked first). */
@@ -179,9 +197,20 @@ function MusicSheet({ api, music, brand, onClose }: {
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const dirty = useRef(false);
-  const latest = useRef({ picks, note });
-  useEffect(() => { latest.current = { picks, note }; }, [picks, note]);
+  /** Not with the studio yet. `latest` is always the newest choice, also before the screen is drawn again. */
+  const dirty = useRef(!!start);
+  const latest = useRef<Draft>({ picks, note });
+  const [unsaved, setUnsaved] = useState(!!start), [whyNot, setWhyNot] = useState("");
+  /** StuPanel said no (sent from another phone…): it waits for the client to decide. */
+  const refused = useRef(false);
+  const keepIt = useCallback(() => { setUnsaved(dirty.current); keepHere(key, dirty.current ? latest.current : null); }, [key]);
+  const commit = useCallback((next: Partial<Draft>, mine = true) => {
+    latest.current = { ...latest.current, ...next };
+    if (mine) dirty.current = true;
+    setPicks(latest.current.picks); setNote(latest.current.note); keepIt();
+  }, [keepIt]);
+  const [leaving, setLeaving] = useState<"" | "wait" | "ask">("");
+  const [askErr, setAskErr] = useState("");
 
   const parts = music.parts;
   const [swiped] = useState(() => { try { return localStorage.getItem("sp-music-swiped") === "1"; } catch { return false; } });
@@ -223,48 +252,114 @@ function MusicSheet({ api, music, brand, onClose }: {
   const total = useMemo(() => parts.reduce((n, p) => n + (picks[p.key]?.length ?? 0), 0), [parts, picks]);
   const emptyParts = parts.filter(p => !(picks[p.key]?.length));
 
+  const refresh = useRef(onRefresh);
+  useEffect(() => { refresh.current = onRefresh; });
+  /** What the studio has, as far as this page knows. */
+  const saved = useRef<Draft>({ picks: music.picks, note: music.clientNote ?? "" });
+  /** Which save of this page this is: one that is slow on its way never lands on top of a newer one. */
+  const [by] = useState(() => Math.random().toString(36).slice(2, 12)), turn = useRef(0);
+  const bodyOf = useCallback((d: Draft) => JSON.stringify({ picks: d.picks, clientNote: d.note, turn: { by, n: ++turn.current } }), [by]);
   /** true = saved, false = not saved, null = saved, but a song another video already has was left out. */
-  const push = useCallback(async (): Promise<boolean | null> => {
+  const pushOnce = useCallback(async (): Promise<boolean | null> => {
     setSave("saving");
-    const sent = latest.current;
-    try {
-      const r = await fetch(api.url(""), {
-        method: "PUT", headers: api.headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ picks: sent.picks, clientNote: sent.note }),
-      });
-      if (!r.ok) throw new Error();
-      // A change made while this was on its way is still to be saved.
-      if (latest.current === sent) dirty.current = false;
-      setSave("saved");
-      const d = await r.json().catch(() => null) as { songOnce?: boolean; notKept?: { part: string; youtubeId: string; title: string; label: string }[] } | null;
-      // The studio may have changed its tick while this page was open.
-      if (typeof d?.songOnce === "boolean") setOnce(d.songOnce);
-      if (d?.notKept?.length) {
-        const gone = d.notKept;
-        setPicks(p => Object.fromEntries(Object.entries(p).map(([k, l]) => [k, l.filter(x => !gone.some(g => g.part === k && (g.youtubeId === x.youtubeId || (x.byName && g.title === x.title))))])));
-        setMsg(T.notKept(gone[0].title, gone[0].label));
-        return null;
+    const sent = latest.current, body = bodyOf(sent);
+    const r = await sendPick(api.url(""), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body, keepalive: body.length < 60_000 }, 45_000);
+    if (!r.ok) {
+      // Kept here, and tried again by itself unless StuPanel said no.
+      const no = isRefusal(r.status);
+      refused.current = no && dirty.current; setWhyNot(r.status === 401 ? NEED_CODE : no ? r.why : "");
+      setSave("error"); keepIt();
+      if (no && r.status !== 401) refresh.current?.();
+      return false;
+    }
+    // A change made while this was on its way is still to be saved.
+    if (latest.current === sent) dirty.current = false;
+    saved.current = sent; setWhyNot("");
+    const d = r.data as { songOnce?: boolean; notKept?: { part: string; youtubeId: string; title: string; label: string }[] };
+    // The studio may have changed its tick while this page was open.
+    if (typeof d.songOnce === "boolean") setOnce(d.songOnce);
+    if (d.notKept?.length) {
+      const gone = d.notKept, left = (p: Draft["picks"]) => Object.fromEntries(Object.entries(p).map(([k, l]) => [k, l.filter(x => !gone.some(g => g.part === k && (g.youtubeId === x.youtubeId || (x.byName && g.title === x.title))))]));
+      saved.current = { ...sent, picks: left(sent.picks) };
+      commit({ picks: left(latest.current.picks) }, false);
+      setMsg(T.notKept(gone[0].title, gone[0].label)); setSave("saved");
+      return null;
+    }
+    setSave("saved"); keepIt();
+    return true;
+  }, [api, bodyOf, commit, keepIt]);
+  /** One save at a time, until nothing is left. Asked for while one runs: the same answer, with the newest change in it. */
+  const running = useRef<Promise<boolean | null> | null>(null);
+  const flush = useCallback((): Promise<boolean | null> => {
+    if (running.current) return running.current;
+    const run = async () => {
+      let out: boolean | null = true;
+      while (dirty.current) {
+        if (refused.current) return false;
+        const r = await pushOnce();
+        if (r === false) return false;
+        if (r === null) out = null;
       }
-      return true;
-    } catch { setSave("error"); return false; }
-  }, [api]);
+      return out;
+    };
+    const mine = run().catch(() => false as const).finally(() => { if (running.current === mine) running.current = null; });
+    running.current = mine;
+    return mine;
+  }, [pushOnce]);
+  const retrySave = () => { refused.current = false; return flush(); };
+  /** The client gives up what could not be saved: back to what the studio has. */
+  const giveUp = () => { dirty.current = false; refused.current = false; setWhyNot(""); setSave("idle"); commit(saved.current, false); };
 
   // Save by itself, a moment after the last change
   useEffect(() => {
-    if (!dirty.current || locked) return;
-    const id = setTimeout(push, 700);
+    if (!dirty.current || refused.current) return;
+    const id = setTimeout(() => void flush(), 700);
     return () => clearTimeout(id);
-  }, [picks, note, push, locked]);
-  // Closed within that moment: the last change still goes to the studio (closing never asks).
-  const lockedNow = useRef(locked);
-  useEffect(() => { lockedNow.current = locked; }, [locked]);
-  useEffect(() => () => {
-    if (!dirty.current || lockedNow.current) return;
-    fetch(api.url(""), {
-      method: "PUT", keepalive: true, headers: api.headers({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ picks: latest.current.picks, clientNote: latest.current.note }),
-    }).catch(() => {});
-  }, [api]);
+  }, [picks, note, flush]);
+  // Not saved (no internet): tried again every few seconds and as soon as the phone is back online.
+  useEffect(() => {
+    if (save !== "error") return;
+    const again = () => void flush(), id = setInterval(again, 6000);
+    window.addEventListener("online", again);
+    return () => { clearInterval(id); window.removeEventListener("online", again); };
+  }, [save, flush]);
+  // Leaving the page (another app, closing the tab): the newest choice goes out at once, also beside one that is on its way.
+  useEffect(() => {
+    const go = () => {
+      if (document.visibilityState !== "hidden" || !dirty.current || refused.current) return;
+      if (!running.current) { void flush(); return; }
+      const body = bodyOf(latest.current);
+      void sendPick(api.url(""), { method: "PUT", headers: api.headers({ "Content-Type": "application/json" }), body, keepalive: body.length < 60_000 });
+    };
+    document.addEventListener("visibilitychange", go);
+    return () => document.removeEventListener("visibilitychange", go);
+  }, [api, bodyOf, flush]);
+  // Closed another way (the phone's Back): the last change still goes to the studio.
+  useEffect(() => () => { void flush(); }, [flush]);
+  useLeaveGuard(save === "error" && unsaved);
+
+  /** Nothing is thrown away by closing: it waits for the last save, and asks when that does not go through. */
+  async function close(again = false) {
+    if (leaving === "wait") return;
+    if (!dirty.current) { onClose(); return; }
+    setLeaving("wait");
+    if ((await soon(again ? retrySave() : flush())) !== false) { setLeaving(""); onClose(); } else setLeaving("ask");
+  }
+  const shutNow = useRef(onClose);
+  useEffect(() => { shutNow.current = onClose; });
+  useEffect(() => { if (leaving === "ask" && !unsaved) shutNow.current(); }, [leaving, unsaved]);
+  useBackClose(save === "error" && unsaved && leaving !== "ask", () => void close());
+
+  // The studio opened the choice again, or it was sent from another phone, while this was open.
+  const known = useRef(music.status);
+  useEffect(() => {
+    if (known.current === music.status) return;
+    known.current = music.status;
+    setStatus(music.status); setAsked(!!music.reopenRequestedAt); setSentAt(music.status === "open" ? null : music.submittedAt ?? null); setAsking(false); setStep(0);
+    saved.current = { picks: music.picks, note: music.clientNote ?? "" };
+    if (!dirty.current) commit({ picks: music.picks, note: music.clientNote ?? "" }, false);
+    else if (music.status === "open") { refused.current = false; void flush(); }
+  }, [music, commit, flush]);
 
   /** The other videos that have this song (only when each song is for one video). */
   const usedIn = (s: { youtubeId: string; title: string; byName?: boolean }, here = part.key, map = same) =>
@@ -273,12 +368,14 @@ function MusicSheet({ api, music, brand, onClose }: {
   const isSame = (a: MusicPick, b: { youtubeId: string; title: string; byName?: boolean }, map = same) => (once ? songKeyOf(a, map) === songKeyOf(b, map) : a.youtubeId === b.youtubeId);
 
   function change(next: MusicPick[]) {
-    dirty.current = true; setMsg(""); setAsk(null);
-    setPicks(p => ({ ...p, [part.key]: next }));
+    setMsg(""); setAsk(null);
+    commit({ picks: { ...latest.current.picks, [part.key]: next } });
   }
   /** `typed` = it came from the "own song" box; `map` = the same-song list, when a link just added to it. */
   function addSong(s: MusicSong & { byName?: true }, from: "studio" | "client", typed = false, map = same) {
     setAsk(null);
+    // As it is now: the link was looked up for a moment, and songs may have been added or taken out meanwhile.
+    const list = latest.current.picks[part.key] ?? [];
     if (list.some(x => isSame(x, s, map))) { setMsg(t.dup); return false; }
     if (cap && list.length >= cap) { setMsg(t.full(cap)); return false; }
     const song: MusicPick = { youtubeId: s.youtubeId, title: s.title, channel: s.channel, thumb: s.thumb, url: s.url, from, ...(s.byName ? { byName: true as const } : {}) };
@@ -296,11 +393,12 @@ function MusicSheet({ api, music, brand, onClose }: {
     if (cap && list.length >= cap) { setMsg(t.full(cap)); return; }
     const note = from.flatMap(p => picks[p.key] ?? []).find(x => isSame(x, song) && x.note)?.note;
     const gone = new Set(from.map(p => p.key));
-    dirty.current = true; setMsg("");
-    setPicks(p => ({
+    setMsg("");
+    const p = latest.current.picks;
+    commit({ picks: {
       ...Object.fromEntries(Object.entries(p).map(([k, l]) => [k, gone.has(k) ? l.filter(x => !isSame(x, song)) : l])),
       [part.key]: [...(p[part.key] ?? []), { ...song, ...(note ? { note } : {}) }],
-    }));
+    } });
     if (typed) setLink("");
     addedSeq.current += 1;
     setAdded({ n: list.length + 1, full: !!cap && list.length + 1 >= cap, at: addedSeq.current, ...(from.length ? { from: names(from) } : {}) });
@@ -370,7 +468,11 @@ function MusicSheet({ api, music, brand, onClose }: {
         next.push(song); added++;
       }
       if (map !== same) setSame(map);
-      if (added) change(next);
+      if (added) {
+        // Songs added or taken out while the links were looked up stay as they are now.
+        const now = latest.current.picks[here] ?? [], fresh = next.slice(list.length).filter(x => !now.some(y => isSame(y, x, map)));
+        change([...now, ...fresh].slice(0, cap || undefined));
+      }
       // What did not go in stays in the box, so nothing the client wrote is lost.
       setLink(rest.join(", "));
       const left = rest.length - failed - taken;
@@ -379,28 +481,31 @@ function MusicSheet({ api, music, brand, onClose }: {
   }
 
   async function send() {
+    if (sending) return;
     setSending(true); setMsg("");
     try {
-      if (dirty.current) {
-        const ok = await push();
-        // Left out a song: its message is on the screen, and the client looks at the list once more.
-        if (!ok) { if (ok === false) setMsg(t.notSaved); return; }
+      const ok = await flush();
+      // Left out a song: its message is on the screen, and the client looks at the list once more.
+      if (ok !== true) { if (ok === false) setMsg(whyNot || t.notSaved); return; }
+      const r = await sendPick(api.url("/submit"), { method: "POST", headers: api.headers() });
+      if (!r.ok) {
+        setMsg(r.status === 401 ? NEED_CODE : r.why || t.notSent);
+        // Sent already (the first answer did not arrive, or from another phone): show how it is.
+        if (isRefusal(r.status) && r.status !== 401) onRefresh?.();
+        return;
       }
-      const r = await fetch(api.url("/submit"), { method: "POST", headers: api.headers() });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setMsg(Array.isArray(d.message) ? d.message[0] : d.message || t.notSaved); return; }
-      setStatus("submitted"); setSentAt(typeof d.submittedAt === "string" ? d.submittedAt : new Date().toISOString()); setStep(0); player.stop(); setSentPop(true);
-    } catch { setMsg(t.notSaved); } finally { setSending(false); }
+      setStatus("submitted"); setSentAt(typeof r.data.submittedAt === "string" ? r.data.submittedAt : new Date().toISOString()); setStep(0); player.stop(); setSentPop(true);
+    } finally { setSending(false); }
   }
 
   async function askReopen() {
-    setSending(true);
-    try {
-      const r = await fetch(api.url("/reopen"), {
-        method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ reason: why }),
-      });
-      if (r.ok) { setAsked(true); setAsking(false); }
-    } finally { setSending(false); }
+    if (sending) return;
+    setSending(true); setAskErr("");
+    const r = await sendPick(api.url("/reopen"), { method: "POST", headers: api.headers({ "Content-Type": "application/json" }), body: JSON.stringify({ reason: why }) });
+    setSending(false);
+    if (r.ok) { setAsked(true); setAsking(false); return; }
+    setAskErr(r.status === 401 ? NEED_CODE : r.why || t.notAsked);
+    if (isRefusal(r.status) && r.status !== 401) onRefresh?.();
   }
 
   // Song groups for this part: hand-picked ones first, then one per song folder. Older servers send one list.
@@ -600,10 +705,10 @@ function MusicSheet({ api, music, brand, onClose }: {
 
   return (
     <>
-      <div className="sp-backdrop z-[60]" onClick={onClose} />
+      <div className="sp-backdrop z-[60]" onClick={() => void close()} />
       {/* Songs and the note save by themselves, so closing never asks — unless a song is still typed in the
           "own song" box and not added yet (Faisal 9-DEC-2026: playing or seeking a song asked "Discard your changes?"). */}
-      <div role="dialog" aria-modal="true" aria-label={t.card} data-sp-own-guard={link.trim() ? undefined : ""} className="sp-drawer z-[70] sm:max-w-[560px] lg:max-w-[1080px] flex flex-col bg-[#F7F6FA]">
+      <div role="dialog" aria-modal="true" aria-label={t.card} data-sp-own-guard={unsaved && save === "error" ? "dirty" : link.trim() ? undefined : ""} className="sp-drawer z-[70] sm:max-w-[560px] lg:max-w-[1080px] flex flex-col bg-[#F7F6FA]">
         {/* Header */}
         <div className="px-4 sm:px-5 lg:px-7 pt-5 pb-3 flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl flex items-center justify-center text-white flex-shrink-0" style={{ backgroundColor: brand }}><Music2 className="w-5 h-5" /></span>
@@ -611,8 +716,10 @@ function MusicSheet({ api, music, brand, onClose }: {
             <h2 className="text-[18px] font-extrabold text-[#17151F] leading-tight truncate">{t.card}</h2>
             <p className="text-[13px] text-[#6B6680] truncate">{music.program}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label={t.close} className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#6B6680] flex-shrink-0"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={() => void close()} disabled={leaving === "wait"} aria-label={t.close} className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#6B6680] flex-shrink-0">{leaving === "wait" ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}</button>
         </div>
+
+        {save === "error" && unsaved && <NotSavedBar className="mx-4 sm:mx-5 lg:mx-7 mb-3" text={whyNot ? `${whyNot} Your last change is not saved.` : "Your last change is not saved yet. We keep trying; do not close this page."} onRetry={() => void retrySave()} onDiscard={whyNot ? giveUp : undefined} />}
 
         {/* Parts */}
         {!review && !locked && (
@@ -642,7 +749,8 @@ function MusicSheet({ api, music, brand, onClose }: {
               {asking && (
                 <div className="mt-2.5 space-y-2">
                   <textarea value={why} onChange={e => setWhy(e.target.value)} rows={2} maxLength={500} placeholder={t.why} aria-label={t.why} className="w-full rounded-xl bg-white p-2.5 text-[13px] outline-none border border-[#CDEBDB]" />
-                  <button type="button" onClick={askReopen} disabled={sending} className="h-9 px-4 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60">
+                  {askErr && <p role="alert" className="text-[13px] font-semibold text-[#9C2340]">{askErr}</p>}
+                  <button type="button" onClick={askReopen} disabled={sending} className="h-11 px-4 rounded-full bg-[#1F8A5B] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60">
                     {sending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{t.askSend}
                   </button>
                 </div>
@@ -660,8 +768,9 @@ function MusicSheet({ api, music, brand, onClose }: {
               {review && !locked && (
                 <>
                   <label className="block mt-4">
-                    <span className="block text-[13px] font-bold text-[#17151F] mb-1.5">{t.noteLabel} <span className="font-normal text-[#8A8599]">(optional)</span></span>
-                    <textarea value={note} onChange={e => { dirty.current = true; setNote(e.target.value); }} rows={3} maxLength={1000} placeholder="e.g. Keep the songs soft for the Holud"
+                    <span className="block text-[13px] font-bold text-[#17151F] mb-1.5">{t.noteLabel} <span className="font-normal text-[#8A8599]">(optional)</span>
+                      <span className="float-right text-[12.5px] font-normal text-[#6B6680]" aria-live="polite">{save === "saving" ? t.saving : save === "saved" ? t.saved : save === "error" ? t.notSaved : ""}</span></span>
+                    <textarea value={note} disabled={sending} onChange={e => commit({ note: e.target.value })} rows={3} maxLength={1000} placeholder="e.g. Keep the songs soft for the Holud"
                       className="w-full rounded-2xl bg-white border border-[#ECEAF1] p-3 text-sm outline-none focus:border-[#B5B0C4] placeholder:text-[#A29DB3]" />
                   </label>
                   <p className="mt-2 text-[12px] text-[#6B6680] flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />{t.after}</p>
@@ -915,7 +1024,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           {locked ? (
             <>
               <span className="flex-1 text-[13px] text-[#6B6680] inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#17754D]" />{t.songs(total)}</span>
-              <button type="button" onClick={onClose} className="h-11 px-6 rounded-full text-white text-sm font-semibold" style={{ backgroundColor: brand }}>{t.close}</button>
+              <button type="button" onClick={() => void close()} className="h-11 px-6 rounded-full text-white text-sm font-semibold" style={{ backgroundColor: brand }}>{t.close}</button>
             </>
           ) : review ? (
             <div className="flex-1 flex items-center gap-2 lg:max-w-[680px] lg:mx-auto">
@@ -947,6 +1056,7 @@ function MusicSheet({ api, music, brand, onClose }: {
           )}
         </div>
       </div>
+      {leaving === "ask" && unsaved && <LeaveUnsaved what="Your last change is" why={whyNot} busy={save === "saving"} onRetry={() => void close(true)} onStay={() => setLeaving("")} onDiscard={giveUp} />}
       {sentPop && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center p-6 bg-black/45 sp-fade-in" role="alertdialog" aria-modal="true" aria-labelledby="sp-sent-title">
           <div className="relative w-full max-w-[340px] rounded-[28px] bg-white px-6 pt-8 pb-6 text-center shadow-[0_30px_80px_-20px_rgba(0,0,0,.45)] sp-pop">

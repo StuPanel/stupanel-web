@@ -1,5 +1,5 @@
 /**
- * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel, the dashboard, photo selection, music selection, a program's editing, delivery and the album studio as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
+ * Accounts, Payments, Reports, Invoices, Quotes, Clients, Leads, Programs, the Calendar, Team, Team pay, Equipment, My work, the member panel, the dashboard, photo selection, music selection, a program's editing, delivery, the album studio and the client's own portal as a person uses them: the real pages in a made-up browser (jsdom) against a made-up
  * server that answers late, fails, or answers in the wrong order. Made-up money only. Run: npm run test:money
  */
 import { afterEach, beforeEach, test } from "node:test";
@@ -92,6 +92,11 @@ import MemberChat from "../src/app/member/chat/page";
 import { MemberBell } from "../src/app/member/_components/member-topbar";
 import { PortalChat } from "../src/app/portal/[token]/_components/portal-chat";
 import { withNewest } from "../src/lib/chat-thread";
+import PortalPage from "../src/app/portal/[token]/page";
+import { Chooser } from "../src/app/portal/[token]/_components/portal-photos";
+import { PortalMusic } from "../src/app/portal/[token]/_components/portal-music";
+import { linkMusicApi, linkPhotoApi } from "../src/lib/select-api";
+import { setStudioClock, studioDay } from "../src/lib/studio-clock";
 import { live } from "./fake-socket";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
@@ -2129,4 +2134,195 @@ test("Program chat: a break keeps what is loaded and what was written; the same 
   await openPrograms(); await pick("Program P"); await told("join_booking", { bookingId: "P", messages: [pm(5, "P"), pm(6, "P")], older: true }); await press("Load older messages"); await told("load_more", { bookingId: "P", messages: [pm(4, "P")], older: false });
   await put(words(), "mine"); await press("Send"); const id = onLine("send_message").body.id; await act(async () => onLine("send_message").late()); await heard("disconnect", "transport close"); has("No live connection now", "said 4.", "mine"); await heard("connect"); has("said 4."); await told("join_booking", { bookingId: "P", messages: [pm(6, "P"), pm(7, "P")], older: true }); has("said 4.", "said 5.", "said 7."); not("Load older");
   assert.equal(onLine("send_message").body.id, id); await told("send_message", { ok: true, message: pm(8, "P", { id, content: "mine", readBy: [me()] }) }); await heard("new_message", pm(8, "P", { id, content: "mine", readBy: [me()] })); assert.equal(count("mine"), 1); await heard("message_deleted", { bookingId: "P", id: "p5" }); not("said 5.");
+});
+
+// ─── The client's portal ─────────────────────────────────────────────────────
+
+const PT = "/public/portal/tok", NOW = () => ({ now: new Date().toISOString(), offset: 360 });
+const madeFiles = (more: object = {}) => ({ fullyPaid: true, dueAmount: 0, r2Files: [], links: [], driveFolderUrl: null, note: null, drive: { photos: 2, films: 0, other: 0, bytes: 2 }, seenAt: null, added: 2, until: null, over: false, ...more });
+const madeBooking = (id: string, more: object = {}) => ({ id, bookingNumber: id, eventName: `Event ${id}`, eventDate: "2031-05-01", status: "confirmed", deliveryStatus: "booked", grandTotal: 1000, paidAmount: 400, currency: "BDT", days: [], delivery: null, cover: null, corrections: null, ...more });
+const doneOne = (id: string, more: object = {}, files: object = {}) => madeBooking(id, { eventDate: "2026-01-01", status: "delivered", deliveryStatus: "delivered", paidAmount: 1000, delivery: madeFiles(files), ...more });
+const madePortal = (more: object = {}, company: object = {}) => ({ client: { firstName: "Rina" }, company: { name: "Made Studio", currency: "BDT", phone: null, buttons: [], ...company }, bookings: [madeBooking("B1")], quotes: [], invoices: [], payments: [], refunds: [], contracts: [], money: [{ currency: "BDT", paid: 400, due: 600, total: 1000 }], unread: 0, clock: NOW(), ...more });
+const TOK = Promise.resolve({ token: "tok" });
+const openPortal = async (q = "") => { goTo(`/portal/tok${q}`); await open(<PortalPage params={TOK} />); await tick(5); };
+const bothParts = async (photos: unknown = [], music: unknown = []) => { await waiting(`${PT}/photos`).answer(photos); await waiting(`${PT}/music`).answer(music); };
+const back = async () => { const real = Date.now; Date.now = () => real() + 60_000; try { await act(async () => { w.dispatchEvent(new w.Event("focus")); await new Promise(r => setTimeout(r, 0)); }); } finally { Date.now = real; } };
+const DEAD = { statusCode: 404, message: "Portal link is invalid or has been deactivated" };
+
+test("Portal: no internet, a busy server or a strange answer is not a dead link; only StuPanel's own word is", async () => {
+  await openPortal(); await waiting(PT).cut(); has("Your page did not open", "Your link is fine"); not("isn't working");
+  await press("Try again"); await waiting(PT).answer({ message: "x" }, 503); has("Your page did not open"); await press("Try again"); await waiting(PT).answer({ message: "Application not found" }, 404); has("Your page did not open"); not("isn't working");
+  await press("Try again"); await waiting(PT).answer({ half: true }); has("Your page did not open"); await press("Try again"); await waiting(PT).answer(madePortal()); has("Hi Rina"); not("did not open");
+});
+
+test("Portal: a dead, a replaced and a locked link each say what they are", async () => {
+  await openPortal(); await waiting(PT).answer(DEAD, 404); await waiting("/public/link-card").answer({ paused: false }); has("This link isn't working"); not("Try again");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await openPortal(); await waiting(PT).answer({ code: "PORTAL_LINK_RETIRED" }, 410); await waiting(`${PT}/meta`).answer({ active: false, studio: { name: "Made Studio" } }); has("This link is no longer active");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await openPortal(); await waiting(PT).answer({ code: "PORTAL_LOCKED" }, 401); await waiting(`${PT}/meta`).answer({ active: true, studio: { name: "Made Studio" } }); has("Enter the access code Made Studio sent you.");
+  await put(document.querySelector("#portal-code"), "1234"); await act(async () => { document.querySelector("form")!.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); }); await sentNow(`${PT}/unlock`).answer({ session: "S1" });
+  const a = waiting(PT); assert.equal(a.headers["X-Portal-Session"], "S1"); await a.answer(madePortal()); has("Hi Rina");
+});
+
+test("Portal: a refresh that fails keeps the page and says from when it is; a late older answer changes nothing", async () => {
+  await openPortal(); await waiting(PT).answer(madePortal()); await bothParts(); has("Event B1");
+  await back(); await waiting(PT).cut(); has("could not be loaded again. What you see is from", "Event B1"); not("Nothing to do right now");
+  await press("Load it again"); const old = waiting(PT); await press("Load it again"); await waiting(PT).answer(madePortal({ bookings: [madeBooking("B2")] })); has("Event B2"); not("could not be loaded again");
+  await old.answer(madePortal({ bookings: [madeBooking("B9")] })); has("Event B2"); not("Event B9");
+  await back(); await waiting(PT).answer(DEAD, 404); await waiting("/public/link-card").answer({ paused: false }); has("This link isn't working");
+});
+
+const album1 = (id: string, more: object = {}) => ({ id, title: `Album ${id}`, status: "open", deadline: null, bookingId: "B1", program: "Event B1", photos: 9, picked: 0, covers: [], albums: [], submittedAt: null, ...more });
+const songsOf = (more: object = {}) => ({ bookingId: "B1", program: "Event B1", eventDate: null, status: "open", parts: [{ key: "h", label: "Holud film", kind: "custom" }, { key: "w", label: "Wedding film", kind: "custom" }], perPart: 3, picks: {}, counts: { total: 0, filled: 0, parts: 2, empty: [] }, ideas: {}, groups: {}, clientNote: null, submittedAt: null, reopenRequestedAt: null, ...more });
+const navBadge = () => [...document.querySelectorAll("nav[aria-label=Portal] button")].find(b => b.textContent!.startsWith("Home"))!.textContent!.slice(4);
+
+test("Portal: photos and music come on their own; 'nothing to do' only when both are known", async () => {
+  await openPortal(); await waiting(PT).answer(madePortal()); has("Checking what is next"); not("Nothing to do right now");
+  await waiting(`${PT}/photos`).answer({}, 500); not("Nothing to do right now", "Checking"); has("Your album photos did not load, so something you need to do may be missing here."); assert.equal(navBadge(), "");
+  await waiting(`${PT}/music`).answer([songsOf()]); has("Choose your songs"); assert.equal(navBadge(), "1+");
+  await press("Load it again"); assert.equal(asks.filter(a => !a.done).length, 1); await waiting(`${PT}/photos`).answer([album1("g1")]); has("Choose your album photos", "Choose your songs"); not("did not load"); assert.equal(navBadge(), "2");
+  await back(); await waiting(PT).answer(madePortal()); await waiting(`${PT}/photos`).answer([]); await waiting(`${PT}/music`).cut(); has("Your music could not be checked again. What you see is from before.", "Choose your songs"); not("Nothing to do right now");
+  await press("Load it again"); await waiting(`${PT}/music`).answer([]); has("Nothing to do right now");
+});
+
+test("Portal money: Home and Money show the same sums, each currency by itself", async () => {
+  const money = [{ currency: "BDT", paid: 2500, due: 3500, total: 6000 }, { currency: "USD", paid: 172, due: 340, total: 512 }];
+  await openPortal(); await waiting(PT).answer(madePortal({ money })); has("Paid ৳2,500 of ৳6,000", "৳3,500 left", "Paid $172 of $512", "$340 left"); not("৳2,672", "৳3,840");
+  await act(async () => goTo("/portal/tok?v=money")); has("You've paid৳2,500and $172", "Still to pay৳3,500and $340");
+  await waiting(`${PT}/payments`).answer({ rows: [], next: null }); has("Every payment the studio records shows here.");
+});
+
+const moneyRow = (id: string, more: object = {}) => ({ id, kind: "payment", amount: 10, currency: "BDT", date: "2031-01-05", bookingId: "B1", method: "cash", reference: null, ...more });
+test("Portal payments: older ones come page by page, once each, in their own currency; a page that fails says so", async () => {
+  await openPortal("?v=money"); await waiting(PT).answer(madePortal()); await waiting(`${PT}/payments`).cut(); has("Your payments did not load."); not("Every payment the studio records");
+  await press("Load it again"); await waiting(`${PT}/payments`).answer({ rows: [moneyRow("a", { amount: 111 }), moneyRow("r", { kind: "refund", currency: "USD", amount: 5 })], next: "c1" }); has("৳111 received", "$5 given back to you", "Event B1 · Cash");
+  await press("Show older payments"); await waiting(`${PT}/payments`, { after: "c1" }).answer({}, 500); has("The older payments did not load.", "৳111 received"); await press("Try again");
+  await waiting(`${PT}/payments`, { after: "c1" }).answer({ rows: [moneyRow("a", { amount: 111 }), moneyRow("b", { amount: 222 })], next: null }); has("৳222 received"); assert.equal(count("৳111 received"), 1); not("Show older");
+  // The portal is read again: the list too, as far as it was open.
+  await back(); await waiting(PT).answer(madePortal()); await waiting(`${PT}/payments`, { after: "" }).answer({ rows: [moneyRow("n", { amount: 333 }), moneyRow("a", { amount: 111 })], next: "c2" }); has("৳222 received"); not("৳333"); await waiting(`${PT}/payments`, { after: "c2" }).answer({ rows: [moneyRow("b", { amount: 222 })], next: null }); has("৳333 received", "৳222 received");
+});
+
+test("Portal dates: the studio's day counts, also on a phone in another country and across midnight there", async () => {
+  // 31 May 20:30 in UTC is 1 June in Bangladesh.
+  const real = Date.now, at = Date.parse("2031-05-31T20:30:00Z"); let now = at; Date.now = () => now;
+  try {
+    const clock = () => ({ now: new Date(now).toISOString(), offset: 360 });
+    await openPortal(); await waiting(PT).answer(madePortal({ clock: clock(), bookings: [madeBooking("B1", { eventDate: "2031-06-01" })], quotes: [{ id: "q", quoteNumber: "QT-1", status: "sent", grandTotal: 5, currency: "BDT", validUntil: "2031-05-31", publicToken: "q", createdAt: "2031-05-01" }] }));
+    await bothParts([album1("g1", { deadline: "2031-06-01T17:59:00Z" }), album1("g2", { deadline: "2031-05-31T17:59:00Z" })]); has("last day today"); not("QT-1"); assert.equal(navBadge(), "1");
+    await act(async () => root.unmount()); document.body.innerHTML = ""; setStudioClock({ now: new Date(now).toISOString(), offset: 360 }); assert.equal(studioDay(), "2031-06-01");
+    // The device's own clock is two days behind: the server's counts.
+    now = at - 2 * 864e5; setStudioClock({ now: new Date(at).toISOString(), offset: 360 }); assert.equal(studioDay(), "2031-06-01"); now += 22 * 36e5; assert.equal(studioDay(), "2031-06-02");
+  } finally { Date.now = real; setStudioClock(NOW()); }
+});
+
+const asked1 = (note: string) => ({ enabled: true, limit: 2, items: [{ type: "teaser", label: "Teaser", state: "open", used: 1, left: 1, open: { id: "c1", note, at: "2031-01-05T10:00:00Z" }, last: null }] });
+const fresh1 = { enabled: true, limit: 2, items: [{ type: "teaser", label: "Teaser", state: "can_ask", used: 0, left: 2, open: null, last: null }] };
+const withFix = (c: object | null, more: object = {}) => madePortal({ bookings: [doneOne("B1", { corrections: c, ...more }, { drive: { photos: 0, films: 0, other: 0, bytes: 0 }, links: [{ id: "l1", title: "Film", url: "https://x.test/1" }] })] });
+const fixNote = () => document.querySelector("textarea") as HTMLTextAreaElement, FIX = `${PT}/bookings/B1/corrections`;
+
+test("Changes: 'being changed' is what the server says; the studio's answer and the count follow it", async () => {
+  await openPortal("?p=B1&t=files"); await waiting(PT).answer(withFix(fresh1)); has("2 changes left"); await press("Ask for a change"); await put(fixNote(), "Please use the other song"); await press(/^Send to the team/); not("Being changed");
+  await sentNow(FIX).answer({ ok: true, corrections: asked1("Please use the other song") }); has("Being changed", "Please use the other song"); assert.equal(fixNote(), null);
+  await back(); await waiting(PT).answer(withFix({ enabled: true, limit: 2, items: [{ type: "teaser", label: "Teaser", state: "can_ask", used: 0, left: 2, open: null, last: { status: "declined", note: "x", reply: "That song is not free", at: "2031-01-06" } }] })); has("That song is not free", "2 changes left"); not("Being changed");
+  await back(); await waiting(PT).answer(withFix(null, { correctionsFailed: true })); has("Your change requests did not load.");
+});
+
+test("Changes: a refusal or no answer keeps the note, and the server is asked what is so", async () => {
+  await openPortal("?p=B1&t=files"); await waiting(PT).answer(withFix(fresh1)); await press("Ask for a change"); await put(fixNote(), "Please use the other song"); await press(/^Send to the team/);
+  await sentNow(FIX).answer({ message: "All 2 changes for Teaser are used." }, 400); has("All 2 changes for Teaser are used."); assert.equal(fixNote().value, "Please use the other song"); await waiting(PT).answer(withFix(fresh1)); assert.equal(fixNote().value, "Please use the other song");
+  await press(/^Send to the team/); await sentNow(FIX).cut(); has("we are checking"); assert.equal(fixNote().value, "Please use the other song"); await waiting(PT).answer(withFix(asked1("Please use the other song"))); assert.equal(fixNote(), null); has("Being changed");
+});
+
+const FILES_AT = `${PT}/files/B1`, shownNow = () => (sentNow(`${FILES_AT}/seen`).body as { shown: unknown }).shown;
+const byName = (n: string) => [...document.querySelectorAll("h1,h2,h3,p,span")].some(e => e.textContent === n);
+const withDrive = (files: object = {}) => madePortal({ bookings: [doneOne("B1", {}, files)] });
+
+test("Files: asked for again each time; another file in the same number, a new name and an empty list all show", async () => {
+  await openPortal("?p=B1&t=files"); await waiting(PT).answer(withDrive()); const film = (id: string, name: string) => ({ id, name, type: "video/mp4", size: 1, path: "" });
+  await waiting(FILES_AT).answer({ files: [film("a", "First film.mp4"), film("b", "Second film.mp4")], mark: "M1", look: null, shareToken: null }); has("First film", "Second film"); assert.deepEqual(shownNow(), { drive: "M1", stored: [], links: [] });
+  await sentNow(`${FILES_AT}/seen`).answer({ ok: true, seenAt: "2031-01-01T00:00:00Z", added: 0, changed: false });
+  // The same number of files: one is another one, one has a new name, and the family link is on now.
+  await back(); await waiting(PT).answer(withDrive({ seenAt: "x", added: 1 })); has("First film"); await waiting(FILES_AT).answer({ files: [film("a", "Renamed film.mp4"), film("c", "Third film.mp4")], mark: "M2", look: null, shareToken: "FAM" }); has("Renamed film", "Third film", "/d/FAM"); not("First film", "Second film"); assert.equal((shownNow() as { drive: string }).drive, "M2");
+  await back(); await waiting(PT).answer(withDrive()); await waiting(FILES_AT).cut(); has("could not be checked again. What you see is from before.", "Third film");
+  await press("Load it again"); await waiting(FILES_AT).answer({ files: [], mark: "M0", look: null, shareToken: null }); has("There are no files here right now"); not("did not load", "Third film");
+  await act(async () => goTo("/portal/tok?p=B1&t=overview")); await act(async () => goTo("/portal/tok?p=B1&t=files")); await waiting(FILES_AT).answer({}, 503); has("could not be checked again");
+  assert.ok(!byName("The files did not load"));
+});
+
+test("Files: a first list that does not come is 'did not load', never 'no files'; not open any more asks the portal", async () => {
+  await openPortal("?p=B1&t=files"); const at2 = (l: object) => madePortal({ bookings: [doneOne("B7", {}, l)] }); goTo("/portal/tok?p=B7&t=files"); await waiting(PT).answer(at2({})); await waiting(`${PT}/files/B7`).answer({}, 503); has("The files did not load"); not("no files here");
+  await press("Try again"); await waiting(`${PT}/files/B7`).answer({ code: "DELIVERY_LOCKED" }, 403); await waiting(PT).answer(at2({ fullyPaid: false, dueAmount: 600 })); has("Pay the rest and they open here");
+});
+
+const store = (id: string) => ({ id, fileName: `${id}.jpg`, mimeType: "image/jpeg", fileSize: 1, folderName: null, viewUrl: "https://x.test/v", downloadUrl: "https://x.test/d" });
+test("Files in StuPanel's storage: seen once they are on the screen and the server says so; what is left stays new", async () => {
+  const only = (l: object) => madePortal({ bookings: [doneOne("B1", {}, { drive: { photos: 0, films: 0, other: 0, bytes: 0 }, r2Files: [store("s1"), store("s2")], added: 2, ...l })] });
+  await openPortal(); await waiting(PT).answer(only({})); await bothParts(); has("Your photos are ready"); assert.ok(!asks.some(a => a.path.endsWith("/seen")));
+  await see(false); await act(async () => goTo("/portal/tok?p=B1&t=files")); assert.ok(!asks.some(a => a.path.endsWith("/seen"))); await see(true); assert.deepEqual(shownNow(), { drive: null, stored: ["s1", "s2"], links: [] });
+  await sentNow(`${FILES_AT}/seen`).cut(); await act(async () => goTo("/portal/tok")); has("Your photos are ready");
+  await act(async () => goTo("/portal/tok?p=B1&t=files")); await sentNow(`${FILES_AT}/seen`).answer({ ok: true, seenAt: "2031-01-01T00:00:00Z", added: 1, changed: false }); await act(async () => goTo("/portal/tok")); has("A new file is here"); not("Your photos are ready");
+  await act(async () => goTo("/portal/tok?p=B1&t=files")); await sentNow(`${FILES_AT}/seen`).answer({ ok: true, seenAt: "2031-01-01T00:00:00Z", added: 0, changed: true }); assert.ok(waiting(PT), "the list changed meanwhile: read again");
+});
+
+const PH = "/public/select/photos/L1", MARKS = `${PH}/marks`;
+const shot = (id: string, more: object = {}) => ({ id, a: "A", n: `${id}.jpg`, w: 1, h: 1, m: null, no: null, hl: false, f: null, d: null, ...more });
+const chooserData = (more: object = {}) => ({ id: "G1", title: "Made album", status: "open", deadline: null, welcome: null, allowNotes: true, clientNote: null, submittedAt: null, takenAt: null, reopenRequestedAt: null, studio: "Made Studio", canChange: true, lockedWhy: "", cover: null, coverId: null, coverUrl: null, albums: [{ id: "A", name: "Main", minPicks: null, maxPicks: 2, allowExtra: false, limit: "2", picked: 0 }], photos: [shot("p1"), shot("p2"), shot("p3")], newCount: 0, ...more });
+const putNow = (path: string) => { const a = asks.filter(x => !x.done && x.method === "PUT" && x.path === path).pop(); assert.ok(a, `nothing saved to ${path}`); return a; };
+let closed = 0;
+const openChooser = async (d = chooserData()) => { closed = 0; sessionStorage.clear(); await open(<Chooser api={linkPhotoApi("L1")} brand="#5B3FD0" onClose={() => { closed++; }} />); await waiting(PH).answer(d); await tick(20); await press(/^(Start|Continue) choosing/); await tick(450); };
+const tapPhoto = (n: number) => act(async () => { ([...document.querySelectorAll('[data-pid] button[aria-label="Choose"]')][n] as HTMLButtonElement).click(); });
+const closeIt = () => press("Close"), marksOf = (a: { body: unknown }) => (a.body as { changes: { id: string; mark: string }[] }).changes.map(c => `${c.id}:${c.mark}`);
+
+test("Photo choosing: closing waits for the save; when it fails nothing closes until it is saved or given up", async () => {
+  await openChooser(); await tapPhoto(0); await closeIt(); assert.equal(closed, 0); await putNow(MARKS).cut(); has("One change is not saved yet", "Check your internet"); assert.equal(closed, 0);
+  await press("Stay here"); not("Stay here"); has("We keep trying"); await tapPhoto(1); const box = sessionStorage.getItem(`sp-unsaved:http://localhost/v1${PH}`)!; assert.ok(box.includes("p1") && box.includes("p2"));
+  await closeIt(); await putNow(MARKS).answer({}, 500); has("2 changes are not saved yet"); await press(/^Try again/); const a = putNow(MARKS); assert.deepEqual(marksOf(a).sort(), ["p1:selected", "p2:selected"]); await a.answer({ refused: [], albums: [] }); assert.equal(closed, 1); assert.equal(sessionStorage.length, 0);
+});
+
+test("Photo choosing: given up only when the client says so; a refresh is asked about first", async () => {
+  await openChooser(); await tapPhoto(0); await closeIt(); await putNow(MARKS).cut();
+  const e = new w.Event("beforeunload", { cancelable: true }); w.dispatchEvent(e); assert.ok(e.defaultPrevented); await press("Close without saving"); assert.equal(closed, 1); assert.equal(sessionStorage.length, 0);
+});
+
+test("Photo choosing: what was not saved is back after a refresh, and goes out", async () => {
+  await openChooser(); await tapPhoto(0); await tick(620); await putNow(MARKS).cut(); const left = sessionStorage.getItem(`sp-unsaved:http://localhost/v1${PH}`)!;
+  await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; sessionStorage.setItem(`sp-unsaved:http://localhost/v1${PH}`, left);
+  await open(<Chooser api={linkPhotoApi("L1")} brand="#5B3FD0" onClose={() => {}} />); await waiting(PH).answer(chooserData()); await tick(640); const a = putNow(MARKS); assert.deepEqual(marksOf(a), ["p1:selected"]); await a.answer({ refused: [], albums: [] }); assert.equal(sessionStorage.length, 0);
+});
+
+test("Photo choosing: StuPanel says no (sent from another phone): said, kept until the client decides, and not sent again and again", async () => {
+  await openChooser(); await tapPhoto(0); await tick(620); await putNow(MARKS).answer({ message: "You sent your choice to the studio. Ask them if you need a change." }, 400);
+  await waiting(PH).answer(chooserData({ status: "submitted", canChange: false, photos: [shot("p1"), shot("p2", { m: "selected" }), shot("p3")] })); has("You sent your choice to the studio.", "One change you made here is not saved."); await tick(50); assert.ok(!asks.some(x => !x.done && x.method === "PUT"));
+  await closeIt(); has("Close without saving"); await press("Stay here"); await press("Give them up"); not("not saved"); await waiting(PH).answer(chooserData({ status: "submitted", canChange: false })); await closeIt(); assert.equal(closed, 1);
+});
+
+const MU = "/public/select/music/M1", ids = (a: { body: unknown }, k = "h") => ((a.body as { picks: Record<string, { youtubeId: string }[]> }).picks[k] ?? []).map(x => x.youtubeId).join();
+const idea = (id: string) => ({ youtubeId: id, title: `Song ${id}`, thumb: "", url: "" });
+const withIdeas = (more: object = {}) => songsOf({ groups: { h: [{ id: "g", name: "Picks", kind: "picked", songs: ["one", "two", "three"].map(idea) }], w: [] }, ...more }) as never;
+const openMusic = async (m = withIdeas(), more: object = {}) => { closed = 0; await open(<PortalMusic api={linkMusicApi("M1")} music={m} brand="#5B3FD0" autoOpen onChanged={() => { closed++; }} {...more} />); };
+const addIt = (id: string) => press(`Add: Song ${id}`);
+
+test("Music: saves go one after the other, the newest last; nothing newer is lost", async () => {
+  sessionStorage.clear(); await openMusic(); await addIt("one"); await tick(720); const a = putNow(MU); assert.equal(ids(a), "one"); has("Saving…");
+  await addIt("two"); await tick(720); assert.equal(asks.filter(x => x.method === "PUT").length, 1, "one at a time"); await a.answer({ picks: {}, songOnce: false }); await tick(5); const b = putNow(MU); assert.equal(ids(b), "one,two"); const n = (x: typeof a) => (x.body as { turn: { by: string; n: number } }).turn; assert.ok(n(b).n > n(a).n && n(a).by === n(b).by);
+  has("Song one", "Song two"); await b.answer({ picks: {}, songOnce: false }); await tick(5); has("Saved"); assert.equal(sessionStorage.length, 0); await press("Close"); assert.equal(closed, 1);
+});
+
+test("Music: closing waits for the last save; not saved = ask, with the songs kept", async () => {
+  sessionStorage.clear(); await openMusic(); await addIt("one"); await press("Close"); assert.equal(closed, 0); await putNow(MU).cut(); has("Your last change is not saved yet", "Close without saving"); await press("Stay here"); has("We keep trying", "Song one");
+  await act(async () => { w.dispatchEvent(new w.Event("online")); await new Promise(r => setTimeout(r, 0)); }); await putNow(MU).answer({}, 502); await press("Close"); await putNow(MU).cut(); await press(/^Try again/); const a = putNow(MU); assert.equal(ids(a), "one"); await a.answer({ picks: {} }); await tick(5); assert.equal(closed, 1); assert.equal(sessionStorage.length, 0);
+});
+
+test("Music: what was not saved is back after a refresh; sending waits for it", async () => {
+  sessionStorage.clear(); sessionStorage.setItem(`sp-unsaved:http://localhost/v1${MU}`, JSON.stringify({ picks: { h: [{ ...idea("one"), from: "studio" }] }, note: "soft" }));
+  await openMusic(); await press(/^Next video/); await press(/^Review & send/); has("Song one"); await press(/^Send to the studio/); const a = putNow(MU); assert.equal(ids(a), "one"); assert.equal((a.body as { clientNote: string }).clientNote, "soft"); assert.ok(!asks.some(x => x.path.endsWith("/submit")));
+  await a.answer({ picks: {} }); await tick(5); await sentNow(`${MU}/submit`).cut(); has("Not sent. Check your internet"); not("Sent to the studio!"); await press(/^Send to the studio/); await tick(5); await sentNow(`${MU}/submit`).answer({ status: "submitted", submittedAt: "2031-01-05T00:00:00Z" }); has("Sent to the studio!");
+});
+
+test("Music: sent from another phone, or an answer that got lost: shown as it is, the client's own words kept", async () => {
+  sessionStorage.clear(); let again = 0, now = withIdeas(), set: (m: never) => void = () => {};
+  function Page() { const [m, s] = useState(now); React.useEffect(() => { set = s as never; }, []); return <PortalMusic api={linkMusicApi("M1")} music={m} brand="#5B3FD0" autoOpen onChanged={() => {}} onRefresh={() => { again++; }} />; }
+  await open(<Page />); await addIt("one"); await tick(720); await putNow(MU).answer({ message: "Your choices are already sent." }, 400); assert.equal(again, 1); has("Your choices are already sent. Your last change is not saved."); await tick(50); assert.equal(asks.filter(x => x.method === "PUT").length, 1);
+  now = withIdeas({ status: "submitted", picks: { h: [{ ...idea("two"), from: "studio" }] }, counts: { total: 1, filled: 1, parts: 2, empty: [] } }); await act(async () => set(now)); has("Your songs are with the studio"); await press("Give them up"); has("Song two"); not("not saved");
+  await press("Ask to change"); await put(document.querySelector("textarea"), "another song please"); await press("Send request"); await sentNow(`${MU}/reopen`).cut(); has("Your request was not sent."); assert.equal((document.querySelector("textarea") as HTMLTextAreaElement).value, "another song please");
+  await press("Send request"); await sentNow(`${MU}/reopen`).answer({ message: "Your choices are still open — you can change them now." }, 400); assert.equal(again, 2); await act(async () => set(withIdeas())); not("Your songs are with the studio"); has("Your choices");
 });

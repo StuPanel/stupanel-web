@@ -5,9 +5,9 @@
  * card only when nothing else is going on; with another program running, a quiet row lower on the page.
  */
 import { ArrowRight, CalendarClock, ChevronRight, Images, Lock } from "lucide-react";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { fmtDate, localDateStr } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
+import { studioDay } from "@/lib/studio-clock";
 import { daysLeft } from "@/lib/delivery";
 import { Cover, CoverTitle } from "./portal-cover";
 import { CARD } from "./portal-todo";
@@ -18,15 +18,15 @@ const n = (v: number, w: string) => `${v.toLocaleString("en-US")} ${w}${v === 1 
 export function readyWords(b: PortalBooking): { what: string; line: string } {
   const c = b.delivery?.drive, r2 = b.delivery?.r2Files ?? [];
   const photos = (c?.photos ?? 0) + r2.filter(f => f.mimeType?.startsWith("image/")).length, films = (c?.films ?? 0) + r2.filter(f => f.mimeType?.startsWith("video/")).length;
-  const links = b.delivery?.links.length ?? 0;
+  const links = b.delivery?.links.length ?? 0, other = (c ? c.photos + c.films + c.other : 0) + r2.length - photos - films;
   return {
     what: photos && films ? "photos and films" : photos ? "photos" : films ? (films === 1 ? "film" : "films") : "files",
-    line: [photos && n(photos, "photo"), films && n(films, "film"), !photos && !films && links && n(links, "link")].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"),
+    line: [photos && n(photos, "photo"), films && n(films, "film"), other && n(other, photos || films ? "other file" : "file"), !photos && !films && !other && links && n(links, "link")].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"),
   };
 }
 
 export function ReadyCard({ b, studio, small, onOpen }: { b: PortalBooking; studio: string; small?: boolean; onOpen: () => void }) {
-  const [now] = useState(() => localDateStr());
+  const now = studioDay();
   const { what, line } = readyWords(b);
   const seen = !filesNew(b), added = b.delivery?.seenAt ? b.delivery.added ?? 0 : 0;
   const title = seen ? programName(b) : added ? (added === 1 ? "A new file is here" : `${added.toLocaleString("en-US")} new files are here`) : `Your ${what} ${what === "film" ? "is" : "are"} ready`;

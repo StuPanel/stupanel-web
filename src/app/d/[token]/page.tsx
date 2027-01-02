@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { daysText, type DeliveryFile, type DeliveryLook } from "@/lib/delivery";
 import { setStudioCountry } from "@/lib/phone";
 import { waLink } from "@/lib/portal-session";
+import { setStudioClock, type StudioClock } from "@/lib/studio-clock";
 import type { DeliveryLink } from "@/components/delivery/links";
 import type { StoredFile } from "@/components/delivery/stored";
 import { FilesOver } from "@/components/delivery/until";
@@ -26,7 +27,7 @@ type Data = {
   shut?: "over" | "due" | null;
   studio: { name: string; logoUrl?: string | null; noBrand?: boolean; backdrop?: string | null; country?: string | null; phone?: string | null; buttons?: StudioButton[] };
   program: { name: string; eventDate?: string | null; eventEndDate?: string | null; cover: { url: string; x: number; y: number } | null };
-  files: DeliveryFile[]; look?: DeliveryLook | null; links?: DeliveryLink[]; /** own only: files in StuPanel's own storage */ r2Files?: StoredFile[]; note?: string | null; until?: string | null;
+  files: DeliveryFile[]; look?: DeliveryLook | null; links?: DeliveryLink[]; /** own only: files in StuPanel's own storage */ r2Files?: StoredFile[]; note?: string | null; until?: string | null; clock?: StudioClock;
 };
 
 export default function DeliveryLinkPage({ params }: { params: Promise<{ token: string }> }) {
@@ -37,7 +38,7 @@ export default function DeliveryLinkPage({ params }: { params: Promise<{ token: 
     setBad("");
     try {
       const r = await fetch(`${API}/public/delivery/${encodeURIComponent(token)}${new URLSearchParams(window.location.search).get("preview") === "1" ? "?preview=1" : ""}`);
-      if (r.ok) { const v = await r.json() as Data; setStudioCountry(v.studio.country); setD(v); }
+      if (r.ok) { const v = await r.json() as Data; setStudioCountry(v.studio.country); setStudioClock(v.clock); setD(v); }
       else if (r.status === 403) setBad((await r.json().catch(() => null))?.code === "DELIVERY_OVER" ? "over" : "closed");
       else setBad(r.status === 404 ? "off" : "retry");
     } catch { setBad("retry"); }

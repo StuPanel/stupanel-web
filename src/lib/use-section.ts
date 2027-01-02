@@ -29,6 +29,27 @@ export async function askFor<T>(url: string, read: Read<T>, stop: AbortControlle
   finally { clearTimeout(timer); }
 }
 
+/**
+ * One question that is more than an address (a POST that changes nothing), asked again when `key` changes. Only the
+ * answer to the key of now is ever given: a late one of another plan, code or length is dropped. "" asks nothing.
+ */
+export function useAnswer<T>(key: string, ask: (stop: AbortSignal) => Promise<{ data: T | null; /** Why not, in the server's words. */ why?: string }>, /** How long an answer may take (ms). */ limit = TOO_LONG) {
+  const [tries, setTries] = useState(0);
+  const [got, setGot] = useState<{ asked: string; data: T | null; why: string } | null>(null);
+  const asked = `${tries}|${key}`, how = useRef(ask);
+  useEffect(() => { how.current = ask; });
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), limit);
+    how.current(stop.signal).catch(() => ({ data: null, why: undefined })).then(r => { clearTimeout(late); if (live) setGot({ asked, data: r.data, why: r.why ?? "" }); });
+    return () => { live = false; clearTimeout(late); stop.abort(); };
+  }, [asked, key, limit]);
+  const now = key && got?.asked === asked ? got : null;
+  const retry = useCallback(() => setTries(t => t + 1), []);
+  return { state: !key ? "idle" as const : !now ? "loading" as const : now.data === null ? "error" as const : "ready" as const, data: now?.data ?? null, why: now?.why ?? "", retry };
+}
+
 export type Section<T> = {
   state: "idle" | "loading" | "error" | "ready"; data: T | null;
   /** The same question is asked again (after a change): what is shown stays until the new answer. */ busy: boolean;

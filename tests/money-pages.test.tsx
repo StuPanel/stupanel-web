@@ -76,6 +76,13 @@ import PackagesPage from "../src/app/(app)/packages/page";
 import { ExtraDrawer, draftOf } from "../src/app/(app)/packages/_components/extras";
 import { rateFaults, type RateLine } from "../src/app/(app)/team/_components/rate-card";
 import { changedIn, over } from "../src/lib/saver";
+import BillingPage from "../src/app/(app)/billing/page";
+import CheckoutPage from "../src/app/(app)/billing/checkout/page";
+import { BillingBanner } from "../src/components/billing/billing-banner";
+import { refreshBilling, useStudioLock } from "../src/lib/billing-status";
+import { IntegrationsPane } from "../src/app/(app)/settings/_panes/account";
+import { DriveStorage } from "../src/app/(app)/settings/_panes/drive-storage";
+import { LOCKED_EVENT, apiFetch } from "../src/lib/api";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
@@ -1785,4 +1792,162 @@ test("Extra: a cleared kind is sent as cleared, and its own currency shows and s
   await press("Drone"); await press("Save changes"); const a = change("PATCH"); assert.equal((a.body as { category: unknown }).category, null); assert.ok(!("currency" in (a.body as object)));
   await a.cut(); has("it may not be saved"); assert.equal(closed, 0);
   await put([...document.querySelectorAll("select")].find(e => e.value === "USD")!, "BDT"); await press("Save changes"); assert.equal((change("PATCH").body as { currency: string }).currency, "BDT"); await change("PATCH").answer({ id: "x1" }); assert.equal(closed, 1);
+});
+
+// ─── Plan & billing ──────────────────────────────────────────────────────────
+
+const madePlan = (slug: string, more: object = {}) => ({ id: `id-${slug}`, slug, name: `Plan ${slug}`, description: null, tagline: null, isPopular: false, priceMonthly: 1000, priceYearly: 10000, currency: "BDT", maxClients: 5, maxTeamMembers: 5, maxBookingsPerMonth: 5, features: [], ...more });
+const madePlans = { plans: [madePlan("small"), madePlan("big", { isPopular: true, priceMonthly: 3000, priceYearly: 30000 })], accounts: [{ method: "bkash", number: "01700000000" }], instructions: null };
+const request = (id: string, more: object = {}) => ({ id, number: id, state: "approved", amount: 1000, currency: "BDT", method: "bkash", trxId: `TRX${id}`, senderNumber: "01711111111", planId: "id-small", planName: "Plan small", interval: "monthly", rejectReason: null, submittedAt: "2027-01-01T00:00:00Z", approvedAt: null, periodEnd: null, ...more });
+const madeStatus = (more: object = {}) => ({ status: "trialing", plan: null, interval: null, access: { mode: "trial", periodEndsAt: "2027-02-01T00:00:00Z", graceEndsAt: null, daysLeft: 20 }, pendingRequest: null, history: [], ...more });
+const madePay = (amount: number, more: object = {}) => ({ amount, fullPrice: 1000, currency: "BDT", discount: 0, credit: 0, offerPercent: null, coupon: null, couponError: null, blocked: null, ...more });
+const madeQuote = (amount: number, pay: object = {}, more: object = {}) => ({ kind: "new", planName: "Plan small", interval: "monthly", currentPlanName: null, currentEndsAt: null, credit: 0, creditDays: 0, startsAt: "2027-01-02T00:00:00Z", overLimits: [], pay: madePay(amount, pay), ...more });
+const history = (rows: object[], more: object = {}) => ({ rows, total: rows.length, next: null, paid: [], ...more });
+const quotes = () => asks.filter(a => a.path === "/billing/quote"), ask = () => { const a = quotes().filter(x => !x.done).pop(); assert.ok(a, "no price is asked"); return a; };
+const payBox = () => [...document.querySelectorAll("input")].filter(i => i.getAttribute("aria-label") !== "Coupon code") as HTMLInputElement[];
+/** The checkout of a plan, up to where its price is asked. */
+const openCheckout = async (q = "plan=small&cycle=monthly") => { goTo(`/billing/checkout?${q}`); await open(<CheckoutPage />); await waiting("/billing/plans").answer(madePlans); await waiting("/billing/status").answer(madeStatus()); };
+const fillPay = async () => { const [a, b] = payBox(); await put(a, "01711111111"); await put(b, "MADE123456"); };
+const NO_PAY = ["01700000000", "Copy number", "Send exactly"];
+
+test("Plan & billing: each part that does not load says so with a retry; nothing is shown as empty", async () => {
+  await open(<BillingPage />);
+  await waiting("/billing/status").cut(); has("Your plan did not load"); not("Free trial", "No payments yet"); await waiting("/billing/history").answer(history([request("early")])); has("TRXearly");
+  await press("Load it again"); await waiting("/billing/status").answer(madeStatus()); has("Free trial", "20 days left");
+  await waiting("/billing/plans").answer({}, 500); has("The plans and their prices did not load."); await waiting("/billing/trial").answer({}, 503); has("could not check if you can still take more free days");
+  has("TRXearly"); assert.equal(asks.filter(x => x.path === "/billing/history").length, 1);
+  await act(async () => { [...document.querySelectorAll("button")].filter(b => b.textContent === "Load it again").forEach(b => b.click()); });
+  await waiting("/billing/plans").answer(madePlans); await waiting("/billing/trial").answer({ canExtend: true, extendedAt: null, extendDays: 7 });
+  has("Plan small", "Take 7 more days", "TRXearly"); not("did not load");
+});
+
+test("Plan & billing: taking more days reads the plan again, and a lost answer is looked up first", async () => {
+  await open(<BillingPage />); await waiting("/billing/status").answer(madeStatus()); await waiting("/billing/plans").answer(madePlans); await waiting("/billing/history").answer(history([])); await waiting("/billing/trial").answer({ canExtend: true, extendedAt: null, extendDays: 7 });
+  await press("Take 7 more days"); await change("POST").cut(); await waiting("/billing/trial").answer({ canExtend: false, extendedAt: "2027-01-02T00:00:00Z", extendDays: 7 });
+  await waiting("/billing/status").answer(madeStatus({ access: { mode: "trial", periodEndsAt: "2027-02-08T00:00:00Z", graceEndsAt: null, daysLeft: 27 } })); has("27 days left", "Your free days are added"); not("No answer came");
+});
+
+test("Payments of the plan: every one can be read, none twice, and the sum is of all of them in their currency", async () => {
+  await open(<BillingPage />); await waiting("/billing/history").answer({}, 500); has("Your payments did not load."); not("No payments yet"); await press("Load it again");
+  await waiting("/billing/status").answer(madeStatus({ pendingRequest: request("old", { state: "pending" }) })); await waiting("/billing/plans").answer(madePlans); await waiting("/billing/trial").answer({ canExtend: false, extendedAt: null, extendDays: 7 });
+  has("Payment waiting to be checked"); const rows = Array.from({ length: 20 }, (_, i) => request(`a${i}`));
+  await waiting("/billing/history").answer(history(rows, { total: 23, next: "a19", paid: [{ currency: "BDT", amount: 21000 }, { currency: "USD", amount: 7 }] })); has("20 of 23 payments", "21,000", "7 in all");
+  await press("Show older payments"); const more = waiting("/billing/history", { before: "a19" }); await more.cut(); has("The older payments did not load.", "TRXa0");
+  await press("Try again"); await waiting("/billing/history", { before: "a19" }).answer(history([request("a19"), request("b1", { planName: "Oldest plan" })], { total: 23 })); has("Oldest plan"); assert.equal(text().split("TRXa19").length, 2); not("Show older");
+});
+
+test("Checkout: no number and no amount before status, plans and price are confirmed; what was typed stays", async () => {
+  goTo("/billing/checkout?plan=small&cycle=monthly"); await open(<CheckoutPage />);
+  await waiting("/billing/plans").answer(madePlans); await waiting("/billing/status").answer({}, 500); has("don't send money before they are here"); not(...NO_PAY); assert.equal(quotes().length, 0);
+  await press("Load it again"); await waiting("/billing/status").answer(madeStatus()); not(...NO_PAY); has("Confirming the price");
+  await ask().cut(); has("The price could not be confirmed"); not(...NO_PAY); await press("Load it again"); await ask().answer(madeQuote(900, { discount: 100, offerPercent: 10 })); has("01700000000", "৳900");
+  await fillPay(); await press(/^Yearly/); not(...NO_PAY); await ask().answer(madeQuote(10000, { fullPrice: 10000 })); has("৳10,000"); assert.deepEqual(payBox().map(i => i.value), ["01711111111", "MADE123456"]);
+});
+
+test("Checkout: a plan that is not offered, or none chosen, is never swapped for another", async () => {
+  await openCheckout("plan=gone&cycle=monthly"); has("This plan can't be chosen any more"); not("Plan big", ...NO_PAY); assert.equal(quotes().length, 0);
+  await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; await openCheckout("cycle=monthly"); has("Choose a plan first"); assert.equal(quotes().length, 0);
+});
+
+test("Checkout: only the newest coupon check counts; a removed one never comes back", async () => {
+  await openCheckout("plan=small&cycle=monthly&coupon=link5"); const link = ask(); assert.deepEqual(link.body, { planId: "id-small", interval: "monthly", couponCode: "LINK5" }); has("Checking LINK5"); not(...NO_PAY);
+  await press("Go on without it"); const none = ask(); assert.deepEqual(none.body, { planId: "id-small", interval: "monthly" });
+  await link.answer(madeQuote(1, { coupon: { code: "LINK5", label: "LINK5: made", bonusDays: 0, bonusCredits: 0, used: true } })); not("LINK5: made"); await none.answer(madeQuote(1000)); has("৳1,000", "01700000000");
+  await press("Have a coupon?"); const code = () => document.querySelector('input[aria-label="Coupon code"]'); await put(code(), "slow1"); await press("Apply"); const slow = ask(); await press("Go on without it"); await ask().answer(madeQuote(1000));
+  await slow.answer(madeQuote(5, { coupon: { code: "SLOW1", label: "SLOW1: made", bonusDays: 0, bonusCredits: 0, used: true } })); not("SLOW1: made", "৳5 ");
+  await press("Have a coupon?"); await put(code(), "bad"); await press("Apply"); await ask().answer(madeQuote(1000, { couponError: "This code is not right." })); has("This code is not right. The price below is without it.", "৳1,000");
+  await put(code(), "good"); await press("Apply"); await press(/^Yearly/); assert.deepEqual(ask().body, { planId: "id-small", interval: "yearly", couponCode: "GOOD" });
+});
+
+test("Checkout: a coupon that can be used again is waited for before anything can be paid", async () => {
+  await openCheckout(); assert.deepEqual(ask().body, { planId: "id-small", interval: "monthly", saved: true }); has("Looking for your coupon"); not(...NO_PAY);
+  await ask().answer(madeQuote(700, { discount: 300, coupon: { code: "AGAIN", label: "AGAIN: made", bonusDays: 0, bonusCredits: 0, used: true } })); has("AGAIN: made", "৳700"); await fillPay(); await press(/^Send for checking/);
+  assert.deepEqual(change("POST").body, { planId: "id-small", interval: "monthly", method: "bkash", expectedAmount: 700, senderNumber: "01711111111", trxId: "MADE123456", couponCode: "AGAIN" });
+});
+
+test("Checkout: the receipt is what the server saved, not what the page thinks", async () => {
+  await openCheckout(); await ask().answer(madeQuote(1000)); await fillPay(); await press(/^Send for checking/); await change("POST").answer(request("r1", { state: "pending", amount: 995, trxId: "SERVERTRX1", planName: "Server plan" }));
+  has("Payment sent for checking", "৳995", "SERVERTRX1", "Server plan"); not("MADE123456");
+});
+
+test("Checkout: a lost answer is looked up: there already = sent; not there = say so and send the same again", async () => {
+  await openCheckout(); await ask().answer(madeQuote(1000)); await fillPay(); await press(/^Send for checking/); await change("POST").cut(); await waiting("/billing/status").answer(madeStatus()); has("It did not reach us."); assert.equal(payBox()[1].value, "MADE123456");
+  await press(/^Send for checking/); await change("POST").cut(); await waiting("/billing/status").cut(); has("never counted twice"); not("Payment sent for checking");
+  await press(/^Send for checking/); await change("POST").answer({}, 502); await waiting("/billing/status").answer(madeStatus({ pendingRequest: request("r2", { state: "pending", trxId: "MADE123456" }) })); has("Payment sent for checking", "MADE123456");
+  assert.equal(asks.filter(a => a.path === "/billing/requests").length, 3);
+});
+
+test("Checkout: a price that changed is said before anything is sent, with what was shown", async () => {
+  await openCheckout(); await ask().answer(madeQuote(700, { credit: 300 }, { kind: "upgrade", credit: 300 })); await fillPay(); await press(/^Send for checking/);
+  await change("POST").answer({ statusCode: 409, code: "PRICE_CHANGED", amount: 701, message: "x" }, 409); not(...NO_PAY); await ask().answer(madeQuote(701, { credit: 299 }, { kind: "upgrade", credit: 299 }));
+  has("The price changed from ৳700 to ৳701", "don't send money again"); assert.equal(payBox()[1].value, "MADE123456"); await press(/^Send for checking/);
+  const b = change("POST").body as { expectedAmount: number; shownAmount: number }; assert.deepEqual([b.expectedAmount, b.shownAmount], [701, 700]);
+});
+
+test("Checkout: a payment that is being checked already, or a plan that can't be paid now, shows no way to pay", async () => {
+  await openCheckout(); await ask().answer(madeQuote(0, { blocked: "The unused time is worth more." }, { kind: "upgrade" })); has("The unused time is worth more."); not(...NO_PAY);
+  await act(async () => { void refreshBilling(); }); await waiting("/billing/status").answer(madeStatus({ pendingRequest: request("r3", { state: "pending" }) })); has("A payment is already being checked", "TRXr3"); not(...NO_PAY);
+});
+
+const Lock = () => { const l = useStudioLock(true); return <p>{l.locked ? "LOCKED" : "OPEN"} {l.status?.access.mode ?? "unknown"}</p>; };
+const ended = madeStatus({ status: "past_due", access: { mode: "read_only", periodEndsAt: "2026-12-01T00:00:00Z", graceEndsAt: null, daysLeft: null } });
+const paid = madeStatus({ status: "active", plan: { id: "id-small", name: "Plan small", slug: "small" }, interval: "monthly", access: { mode: "full", periodEndsAt: "2027-02-01T00:00:00Z", graceEndsAt: null, daysLeft: 30 } });
+test("Plan status: one answer for everybody; a failed read keeps what was known, and a renewed plan opens the studio", async () => {
+  await open(<><Lock /><BillingBanner /></>); assert.equal(asks.filter(a => a.path === "/billing/status").length, 1);
+  await waiting("/billing/status").answer(ended); has("LOCKED read_only");
+  await act(async () => { void refreshBilling(); }); await waiting("/billing/status").cut(); has("LOCKED read_only");
+  await act(async () => { void refreshBilling(); }); const old = waiting("/billing/status"); await act(async () => { void refreshBilling(); }); await waiting("/billing/status").answer(paid); has("OPEN full"); await old.answer(ended); has("OPEN full");
+});
+
+test("Plan status: when the API says locked, it is asked again, and only its answer opens the studio", async () => {
+  await open(<Lock />); await waiting("/billing/status").answer(paid); has("OPEN full");
+  await act(async () => { void apiFetch("http://localhost/v1/made-up"); }); const before = asks.filter(a => a.path === "/billing/status").length; await asks.find(a => a.path === "/made-up")!.answer({ message: "SUBSCRIPTION_LOCKED" }, 403); await tick(5);
+  has("LOCKED"); assert.equal(asks.filter(a => a.path === "/billing/status").length, before + 1); await waiting("/billing/status").cut(); has("LOCKED"); assert.ok(LOCKED_EVENT);
+  await act(async () => { void refreshBilling(); }); await waiting("/billing/status").answer(paid); has("OPEN full");
+});
+
+// ─── Google Drive ────────────────────────────────────────────────────────────
+
+const drive = (id: string, more: object = {}) => ({ id, googleEmail: `${id}@made.test`, isPrimary: false, totalStorageGb: 15, usedStorageGb: 5, usedPercent: 33, rootFolderUrl: null, connectedAt: "2027-01-01", ...more });
+const two = [drive("one", { isPrimary: true }), drive("two")], raw = (chosenId: string | null, usingEmail = "one@made.test") => ({ chosenId, usingId: "x", usingEmail });
+const dot = (label: string) => [...document.querySelectorAll('[role="radio"]')].find(e => e.textContent!.startsWith(label)) as HTMLButtonElement;
+const isOn = (label: string) => dot(label).getAttribute("aria-checked") === "true";
+
+test("Drive accounts: not loaded is not 'none connected', and one change at a time, told as it went", async () => {
+  await open(<IntegrationsPane />); await waiting("/google-drive/raw-account").answer(raw(null)); await waiting("/google-drive/accounts").answer({}, 500); has("They are still connected as they were."); not("No Google Drive connected");
+  await press("Load it again"); await waiting("/google-drive/accounts").answer(two); await press("Make main"); assert.ok(button("Make main").disabled); assert.ok(button("Disconnect").disabled);
+  await change("PATCH").answer({}, 500); await waiting("/google-drive/accounts").answer({}, 500); has("could not be read again", "two@made.test"); assert.ok(!button("Make main").disabled);
+  await press("Make main"); await change("PATCH").answer({ success: true }); await waiting("/google-drive/accounts").answer([drive("two", { isPrimary: true }), drive("one")]); has("two@made.testMain"); assert.ok(waiting("/google-drive/raw-account"));
+});
+
+test("Raw files account: a failed read is not 'same as main'; a choice is shown as saved only when it is", async () => {
+  await open(<IntegrationsPane />); await waiting("/google-drive/accounts").answer(two); await waiting("/google-drive/raw-account").answer({}, 500); has("Which account raw files go to did not load"); not("Same as main account");
+  await act(async () => { button("Load it again").click(); }); await waiting("/google-drive/raw-account").answer(raw(null)); assert.ok(isOn("Same as main"));
+  await act(async () => dot("two@").click()); assert.ok(isOn("two@")); has("Saving…", "In use now"); assert.ok(button("Disconnect").disabled); assert.deepEqual(change("PUT").body, { connectionId: "two" });
+  await change("PUT").cut(); has("Not saved: Raw files account."); assert.ok(isOn("two@")); await press("Save again"); await change("PUT").answer(raw("two", "two@made.test")); not("Not saved", "In use now"); assert.ok(isOn("two@"));
+  w.confirm = () => true;
+});
+
+test("Raw files account: one that is not connected any more is said, with the account that is used", async () => {
+  await open(<IntegrationsPane />); await waiting("/google-drive/accounts").answer(two); await waiting("/google-drive/raw-account").answer(raw("gone")); has("is not connected any more. Until you choose again, raw files go to one@made.test."); assert.ok(!isOn("Same as main"));
+});
+
+const folder = (id: string, bytes: number) => ({ id, name: `Folder ${id}`, url: "https://made.test", kind: "raw", bytes, files: 2, program: null });
+const G = 1024 ** 3;
+const storage = (items: ReturnType<typeof folder>[], used: number, more: object = {}) => ({ account: { id: "one", email: "one@made.test", usedBytes: used, totalBytes: 15 * G, fresh: true }, totals: { bytes: items.reduce((n, i) => n + i.bytes, 0), folders: items.length, deletedPrograms: 0, noProgram: 0, delivery: 0, raw: 0 }, items, shared: false, truncated: false, ...more });
+const openStorage = () => open(<DriveStorage accountId="one" email="one@made.test" onClose={() => {}} onChanged={() => {}} />);
+const STORAGE = "/google-drive/accounts/one/storage";
+
+test("Manage storage: after a removal every number is read from Google again, none is worked out here", async () => {
+  await openStorage(); await waiting(STORAGE).answer(storage([folder("a", 3 * G), folder("b", G)], 10 * G)); has("10 GB", "Folder a"); not("frees");
+  await act(async () => { [...document.querySelectorAll("button")].find(x => x.textContent === "Remove")!.click(); }); await press(/^Move to Drive/); assert.deepEqual(change("POST").body, { folderId: "a", permanent: false });
+  await change("POST").answer({ ok: true, bytes: 3 * G, files: 2 }); not("Folder a"); has("The sizes below are from before.", "10 GB"); not("7.0 GB", "7 GB");
+  await waiting(STORAGE).answer({}, 500); has("could not be read again", "10 GB"); await press("Load it again"); await waiting(STORAGE).answer(storage([folder("a", 3 * G), folder("b", G)], 10 * G)); has("Google has not taken the removed folder out of its numbers yet"); not("Folder a");
+  await press("Load it again"); await waiting(STORAGE).answer(storage([folder("b", G)], 7 * G)); has("7.0 GB", "Folder b"); not("from before", "not taken");
+});
+
+test("Manage storage: a part of a Drive is called a part, and no answer to a removal is not a success", async () => {
+  await openStorage(); await waiting(STORAGE).answer(storage([], 10 * G, { truncated: true })); has("At least 0 GB", "Not known", "No program folder in the part that could be read"); not("keeps nothing in this Drive");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; await openStorage(); await waiting(STORAGE).answer(storage([folder("a", G)], 10 * G));
+  await press("Remove"); await press(/^Move to Drive/); await change("POST").cut(); has("Folder a"); assert.ok(waiting(STORAGE));
 });

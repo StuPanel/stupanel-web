@@ -15,7 +15,9 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { FloatingUploadPanel } from "@/components/floating-upload-panel";
 import { TellGuests } from "@/components/face/tell-guests";
 import { LiveGoOn } from "@/components/face/live-go-on";
-import { BillingBanner, useStudioLock } from "@/components/billing/billing-banner";
+import { BillingBanner } from "@/components/billing/billing-banner";
+import { refreshBilling, useStudioLock } from "@/lib/billing-status";
+import { NotLoaded, Waiting } from "@/components/ui/section-state";
 import { LockedForTeam, LockedStudio } from "@/components/billing/locked-studio";
 import { AnnouncementBanner } from "@/components/announcements/announcement-banner";
 import { cn } from "@/lib/utils";
@@ -222,7 +224,9 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         <main className={cn("flex-1 min-w-0 overflow-x-clip px-3 sm:px-4 lg:px-0 pt-1 pb-28", editor ? "lg:pt-0 lg:pb-0 lg:min-h-0" : "lg:pb-8")}>
           <div key={pathname} className={cn("animate-in fade-in duration-300", editor ? "lg:h-full" : "slide-in-from-bottom-1")}>
             <ErrorBoundary>{lock.locked && !pathname.startsWith("/billing") && !pathname.startsWith("/support")
-              ? (user?.role !== "owner" ? <LockedForTeam /> : lock.status ? <LockedStudio status={lock.status} /> : null)
+              ? (user?.role !== "owner" ? <LockedForTeam /> : lock.status?.access.mode === "read_only" ? <LockedStudio status={lock.status} />
+                // Locked, and the plan itself is not known yet: never an empty page.
+                : lock.failed ? <NotLoaded what="Your plan could not be read, so this page stays closed for now." onRetry={() => void refreshBilling()} className="py-24" /> : <Waiting s={{ state: "loading", retry: () => {} }} tall />)
               : !canOpen(user, pathname) ? null
               // A page the plan leaves out, opened by its address or an old link: say so and offer the plans.
               : planLockedPage(pathname, features) ? <NotInPlan href={planLockedPage(pathname, features)!} canPay={canOpen(user, "/billing")} />

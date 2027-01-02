@@ -20,11 +20,22 @@ export interface Plan {
 export interface Account { method: Method; number: string }
 export interface PayRequest {
   id: string; number: string; state: "pending" | "approved" | "rejected"; amount: number; currency: string;
-  method: Method; trxId: string; senderNumber: string | null; planName: string | null; interval: Interval | null;
+  method: Method; trxId: string; senderNumber: string | null; planId?: string | null; planName: string | null; interval: Interval | null;
   rejectReason: string | null; submittedAt: string; approvedAt: string | null; periodEnd: string | null;
   /** Free trial days put before the paid time; before launch there is no date yet. */
   freeDays?: number | null; afterLaunch?: boolean;
   kind?: ChangeKind | null; credit?: { amount: number; days: number; from: string | null } | null;
+}
+/** A payment request as the server keeps it; null when it is not one. */
+export const readRequest = (v: unknown): PayRequest | null => {
+  const r = v as PayRequest | null;
+  return r && typeof r === "object" && typeof r.id === "string" && !!r.id && ["pending", "approved", "rejected"].includes(r.state) && typeof r.amount === "number" && typeof r.currency === "string" ? r : null;
+};
+/** What to pay now, worked out by the server the way it will save it. */
+export interface Pay {
+  amount: number; fullPrice: number; currency: string; /** Coupon or offer. */ discount: number; /** Unused time on the plan now. */ credit: number; offerPercent: number | null;
+  coupon: { code: string; label: string; bonusDays: number; bonusCredits: number; /** false = the offer saves more, so that one counts. */ used: boolean } | null;
+  /** Why the code that was typed can't be used, and why this plan can't be paid for now. */ couponError: string | null; blocked: string | null;
 }
 /** What paying for a plan now means (Faisal 19-DEC-2026). */
 export type ChangeKind = "new" | "renew" | "upgrade" | "downgrade";
@@ -37,6 +48,7 @@ export interface Quote {
   /** Free trial days left (added), where the paid time ends, and: before launch, so no dates yet. */
   freeDays?: number; endsAt?: string; afterLaunch?: boolean;
   overLimits: { key: string; label: string; used: number; max: number }[];
+  pay: Pay;
 }
 export type Use = { used: number; max: number | null };
 export interface BillingStatus {

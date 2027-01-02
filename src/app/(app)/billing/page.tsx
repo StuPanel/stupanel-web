@@ -5,61 +5,60 @@
  * Paying happens on its own page: /billing/checkout.
  */
 import { PlanCard, allFeatures, type PlanRelation } from "./_components/plan-card";
+import { Payments } from "./_components/payments";
 import { useEffect, useState } from "react";
 import {
-  CalendarPlus, CheckCircle2, Clock, Crown, Gift, Loader2, Lock, XCircle,
+  CalendarPlus, Clock, Crown, Gift, Loader2, Lock,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/apple";
-import { apiFetch, API_URL } from "@/lib/api";
-import { loadBillingStatus } from "@/components/billing/billing-banner";
+import { NotFresh, NotLoaded, Waiting } from "@/components/ui/section-state";
+import { API_URL } from "@/lib/api";
+import { refreshBilling, useFreshBilling, useOpenedAt } from "@/lib/billing-status";
+import { extendTrial, readTrial } from "@/lib/trial";
+import { isRec, nums, useSection, type Read } from "@/lib/use-section";
 import { cn } from "@/lib/utils";
 import {
   METHOD_LABEL, fmtDate, money, yearlySavePercent,
-  type BillingStatus, type Interval, type Plan, type TrialState, type Use,
+  type BillingStatus, type Interval, type Plan, type Use,
 } from "@/lib/billing";
 
+const readPlans: Read<{ plans: Plan[] }> = v => (isRec(v) && Array.isArray(v.plans) && v.plans.every(p => nums(p, ["priceMonthly", "priceYearly"]) && typeof p.id === "string" && typeof p.slug === "string") ? v as unknown as { plans: Plan[] } : null);
+
 export default function BillingPage() {
-  const [status, setStatus] = useState<BillingStatus | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [interval, setIv] = useState<Interval>("yearly");
-  const [trial, setTrial] = useState<TrialState | null>(null);
+  const since = useOpenedAt(), billing = useFreshBilling(since), status = billing.data;
+  const ofPlans = useSection(`${API_URL}/billing/plans`, readPlans), plans = ofPlans.data?.plans ?? [];
+  const [took, setTook] = useState(0), ofTrial = useSection(`${API_URL}/billing/trial`, readTrial, took), trial = ofTrial.data;
+  /** null = not chosen here: the length of the plan the studio has. */
+  const [picked, setIv] = useState<Interval | null>(null), interval: Interval = picked ?? status?.interval ?? "yearly";
   const [extending, setExtending] = useState(false);
   const [extendMsg, setExtendMsg] = useState<{ ok?: string; error?: string }>({});
 
-  async function load() {
-    const [s, p, t] = await Promise.all([
-      apiFetch(`${API_URL}/billing/status`).then((r) => (r.ok ? r.json() : null)),
-      apiFetch(`${API_URL}/billing/plans`).then((r) => (r.ok ? r.json() : null)),
-      apiFetch(`${API_URL}/billing/trial`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]);
-    if (s) { setStatus(s); if (s.interval) setIv(s.interval); }
-    setTrial(t);
-    if (p) setPlans(p.plans ?? []);
-    setLoading(false);
-  }
-  useEffect(() => { load(); }, []);
-
   // Opened from "Choose a plan" (…/billing#plans): go to the plans once they are on the page.
+  const here = plans.length > 0 && !!status;
   useEffect(() => {
-    if (!loading && window.location.hash === "#plans") document.getElementById("plans")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [loading]);
+    if (here && window.location.hash === "#plans") document.getElementById("plans")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [here]);
 
   async function extend() {
     setExtending(true); setExtendMsg({});
-    try {
-      const res = await apiFetch(`${API_URL}/billing/trial/extend`, { method: "POST" });
-      const b = await res.json().catch(() => ({}));
-      if (!res.ok) setExtendMsg({ error: (Array.isArray(b.message) ? b.message[0] : b.message) || "Could not add the days. Please try again." });
-      else { setExtendMsg({ ok: `Done — your free trial now runs until ${fmtDate(b.trialEndsAt)}.` }); await loadBillingStatus(true); await load(); }
-    } catch { setExtendMsg({ error: "Network problem. Please try again." }); }
-    setExtending(false);
+    const r = await extendTrial();
+    setExtending(false); setTook(n => n + 1);
+    setExtendMsg(r.error ? { error: r.error } : { ok: `Done. Your free days are added${r.until ? `: your trial now runs until ${fmtDate(r.until)}` : ""}.` });
   }
 
-  if (loading) return <div className="flex justify-center py-24"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>;
-  if (!status) return <p className="py-24 text-center text-[#6B6680]">Plan &amp; billing could not be opened. Please refresh the page.</p>;
+  const head = <PageHeader icon={Crown} color="violet" title="Plan & billing" sub="Your plan, what it allows, and every payment in one place." />;
+  if (!status) return (
+    <div className="space-y-6 max-w-[1040px] mx-auto">
+      {head}
+      <section className="rounded-[22px] border border-[#E3DFEC] bg-white">
+        {billing.failed ? <NotLoaded what="Your plan did not load, so what you have and the plans you can choose are not shown. Nothing has changed." onRetry={() => void refreshBilling()} className="py-14" /> : <Waiting s={{ state: "loading", retry: () => {} }} tall />}
+      </section>
+      {/* Read by itself, and kept (same key) when the plan is here. */}
+      <Payments key="payments" change={null} />
+    </div>
+  );
 
-  const pending = status.pendingRequest;
+  const pending = status.pendingRequest, a = status.access;
   const offer = status.offer ?? null;
   const maxSave = Math.max(0, ...plans.map(yearlySavePercent));
   const features = allFeatures(plans);
@@ -76,7 +75,8 @@ export default function BillingPage() {
 
   return (
     <div className="space-y-6 max-w-[1040px] mx-auto">
-      <PageHeader icon={Crown} color="violet" title="Plan & billing" sub="Your plan, what it allows, and every payment in one place." />
+      {head}
+      {billing.failed && <NotFresh what="Your plan could not be read again. What you see is from before." onRetry={() => void refreshBilling()} busy={billing.busy} />}
 
       <CurrentPlan status={status} />
 
@@ -113,6 +113,7 @@ export default function BillingPage() {
         </div>
       )}
 
+      {ofTrial.state === "error" && a.mode !== "full" && !pending && <NotFresh what="We could not check if you can still take more free days." onRetry={ofTrial.retry} />}
       {trial?.canExtend && !pending && (
         <div className="rounded-[20px] border border-[#E3DFEC] bg-white p-5 flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="w-11 h-11 rounded-xl bg-[#EEE8FD] flex items-center justify-center flex-shrink-0"><CalendarPlus className="w-5 h-5 text-[#7D5CEF]" /></div>
@@ -130,6 +131,12 @@ export default function BillingPage() {
       {extendMsg.ok && <p role="status" className="rounded-xl bg-[#F1FAF5] border border-[#CDEBDB] px-4 py-3 text-sm text-[#1F6B47]">{extendMsg.ok}</p>}
 
       {/* Plans */}
+      {!pending && !ofPlans.data && (
+        <section id="plans" className="scroll-mt-28 rounded-[20px] border border-[#E3DFEC] bg-white">
+          {ofPlans.state === "error" ? <NotLoaded what="The plans and their prices did not load." onRetry={ofPlans.retry} className="py-12" /> : <Waiting s={ofPlans} />}
+        </section>
+      )}
+      {!pending && ofPlans.data && !plans.length && <p className="rounded-[20px] border border-[#E3DFEC] bg-white px-5 py-8 text-sm text-[#6B6680] text-center">No plan can be chosen right now. Please write to us from Support.</p>}
       {!pending && plans.length > 0 && (
         <section id="plans" className="scroll-mt-28 pt-2">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
@@ -153,44 +160,8 @@ export default function BillingPage() {
         </section>
       )}
 
-      {/* Payments */}
-      <section className="rounded-[20px] border border-[#E3DFEC] bg-white">
-        <div className="px-5 py-4 border-b border-[#E3DFEC] flex items-center justify-between gap-3">
-          <p className="font-semibold text-[#17151F]">Payments</p>
-          {status.history.some(r => r.state === "approved") && (
-            <p className="text-sm text-[#6B6680]">Paid {money(status.history.filter(r => r.state === "approved").reduce((t, r) => t + r.amount, 0))}</p>
-          )}
-        </div>
-        {status.history.length === 0 ? (
-          <p className="px-5 py-8 text-sm text-[#6B6680] text-center">No payments yet. They show here as soon as you send one.</p>
-        ) : (
-          <ul className="divide-y divide-[#E3DFEC]">
-            {status.history.map((r) => (
-              <li key={r.id} className="px-5 py-3 flex items-center gap-3 text-sm">
-                {r.state === "approved" ? <CheckCircle2 className="w-4 h-4 text-[#1F8A5B] flex-shrink-0" />
-                  : r.state === "rejected" ? <XCircle className="w-4 h-4 text-[#C2304F] flex-shrink-0" />
-                  : <Clock className="w-4 h-4 text-[#7D5CEF] flex-shrink-0" />}
-                <div className="flex-1 min-w-0">
-                  <p className="text-[#17151F] font-medium truncate">{r.planName} · {r.interval === "yearly" ? "Yearly" : "Monthly"} · {money(r.amount, r.currency)}</p>
-                  <p className="text-xs text-[#6B6680] truncate">
-                    {fmtDate(r.submittedAt)} · {METHOD_LABEL[r.method]} · {r.trxId}
-                    {r.state === "rejected" && r.rejectReason ? ` · Not accepted: ${r.rejectReason}` : ""}
-                    {r.credit ? ` · ${money(r.credit.amount)} unused ${r.credit.from ?? "plan"} time taken off` : ""}
-                    {r.state === "approved" && r.periodEnd ? ` · paid until ${fmtDate(r.periodEnd)}` : ""}
-                    {r.state === "approved" && r.freeDays ? ` · ${r.freeDays} free trial day${r.freeDays === 1 ? "" : "s"} added` : ""}
-                    {r.state === "approved" && r.afterLaunch ? " · paid time starts after our launch" : ""}
-                  </p>
-                </div>
-                <span className={cn("text-xs font-semibold rounded-full px-2 py-0.5",
-                  r.state === "approved" ? "bg-[#E6F4EC] text-[#1F8A5B]" : r.state === "rejected" ? "bg-[#FDECEF] text-[#C2304F]" : "bg-[#EEE8FD] text-[#5B3FD0]")}>
-                  {r.state === "approved" ? "Checked" : r.state === "rejected" ? "Not accepted" : "Being checked"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="px-5 py-3 border-t border-[#E3DFEC] text-xs text-[#6B6680]">Payments are usually checked within a few hours. Questions? Open Support from the menu.</p>
-      </section>
+      {/* A payment that was sent, accepted or turned down changes the list: it is read again then. */}
+      <Payments key="payments" change={`${pending?.id ?? ""}|${a.mode}|${a.periodEndsAt ?? ""}`} />
     </div>
   );
 }
@@ -254,7 +225,7 @@ function CurrentPlan({ status }: { status: BillingStatus }) {
               </div>
             );
           })}
-          {status.usage?.trial && <p className="sm:col-span-3 text-xs text-[#6B6680]">These are the free trial's limits. A plan gives you more.</p>}
+          {status.usage?.trial && <p className="sm:col-span-3 text-xs text-[#6B6680]">These are the free trial&apos;s limits. A plan gives you more.</p>}
         </div>
       )}
     </section>

@@ -56,8 +56,8 @@ export type Kept = {
 const TOO_LONG = 30_000;
 const NO_ANSWER = "No answer came. Check the internet.";
 /** PATCH / PUT with a limit on the wait; status 0 = no answer. */
-export async function sendJson(method: string, path: string, body: unknown): Promise<Answer & { data: Rec | null }> {
-  const stop = new AbortController(), late = setTimeout(() => stop.abort(), TOO_LONG), text = JSON.stringify(body);
+export async function sendJson(method: string, path: string, body: unknown, limit = TOO_LONG): Promise<Answer & { data: Rec | null }> {
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), limit), text = JSON.stringify(body);
   try {
     const r = await apiFetch(`${API}${path}`, { method, headers: { "Content-Type": "application/json" }, body: text, signal: stop.signal, keepalive: text.length < 15_000 });
     const d: unknown = await r.json().catch(() => null), data = isRec(d) ? d : null, m = data?.message;
@@ -67,7 +67,7 @@ export async function sendJson(method: string, path: string, body: unknown): Pro
 }
 
 /** Whose settings these are. A change made in one studio must never be sent to another one. */
-function whose(): string {
+export function whose(): string {
   let t = "";
   try { t = localStorage.getItem("access_token") ?? ""; const p = JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as Rec; return `${String(p.sub ?? p.id)}|${String(p.companyId)}`; } catch { return t; }
 }

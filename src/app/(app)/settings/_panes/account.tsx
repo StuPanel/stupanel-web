@@ -1,12 +1,15 @@
 "use client";
 
 import { Hint } from "@/components/ui/hint";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, HardDrive, Loader2, Plus, Star, Trash2 } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { askConfirm, notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
-import { Group, Row, Select, TextField, useSettings } from "../_ui";
+import { Group, Row, Select, TextField, Unsaved, useSettings } from "../_ui";
+import { NotFresh, NotLoaded, Waiting } from "@/components/ui/section-state";
+import { sendJson, useSaver, type Plan } from "@/lib/saver";
+import { isRec, useLast, useSection, type Read } from "@/lib/use-section";
 import { SignedInDevices, StudioSessions } from "@/components/account/signed-in-devices";
 import { SignInSecurity } from "@/components/account/sign-in-security";
 import { OwnershipPanel } from "@/components/account/ownership-panel";
@@ -63,19 +66,27 @@ type Acc = { id: string; googleEmail: string; isPrimary: boolean; totalStorageGb
   /** The folder StuPanel keeps this studio's programs in */ rootName?: string; /** Google refused the saved sign-in */ needsReconnect?: boolean;
   /** Programs whose delivery folder is in this Drive */ programs?: number; /** Also connected to another studio */ shared?: boolean };
 
+const readAccounts: Read<Acc[]> = v => (Array.isArray(v) && v.every(a => isRec(a) && typeof a.id === "string" && typeof a.googleEmail === "string" && typeof a.isPrimary === "boolean") ? v as Acc[] : null);
+/** Where raw files go: what was chosen (null = the main account), and the account that is really used now. */
+const RAW: Plan = {
+  url: "/google-drive/raw-account", read: v => (isRec(v) && (v.chosenId === null || typeof v.chosenId === "string") && "usingEmail" in v ? v : null), what: "Raw files account",
+  send: async f => { const r = await sendJson("PUT", "/google-drive/raw-account", { connectionId: f.rawAccount }); return { ...r, record: r.data && "chosenId" in r.data ? { ...r.data, rawAccount: r.data.chosenId } : null }; },
+};
+
 export function IntegrationsPane() {
-  const [accounts, setAccounts] = useState<Acc[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [gen, setGen] = useState(0);
+  const ofAccounts = useSection(`${API}/google-drive/accounts`, readAccounts, gen), known = useLast(ofAccounts), accounts = known ?? [];
+  const load = () => setGen(g => g + 1);
+  const raw = useSaver("raw-account", RAW), { load: readRaw } = raw;
+  /** One change of the accounts at a time: making one the main while it is being disconnected has no sense. */
+  const [busy, setBusy] = useState<string | null>(null), held = !!busy || raw.saving;
+  // Another account, or another main one: where raw files go may be another one too.
+  const which = known?.map(a => `${a.id}${a.isPrimary}`).join() ?? "", before = useRef(which);
+  useEffect(() => { if (which === before.current) return; const first = !before.current; before.current = which; if (!first) void readRaw(); }, [which, readRaw]);
   /** The account whose storage is being looked at (Manage storage). */
   const [manage, setManage] = useState<Acc | null>(null);
 
-  async function load() {
-    try { const r = await apiFetch(`${API}/google-drive/accounts`); if (r.ok) setAccounts(await r.json()); }
-    finally { setLoading(false); }
-  }
   useEffect(() => {
-    load();
     // Back from Google sign-in
     const p = new URLSearchParams(window.location.search);
     if (p.get("drive") === "connected") notify(p.get("shared") ? "Google Drive connected. This Google account is also connected to another studio, so both use the same space in it." : "Google Drive connected");
@@ -83,16 +94,19 @@ export function IntegrationsPane() {
     if (p.has("drive")) window.history.replaceState({}, "", `${window.location.pathname}?pane=integrations`);
   }, []);
 
-  async function setPrimary(id: string) {
-    setBusy(id);
-    try { const r = await apiFetch(`${API}/google-drive/accounts/${id}/primary`, { method: "PATCH" }); if (r.ok) { notify("Main account changed"); load(); } }
-    finally { setBusy(null); }
-  }
-  async function disconnect(a: Acc) {
-    if (!(await askConfirm({ title: `Disconnect ${a.googleEmail}?`, message: `${a.programs ? `${a.programs} program${a.programs === 1 ? " has its" : "s have their"} delivery folder in this Drive. Until you connect it again, StuPanel can't show, add or change files in ${a.programs === 1 ? "it" : "them"}. ` : ""}Files already in Drive stay there. New deliveries won't use this account.`, confirmLabel: "Disconnect", danger: true }))) return;
+  /** Whatever the answer, the list is read again: it says how it is now. */
+  async function act(a: Acc, method: "PATCH" | "DELETE", path: string, done: string, not: string) {
     setBusy(a.id);
-    try { const r = await apiFetch(`${API}/google-drive/accounts/${a.id}`, { method: "DELETE" }); if (r.ok) { notify("Account disconnected"); load(); } }
-    finally { setBusy(null); }
+    const r = await sendJson(method, `/google-drive/accounts/${a.id}${path}`, {});
+    setBusy(null); load();
+    if (r.status >= 200 && r.status < 300) notify(done);
+    else notify(r.status === 404 ? `${a.googleEmail} is not connected any more.` : r.status ? `${not} ${r.status < 500 && r.message ? r.message : "Please try again."}` : `No answer came. The list below shows how it is now: try again if nothing changed.`, { error: true });
+  }
+  const setPrimary = (a: Acc) => { if (!held) void act(a, "PATCH", "/primary", `New programs go to ${a.googleEmail} now`, "The main account was not changed."); };
+  async function disconnect(a: Acc) {
+    if (held) return;
+    if (!(await askConfirm({ title: `Disconnect ${a.googleEmail}?`, message: `${a.programs ? `${a.programs} program${a.programs === 1 ? " has its" : "s have their"} delivery folder in this Drive. Until you connect it again, StuPanel can't show, add or change files in ${a.programs === 1 ? "it" : "them"}. ` : ""}Files already in Drive stay there. New deliveries won't use this account.`, confirmLabel: "Disconnect", danger: true }))) return;
+    void act(a, "DELETE", "", "Account disconnected", "It was not disconnected.");
   }
   async function connect() {
     try {
@@ -106,8 +120,9 @@ export function IntegrationsPane() {
     <>
       <Group title="Accounts" note="New program folders go to the main account. Switch it when a Drive gets full.">
         <div id="set-drive-accounts" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
-          {loading ? (
-            <div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
+          {known && ofAccounts.state === "error" && <NotFresh className="m-3" what="Your accounts could not be read again. What you see is from before." onRetry={ofAccounts.retry} />}
+          {!known ? (
+            ofAccounts.state === "error" ? <NotLoaded what="Your Google Drive accounts did not load. They are still connected as they were." onRetry={ofAccounts.retry} className="py-10" /> : <Waiting s={ofAccounts} />
           ) : accounts.length === 0 ? (
             <div className="py-10 text-center px-4">
               <HardDrive className="sp-empty-icon" />
@@ -140,9 +155,9 @@ export function IntegrationsPane() {
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
                 {!a.isPrimary && (
-                  <button onClick={() => setPrimary(a.id)} disabled={busy === a.id}
-                    className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#E2D9FC]">
-                    {busy === a.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Star className="w-3.5 h-3.5" />}Make main
+                  <button onClick={() => setPrimary(a)} disabled={held}
+                    className="h-9 px-3.5 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#E2D9FC] disabled:opacity-50">
+                    <Star className="w-3.5 h-3.5" />Make main
                   </button>
                 )}
                 {!a.needsReconnect && (
@@ -157,9 +172,9 @@ export function IntegrationsPane() {
                     <ExternalLink className="w-3.5 h-3.5" />Open Drive
                   </a>
                 )}
-                <button onClick={() => disconnect(a)} disabled={busy === a.id}
-                  className="h-9 px-3.5 rounded-full bg-[#FDECEF] text-[#C2304F] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90">
-                  <Trash2 className="w-3.5 h-3.5" />Disconnect
+                <button onClick={() => void disconnect(a)} disabled={held}
+                  className="h-9 px-3.5 rounded-full bg-[#FDECEF] text-[#C2304F] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50">
+                  {busy === a.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}Disconnect
                 </button>
               </div>
             </div>
@@ -170,47 +185,36 @@ export function IntegrationsPane() {
           </button>
         </div>
       </Group>
-      {accounts.length > 0 && <RawAccountGroup accounts={accounts} />}
+      {accounts.length > 0 && <RawAccountGroup accounts={accounts} raw={raw} held={!!busy} />}
       {manage && <DriveStorage accountId={manage.id} email={manage.googleEmail} onClose={() => setManage(null)} onChanged={load} />}
     </>
   );
 }
 
 /** Which Google account raw (camera) files go to — can be a different, bigger Drive. */
-function RawAccountGroup({ accounts }: { accounts: Acc[] }) {
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    apiFetch(`${API}/google-drive/raw-account`).then(r => (r.ok ? r.json() : null))
-      .then(d => setChosen(d?.chosenId ?? null)).catch(() => setChosen(null));
-  }, []);
-  async function pick(id: string | null) {
-    if (saving || id === chosen) return;
-    const before = chosen;
-    setChosen(id); setSaving(true);
-    try {
-      const r = await apiFetch(`${API}/google-drive/raw-account`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connectionId: id }),
-      });
-      if (!r.ok) throw new Error();
-      notify("Saved");
-    } catch { setChosen(before); notify("Couldn't save", { error: true }); }
-    finally { setSaving(false); }
-  }
+function RawAccountGroup({ accounts, raw, held }: { accounts: Acc[]; raw: ReturnType<typeof useSaver>; /** The accounts are being changed. */ held: boolean }) {
+  // Only what the server said counts as chosen; a choice on its way, or that did not go through, is marked as that.
+  const chosen = raw.server?.chosenId as string | null | undefined, now = raw.shown && "rawAccount" in raw.shown ? raw.shown.rawAccount as string | null : chosen;
+  const waits = raw.saving || raw.unsaved.length > 0, gone = typeof now === "string" && !accounts.some(a => a.id === now);
+  const pick = (id: string | null) => { if (!held && !raw.saving && (id !== now || raw.unsaved.length)) void raw.save({ rawAccount: id }).then(ok => { if (ok) notify("Saved"); }); };
   const main = accounts.find(a => a.isPrimary);
   const opts: { id: string | null; label: string; sub?: string }[] = [
     { id: null, label: "Same as main account", sub: main?.googleEmail },
     ...accounts.map(a => ({ id: a.id, label: a.googleEmail, sub: `${Math.max(0, Math.round((a.totalStorageGb - a.usedStorageGb) * 10) / 10)} GB free` })),
   ];
   return (
+    <>
+    <Unsaved parts={[raw]} className="mb-3" />
     <Group title="Raw files" note={<>Raw files uploaded from a program go to a private “StuPanel Raw” folder on this account.<Hint text="Files already uploaded stay where they are." /></>}>
       <div id="set-raw-drive" className="sp-set-row scroll-mt-28 divide-y divide-[#EEEBF4]">
+        {raw.server && raw.failed && <NotFresh className="m-3" what="This could not be read again. What you see is from before." onRetry={() => void raw.load()} />}
+        {raw.server && gone && <p role="status" className="px-4 sm:px-5 py-3 text-[13px] text-[#5C3D00] bg-[#FFF6E5]">The account you chose is not connected any more.{raw.server.usingEmail ? ` Until you choose again, raw files go to ${String(raw.server.usingEmail)}.` : ""}</p>}
         {chosen === undefined ? (
-          <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
+          raw.failed ? <NotLoaded what="Which account raw files go to did not load, so it is not shown here." onRetry={() => void raw.load()} /> : <Waiting s={{ state: "loading", retry: () => {} }} />
         ) : opts.map(o => {
-          const on = chosen === o.id;
+          const on = now === o.id;
           return (
-            <button key={o.id ?? "main"} type="button" role="radio" aria-checked={on} onClick={() => pick(o.id)}
+            <button key={o.id ?? "main"} type="button" role="radio" aria-checked={on} disabled={held || raw.saving} onClick={() => pick(o.id)}
               className="w-full px-4 sm:px-5 py-3.5 flex items-center gap-3 text-left hover:bg-[#F7F4FE]">
               <span className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0", on ? "border-[#7D5CEF]" : "border-[#CFC8DD]")}>
                 {on && <span className="w-2.5 h-2.5 rounded-full bg-[#7D5CEF]" />}
@@ -219,10 +223,13 @@ function RawAccountGroup({ accounts }: { accounts: Acc[] }) {
                 <span className="block text-sm font-semibold text-[#17151F] truncate">{o.label}</span>
                 {o.sub && <span className="block text-xs text-[#6B6680] truncate">{o.sub}</span>}
               </span>
+              {on && waits && <span role="status" className="ml-auto flex-shrink-0 text-xs font-semibold text-[#8A4F00] inline-flex items-center gap-1.5">{raw.saving ? <><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />Saving…</> : "Not saved"}</span>}
+              {!on && waits && chosen === o.id && <span className="ml-auto flex-shrink-0 text-xs font-semibold text-[#4A4658]">In use now</span>}
             </button>
           );
         })}
       </div>
     </Group>
+    </>
   );
 }

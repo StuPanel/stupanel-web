@@ -5,38 +5,35 @@
  * data out and not renew). Plan & billing and Support still open. Renewing opens everything again at once.
  * Client links keep working for 7 days after the end, then close until the studio renews.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight, CalendarDays, CalendarPlus, Clock, Crown, Images, Link2Off, Link2, Loader2, LifeBuoy, Users, UsersRound, Wallet,
 } from "lucide-react";
-import { apiFetch, API_URL } from "@/lib/api";
-import { checkoutHref, fmtDate, money, type BillingStatus, type TrialState } from "@/lib/billing";
+import { API_URL } from "@/lib/api";
+import { extendTrial, readTrial } from "@/lib/trial";
+import { isRec, nums, useSection, type Read } from "@/lib/use-section";
+import { NotLoaded } from "@/components/ui/section-state";
+import { checkoutHref, fmtDate, money, type BillingStatus } from "@/lib/billing";
 import { cn } from "@/lib/utils";
 
 type Summary = { clients: number; programs: number; upcoming: number; team: number; galleries: number; collected: number; clientsOwe: number; teamOwed: number };
 
+const readSummary: Read<Summary> = v => (isRec(v) && nums(v, ["clients", "programs", "upcoming", "team", "galleries", "collected", "clientsOwe", "teamOwed"]) ? v as Summary : null);
 const LINK_DAYS = 7;
 
 /** For the owner. */
 export function LockedStudio({ status }: { status: BillingStatus }) {
-  const [sum, setSum] = useState<Summary | null>(null);
-  const [trial, setTrial] = useState<TrialState | null>(null);
+  const totals = useSection(`${API_URL}/dashboard/locked-summary`, readSummary), sum = totals.data;
+  const trial = useSection(`${API_URL}/billing/trial`, readTrial).data;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  useEffect(() => {
-    apiFetch(`${API_URL}/dashboard/locked-summary`).then(r => (r.ok ? r.json() : null)).then(setSum).catch(() => null);
-    apiFetch(`${API_URL}/billing/trial`).then(r => (r.ok ? r.json() : null)).then(setTrial).catch(() => null);
-  }, []);
-
   async function extend() {
     setBusy(true); setErr("");
-    const r = await apiFetch(`${API_URL}/billing/trial/extend`, { method: "POST" }).catch(() => null);
-    const b = r ? await r.json().catch(() => ({})) : {};
+    const r = await extendTrial(); // when the days are added this page opens by itself
     setBusy(false);
-    if (!r?.ok) { setErr((Array.isArray(b.message) ? b.message[0] : b.message) || "Could not add the days. Please try again."); return; }
-    window.location.reload();
+    if (r.error) setErr(r.error);
   }
 
   const wasTrial = !status.plan;
@@ -107,7 +104,8 @@ export function LockedStudio({ status }: { status: BillingStatus }) {
         <div className="px-6 sm:px-10 pt-7 pb-8">
           <p className="text-[15px] font-bold text-[#17151F]">Your studio in numbers</p>
           <p className="text-[13px] text-[#6B6680]">The full details — every client, program, payment and team member — are back when you renew.</p>
-          {!sum ? (
+          {!sum && totals.state === "error" ? <NotLoaded what="Your totals did not load. Nothing is lost." onRetry={totals.retry} />
+          : !sum ? (
             <div className="py-10 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>
           ) : (
             <>

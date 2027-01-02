@@ -21,7 +21,8 @@ import { MemberPhoto, PROFILE_EVENT } from "./_components/kit";
 import { MemberBell, MemberSearch } from "./_components/member-topbar";
 import { cn } from "@/lib/utils";
 import { getStudioCurrency, setStudioCurrency } from "@/lib/format";
-import { apiFetch, API_URL as API, LOCKED_EVENT, studioLocked } from "@/lib/api";
+import { apiFetch, API_URL as API, OPEN_EVENT } from "@/lib/api";
+import { useTeamLock } from "@/lib/billing-status";
 import { LockedForTeam } from "@/components/billing/locked-studio";
 import { BrandMark } from "@/components/layout/app-sidebar";
 import { Tile, type TileColor } from "@/components/ui/apple";
@@ -217,12 +218,9 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
   useEffect(() => { const t = setTimeout(() => { try { setCollapsed(localStorage.getItem("sidebar_collapsed") === "true"); } catch { /* ignore */ } }, 0); return () => clearTimeout(t); }, []);
   const toggleCollapsed = () => setCollapsed(prev => { try { localStorage.setItem("sidebar_collapsed", String(!prev)); } catch { /* ignore */ } return !prev; });
   // The studio's plan ended and was not renewed: the member area is locked too.
-  const [locked, setLocked] = useState(studioLocked());
-  useEffect(() => {
-    const on = () => setLocked(true);
-    window.addEventListener(LOCKED_EVENT, on);
-    return () => window.removeEventListener(LOCKED_EVENT, on);
-  }, []);
+  const locked = useTeamLock();
+  // Renewed: everything here was refused while it was locked, so it starts again.
+  useEffect(() => { const on = () => window.location.reload(); window.addEventListener(OPEN_EVENT, on); return () => window.removeEventListener(OPEN_EVENT, on); }, []);
   // Phone top bar: clear at rest, soft glass once the page scrolls under it (same as the studio).
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {

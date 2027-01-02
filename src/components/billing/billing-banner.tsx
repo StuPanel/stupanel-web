@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Clock, Lock, X } from "lucide-react";
-import { apiFetch, API_URL, LOCKED_EVENT, READ_ONLY_EVENT, studioLocked } from "@/lib/api";
-import type { BillingStatus } from "@/lib/billing";
+import { READ_ONLY_EVENT } from "@/lib/api";
+import { useAuth } from "@/context/auth-context";
+import { useBillingStatus } from "@/lib/billing-status";
 import { TrialDrop } from "./trial-drop";
 
 export type BillingMode = "full" | "trial" | "grace" | "read_only";
@@ -19,17 +20,6 @@ export interface BillingAccess {
   daysLeft: number | null;
 }
 
-/** Shared loader so the banner and sidebar card don't fetch twice. */
-let cached: Promise<BillingStatus | null> | null = null;
-export function loadBillingStatus(force = false) {
-  if (!cached || force) {
-    cached = apiFetch(`${API_URL}/billing/status`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-  }
-  return cached;
-}
-
 function fmtDate(d: string | null) {
   if (!d) return "";
   return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -37,22 +27,14 @@ function fmtDate(d: string | null) {
 
 export function BillingBanner() {
   const pathname = usePathname();
-  const [access, setAccess] = useState<BillingAccess | null>(null);
-  const [pending, setPending] = useState(false);
+  // Managers may not read the plan: for them nothing is asked here.
+  const { user } = useAuth();
+  const { data } = useBillingStatus(user?.role === "owner"), access = data?.access ?? null, pending = !!data?.pendingRequest;
   const [dismissed, setDismissed] = useState(false);
   const [blockedNotice, setBlockedNotice] = useState(false);
 
   useEffect(() => {
-    loadBillingStatus().then((d) => {
-      if (d) { setAccess(d.access); setPending(!!d.pendingRequest); }
-    });
-  }, []);
-
-  useEffect(() => {
-    const onBlocked = () => {
-      setBlockedNotice(true);
-      setAccess((a) => (a ? { ...a, mode: "read_only" } : { mode: "read_only", periodEndsAt: null, graceEndsAt: null, daysLeft: null }));
-    };
+    const onBlocked = () => setBlockedNotice(true); // the plan status is read again by itself
     window.addEventListener(READ_ONLY_EVENT, onBlocked);
     return () => window.removeEventListener(READ_ONLY_EVENT, onBlocked);
   }, []);
@@ -149,20 +131,4 @@ function Strip({ access, pending, dismissed, onDismiss }: {
       <button onClick={onDismiss} className="text-[#5B3FD0]/60 hover:text-[#5B3FD0]"><X className="w-4 h-4" /></button>
     </div>
   );
-}
-
-/**
- * Is the studio locked (plan or trial ended, grace over)? The owner learns it from the billing status; everyone
- * else from the first request the API refuses with SUBSCRIPTION_LOCKED.
- */
-export function useStudioLock(isOwner: boolean) {
-  const [status, setStatus] = useState<BillingStatus | null>(null);
-  const [locked, setLocked] = useState(studioLocked());
-  useEffect(() => {
-    if (isOwner) loadBillingStatus().then(d => { if (d) { setStatus(d); if (d.access.mode === "read_only") setLocked(true); } });
-    const on = () => setLocked(true);
-    window.addEventListener(LOCKED_EVENT, on);
-    return () => window.removeEventListener(LOCKED_EVENT, on);
-  }, [isOwner]);
-  return { locked, status };
 }

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM("<!doctype html><body></body>", { url: "http://localhost/", pretendToBeVisual: true });
 const w = dom.window;
-for (const k of ["window", "document", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver", "localStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DocumentFragment", "HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"])
+for (const k of ["window", "document", "HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver", "NodeFilter", "HTMLSelectElement", "localStorage", "sessionStorage", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "DocumentFragment", "HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"])
   Object.defineProperty(globalThis, k, { value: k === "window" ? w : typeof w[k] === "function" && /^[a-z]/.test(k) ? w[k].bind(w) : w[k], configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurable: true });
 class Quiet { observe() {} unobserve() {} disconnect() {} }
@@ -83,6 +83,16 @@ import { refreshBilling, useStudioLock } from "../src/lib/billing-status";
 import { IntegrationsPane } from "../src/app/(app)/settings/_panes/account";
 import { DriveStorage } from "../src/app/(app)/settings/_panes/drive-storage";
 import { LOCKED_EVENT, apiFetch } from "../src/lib/api";
+import NotificationsPage from "../src/app/(app)/notifications/page";
+import { NotificationBell } from "../src/components/layout/notification-bell";
+import { AnnouncementBanner } from "../src/components/announcements/announcement-banner";
+import { DirectChat } from "../src/app/(app)/chat/_components/direct-chat";
+import { ProgramsChat } from "../src/app/(app)/chat/_components/programs-chat";
+import MemberChat from "../src/app/member/chat/page";
+import { MemberBell } from "../src/app/member/_components/member-topbar";
+import { PortalChat } from "../src/app/portal/[token]/_components/portal-chat";
+import { withNewest } from "../src/lib/chat-thread";
+import { live } from "./fake-socket";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
@@ -1950,4 +1960,173 @@ test("Manage storage: a part of a Drive is called a part, and no answer to a rem
   await openStorage(); await waiting(STORAGE).answer(storage([], 10 * G, { truncated: true })); has("At least 0 GB", "Not known", "No program folder in the part that could be read"); not("keeps nothing in this Drive");
   await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; await openStorage(); await waiting(STORAGE).answer(storage([folder("a", G)], 10 * G));
   await press("Remove"); await press(/^Move to Drive/); await change("POST").cut(); has("Folder a"); assert.ok(waiting(STORAGE));
+});
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+const note = (id: string, type = "lead", more: object = {}) => ({ id, type, priority: "medium", title: `Title ${id}`, body: "made up", createdAt: new Date().toISOString(), ...more });
+const notes = (items: object[], more: object = {}) => ({ items, read: [], dismissed: [], marks: true, missing: [], more: false, ...more });
+const LIST = "/dashboard/notifications", marked = () => sentNow("/dashboard/notifications/state"), noNotices = (a: Ask) => (a.path === "/announcements" ? [] : undefined);
+/** The newest thing sent there that waits for its answer. */
+const sentNow = (path: string) => { const a = asks.filter(x => x.path === path && x.method === "POST" && !x.done).pop(); assert.ok(a, `nothing sent ${path}`); return a; };
+const count = (t: string) => text().split(t).length - 1;
+
+test("Notifications: a read that fails is not 'All caught up'; a part or the marks missing is said", async () => {
+  auto = noNotices; await open(<NotificationsPage />); assert.equal(waiting(LIST).q.get("all"), "1");
+  await waiting(LIST).answer({}, 500); has("Your notifications did not load"); not("All caught up", "0 unread");
+  await press("Load it again"); await waiting(LIST).answer(notes([], { missing: ["mail", "problems"] })); has("Missing now: emails that did not arrive, things that did not go through.", "Nothing in the parts that could be read"); not("All caught up");
+  await press("Load it again"); await waiting(LIST).answer(notes([note("a")], { marks: false })); has("Title a", "Which ones you have read is not known now"); not("unread ·", "Unread (");
+  await press("Refresh"); await waiting(LIST).cut(); has("What you see is from before", "Title a");
+  await press("Refresh"); await waiting(LIST).answer(notes([])); has("All caught up"); not("Missing now", "from before");
+});
+
+test("Notifications: every one can be reached, counted whole; the buttons say what they are about", async () => {
+  auto = noNotices; await open(<NotificationsPage />);
+  await waiting(LIST).answer(notes([...Array.from({ length: 120 }, (_, i) => note(`L${i}`)), note("q1", "quote"), note("t1", "team")])); has("122 unread · 122 active", "50 of 122", "Mark 122 read", "Clear 122");
+  await press("Show more"); await press("Show more"); assert.equal(document.querySelectorAll("li").length, 122); not("Show more");
+  await press(/^Quote · 1/); has("Mark 1 read · Quote", "Clear 1 · Quote"); await press("Clear 1 · Quote"); assert.deepEqual(marked().body, { ids: ["q1"], action: "dismiss" }); has("Team · 1", "121 active", "50 of 121"); not("Title q1", "· Quote");
+});
+
+test("Notifications: marks go in parts, only what the server wrote down is saved, a failed one is said and sent again", async () => {
+  auto = noNotices; await open(<><NotificationBell /><NotificationsPage /></>); assert.equal(asks.filter(a => a.path === LIST && !a.done).length >= 1, true);
+  const ids = Array.from({ length: 250 }, (_, i) => `n${i}`); await waiting(LIST).answer(notes(ids.map(i => note(i)))); await press("Mark 250 read"); has("0 unread"); not("not saved yet");
+  const first = marked(); assert.equal((first.body as { ids: string[] }).ids.length, 200); await first.answer({ ok: true, ids: ids.slice(0, 200) }); const second = marked(); assert.deepEqual((second.body as { ids: string[] }).ids, ids.slice(200)); await second.cut();
+  has("50 marks are not saved yet"); assert.equal(JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith("sp_notif_waits"))!)!).length, 50);
+  await press("Save again"); await marked().answer({ ok: true, ids: ids.slice(200) }); not("not saved yet"); assert.ok(!Object.keys(localStorage).some(k => k.startsWith("sp_notif_waits")));
+  // An answer asked for before the marks were written must not bring them back.
+  await press("Refresh"); await waiting(LIST).answer(notes(ids.map(i => note(i)))); has("0 unread");
+});
+
+test("Notifications: not allowed = back to what the server has; another device's marks come in", async () => {
+  auto = noNotices; await open(<NotificationsPage />); await waiting(LIST).answer(notes([note("a"), note("b")])); await press("Mark 2 read"); await marked().answer({ message: "Not for you" }, 403); has("2 unread");
+  await act(async () => { w.dispatchEvent(new w.StorageEvent("storage", { key: "sp_notif_changed" })); }); await waiting(LIST).answer(notes([note("a"), note("b")], { read: ["a", "b"], dismissed: ["b"] })); has("0 unread · 1 active"); not("Title b");
+});
+
+test("Bell: asks only for the newest and says when there are more; a failure is not an empty bell", async () => {
+  auto = noNotices; await open(<NotificationBell />); assert.equal(waiting(LIST).q.get("all"), null); await waiting(LIST).answer({}, 500); button("Notifications, not everything could be read");
+  await press("Notifications, not everything could be read"); await waiting(LIST).answer(notes([note("a")], { more: true })); has("Title a", "All (1+)", "Clear these 1", "“See all” has every one"); button("Notifications, 1+ unread");
+  await press("Dismiss Title a"); assert.deepEqual(marked().body, { ids: ["a"], action: "dismiss" }); not("Title a");
+});
+
+test("Member bell: read only when the server wrote it; older ones can be reached", async () => {
+  const n = (id: string, read = false) => ({ id, title: `Work ${id}`, body: "", path: "/member", read, createdAt: `2027-01-01T00:00:${id}Z` });
+  await open(<MemberBell />); await tick(5); await waiting("/member/notifications").answer({ unread: 2, older: true, items: [n("09"), n("08")] }); await press("Notifications, 2 unread"); await waiting("/member/notifications").answer({ unread: 2, older: true, items: [n("09"), n("08")] });
+  await press("Mark all read"); await sentNow("/member/notifications/read").cut(); button("Notifications, 2 unread"); await waiting("/member/notifications").cut(); has("What you see is from before"); await press("Load it again"); await waiting("/member/notifications").answer({ unread: 2, older: true, items: [n("09"), n("08")] });
+  await press("Show older"); await waiting("/member/notifications", { before: "08" }).answer({ unread: 2, older: false, items: [n("07")] }); has("Work 07"); not("Show older"); await press("Mark all read"); await sentNow("/member/notifications/read").answer({ read: 2, unread: 0 }); button("Notifications");
+});
+
+// ─── Notices from StuPanel ───────────────────────────────────────────────────
+
+const notice = (id: string, more: object = {}) => ({ id, title: `Notice ${id}`, content: "made up", kind: "info", imageUrl: null, buttonLabel: null, buttonPath: null, showBanner: true, startsAt: "2027-01-01T00:00:00Z", expiresAt: null, live: true, seen: true, opened: true, closed: false, isTask: false, everyVisit: false, done: null, ...more });
+const NEWS = "/announcements";
+
+test("Notices: a failure is not 'No notices yet'; marks that did not go through are said and sent again", async () => {
+  auto = a => (a.path === LIST ? notes([]) : undefined); goTo("/notifications?tab=notices"); w.history.replaceState(null, "", "/notifications?tab=notices"); await open(<NotificationsPage />); await tick(40);
+  await waiting(NEWS).answer({}, 500); has("The notices from StuPanel did not load."); not("No notices yet");
+  await press("Load it again"); await waiting(NEWS).answer([notice("1", { opened: true }), notice("2", { seen: false, opened: false }), notice("3", { seen: false, opened: false })]); await press("Mark all read");
+  const all = sentNow("/announcements/read-all"); assert.deepEqual(all.body, { ids: ["2", "3"] }); await all.cut(); has("2 notices are marked read only here"); await press("Save again"); await sentNow("/announcements/read-all").answer({ ok: true }); not("only here");
+  w.history.replaceState(null, "", "/");
+});
+
+test("Notices: closed is sent until it is written down; one for each visit is hidden for this visit only", async () => {
+  await open(<AnnouncementBanner />); await waiting(NEWS).answer([notice("x"), notice("v", { everyVisit: true })]); has("Notice x"); await press("Close notice"); not("Notice x"); has("Notice v"); const c = sentNow("/announcements/x/closed"); await c.answer({}, 503); await act(async () => { w.dispatchEvent(new w.Event("online")); await new Promise(r => setTimeout(r, 0)); }); await sentNow("/announcements/x/closed").answer({ ok: true });
+  await press("Close notice"); not("Notice v"); assert.deepEqual(JSON.parse(w.sessionStorage.getItem("sp-notices-closed-this-visit")!), ["v"]); w.sessionStorage.clear();
+});
+
+test("Notices: a task is done only when the server says so; no answer = looked up", async () => {
+  await open(<AnnouncementBanner />); const task = (done: object | null) => notice("t", { isTask: true, done }); await waiting(NEWS).answer([task(null)]);
+  await press("Mark as done"); has("Notice t"); await sentNow("/announcements/t/done").cut(); has("Notice t"); await waiting(NEWS).answer([task(null)]); has("Notice t");
+  await press("Mark as done"); await sentNow("/announcements/t/done").cut(); await waiting(NEWS).answer([task({ byName: "Made", at: "2027-01-02T00:00:00Z" })]); not("Notice t");
+});
+
+// ─── Chats ───────────────────────────────────────────────────────────────────
+
+const me = () => localStorage.getItem("access_token")!, when = (n: number) => new Date(1.8e12 + n * 1000).toISOString();
+const dm = (n: number, from = "them", more: object = {}) => ({ id: `m${n}`, content: `words ${n}.`, createdAt: when(n), readAt: null, senderUserId: from, senderClientId: null, ...more });
+const part = (messages: object[], more: object = {}) => ({ messages, older: false, unread: 0, read: 0, ...more });
+const human = (key: string, more: object = {}) => ({ key, name: `Person ${key}`, avatarUrl: null, sub: null, lastMessage: null, lastMessageAt: null, unreadCount: 0, ...more });
+const TEAM = "/direct-messages/team", CLIENTS = "/direct-messages/clients", THREAD = "/direct-messages/thread", SEND = "/direct-messages/send";
+const words = () => document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement, pick = (name: string) => act(async () => { [...document.querySelectorAll("button")].find(b => b.textContent!.includes(name))!.click(); await new Promise(r => setTimeout(r, 0)); });
+const asked = (path: string) => asks.filter(a => a.path === path).length;
+/** On a phone the list and the chat are two screens; `see(false)` puts the page in the background. */
+const phone = (on: boolean) => { w.matchMedia = () => ({ matches: !on, addEventListener() {}, removeEventListener() {} }); };
+const see = (on: boolean) => act(async () => { Object.defineProperty(document, "visibilityState", { value: on ? "visible" : "hidden", configurable: true }); document.dispatchEvent(new w.Event("visibilitychange")); await new Promise(r => setTimeout(r, 0)); });
+
+test("Direct chat: a late answer of another person is dropped; a failed read says so and keeps what is there", async () => {
+  await open(<DirectChat kind="team" unread={3} />); await waiting(TEAM).cut(); has("The list did not load."); not("No team members yet"); await press("Load it again"); await waiting(TEAM).answer([human("A", { unreadCount: 3 }), human("B")]);
+  await pick("Person A"); const a = waiting(THREAD, { withUserId: "A" }); await pick("Person B"); await a.answer(part([dm(1)])); not("words 1."); await waiting(THREAD, { withUserId: "B" }).answer({}, 500); has("The messages did not load."); not("Send the first message");
+  await press("Load it again"); await waiting(THREAD, { withUserId: "B" }).answer(part([dm(2)])); has("words 2."); await pick("Person A"); await waiting(THREAD, { withUserId: "A" }).cut(); const row = [...document.querySelectorAll("button")].find(b => b.textContent!.includes("Person A"))!; assert.ok(row.textContent!.endsWith("3"), "the unread number stays after a failed read");
+});
+
+test("Direct chat: older messages come before the first one, all of them, and unread is the server's number", async () => {
+  await open(<DirectChat kind="team" unread={null} />); await waiting(TEAM).answer([human("A", { unreadCount: 9 })]); await pick("Person A"); await waiting(THREAD).answer(part([dm(5), dm(6)], { older: true, unread: 4, read: 5 }));
+  const row = () => [...document.querySelectorAll("button")].find(b => b.textContent!.includes("Person A"))!.textContent!; assert.ok(row().endsWith("4"));
+  await press("Load older messages"); await waiting(THREAD, { before: "m5" }).cut(); has("The older messages did not load.", "words 5."); await press("Try again"); await waiting(THREAD, { before: "m5" }).answer(part([dm(3), dm(4)], { unread: 0, read: 4 }));
+  assert.ok(text().indexOf("words 3.") < text().indexOf("words 5.")); not("Load older"); assert.ok(!row().endsWith("4"));
+});
+
+test("Direct chat: nothing is asked (or marked read) while the chat is not seen", async () => {
+  phone(true); try {
+    await open(<DirectChat kind="team" unread={null} />); await waiting(TEAM).answer([human("A")]); await pick("Person A"); await waiting(THREAD).answer(part([dm(1)])); await press("Back to the list"); const n = asked(THREAD);
+    await see(false); await see(true); assert.equal(asked(THREAD), n); await pick("Person A"); assert.equal(asked(THREAD), n + 1); has("words 1."); await see(false); assert.equal(asked(THREAD), n + 1); await see(true); assert.equal(asked(THREAD), n + 2);
+  } finally { phone(false); await see(true); }
+});
+
+test("Client chats: the newest search counts, also for the next look, and everybody it finds can be reached", async () => {
+  await open(<DirectChat kind="clients" unread={null} />); await waiting(CLIENTS).answer({ rows: [human("K")], total: 1 }); const box = document.querySelector('input[placeholder^="Search any client"]');
+  await put(box, "ra"); await tick(320); const ra = waiting(CLIENTS, { search: "ra" }); await put(box, "rahim"); await tick(320); await ra.answer({ rows: [human("old")], total: 1 }); not("Person old");
+  await waiting(CLIENTS, { search: "rahim", limit: "30" }).answer({ rows: Array.from({ length: 30 }, (_, i) => human(`r${i}`)), total: 31 }); has("30 of 31 clients"); await see(false); await see(true); assert.equal(waiting(CLIENTS).q.get("search"), "rahim"); await waiting(CLIENTS).cut(); has("Person r0", "What you see is from before");
+  await press("Load it again"); await waiting(CLIENTS).answer({ rows: Array.from({ length: 30 }, (_, i) => human(`r${i}`)), total: 31 }); await press("Show more"); has("Person r0"); await waiting(CLIENTS, { limit: "60" }).answer({ rows: Array.from({ length: 31 }, (_, i) => human(`r${i}`)), total: 31 }); has("Person r30"); not("Show more");
+});
+
+test("Direct chat: a draft stays with its person, also after another tab; sending never clears newer words", async () => {
+  await open(<DirectChat kind="team" unread={null} />); await waiting(TEAM).answer([human("A"), human("B")]); await pick("Person A"); await waiting(THREAD).answer(part([])); await put(words(), "for A"); await pick("Person B"); assert.equal(words().value, ""); await waiting(THREAD).answer(part([])); await put(words(), "for B");
+  await act(async () => root.render(<p />)); await act(async () => root.render(<AuthProvider><DirectChat kind="team" unread={null} /></AuthProvider>)); await tick(5); await waiting(TEAM).answer([human("A"), human("B")]); await pick("Person A"); assert.equal(words().value, "for A"); await waiting(THREAD).answer(part([]));
+  await press("Send"); const s = sentNow(SEND), id = (s.body as { id: string }).id; assert.match(id, /^[0-9a-f-]{36}$/); assert.equal(words().value, ""); has("Sending…"); await put(words(), "newer"); await s.answer({ id, content: "for A", createdAt: when(9), readAt: null, senderUserId: "u1", senderClientId: null }, 201); assert.equal(words().value, "newer"); has("for A"); not("Sending…");
+  await pick("Person B"); assert.equal(words().value, "for B");
+});
+
+test("Sending: no answer = the same message with the same id again, never a second one; seen in the chat = arrived", async () => {
+  await open(<DirectChat kind="team" unread={null} />); await waiting(TEAM).answer([human("A")]); await pick("Person A"); await waiting(THREAD).answer(part([])); await put(words(), "once"); await press("Send"); const one = sentNow(SEND); await one.cut(); has("Trying again");
+  await tick(3100); const two = sentNow(SEND); assert.deepEqual(two.body, one.body); const id = (two.body as { id: string }).id; await two.answer({}, 502);
+  await see(false); await see(true); await waiting(THREAD).answer(part([dm(1, "boss", { id, content: "once" })])); assert.equal(count("once"), 1); not("Trying again");
+  await put(words(), "bad"); await press("Send"); await sentNow(SEND).answer({ message: "This person is not in your studio" }, 404); has("Not sent. This person is not in your studio"); await put(words(), "typed"); await press("Edit"); assert.equal(words().value, "bad\ntyped"); not("Not sent.");
+});
+
+test("Member and client chats: a failed first read says so; older, drafts and sending work the same", async () => {
+  await open(<MemberChat />); await waiting("/member/admin-chat").answer({}, 500); has("your messages"); not("No messages yet"); await press(/again/i); await waiting("/member/admin-chat").answer(part([dm(8)], { older: true })); await press("Load older messages"); await waiting("/member/admin-chat", { before: "m8" }).answer(part([dm(7)])); has("words 7.", "words 8.");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; let left = -1; const path = "/public/portal/tok/messages";
+  await open(<PortalChat token="tok" brand="#000000" companyName="Made" onRead={n => { left = n; }} />); await waiting(path).cut(); has("Your messages did not load."); assert.equal(left, -1); await press("Load it again"); await waiting(path).answer(part([dm(3)], { older: true, unread: 2 })); assert.equal(left, 2);
+  await press("Load older messages"); await waiting(path, { before: "m3" }).answer(part([dm(2)], { unread: 0 })); assert.equal(left, 0); await put(words(), "hello"); await press("Send"); await sentNow(path).answer({ message: "Messages are turned off by the studio." }, 403); has("Not sent. Messages are turned off by the studio.");
+});
+
+test("The newest part laid over what is here: nothing is lost, and a hole is never hidden", () => {
+  const t = (...n: number[]) => n.map(i => ({ id: `m${i}`, createdAt: when(i), content: "" })), ids = (x: { list: { id: string }[] }) => x.list.map(m => m.id).join();
+  assert.equal(ids(withNewest({ list: t(1, 2, 3, 9), older: true }, { list: t(3, 4), older: true })), "m1,m2,m3,m4,m9"); const hole = withNewest({ list: t(1, 2), older: false }, { list: t(50, 51), older: true }); assert.deepEqual([ids(hole), hole.older], ["m50,m51", true]);
+});
+
+const prg = (id: string, more: object = {}) => ({ id, bookingNumber: id, eventName: `Program ${id}`, status: "confirmed", client: { firstName: "Rina" }, unreadCount: 0, ...more });
+const pm = (n: number, program: string, more: object = {}) => ({ id: `p${n}`, bookingId: program, content: `said ${n}.`, createdAt: when(n), readBy: [], user: { id: "x", firstName: "Made", lastName: "Up", isOwner: false, memberRoles: [] }, ...more });
+const heard = (e: string, x?: unknown) => act(async () => { live.now!.hear(e, x); await new Promise(r => setTimeout(r, 0)); });
+const onLine = (event: string) => { const s = live.now!.said.filter(x => x.event === event && !x.done).pop(); assert.ok(s, `nothing asked: ${event}`); return s; };
+const told = (event: string, d: unknown) => act(async () => { onLine(event).answer(d); await new Promise(r => setTimeout(r, 0)); });
+const PROGRAMS = "/chat/bookings", openPrograms = async () => { await open(<ProgramsChat unread={null} />); await waiting(PROGRAMS).answer([prg("P", { unreadCount: 2 }), prg("Q")]); await heard("connect"); };
+
+test("Program chat: each answer belongs to its question; an empty one too; failed = said, with a retry", async () => {
+  await openPrograms(); await pick("Program P"); const p = onLine("join_booking"); await pick("Program Q"); await told("join_booking", { bookingId: "Q", messages: [], older: false }); has("No messages yet");
+  await act(async () => p.answer({ bookingId: "P", messages: [pm(1, "P")], older: false })); not("said 1."); await pick("Program P"); await told("join_booking", { error: "x" }); has("The messages did not load."); await press("Load it again"); await told("join_booking", { bookingId: "P", messages: [pm(1, "P")], older: true }); has("said 1.");
+  await press("Load older messages"); const o = onLine("load_more"); await pick("Program Q"); await act(async () => o.answer({ bookingId: "P", messages: [], older: false })); await told("join_booking", { bookingId: "Q", messages: [pm(5, "Q")], older: true }); has("Load older messages", "said 5."); await press("Load older messages"); await act(async () => onLine("load_more").late()); has("The older messages did not load.");
+});
+
+test("Program chat: read is told for what was seen, counted when the server wrote it; not while the chat is hidden", async () => {
+  phone(true); try {
+    await openPrograms(); await pick("Program P"); await told("join_booking", { bookingId: "P", messages: [pm(1, "P"), pm(2, "P", { readBy: [me()] })], older: false }); assert.deepEqual(onLine("mark_read").body, { bookingId: "P", messageIds: ["p1"] }); const row = () => [...document.querySelectorAll("button")].find(b => b.textContent!.includes("Program P"))!.textContent!; assert.ok(row().endsWith("2"));
+    await told("mark_read", { ok: true, unread: 1 }); assert.ok(row().endsWith("1")); await press("Back to the list"); const n = live.now!.said.filter(x => x.event === "mark_read").length; await heard("new_message", pm(3, "P")); assert.equal(live.now!.said.filter(x => x.event === "mark_read").length, n); await pick("Program P"); has("said 3."); assert.deepEqual(onLine("mark_read").body, { bookingId: "P", messageIds: ["p3"] });
+  } finally { phone(false); }
+});
+
+test("Program chat: a break keeps what is loaded and what was written; the same message goes once when it is back", async () => {
+  await openPrograms(); await pick("Program P"); await told("join_booking", { bookingId: "P", messages: [pm(5, "P"), pm(6, "P")], older: true }); await press("Load older messages"); await told("load_more", { bookingId: "P", messages: [pm(4, "P")], older: false });
+  await put(words(), "mine"); await press("Send"); const id = onLine("send_message").body.id; await act(async () => onLine("send_message").late()); await heard("disconnect", "transport close"); has("No live connection now", "said 4.", "mine"); await heard("connect"); has("said 4."); await told("join_booking", { bookingId: "P", messages: [pm(6, "P"), pm(7, "P")], older: true }); has("said 4.", "said 5.", "said 7."); not("Load older");
+  assert.equal(onLine("send_message").body.id, id); await told("send_message", { ok: true, message: pm(8, "P", { id, content: "mine", readBy: [me()] }) }); await heard("new_message", pm(8, "P", { id, content: "mine", readBy: [me()] })); assert.equal(count("mine"), 1); await heard("message_deleted", { bookingId: "P", id: "p5" }); not("said 5.");
 });

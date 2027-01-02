@@ -16,11 +16,11 @@ export function NotLoaded({ what, onRetry, className, quiet }: { /** "Your payme
 }
 
 /** What is shown came earlier: asking for it again did not work. */
-export function NotFresh({ what, onRetry, busy, className }: { what: string; onRetry: () => void; busy?: boolean; className?: string }) {
+export function NotFresh({ what, onRetry, busy, className, action = "Load it again" }: { what: string; onRetry: () => void; busy?: boolean; className?: string; /** What the button does. */ action?: string }) {
   return (
     <div role="alert" className={cn("rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2.5", className)}>
       <p className="flex-1 basis-[220px] text-[13.5px] leading-5">{what}</p>
-      <button type="button" onClick={onRetry} disabled={busy} className="h-10 px-4 rounded-full bg-white text-[#5C3D00] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60"><RotateCw className={cn("w-4 h-4", busy && "animate-spin")} aria-hidden />Load it again</button>
+      <button type="button" onClick={onRetry} disabled={busy} className="h-10 px-4 rounded-full bg-white text-[#5C3D00] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60"><RotateCw className={cn("w-4 h-4", busy && "animate-spin")} aria-hidden />{action}</button>
     </div>
   );
 }

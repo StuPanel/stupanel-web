@@ -16,10 +16,15 @@ import { WhatsAppModal } from "@/app/(app)/programs/_components/whatsapp-modal";
 import { noticeActions, noticeDate, noticePlain, useNotices, type Notice } from "@/lib/notices";
 import { KindChip, NoticeArt, TaskBadge } from "@/components/notices/notice-parts";
 import { NoticeView } from "@/components/notices/notice-view";
+import { NotifEmpty, NotifTrouble } from "./notif-state";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+
+/** The panel is for a quick look: the newest of this many; the page has every one. */
+const QUICK = 60;
 
 export function NotificationBell() {
   const router = useRouter();
-  const { items, unread, isRead, loading, markRead, dismiss, refresh } = useNotifications();
+  const n = useNotifications(), { items, unread, isRead, loading, known, markRead, dismiss, refresh } = n;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"all" | "unread">("all");
   const [waFor, setWaFor] = useState<Notif | null>(null);
@@ -27,12 +32,15 @@ export function NotificationBell() {
   const [pane, setPane] = useState<"activity" | "notices">("activity");
   const [reading, setReading] = useState<Notice | null>(null);
 
-  const list = tab === "unread" ? unread : items;
+  const all = tab === "unread" ? unread : items, list = [...all].sort((a, b) => Number(isRead(a.id)) - Number(isRead(b.id)) || +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, QUICK);
+  /** More than these exist (or not all could be read): a number is "at least". */
+  const plus = n.whole ? "" : "+";
   // Unread first inside each day, then important, then newest
   const groups = (["Today", "Yesterday", "Earlier"] as const)
     .map(g => ({ g, rows: list.filter(n => dayGroup(n.createdAt) === g).sort(notifOrder(isRead)) }))
     .filter(x => x.rows.length);
-  const count = unread.length + notices.unseen.length;
+  const count = (known ? unread.length : 0) + notices.unseen.length;
+  const trouble = (!n.here && n.failed) || n.missing.length > 0 || (n.here && !known);
 
   function openOne(n: Notif) {
     markRead([n.id]);
@@ -44,7 +52,7 @@ export function NotificationBell() {
     <>
       <Popover.Root open={open} onOpenChange={o => { setOpen(o); if (o) { refresh(); notices.refresh(); if (notices.unseen.length && !unread.length) setPane("notices"); } }}>
         <Popover.Trigger asChild>
-          <button aria-label={count ? `Notifications, ${count} unread` : "Notifications"}
+          <button aria-label={count ? `Notifications, ${count}${plus} unread` : trouble ? "Notifications, not everything could be read" : "Notifications"}
             className={cn("relative w-10 h-10 rounded-xl bg-white border flex items-center justify-center transition-colors",
               open ? "border-[#CFC2F8] text-[#5B3FD0]" : "border-[#E4E0EC] text-[#4A4658] hover:text-[#5B3FD0] hover:border-[#E4DCFB]")}>
             <Bell className="w-[18px] h-[18px]" />
@@ -53,6 +61,7 @@ export function NotificationBell() {
                 {count > 9 ? "9+" : count}
               </span>
             )}
+            {!count && trouble && <span aria-hidden className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#E59A2F] ring-2 ring-white" />}
           </button>
         </Popover.Trigger>
         <Popover.Portal>
@@ -67,10 +76,10 @@ export function NotificationBell() {
                     <CheckCheck className="w-3.5 h-3.5" />Mark all read
                   </button>
                 )}
-                {pane === "activity" && unread.length > 0 && (
-                  <button type="button" onClick={() => markRead(unread.map(n => n.id))}
+                {pane === "activity" && known && unread.length > 0 && (
+                  <button type="button" onClick={() => markRead(unread.map(x => x.id))}
                     className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5">
-                    <CheckCheck className="w-3.5 h-3.5" />Mark all read
+                    <CheckCheck className="w-3.5 h-3.5" />{n.whole ? "Mark all read" : `Mark these ${unread.length} read`}
                   </button>
                 )}
               </div>
@@ -80,9 +89,9 @@ export function NotificationBell() {
                     className={cn("relative h-9 px-3 -mb-px border-b-2 text-[13.5px] font-bold inline-flex items-center gap-1.5 transition-colors",
                       pane === p ? "border-[#5B3FD0] text-[#17151F]" : "border-transparent text-[#6B6680] hover:text-[#17151F]")}>
                     {p === "activity" ? "Activity" : "Notices"}
-                    {(p === "activity" ? unread.length : notices.unseen.length) > 0 && (
+                    {(p === "activity" ? (known ? unread.length : 0) : notices.unseen.length) > 0 && (
                       <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C2304F] text-white text-[10.5px] font-bold inline-flex items-center justify-center tabular-nums">
-                        {p === "activity" ? unread.length : notices.unseen.length}
+                        {p === "activity" ? `${unread.length}${plus}` : notices.unseen.length}
                       </span>
                     )}
                   </button>
@@ -93,7 +102,7 @@ export function NotificationBell() {
                   <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
                     className={cn("h-8 rounded-full text-[13px] font-semibold transition-colors",
                       tab === t ? "bg-white text-[#17151F] shadow-[0_1px_3px_rgba(22,18,40,.12)]" : "text-[#6B6680] hover:text-[#17151F]")}>
-                    {t === "all" ? `All (${items.length})` : `Unread (${unread.length})`}
+                    {t === "all" ? `All${n.here ? ` (${items.length}${plus})` : ""}` : `Unread${known ? ` (${unread.length}${plus})` : ""}`}
                   </button>
                 ))}
               </div>}
@@ -101,16 +110,14 @@ export function NotificationBell() {
 
             <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
               {pane === "notices" ? (
-                <NoticeList items={notices.items} loading={notices.loading} onOpen={n => { setOpen(false); setReading(n); }} />
-              ) : loading && !items.length ? (
+                <NoticeList items={notices.items} state={notices} onOpen={n => { setOpen(false); setReading(n); }} />
+              ) : !n.here && n.failed ? (
+                <NotLoaded what="Your notifications did not load, so what needs you is not known now." onRetry={() => void refresh()} className="py-12" />
+              ) : loading ? (
                 <div className="space-y-2 p-2">{[0, 1, 2].map(i => <div key={i} className="h-16 rounded-2xl bg-[#F5F3FA] animate-pulse" />)}</div>
               ) : groups.length === 0 ? (
-                <div className="px-6 py-12 text-center">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-[#E7F5EE] flex items-center justify-center"><CheckCheck className="w-6 h-6 text-[#1F8A5B]" /></div>
-                  <p className="mt-3 text-[15px] font-semibold text-[#17151F]">{tab === "unread" ? "No unread notifications" : "All caught up"}</p>
-                  <p className="mt-1 text-[13px] text-[#6B6680]">New things that need you will show here.</p>
-                </div>
-              ) : groups.map(({ g, rows }) => (
+                <><NotifTrouble n={n} className="m-2" /><NotifEmpty n={n} unreadOnly={tab === "unread"} onShowAll={() => setTab("all")} className="px-6 py-10 text-center" /></>
+              ) : <><NotifTrouble n={n} className="m-2" />{groups.map(({ g, rows }) => (
                 <section key={g} className="mb-1">
                   <p className="px-3 pt-2 pb-1 text-[11px] font-bold tracking-[0.06em] uppercase text-[#9893A8]">{g}</p>
                   <ul>
@@ -151,13 +158,14 @@ export function NotificationBell() {
                   </ul>
                 </section>
               ))}
+              {(all.length > list.length || !n.whole) && <p className="px-4 py-3 text-center text-[12.5px] text-[#6B6680]">These are the newest. “See all” has every one.</p>}</>}
             </div>
 
             <div className="flex items-center gap-2 px-4 py-3 border-t border-[#EEEBF4]">
               <p className="hidden sm:block flex-1 text-[11.5px] text-[#9893A8]">{pane === "notices" ? "From the StuPanel team" : "Click to open · hover to dismiss"}</p>
               {pane === "activity" && items.length > 0 && (
-                <button type="button" onClick={() => dismiss(items.map(n => n.id))}
-                  className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#6B6680] hover:bg-[#F5F3FA]">Clear all</button>
+                <button type="button" onClick={() => dismiss(items.map(x => x.id))}
+                  className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#6B6680] hover:bg-[#F5F3FA]">{n.whole ? `Clear all ${items.length}` : `Clear these ${items.length}`}</button>
               )}
               <button type="button" onClick={() => { setOpen(false); router.push(pane === "notices" ? "/notifications?tab=notices" : "/notifications"); }}
                 className="ml-auto sm:ml-0 h-8 pl-3 pr-2 rounded-full bg-[#17151F] text-white text-[12.5px] font-semibold inline-flex items-center gap-0.5">
@@ -175,10 +183,12 @@ export function NotificationBell() {
 }
 
 /** The bell's Notices tab: newest first, a dot on the ones not seen yet. */
-function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: boolean; onOpen: (n: Notice) => void }) {
-  if (loading && !items.length) return <div className="space-y-2 p-2">{[0, 1].map(i => <div key={i} className="h-20 rounded-2xl bg-[#F5F3FA] animate-pulse" />)}</div>;
+function NoticeList({ items, state, onOpen }: { items: Notice[]; state: ReturnType<typeof useNotices>; onOpen: (n: Notice) => void }) {
+  if (!state.loaded && state.failed) return <NotLoaded what="The notices from StuPanel did not load." onRetry={() => void state.refresh()} className="py-12" />;
+  if (!state.loaded) return <div className="space-y-2 p-2">{[0, 1].map(i => <div key={i} className="h-20 rounded-2xl bg-[#F5F3FA] animate-pulse" />)}</div>;
+  const old = state.failed && <NotFresh className="m-2" what="The notices could not be read again. What you see is from before." onRetry={() => void state.refresh()} busy={state.loading} />;
   if (!items.length) {
-    return (
+    return old || (
       <div className="px-6 py-12 text-center">
         <p className="text-[15px] font-semibold text-[#17151F]">No notices yet</p>
         <p className="mt-1 text-[13px] text-[#6B6680]">News, offers and updates from StuPanel will show here.</p>
@@ -186,7 +196,7 @@ function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: bool
     );
   }
   return (
-    <ul className="pt-1">
+    <>{old}<ul className="pt-1">
       {items.map(n => (
         <li key={n.id}>
           <button type="button" onClick={() => onOpen(n)}
@@ -205,6 +215,6 @@ function NoticeList({ items, loading, onOpen }: { items: Notice[]; loading: bool
           </button>
         </li>
       ))}
-    </ul>
+    </ul></>
   );
 }

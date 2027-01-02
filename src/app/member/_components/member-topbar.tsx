@@ -13,6 +13,8 @@ import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/notifications";
 import { Tile, SearchGlyph } from "@/components/ui/apple";
+import { NotFresh } from "@/components/ui/section-state";
+import { notify } from "@/components/feedback";
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 
@@ -122,11 +124,33 @@ export function MemberBell() {
   const [unread, setUnread] = useState(0);
   const [failed, setFailed] = useState(false);
 
+  const [saving, setSaving] = useState(false), [more, setMore] = useState<"no" | "can" | "loading" | "error">("no");
+  const turn = useRef(0), had = useRef<Notice[]>([]);
+  useEffect(() => { had.current = items ?? []; }, [items]);
+
+  // Only the newest answer counts; one that does not come changes nothing and says so.
   const load = useCallback(() => {
-    apiFetch(`${API}/member/notifications`).then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(d => { setItems(Array.isArray(d?.items) ? d.items : []); setUnread(typeof d?.unread === "number" ? d.unread : 0); setFailed(false); })
-      .catch(() => setFailed(true));
+    const mine = ++turn.current;
+    void apiFetch(`${API}/member/notifications`).then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => {
+        if (mine !== turn.current) return;
+        if (!Array.isArray(d?.items) || typeof d.unread !== "number") return Promise.reject();
+        const now = d.items as Notice[], ids = new Set(now.map(n => n.id)), last = now.at(-1);
+        // Older ones that were opened stay below the newest, when they join up.
+        const kept = last && had.current.some(n => ids.has(n.id)) ? had.current.filter(n => !ids.has(n.id) && n.createdAt <= last.createdAt) : [];
+        setItems([...now, ...kept]); if (!kept.length) setMore(d.older ? "can" : "no");
+        setUnread(d.unread); setFailed(false);
+      })
+      .catch(() => { if (mine === turn.current) setFailed(true); });
   }, []);
+  const showMore = () => {
+    const from = items?.at(-1);
+    if (!from || more === "loading") return;
+    setMore("loading");
+    void apiFetch(`${API}/member/notifications?before=${from.id}`).then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => { setItems(l => { const have = new Set((l ?? []).map(n => n.id)); return [...(l ?? []), ...(d.items as Notice[]).filter(n => !have.has(n.id))]; }); setMore(d.older ? "can" : "no"); })
+      .catch(() => setMore("error"));
+  };
   // Looks for new notices by itself: now, every minute, and when the person comes back to the tab.
   useEffect(() => {
     const first = setTimeout(load, 0);
@@ -137,9 +161,17 @@ export function MemberBell() {
   }, [load]);
 
   const read = (ids?: string[]) => {
-    setItems(list => (list ?? []).map(n => (!ids || ids.includes(n.id) ? { ...n, read: true } : n)));
-    setUnread(u => (ids ? Math.max(0, u - ids.length) : 0));
-    apiFetch(`${API}/member/notifications/read`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ids ? { ids } : {}) }).catch(() => load());
+    const mine = ++turn.current; // a list asked for before this is from before it
+    setSaving(true);
+    void apiFetch(`${API}/member/notifications/read`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ids ? { ids } : {}) })
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => {
+        // Written down: now it shows as read, with the server's own count.
+        setItems(list => (list ?? []).map(n => (!ids || ids.includes(n.id) ? { ...n, read: true } : n)));
+        if (mine === turn.current && typeof d?.unread === "number") setUnread(d.unread); else load();
+      })
+      .catch(() => { notify("Not marked as read. Check your internet and try again.", { error: true }); load(); })
+      .finally(() => setSaving(false));
   };
   const openOne = (n: Notice) => { if (!n.read) read([n.id]); setOpen(false); router.push(n.path); };
 
@@ -161,13 +193,14 @@ export function MemberBell() {
           <div className="px-4 pt-4 pb-3 flex items-center gap-2">
             <p className="flex-1 text-[17px] font-extrabold tracking-[-0.01em] text-[#17151F]">Notifications</p>
             {unread > 0 && (
-              <button type="button" onClick={() => read()} className="h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5"><CheckCheck className="w-4 h-4" />Mark all read</button>
+              <button type="button" disabled={saving} onClick={() => read()} className="disabled:opacity-60 h-8 px-3 rounded-full text-[12.5px] font-semibold text-[#5B3FD0] hover:bg-[#F3EFFE] inline-flex items-center gap-1.5"><CheckCheck className="w-4 h-4" />Mark all read</button>
             )}
           </div>
           <div className="flex-1 overflow-y-auto px-1.5 pb-2">
             {!items && !failed && <p className="px-3 py-6 text-[13.5px] text-[#6B6680] inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading…</p>}
             {failed && !items && <p className="px-3 py-6 text-[13.5px] text-[#6B6680]">Could not load. <button type="button" onClick={load} className="font-bold text-[#5B3FD0]">Try again</button></p>}
-            {items && !items.length && (
+            {failed && items && <NotFresh className="m-2" what="The list could not be read again. What you see is from before." onRetry={load} />}
+            {items && !items.length && !failed && (
               <div className="px-5 py-9 text-center">
                 <span className="mx-auto w-12 h-12 rounded-2xl bg-[#F1EFF6] text-[#6B6680] flex items-center justify-center"><Bell className="w-5 h-5" /></span>
                 <p className="mt-3 text-[15px] font-bold text-[#17151F]">Nothing yet</p>
@@ -184,6 +217,12 @@ export function MemberBell() {
                 </span>
               </button>
             ))}
+            {more !== "no" && !!items?.length && (
+              <div className="p-3 text-center">
+                {more === "error" && <p role="alert" className="mb-2 text-[13px] text-[#8A5300]">The older ones did not load.</p>}
+                <button type="button" onClick={showMore} disabled={more === "loading"} className="h-9 px-4 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#17151F] disabled:opacity-60">{more === "error" ? "Try again" : "Show older"}</button>
+              </div>
+            )}
           </div>
         </Popover.Content>
       </Popover.Portal>

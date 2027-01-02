@@ -11,11 +11,12 @@ import { CARD_SHADOW } from "@/components/ui/apple";
 import { cn } from "@/lib/utils";
 import { KIND, noticeActions, noticeDate, noticePlain, useNotices, type Notice, type NoticeKind } from "@/lib/notices";
 import { KindChip, NoticeArt, NoticeMeta, NoticeText, TaskBadge, TaskBar } from "@/components/notices/notice-parts";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 import { NoticeView } from "@/components/notices/notice-view";
 
 export function NoticesPane() {
   const router = useRouter();
-  const { items, unseen, loading } = useNotices();
+  const { items, unseen, loaded, failed, loading, unsaved, refresh } = useNotices();
   const [kind, setKind] = useState<NoticeKind | "all">("all");
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Notice | null>(null);
@@ -31,6 +32,8 @@ export function NoticesPane() {
 
   const list = items.filter(n => kind === "all" || n.kind === kind);
   const kinds = (Object.keys(KIND) as NoticeKind[]).filter(k => items.some(n => n.kind === k));
+  // The last notice of the chosen kind is gone: the others show again.
+  if (kind !== "all" && !kinds.includes(kind)) setKind("all");
   const open = list.find(n => n.id === picked) ?? (wide ? list[0] : undefined) ?? null;
 
   // On a computer the open notice counts as read.
@@ -41,10 +44,11 @@ export function NoticesPane() {
     if (!wide) setSheet(n);
   }
 
-  if (loading && !items.length) {
+  if (!loaded && failed) return <div className={cn("bg-white rounded-[20px]", CARD_SHADOW)}><NotLoaded what="The notices from StuPanel did not load." onRetry={() => void refresh()} className="py-16" /></div>;
+  if (!loaded) {
     return <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="h-24 rounded-[20px] bg-white/70 animate-pulse" />)}</div>;
   }
-  if (!items.length) {
+  if (!items.length && !failed) {
     return (
       <div className={cn("text-center py-20 bg-white rounded-[20px]", CARD_SHADOW)}>
         <div className="w-14 h-14 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto mb-3"><Megaphone className="w-7 h-7 text-[#5B3FD0]" /></div>
@@ -56,6 +60,8 @@ export function NoticesPane() {
 
   return (
     <div className="space-y-3">
+      {failed && <NotFresh what="The notices could not be read again. What you see is from before." onRetry={() => void refresh()} busy={loading} />}
+      {unsaved > 0 && <NotFresh what={`${unsaved === 1 ? "One notice is" : `${unsaved} notices are`} marked read only here. It is not saved yet, so other devices still show ${unsaved === 1 ? "it" : "them"} as new.`} onRetry={() => noticeActions.again()} action="Save again" />}
       <div className="flex flex-wrap items-center gap-1.5">
         {kinds.length > 1 && (["all", ...kinds] as const).map(k => (
           <button key={k} type="button" onClick={() => setKind(k)}

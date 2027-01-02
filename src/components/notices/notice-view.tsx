@@ -5,12 +5,12 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { ArrowRight, X } from "lucide-react";
-import { noticeActions, type Notice } from "@/lib/notices";
+import { noticeActions, useNoticeNow, type Notice } from "@/lib/notices";
 import { NoticeArt, NoticeMeta, NoticeText, TaskBar } from "./notice-parts";
 import { useSwipeDown } from "./use-swipe-down";
 
-export function NoticeView({ notice, onClose, extra }: { notice: Notice | null; onClose: () => void; extra?: React.ReactNode }) {
-  const router = useRouter();
+export function NoticeView({ notice: opened, onClose, extra }: { notice: Notice | null; onClose: () => void; extra?: React.ReactNode }) {
+  const router = useRouter(), notice = useNoticeNow(opened);
   const swipe = useSwipeDown(onClose);
   useEffect(() => { if (notice) swipe.reset(); }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (notice) noticeActions.opened(notice.id); }, [notice?.id]); // eslint-disable-line react-hooks/exhaustive-deps

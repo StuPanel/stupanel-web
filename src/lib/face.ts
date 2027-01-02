@@ -1,6 +1,8 @@
 /**
  * AI Face Search: shared types and helpers for the studio pages and the guest page.
  */
+import type { Read } from "@/lib/use-section";
+import type { Piece } from "@/lib/use-grown";
 import type { CoverFocus } from "@/lib/cover-focus";
 import { drivePhoto } from "@/lib/photos";
 
@@ -102,6 +104,12 @@ export type FacePhoto = {
   /** Guest side: the file to save, straight from Google (galleries without a watermark) */
   direct?: string; /** The original file's size */ bytes?: number;
   status?: "pending" | "processing" | "ready" | "failed"; error?: string | null; faceCount?: number; skippedFaces?: number; hidden?: boolean;
+};
+
+/** One piece of a gallery's photos (GET …/photos). */
+export const photosOf: Read<Piece<FacePhoto>> = v => {
+  const d = v as { total?: unknown; photos?: unknown } | null;
+  return d && typeof d === "object" && typeof d.total === "number" && Array.isArray(d.photos) && d.photos.every(x => x && typeof x.id === "string") ? { total: d.total, rows: d.photos as FacePhoto[] } : null;
 };
 
 export type FaceGuest = {

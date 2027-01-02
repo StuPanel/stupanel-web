@@ -19,11 +19,12 @@ export function SaveNote({ v }: { v: SaveView }) {
   return (
     <div className="flex items-center gap-1.5 flex-none">
       <span role="status" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#6B6680] whitespace-nowrap">
-        {v.state === "saving" ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Saving…</> : v.state === "error" ? <span className="text-[#B42335] inline-flex items-center gap-1.5"><AlertCircle className="w-4 h-4" aria-hidden />Not saved</span>
+        {v.state === "saving" ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Saving…</> : v.state === "error" ? <span className="text-[#B42335] inline-flex items-center gap-1.5"><AlertCircle className="w-4 h-4" aria-hidden />{v.unsaved > 1 ? `${v.unsaved} changes not saved` : "Not saved"}</span>
           : v.state === "saved" ? <><Check className="w-4 h-4 text-[#1F8A5B]" strokeWidth={3} aria-hidden />Saved</> : <span className="max-sm:hidden">Saves by itself</span>}
       </span>
       {v.state === "error" && <button type="button" onClick={v.retry} className="h-10 px-3 rounded-full text-[13px] font-bold text-[#5B3FD0] hover:bg-[#EEE8FD]">Try again</button>}
-      {v.canUndo && v.state !== "error" && <button type="button" onClick={v.undo} className="h-10 px-3 rounded-full text-[13px] font-bold text-[#17151F] hover:bg-[#F1EEF8] inline-flex items-center gap-1.5"><Undo2 className="w-4 h-4" aria-hidden />Undo</button>}
+      {v.state === "error" && <button type="button" onClick={v.drop} title="Leave the settings as they are saved" className="h-10 px-3 rounded-full text-[13px] font-bold text-[#6B6680] hover:bg-[#F1EEF8]">Leave it</button>}
+      {v.canUndo && <button type="button" onClick={v.undo} className="h-10 px-3 rounded-full text-[13px] font-bold text-[#17151F] hover:bg-[#F1EEF8] inline-flex items-center gap-1.5"><Undo2 className="w-4 h-4" aria-hidden />Undo</button>}
     </div>
   );
 }

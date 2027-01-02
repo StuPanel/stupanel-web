@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { Check, ImageIcon, ImagePlus, Loader2, Move, RotateCcw, Sparkles, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FormDrawer } from "@/components/ui/form-kit";
+import { NotLoaded } from "@/components/ui/section-state";
 import { coverPos, coverZoom, type CoverFocus } from "@/lib/cover-focus";
 
 export type CoverItem = { id: string; src: string; name: string };
@@ -15,7 +16,7 @@ export type CoverItem = { id: string; src: string; name: string };
 const MID: CoverFocus = { x: 50, y: 50, z: 1 };
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-export function CoverPicker({ items, current, onPick, onClose, auto, more, loading, who = "the client", cover, focus, uploaded, onUpload, onFocus }: {
+export function CoverPicker({ items, current, onPick, onClose, auto, more, loading, onRetry, who = "the client", cover, focus, uploaded, onUpload, onFocus }: {
   items: CoverItem[];
   current: string | null;
   onPick: (id: string | null) => Promise<boolean>;
@@ -23,8 +24,10 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
   /** What is shown when no cover is chosen (e.g. "the first highlight"); offers "Choose for me". */
   auto?: string;
   /** More photos to load (big galleries): a "Show more" button. */
-  more?: { left: number; load: () => void; busy: boolean };
+  more?: { left: number; load: () => void; busy: boolean; /** The next ones did not come */ failed?: boolean };
   loading?: boolean;
+  /** Set when the photos could not be read: that is said, with another try (never "no photo yet"). */
+  onRetry?: () => void;
   who?: string;
   /** The picture of the cover as it is now (uploaded, chosen or picked by StuPanel); "" = none yet. */
   cover?: string;
@@ -118,11 +121,13 @@ export function CoverPicker({ items, current, onPick, onClose, auto, more, loadi
             })}
           </div>
         )}
-      {!loading && !items.length && <p className="text-[14px] text-[#6B6680] py-6 text-center">No photo of this gallery is ready yet.{onUpload ? " You can upload one." : ""}</p>}
+      {!loading && onRetry && <NotLoaded what="The photos of this gallery did not load." onRetry={onRetry} />}
+      {!loading && !onRetry && !items.length && !more && <p className="text-[14px] text-[#6B6680] py-6 text-center">No photo of this gallery is ready yet.{onUpload ? " You can upload one." : ""}</p>}
       {more && more.left > 0 && (
-        <div className="flex justify-center mt-4">
+        <div className="flex flex-col items-center gap-2 mt-4">
+          {more.failed && <p role="alert" className="text-[13px] text-[#A82743]">The next photos did not load.</p>}
           <button type="button" onClick={more.load} disabled={more.busy} className="h-11 px-5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
-            {more.busy && <Loader2 className="w-4 h-4 animate-spin" />}Show more ({more.left} left)
+            {more.busy && <Loader2 className="w-4 h-4 animate-spin" />}{more.failed ? "Try again" : "Show more"} ({more.left} left)
           </button>
         </div>
       )}

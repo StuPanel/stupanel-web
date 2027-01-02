@@ -4,83 +4,81 @@
  * Photos the client and guests sent, waiting for a yes (they join the gallery, one credit each) or a no: at the top of
  * the Photos tab, only when something is waiting. Who may send, and how many: Settings → Photos coming in.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, ImageOff, Loader2, X } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
 import { CARD_SHADOW } from "@/components/ui/apple";
+import { NotFresh } from "@/components/ui/section-state";
 import { num, type FaceDetail } from "@/lib/face";
+import { useTicked } from "@/lib/use-grown";
+import { isRec, useRecord, type Read } from "@/lib/use-section";
 
 type Waiting = { id: string; name: string; size: number; /** The guest who sent it; null = the client */ from?: string | null };
-type Panel = { sent: number; added: number; refused: number; waiting: Waiting[]; done?: number };
+type Panel = { sent: number; added: number; refused: number; waiting: Waiting[]; done?: number; /** Google Drive did not answer: photos may wait that are not on this list */ unread?: boolean };
 const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const panelOf: Read<Panel> = v => (isRec(v) && Array.isArray(v.waiting) && v.waiting.every(w => isRec(w) && typeof w.id === "string") ? v as unknown as Panel : null);
 export function ClientTab({ g, onChanged, onSettings }: { g: FaceDetail; onChanged: () => void; /** Opens the settings */ onSettings?: () => void }) {
-  const [p, setP] = useState<Panel | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const base = `${API}/face-search/${g.id}/client`;
+  const rec = useRecord(base, panelOf);
+  const { load, soon, put } = rec;
+  const [busy, setBusy] = useState<string | null>(null);
+  /** The last list Google Drive really answered for, and what was decided since. */
+  const [seen, setSeen] = useState<Panel | null>(null);
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  if (rec.data && !rec.data.unread && rec.data !== seen) setSeen(rec.data);
+  const p = rec.data?.unread && seen && rec.data.waiting.length < seen.waiting.length ? { ...rec.data, waiting: seen.waiting.filter(w => !gone.has(w.id)) } : rec.data;
+  const { picked, set: setPicked, toggle, clear } = useTicked(base, p?.waiting ?? null);
 
-  /** Goes up at the start and end of every save: a background read that began before a save is thrown away. */
-  const stamp = useRef(0);
-  const load = useCallback(async () => {
-    const at = stamp.current;
-    const r = await apiFetch(base).catch(() => null);
-    if (at !== stamp.current) return;
-    if (!r?.ok) return;
-    const d = (await r.json()) as Panel;
-    if (at !== stamp.current) return;
-    setP(d);
-    // A photo that is no longer waiting is no longer picked.
-    setPicked(s => { const ids = new Set(d.waiting.map(w => w.id)); const next = new Set([...s].filter(x => ids.has(x))); return next.size === s.size ? s : next; });
-  }, [base]);
-
-  // New photos can come in at any time: look again every 20 seconds while it is on.
+  // New photos can come in at any time: look again every 20 seconds while the page is on the screen.
   useEffect(() => {
-    const first = setTimeout(() => void load(), 0);
-    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 20_000);
-    return () => { clearTimeout(first); clearInterval(t); };
-  }, [load]);
+    const t = setInterval(() => { if (document.visibilityState === "visible") soon(); }, 20_000);
+    return () => clearInterval(t);
+  }, [soon]);
 
-  async function call(tag: string, path: string, body: unknown, okText: (d: Panel) => string) {
-    stamp.current++; setBusy(tag);
-    try {
-      const r = await apiFetch(`${base}${path}`, json(body));
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(d?.message || "Could not save. Please try again.", { error: true }); return null; }
-      setP(d as Panel); notify(okText(d as Panel));
-      return d as Panel;
-    } catch { notify("No internet. Please try again.", { error: true }); return null; }
-    finally { stamp.current++; setBusy(null); }
+  async function call(tag: string, path: string, ids: string[], okText: (d: Panel) => string) {
+    if (busy) return;
+    setBusy(tag);
+    const r = await apiFetch(`${base}${path}`, json({ ids })).catch(() => null);
+    const d: unknown = r ? await r.json().catch(() => null) : null, now = r?.ok ? panelOf(d, new URLSearchParams()) : null;
+    setBusy(null);
+    if (!r?.ok) {
+      // It may have gone through all the same: what really waits is read again.
+      void load(); if (!r) onChanged();
+      return notify(r ? (isRec(d) && typeof d.message === "string" ? d.message : "Could not save. Please try again.") : "No answer came. What is still waiting is being read again.", { error: true });
+    }
+    setGone(x => new Set([...x, ...ids])); clear();
+    if (now) { put(now); notify(okText(now)); } else void load();
+    onChanged();
   }
 
-  async function approve(ids: string[]) {
-    const d = await call("yes", "/approve", { ids }, x => `${num(x.done ?? ids.length)} photo${(x.done ?? ids.length) === 1 ? "" : "s"} added to the gallery`);
-    if (d) { setPicked(new Set()); onChanged(); }
-  }
+  const approve = (ids: string[]) => call("yes", "/approve", ids, x => `${num(x.done ?? ids.length)} photo${(x.done ?? ids.length) === 1 ? "" : "s"} added to the gallery`);
   async function refuse(ids: string[]) {
     if (!(await askConfirm({ title: `Leave out ${num(ids.length)} photo${ids.length === 1 ? "" : "s"}?`, message: ids.length === 1 ? "It will not be added and will not show here again. It stays in your Google Drive. No credit is used." : "They will not be added and will not show here again. They stay in your Google Drive. No credit is used.", confirmLabel: "Leave out" }))) return;
-    const d = await call("no", "/refuse", { ids }, x => `${num(x.done ?? ids.length)} left out`);
-    if (d) setPicked(new Set());
+    await call("no", "/refuse", ids, x => `${num(x.done ?? ids.length)} left out`);
   }
 
+  const waiting = p?.waiting ?? [];
+  const lost = rec.failed ? (waiting.length ? "Could not look again for photos from the client and guests. This list may be a little old." : "Could not look for photos from the client and guests, so it is not known if any wait for you.")
+    : p?.unread ? "Google Drive did not answer. More photos from the client and guests may be waiting for you." : "";
+  const bar = lost ? <NotFresh className={waiting.length ? "mb-3" : "mb-5"} what={lost} onRetry={() => void load()} busy={rec.busy} action="Try again" /> : null;
   // Out of the way until something is waiting.
-  if (!p || p.waiting.length === 0) return null;
-  const waiting = p.waiting;
-  const all = picked.size === waiting.length && waiting.length > 0;
+  if (!waiting.length) return bar;
+  const all = picked.size === waiting.length;
   const ids = picked.size ? [...picked] : waiting.map(w => w.id);
-  const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
     <div className="mb-5">
+        {bar}
         <section className={cn("bg-white rounded-[20px] overflow-hidden", CARD_SHADOW)} aria-label="Waiting for you">
           <div className="p-4 sm:p-5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex-1 min-w-[180px]">
               <h2 className="text-[16px] font-bold text-[#17151F]">From the client and guests <span className="text-[#6B6680] font-semibold">{num(waiting.length)} waiting</span></h2>
-              <p className="text-[13px] text-[#6B6680] mt-0.5">Add them to the gallery or leave them out. {num(p.added)} added so far · {num(p.refused)} left out{onSettings && <> · <button type="button" onClick={onSettings} className="font-semibold text-[#5B3FD0] hover:underline">Settings</button></>}</p>
+              <p className="text-[13px] text-[#6B6680] mt-0.5">Add them to the gallery or leave them out. {num(p?.added ?? 0)} added so far · {num(p?.refused ?? 0)} left out{onSettings && <> · <button type="button" onClick={onSettings} className="font-semibold text-[#5B3FD0] hover:underline">Settings</button></>}</p>
             </div>
             {waiting.length > 0 && (
-              <button type="button" onClick={() => setPicked(all ? new Set() : new Set(waiting.map(w => w.id)))} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
+              <button type="button" onClick={() => setPicked(all ? [] : waiting.map(w => w.id))} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[13.5px] font-semibold text-[#17151F] inline-flex items-center gap-1.5">
                 <CheckCheck className="w-4 h-4" />{all ? "Choose none" : "Choose all"}
               </button>
             )}

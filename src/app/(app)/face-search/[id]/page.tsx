@@ -22,6 +22,10 @@ import { smooth } from "@/lib/smooth";
 import { SettingsSkeleton } from "@/components/face/settings/frame";
 import { samePage } from "@/components/face/settings/use-back";
 import { CouldNotLoad } from "@/components/ui/could-not-load";
+import { NotFresh } from "@/components/ui/section-state";
+import { isRec, useRecord, type Read } from "@/lib/use-section";
+import { useGrown, useTicked } from "@/lib/use-grown";
+import { confirmFace, useFaceSync, type SyncAsk } from "@/lib/face-sync";
 import { ShareTab } from "./share-tab";
 import { GallerySettings } from "@/components/face/settings/gallery";
 import { isPage, type PageId } from "@/components/face/settings/model";
@@ -40,21 +44,25 @@ import { applyDuplicateChoice, checkDuplicates, uploadToDrive } from "@/lib/driv
 import { checkSamePhotos, type SameCheck } from "@/lib/same-photo";
 import { byFolder, canUpload, isRawName } from "@/lib/photos";
 import {
-  FACE_STATUS, FACE_UPLOAD_PATH, day, errText, facePhotoUrl, num,
+  FACE_STATUS, FACE_UPLOAD_PATH, day, errText, facePhotoUrl, num, photosOf,
   type Credits, type FaceDetail, type FacePhoto,
 } from "@/lib/face";
 
 type Tab = "photos" | "guests" | "live" | "share" | "settings";
 const TABS = ["photos", "guests", "live", "share", "settings"] as const;
 type Filter = "" | "ready" | "waiting" | "noface" | "failed" | "hidden" | "highlights";
+/** A gallery as the server says it: anything else is not taken for one. */
+const galleryOf: Read<FaceDetail> = v => (isRec(v) && typeof v.id === "string" && typeof v.status === "string" && v.status in FACE_STATUS && isRec(v.counts) && isRec(v.settings) && Array.isArray(v.folders) ? v as unknown as FaceDetail : null);
+const asJson = (r: Response) => r.json().catch(() => null) as Promise<unknown>;
 const json = (body: unknown, method = "POST") => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export default function FaceGalleryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const [g, setG] = useState<FaceDetail | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const rec = useRecord(`${API}/face-search/${id}`, galleryOf);
+  const { load, soon, put } = rec;
+  /** Read for this address only. */
+  const g = rec.data?.id === id ? rec.data : null;
   const [tab, showTab] = useState<Tab>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return TABS.includes(v as Tab) ? (v as Tab) : "photos"; });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -88,13 +96,15 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   const inSettings = tab === "settings";
   useWholeWindow(inSettings);
 
-  const load = useCallback(async () => {
-    const r = await apiFetch(`${API}/face-search/${id}`).catch(() => null);
-    if (r?.status === 404) return setMissing(true);
-    if (r?.ok) setG(await r.json());
-    setFailed(!r?.ok);
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
+  /** What a change answered: shown at once, then read again (another change may have gone through beside it). */
+  const setG = useCallback((d: unknown) => { const x = galleryOf(d, new URLSearchParams()); if (x) put(x); void load(); }, [put, load]);
+  const look = useCallback(() => { soon(); setTick(n => n + 1); }, [soon]);
+  /** Something was changed here: an answer that is still on its way is from before it. */
+  const changed = useCallback(() => { void load(); setTick(n => n + 1); }, [load]);
+  const sync = useFaceSync(id, a => {
+    changed();
+    if (a.state === "sure" && a.added) notify(`${num(a.added)} photo${a.added === 1 ? "" : "s"} added. They are being read now.`);
+  });
   // Out already: ask about guests with new photos (now, and when photos being read are done).
   const published = g?.status === "published";
   useEffect(() => { if (published) watchFace(id, 8_000); }, [published, id, tick]);
@@ -107,17 +117,17 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     const more = livePhotos > seenPhotos.current && seenPhotos.current >= 0;
     seenPhotos.current = livePhotos;
     if (!more) return;
-    const t = setTimeout(() => { load(); setTick(n => n + 1); }, 3000); // the gallery takes them in a moment later
+    const t = setTimeout(look, 3000); // the gallery takes them in a moment later
     return () => clearTimeout(t);
-  }, [livePhotos, load]);
+  }, [livePhotos, look]);
 
   // While photos are being read, look again every few seconds.
   const waiting = g?.counts.waiting ?? 0;
   useEffect(() => {
     if (!waiting) return;
-    const t = setInterval(() => { load(); setTick(n => n + 1); }, 4000);
+    const t = setInterval(look, 4000);
     return () => clearInterval(t);
-  }, [waiting, load]);
+  }, [waiting, look]);
 
   async function act(action: "publish" | "unpublish" | "close" | "reopen") {
     if (busy) return;
@@ -125,15 +135,17 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
     const r = await apiFetch(`${API}/face-search/${id}/action`, json({ action })).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
-    if (!r?.ok) return notify(errText(d, "Could not do that. Please try again."), { error: true });
+    // No answer: it may have been done. The gallery is read again before anything is said about it.
+    if (!r) { void load(); return notify("No answer came. Look at the gallery’s status before you try again.", { error: true }); }
+    if (!r.ok) { void load(); return notify(errText(d, "Could not do that. Please try again."), { error: true }); }
     setG(d);
     if (action === "publish") setChecking(false);
     // Opening a closed gallery goes back to what it was: published before = guests can use it again.
     notify(d.status === "published" ? (action === "publish" ? "Published. Guests can find their photos now." : "Open again. Guests can find their photos.") : action === "close" ? "Gallery closed." : action === "reopen" ? "Open again. Publish it when the photos are ready." : "Unpublished. Guests can't see the photos now.");
   }
 
-  if (missing) return <EmptyState icon={ScanFace} title="Gallery not found" text="It may have been removed." action={<Link href="/face-search" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center">Back to AI Face Search</Link>} />;
-  if (!g && failed) return <CouldNotLoad what="this gallery" onRetry={() => { setFailed(false); void load(); }} />;
+  if (rec.failed && rec.status === 404) return <EmptyState icon={ScanFace} title="Gallery not found" text="It may have been removed." action={<Link href="/face-search" className="h-11 px-5 rounded-full bg-[#17151F] text-white text-sm font-semibold inline-flex items-center">Back to AI Face Search</Link>} />;
+  if (!g && rec.failed) return <CouldNotLoad what="this gallery" onRetry={rec.retry} />;
   if (!g && inSettings) return <SettingsSkeleton />;
   if (!g) return <div className="py-24 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>;
 
@@ -148,7 +160,7 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
   async function goFix(to: CheckGo) {
     if (to === "retry") {
       const r = await apiFetch(`${API}/face-search/${id}/retry`, json({})).catch(() => null);
-      if (r?.ok) { notify("Trying again"); load(); setTick(n => n + 1); } else notify(errText(r ? await r.json().catch(() => ({})) : {}, "Could not try again. Please try later."), { error: true });
+      changed(); if (r?.ok) notify("Trying again"); else notify(errText(r ? await r.json().catch(() => ({})) : {}, "Could not try again. Please try later."), { error: true });
       return;
     }
     setChecking(false);
@@ -202,7 +214,9 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      <div className={cn("empty:hidden", inSettings && "lg:px-5 lg:pt-3", quiet && "max-lg:hidden")}>
+      <div className={cn("empty:hidden", inSettings && "lg:px-5 lg:pt-3", quiet && !rec.failed && "max-lg:hidden")}>
+        {rec.failed && <NotFresh className="mb-4" what="Could not read this gallery again. What you see here may be from a few minutes ago." onRetry={changed} busy={rec.busy} action="Try again" />}
+        {sync.open && <NotFresh className="mb-4" what="Some uploaded photos are safe on your Google Drive, but the gallery has not confirmed them yet. It is tried again by itself; no credit is taken twice." onRetry={sync.again} busy={sync.busy} action="Try now" />}
         {g.off && (
           <div role="status" className="mb-4 rounded-[18px] bg-[#FDECEF] p-4 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-[#A82743] flex-shrink-0" />
@@ -231,19 +245,19 @@ export default function FaceGalleryPage({ params }: { params: Promise<{ id: stri
       )}
 
       {/* Photos the client or guests sent wait here for a yes or a no (nothing shows when none are waiting). */}
-      {tab === "photos" && <ClientTab g={g} onChanged={() => { load(); setTick(n => n + 1); }} onSettings={() => toSettings("in")} />}
-      {tab === "photos" && <Photos g={g} tick={tick} onChanged={load} onAdd={() => setAdding(true)} />}
+      {tab === "photos" && <ClientTab g={g} onChanged={changed} onSettings={() => toSettings("in")} />}
+      {tab === "photos" && <Photos key={g.id} g={g} tick={tick} onChanged={load} onSaved={setG} onAdd={() => setAdding(true)} />}
       {previewing && <ClientPreview src={`${g.link}?preview=1`} title="Guest preview" onClose={() => setPreviewing(false)}
         note={g.status === "published" ? "What guests see when they open the link. Taps here are not counted." : "What guests will see once you publish. A search works only after Publish."} />}
       {choosingCover && <FaceCover g={g} onClose={() => setChoosingCover(false)} onSaved={setG} />}
       {tab === "guests" && <GuestsTab id={g.id} title={g.title} status={g.status} onSettings={toSettings} />}
-      {tab === "live" && <LiveTab g={g} onSettings={() => toSettings("in")} onChanged={() => { load(); setTick(n => n + 1); }} />}
+      {tab === "live" && <LiveTab g={g} onSettings={() => toSettings("in")} onChanged={changed} />}
       {tab === "share" && <ShareTab g={g} onSaved={setG} onSettings={toSettings} />}
-      {tab === "settings" && <GallerySettings g={g} page={page} onPage={openPage} onBack={oneBack ?? leaveSettings} slot={slot} onSaved={setG} onCover={() => setChoosingCover(true)} onRemoved={() => router.replace("/face-search")} onAct={act}
+      {tab === "settings" && <GallerySettings g={g} page={page} onPage={openPage} onBack={oneBack ?? leaveSettings} slot={slot} onSaved={setG} onLost={load} onCover={() => setChoosingCover(true)} onRemoved={() => router.replace("/face-search")} onAct={act}
         looks={g.status === "draft" ? checks.filter(x => (x.tone === "stop" || x.tone === "warn") && !x.set).map(x => ({ key: x.title, title: x.title, text: x.text, stop: x.tone === "stop", button: x.go?.label, onPress: x.go && (() => void goFix(x.go!.to)) })) : []} />}
 
-      {adding && <AddPhotos g={g} onClose={() => setAdding(false)} onRefresh={() => { load(); setTick(n => n + 1); }}
-        onAdded={() => { setAdding(false); setTab("photos"); load(); setTick(n => n + 1); }} />}
+      {adding && <AddPhotos g={g} onClose={() => setAdding(false)} onRefresh={changed}
+        onAdded={() => { setAdding(false); setTab("photos"); changed(); }} />}
     </div>
   );
 }
@@ -281,104 +295,105 @@ function Stat({ label, value, sub, good }: { label: string; value: string; sub: 
 
 // ─── Photos ───────────────────────────────────────────────────────────────────
 
-function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; onChanged: () => void; onAdd: () => void }) {
+function Photos({ g, tick, onChanged, onSaved, onAdd }: { g: FaceDetail; tick: number; onChanged: () => void; /** The gallery as a change answered it */ onSaved: (d: unknown) => void; onAdd: () => void }) {
   const [filter, setFilter] = useState<Filter>("");
   const [folder, setFolder] = useState<string | null>(null);
-  const [list, setList] = useState<{ total: number; photos: FacePhoto[] } | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(false);
-  /** The list could not be read; `again` goes up with Try again. */
-  const [failed, setFailed] = useState(false);
-  const [again, setAgain] = useState(0);
-  /** The photo opened big (its place in the list). */
-  const [openAt, setOpenAt] = useState<number | null>(null);
-
-  const query = useCallback((skip: number) => {
-    const p = new URLSearchParams({ take: "200", skip: String(skip) });
+  const url = useMemo(() => {
+    const p = new URLSearchParams();
     if (filter) p.set("filter", filter);
     if (folder !== null) p.set("folder", folder);
-    return apiFetch(`${API}/face-search/${g.id}/photos?${p}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    return `${API}/face-search/${g.id}/photos${p.size ? `?${p}` : ""}`;
   }, [g.id, filter, folder]);
+  const list = useGrown(url, photosOf);
+  const { load, soon, patch } = list;
+  const photos = list.rows ?? [];
+  const { picked, toggle, clear } = useTicked(url, list.rows);
+  /** The photo opened big. It is this photo, wherever it stands in the list. */
+  const [open, setOpen] = useState<{ of: string; id: string } | null>(null);
+  /** A photo in the viewer may not belong to this filter any more: the list is read again when the viewer is closed. */
+  const [late, setLate] = useState(false);
+  const openAt = open?.of === url ? photos.findIndex(p => p.id === open.id) : -1;
+  const setOpenAt = (i: number | null) => {
+    const p = i === null ? null : photos[i];
+    setOpen(p ? { of: url, id: p.id } : null);
+    if (!p && late) { setLate(false); void load(); }
+  };
+  // It left the list (removed, or read again): the viewer closes, and does not come back by itself.
+  if (open && list.rows && openAt < 0) setOpen(null);
 
-  const shownFor = useRef<typeof query | null>(null);
-  useEffect(() => {
-    let on = true;
-    // Looked at again while photos are read: what "Show more" brought stays on the page.
-    const same = shownFor.current === query;
-    query(0).then(d => {
-      if (!on) return;
-      setFailed(!d);
-      if (!d) return;
-      shownFor.current = query;
-      setList(l => { if (!same || !l || l.photos.length <= d.photos.length || d.photos.length < 200) return d; const ids = new Set(d.photos.map((p: FacePhoto) => p.id)); return { total: d.total, photos: [...d.photos, ...l.photos.slice(200).filter(p => !ids.has(p.id))].slice(0, d.total) }; });
-    });
-    return () => { on = false; };
-  }, [query, tick, again]);
+  // Looked at again while photos are read, sent or added: what "Show more" brought stays on the page.
+  const first = useRef(tick);
+  useEffect(() => { if (first.current !== tick && !late) { first.current = tick; soon(); } }, [tick, soon, late]);
 
-  async function loadMore() {
-    if (!list || more) return;
-    setMore(true);
-    const d = await query(list.photos.length);
-    setMore(false);
-    if (!d) return notify("Could not load more photos. Please try again.", { error: true });
-    setList(l => { const ids = new Set((l?.photos ?? []).map(p => p.id)); return { total: d.total, photos: [...(l?.photos ?? []), ...d.photos.filter((p: FacePhoto) => !ids.has(p.id))] }; });
-  }
-
-  function toggle(id: string) { setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
-
-  async function change(body: Record<string, unknown>, done: string) {
-    if (busy || !picked.size) return;
+  /** Nothing is done with a list that may not be true any more. */
+  const blocked = busy || list.old;
+  /** Sends a change. `null` = it did not go through; then the list is read again, as it may have been done anyway. */
+  async function send(path: string, body: unknown, method: string, no: string) {
     setBusy(true);
-    const r = await apiFetch(`${API}/face-search/${g.id}/photos`, json({ ids: [...picked], ...body }, "PATCH")).catch(() => null);
+    const r = await apiFetch(`${API}/face-search/${g.id}${path}`, json(body, method)).catch(() => null);
+    const d = r?.ok ? await asJson(r) : null;
     setBusy(false);
-    if (!r?.ok) return notify("Could not change these photos. Please try again.", { error: true });
-    notify(done); setPicked(new Set()); const d = await query(0); if (d) setList(d); onChanged();
+    if (r?.ok) return isRec(d) ? d : {};
+    void load({ old: true }); onChanged();
+    notify(r ? no : "No answer came. The photos are read again, so you can see if it was done.", { error: true });
+    return null;
+  }
+  const some = (n: number, all: number) => (n < all ? ` ${num(all - n)} ${all - n === 1 ? "was" : "were"} no longer in the gallery.` : "");
+
+  async function change(body: { highlight?: boolean; hidden?: boolean }, done: string) {
+    if (blocked || !picked.size) return;
+    const ids = new Set(picked), d = await send("/photos", { ids: [...ids], ...body }, "PATCH", "Could not change these photos. Please try again.");
+    if (!d) return;
+    notify(done + some(typeof d.changed === "number" ? d.changed : ids.size, ids.size));
+    clear(); patch(l => ({ ...l, rows: l.rows.map(x => (ids.has(x.id) ? { ...x, ...body } : x)) }));
+    void load({ old: true }); onChanged();
   }
   /** One photo from the viewer: highlight, hide / show. */
   async function changeOne(p: FacePhoto, body: { highlight?: boolean; hidden?: boolean }, done: string) {
-    const r = await apiFetch(`${API}/face-search/${g.id}/photos`, json({ ids: [p.id], ...body }, "PATCH")).catch(() => null);
-    if (!r?.ok) return notify("Could not change this photo. Please try again.", { error: true });
+    if (blocked || !(await send("/photos", { ids: [p.id], ...body }, "PATCH", "Could not change this photo. Please try again."))) return;
     notify(done);
-    setList(l => (l ? { ...l, photos: l.photos.map(x => (x.id === p.id ? { ...x, ...body } : x)) } : l));
+    patch(l => ({ ...l, rows: l.rows.map(x => (x.id === p.id ? { ...x, ...body } : x)) }));
+    // In a list of Highlights or Hidden it may not belong any more: it stays until the viewer is closed.
+    if (filter === "highlights" || filter === "hidden") setLate(true); else void load();
     onChanged();
   }
-  async function coverOne(p: FacePhoto) {
-    const next = g.coverPhotoId === p.id ? null : p.id;
-    const r = await apiFetch(`${API}/face-search/${g.id}`, json({ coverPhotoId: next }, "PATCH")).catch(() => null);
-    if (!r?.ok) return notify("Could not set the cover. Please try again.", { error: true });
-    notify(next ? "Cover photo set — guests see it first" : "Cover photo removed — StuPanel chooses one"); onChanged();
+  async function setCover(next: string | null) {
+    const d = await send("", { coverPhotoId: next }, "PATCH", "Could not set the cover. Please try again.");
+    if (!d) return false;
+    onSaved(d);
+    notify(next ? "Cover photo set — guests see it first" : "Cover photo removed — StuPanel chooses one");
+    return true;
   }
+  const gone = (ids: Set<string>) => patch(l => { const rows = l.rows.filter(x => !ids.has(x.id)); return { total: Math.max(rows.length, l.total - (l.rows.length - rows.length)), rows }; });
   async function removeOne(p: FacePhoto) {
-    if (!(await askConfirm({ title: "Remove this photo?", message: "It leaves this gallery and guests stop seeing it. The file stays on your Google Drive.", confirmLabel: "Remove", danger: true }))) return;
-    const r = await apiFetch(`${API}/face-search/${g.id}/photos/remove`, json({ ids: [p.id] })).catch(() => null);
-    if (!r?.ok) return notify("Could not remove this photo. Please try again.", { error: true });
+    if (blocked || !(await askConfirm({ title: "Remove this photo?", message: "It leaves this gallery and guests stop seeing it. The file stays on your Google Drive.", confirmLabel: "Remove", danger: true }))) return;
+    if (!(await send("/photos/remove", { ids: [p.id] }, "POST", "Could not remove this photo. Please try again."))) return;
     notify("Photo removed");
-    setList(l => (l ? { total: l.total - 1, photos: l.photos.filter(x => x.id !== p.id) } : l));
-    setOpenAt(i => (i === null || !list ? null : list.photos.length <= 1 ? null : Math.min(i, list.photos.length - 2)));
-    onChanged();
+    const i = photos.findIndex(x => x.id === p.id), next = photos[i + 1] ?? photos[i - 1];
+    setOpen(next ? { of: url, id: next.id } : null); setLate(false);
+    gone(new Set([p.id])); void load(); onChanged();
   }
-
   async function remove() {
-    if (busy || !picked.size) return;
-    const n = picked.size;
+    if (blocked || !picked.size) return;
+    const ids = new Set(picked), n = ids.size;
     if (!(await askConfirm({ title: `Remove ${n} photo${n === 1 ? "" : "s"}?`, message: "They leave this gallery and guests stop seeing them. The files stay on your Google Drive. Credits are not given back, but adding the same photos again is free.", confirmLabel: "Remove", danger: true }))) return;
-    setBusy(true);
-    const r = await apiFetch(`${API}/face-search/${g.id}/photos/remove`, json({ ids: [...picked] })).catch(() => null);
-    setBusy(false);
-    if (!r?.ok) return notify("Could not remove these photos. Please try again.", { error: true });
-    notify(`${n} photo${n === 1 ? "" : "s"} removed`); setPicked(new Set()); const d = await query(0); if (d) setList(d); onChanged();
+    const d = await send("/photos/remove", { ids: [...ids] }, "POST", "Could not remove these photos. Please try again.");
+    if (!d) return;
+    const did = typeof d.removed === "number" ? d.removed : n;
+    notify(`${num(did)} photo${did === 1 ? "" : "s"} removed.${some(did, n)}`);
+    clear(); gone(ids); void load({ old: true }); onChanged();
   }
   async function cover() {
     const [first] = [...picked];
-    const r = await apiFetch(`${API}/face-search/${g.id}`, json({ coverPhotoId: first }, "PATCH")).catch(() => null);
-    if (!r?.ok) return notify("Could not set the cover. Please try again.", { error: true });
-    notify("Cover photo set"); setPicked(new Set()); onChanged();
+    if (!blocked && first && (await setCover(first))) clear();
   }
   async function retry() {
+    if (busy) return;
     const r = await apiFetch(`${API}/face-search/${g.id}/retry`, json({})).catch(() => null);
-    if (r?.ok) { notify("Trying again"); onChanged(); }
+    if (r?.ok) notify("Trying again");
     else notify(errText(r ? await r.json().catch(() => ({})) : {}, "Could not try again. Please try later."), { error: true });
+    void load({ old: true }); onChanged();
   }
 
   const c = g.counts;
@@ -407,7 +422,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
           <label className="relative inline-flex items-center flex-shrink-0 max-w-full">
             <span className="sr-only">Folder</span>
             <FolderOpen className="w-4 h-4 text-[#9A5B00] absolute left-3.5 pointer-events-none" />
-            <select value={folderAt} onChange={e => { const v = e.target.value; setFolder(v === "all" ? null : g.folders[Number(v)]?.name ?? null); setPicked(new Set()); }}
+            <select value={folderAt} onChange={e => { const v = e.target.value; setFolder(v === "all" ? null : g.folders[Number(v)]?.name ?? null); setOpen(null); setLate(false); }}
               className="h-10 w-full sm:w-auto sm:max-w-[240px] pl-10 pr-9 rounded-full bg-[#F5F3FA] text-[13px] font-semibold text-[#17151F] appearance-none truncate focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40">
               <option value="all">All folders ({num(c.photos)})</option>
               {g.folders.map((f, i) => <option key={f.name} value={i}>{f.name || "Other photos"} ({num(f.photos)})</option>)}
@@ -420,7 +435,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
           {filters.map(f => {
             const on = f.value === filter;
             return (
-              <button key={f.value || "all"} type="button" aria-pressed={on} onClick={() => { setFilter(f.value); setPicked(new Set()); }}
+              <button key={f.value || "all"} type="button" aria-pressed={on} onClick={() => { setFilter(f.value); setOpen(null); setLate(false); }}
                 className={cn("h-10 px-3 rounded-full text-[13px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 flex-shrink-0 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7D5CEF]/40",
                   on ? "bg-[#EEE8FD] text-[#4B32B8]" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
                 {f.dot && <span className="w-2 h-2 rounded-full" style={{ background: f.dot }} />}
@@ -435,13 +450,14 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
         <button type="button" onClick={retry} className={cn("mb-4 h-10 px-4 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-1.5", CARD_SHADOW)}><RefreshCw className="w-4 h-4" />Try these again</button>
       )}
 
-      {list === null && failed ? <CouldNotLoad what="the photos" onRetry={() => { setFailed(false); setAgain(n => n + 1); }} />
-        : list === null ? <div className="py-16 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>
-        : list.photos.length === 0 ? <p className="text-center text-sm text-[#6B6680] py-12">Nothing here.</p>
+      {list.failed && <NotFresh className="mb-3" what="Could not read these photos again, so they may have changed. Nothing can be done with them until they are read." onRetry={() => void load()} busy={list.busy} action="Try again" />}
+      {list.state === "error" ? <CouldNotLoad what="the photos" onRetry={() => void load()} />
+        : list.state === "loading" ? <div className="py-16 flex justify-center text-[#A29DB3]"><Loader2 className="w-6 h-6 animate-spin" /></div>
+        : !photos.length ? <p className="text-center text-sm text-[#6B6680] py-12">Nothing here.</p>
         : (
           <>
             <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-1.5 sm:gap-2">
-              {list.photos.map((p, i) => {
+              {photos.map((p, i) => {
                 const on = picked.has(p.id);
                 const label = p.status === "failed" ? "Not read" : p.status !== "ready" ? "Reading…" : p.hidden ? "Hidden" : `${p.faceCount ?? 0} face${p.faceCount === 1 ? "" : "s"}`;
                 const canOpen = p.status === "ready" || p.status === "failed";
@@ -467,22 +483,23 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
                 );
               })}
             </div>
-            {list.photos.length < list.total && (
-              <div className="flex justify-center mt-5">
-                <button type="button" onClick={loadMore} disabled={more} className={cn("h-11 px-5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2", CARD_SHADOW)}>
-                  {more && <Loader2 className="w-4 h-4 animate-spin" />}Show more ({num(list.total - list.photos.length)} left)
+            {list.more !== "no" && (
+              <div className="flex flex-col items-center gap-2 mt-5">
+                {list.more === "error" && <p role="alert" className="text-[13px] text-[#A82743]">The next photos did not load.</p>}
+                <button type="button" onClick={list.showMore} disabled={list.more === "loading"} className={cn("h-11 px-5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2", CARD_SHADOW)}>
+                  {list.more === "loading" && <Loader2 className="w-4 h-4 animate-spin" />}{list.more === "error" ? "Try again" : "Show more"} ({num(list.left)} left)
                 </button>
               </div>
             )}
           </>
         )}
 
-      {openAt !== null && list?.photos[openAt] && (() => {
-        const ph = list.photos;
+      {openAt >= 0 && (() => {
+        const ph = photos;
         const p = ph[openAt];
         const url = (x: FacePhoto | undefined, w: number) => (x && (x.status === "ready" || x.status === "failed") ? facePhotoUrl(x, w) : "");
         const isCover = g.coverPhotoId === p.id;
-        const btn = "h-10 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5";
+        const btn = "disabled:opacity-50 h-10 px-3.5 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5";
         return (
           <PhotoViewer count={ph.length} index={openAt} onIndex={setOpenAt} onClose={() => setOpenAt(null)}
             src={url(p, 1600)} srcAt={i => url(ph[i], 1600)} thumbAt={i => url(ph[i], 320)} zoomAt={i => url(ph[i], 2560)}
@@ -491,10 +508,10 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
             onKey={e => { if (e.key.toLowerCase() === "h") { void changeOne(p, { highlight: !p.highlight }, p.highlight ? "Highlight removed" : "Marked as Highlight"); return true; } return false; }}
             footer={
               <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-2">
-                <button type="button" onClick={() => changeOne(p, { highlight: !p.highlight }, p.highlight ? "Highlight removed" : "Marked as Highlight")} className={cn(btn, p.highlight ? "bg-white text-[#5B3FD0]" : "bg-white/10 hover:bg-white/20")}><Star className="w-4 h-4" fill={p.highlight ? "currentColor" : "none"} />Highlight</button>
-                <button type="button" onClick={() => changeOne(p, { hidden: !p.hidden }, p.hidden ? "Shown to guests again" : "Hidden from guests")} className={cn(btn, p.hidden ? "bg-white text-[#17151F]" : "bg-white/10 hover:bg-white/20")}>{p.hidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}{p.hidden ? "Show to guests" : "Hide"}</button>
-                {p.status === "ready" && <button type="button" onClick={() => coverOne(p)} className={cn(btn, isCover ? "bg-white text-[#17151F]" : "bg-white/10 hover:bg-white/20")}><Images className="w-4 h-4" />{isCover ? "Cover photo" : "Set as cover"}</button>}
-                <button type="button" onClick={() => removeOne(p)} aria-label="Remove photo" className="w-10 h-10 rounded-full bg-white/10 hover:bg-[#C2304F] flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                <button type="button" disabled={blocked} onClick={() => changeOne(p, { highlight: !p.highlight }, p.highlight ? "Highlight removed" : "Marked as Highlight")} className={cn(btn, p.highlight ? "bg-white text-[#5B3FD0]" : "bg-white/10 hover:bg-white/20")}><Star className="w-4 h-4" fill={p.highlight ? "currentColor" : "none"} />Highlight</button>
+                <button type="button" disabled={blocked} onClick={() => changeOne(p, { hidden: !p.hidden }, p.hidden ? "Shown to guests again" : "Hidden from guests")} className={cn(btn, p.hidden ? "bg-white text-[#17151F]" : "bg-white/10 hover:bg-white/20")}>{p.hidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}{p.hidden ? "Show to guests" : "Hide"}</button>
+                {p.status === "ready" && <button type="button" disabled={blocked} onClick={() => void setCover(isCover ? null : p.id)} className={cn(btn, isCover ? "bg-white text-[#17151F]" : "bg-white/10 hover:bg-white/20")}><Images className="w-4 h-4" />{isCover ? "Cover photo" : "Set as cover"}</button>}
+                <button type="button" disabled={blocked} onClick={() => removeOne(p)} aria-label="Remove photo" className="w-10 h-10 rounded-full bg-white/10 hover:bg-[#C2304F] disabled:opacity-50 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
               </div>
             } />
         );
@@ -502,7 +519,7 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
 
       {picked.size > 0 && (() => {
         // Phone: one switch each for Highlight and Hide, so every action fits on screen without sliding.
-        const chosen = (list?.photos ?? []).filter(p => picked.has(p.id));
+        const chosen = photos.filter(p => picked.has(p.id));
         const allStar = chosen.length > 0 && chosen.every(p => p.highlight);
         const allHidden = chosen.length > 0 && chosen.every(p => p.hidden);
         return (
@@ -510,25 +527,25 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
             <div role="toolbar" aria-label="Chosen photos" className="sm:hidden fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-30 bg-[#17151F] text-white rounded-[24px] px-2 pt-1.5 pb-2 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] animate-[sp-sheet-up_.22s_cubic-bezier(.2,.8,.2,1)_both]">
               <div className="flex items-center justify-between pl-3">
                 <span className="text-[13.5px] font-bold tabular-nums" aria-live="polite">{picked.size} chosen</span>
-                <button type="button" onClick={() => setPicked(new Set())} className="h-11 px-3 rounded-full text-[13.5px] font-semibold text-white/80 active:bg-white/10">Cancel</button>
+                <button type="button" onClick={clear} className="h-11 px-3 rounded-full text-[13.5px] font-semibold text-white/80 active:bg-white/10">Cancel</button>
               </div>
               <div className="flex gap-1">
-                <Tile icon={Star} label={allStar ? "No highlight" : "Highlight"} on={allStar} onClick={() => change({ highlight: !allStar }, allStar ? "Highlight removed" : "Marked as Highlights")} />
-                <Tile icon={allHidden ? Eye : EyeOff} label={allHidden ? "Show" : "Hide"} onClick={() => change({ hidden: !allHidden }, allHidden ? "Shown to guests again" : "Hidden from guests")} />
-                {picked.size === 1 && <Tile icon={Images} label="Cover" onClick={cover} />}
-                <Tile icon={Trash2} label="Remove" onClick={remove} danger />
+                <Tile off={blocked} icon={Star} label={allStar ? "No highlight" : "Highlight"} on={allStar} onClick={() => change({ highlight: !allStar }, allStar ? "Highlight removed" : "Marked as Highlights")} />
+                <Tile off={blocked} icon={allHidden ? Eye : EyeOff} label={allHidden ? "Show" : "Hide"} onClick={() => change({ hidden: !allHidden }, allHidden ? "Shown to guests again" : "Hidden from guests")} />
+                {picked.size === 1 && <Tile off={blocked} icon={Images} label="Cover" onClick={cover} />}
+                <Tile off={blocked} icon={Trash2} label="Remove" onClick={remove} danger />
               </div>
             </div>
             <div className="max-sm:hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom)+84px)] lg:bottom-6 z-30 max-w-[calc(100vw-24px)]">
               <div className="bg-[#17151F] text-white rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-1 shadow-[0_18px_40px_-12px_rgba(23,21,31,.6)] overflow-x-auto [scrollbar-width:none]">
                 <span className="text-[13px] font-bold tabular-nums whitespace-nowrap mr-1">{picked.size} chosen</span>
-                <Act icon={Star} label="Highlight" onClick={() => change({ highlight: true }, "Marked as Highlights")} />
-                <Act icon={X} label="No highlight" onClick={() => change({ highlight: false }, "Highlight removed")} />
-                <Act icon={EyeOff} label="Hide" onClick={() => change({ hidden: true }, "Hidden from guests")} />
-                <Act icon={Check} label="Show" onClick={() => change({ hidden: false }, "Shown to guests again")} />
-                {picked.size === 1 && <Act icon={Images} label="Cover" onClick={cover} />}
-                <Act icon={Trash2} label="Remove" onClick={remove} danger />
-                <button type="button" onClick={() => setPicked(new Set())} aria-label="Clear" className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
+                <Act off={blocked} icon={Star} label="Highlight" onClick={() => change({ highlight: true }, "Marked as Highlights")} />
+                <Act off={blocked} icon={X} label="No highlight" onClick={() => change({ highlight: false }, "Highlight removed")} />
+                <Act off={blocked} icon={EyeOff} label="Hide" onClick={() => change({ hidden: true }, "Hidden from guests")} />
+                <Act off={blocked} icon={Check} label="Show" onClick={() => change({ hidden: false }, "Shown to guests again")} />
+                {picked.size === 1 && <Act off={blocked} icon={Images} label="Cover" onClick={cover} />}
+                <Act off={blocked} icon={Trash2} label="Remove" onClick={remove} danger />
+                <button type="button" onClick={clear} aria-label="Clear" className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0"><X className="w-4 h-4" /></button>
               </div>
             </div>
           </>
@@ -538,18 +555,18 @@ function Photos({ g, tick, onChanged, onAdd }: { g: FaceDetail; tick: number; on
   );
 }
 
-function Tile({ icon: Icon, label, onClick, danger, on }: { icon: React.ElementType; label: string; onClick: () => void; danger?: boolean; on?: boolean }) {
+function Tile({ icon: Icon, label, onClick, danger, on, off }: { icon: React.ElementType; label: string; onClick: () => void; danger?: boolean; on?: boolean; off?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={cn("flex-1 min-w-0 h-[58px] rounded-[16px] flex flex-col items-center justify-center gap-1 text-[12px] font-semibold bg-white/[.07] active:bg-white/15 active:scale-[.97] transition", danger && "text-[#FF9DB0]")}>
+    <button type="button" onClick={onClick} disabled={off} className={cn("disabled:opacity-50 flex-1 min-w-0 h-[58px] rounded-[16px] flex flex-col items-center justify-center gap-1 text-[12px] font-semibold bg-white/[.07] active:bg-white/15 active:scale-[.97] transition", danger && "text-[#FF9DB0]")}>
       <Icon className="w-[18px] h-[18px]" fill={on ? "currentColor" : "none"} aria-hidden />
       <span className="truncate max-w-full px-1">{label}</span>
     </button>
   );
 }
 
-function Act({ icon: Icon, label, onClick, danger }: { icon: React.ElementType; label: string; onClick: () => void; danger?: boolean }) {
+function Act({ icon: Icon, label, onClick, danger, off }: { icon: React.ElementType; label: string; onClick: () => void; danger?: boolean; off?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={cn("h-10 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 hover:bg-white/10", danger && "text-[#FF9DB0]")}>
+    <button type="button" onClick={onClick} disabled={off} className={cn("disabled:opacity-50 h-10 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 hover:bg-white/10", danger && "text-[#FF9DB0]")}>
       <Icon className="w-4 h-4" />{label}
     </button>
   );
@@ -558,16 +575,13 @@ function Act({ icon: Icon, label, onClick, danger }: { icon: React.ElementType; 
 // ─── Add photos ───────────────────────────────────────────────────────────────
 
 type Folder = { path: string; photos: number; added: number; raw: number; other: number };
-type Sources = { driveConnected: boolean; credits: Credits; raw?: Folder[]; delivery?: Folder[]; uploaded?: Folder[] };
+type Sources = { /** Drive did not answer: an empty list is then not "no photos" */ unread?: boolean; driveConnected: boolean; credits: Credits; raw?: Folder[]; delivery?: Folder[]; uploaded?: Folder[] };
 type Way = "upload" | "raw" | "delivery";
 const cleanFolder = (s: string) => s.replace(/[\\/]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 120);
 
-/** Bring in the photos that reached the program's Drive upload folder but are not in the gallery yet. */
-async function syncFaceUploads(id: string, ask: { all?: boolean; ids?: string[] } = {}): Promise<{ added: number; short: number }> {
-  const r = await apiFetch(`${API}/face-search/${id}/uploads/sync`, json(ask)).catch(() => null);
-  const d = r?.ok ? await r.json().catch(() => ({})) : {};
-  return { added: Number(d.added) || 0, short: Number(d.short) || 0 };
-}
+/** What to say when nothing is known yet, or the gallery takes nothing in. */
+const NOT_YET = "These photos are safe on your Google Drive, but the gallery has not confirmed them yet. It is tried again by itself.";
+const HELD = "These photos are on your Google Drive, but this gallery takes no photos in right now. Open it again, then add them here.";
 
 /**
  * Three ways in, the cheapest first:
@@ -598,13 +612,13 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     const ask = (only: "raw" | "delivery") => apiFetch(`${API}/face-search/${id}/sources?only=${only}`).then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<Sources | null>;
     void ask("raw").then(d => {
       if (!on) return;
-      setLost(l => ({ ...l, raw: !d }));
+      setLost(l => ({ ...l, raw: !d || (!!d.unread && !d.raw?.length) }));
       setRaw({ folders: d?.raw ?? [], uploaded: d?.uploaded ?? [] });
       if (d) { setDriveOk(d.driveConnected); setCredits(d.credits); } else setDriveOk(v => v ?? true);
     });
     void ask("delivery").then(d => {
       if (!on) return;
-      setLost(l => ({ ...l, delivery: !d }));
+      setLost(l => ({ ...l, delivery: !d || (!!d.unread && !d.delivery?.length) }));
       setDelivery(d?.delivery ?? []);
       if (d) setDriveOk(d.driveConnected);
     });
@@ -645,13 +659,16 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     const r = await apiFetch(`${API}/face-search/${id}/import`, json({ source: way, folders: [...picked] })).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     setSaving(false);
-    if (!r?.ok) return notify(errText(d, "Could not add the photos. Please try again."), { error: true });
+    // No answer: they may be in. Adding the same folder again never adds or charges a photo twice.
+    if (!r) { onRefresh(); return notify("No answer came, so it is not known if the photos were added. Press Add again: nothing is added or charged twice.", { error: true }); }
+    if (!r.ok) return notify(errText(d, "Could not add the photos. Please try again."), { error: true });
     notify(d.added ? `${num(d.added)} photos added. They are being read now.` : "These photos are already in the gallery.");
     onAdded();
   }
 
-  async function catchUp(quiet = false, ask: { all?: boolean; ids?: string[] } = {}) {
-    const d = await syncFaceUploads(id, ask);
+  async function catchUp(quiet = false, ask: SyncAsk = {}) {
+    const d = await confirmFace(id, ask, true);
+    if (d.state !== "sure") return d;
     if (d.added) onRefresh();
     if (d.short) notify(`${num(d.short)} uploaded photo${d.short === 1 ? " is" : "s are"} waiting: not enough credits.`, { error: true });
     else if (d.added && !quiet) notify(`${num(d.added)} photo${d.added === 1 ? "" : "s"} added. They are being read now.`);
@@ -668,7 +685,7 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     if (back) {
       const r = await apiFetch(`${API}/face-search/${id}/uploads/restore`, json({ ids: [...found.back.values()] })).catch(() => null);
       const d = r ? await r.json().catch(() => ({})) : {};
-      if (!r?.ok) { setSaving(false); return notify(errText(d, "Could not add the photos. Please try again."), { error: true }); }
+      if (!r?.ok) { setSaving(false); if (!r) onRefresh(); return notify(r ? errText(d, "Could not add the photos. Please try again.") : "No answer came. Press Add again: nothing is added or charged twice.", { error: true }); }
       returned = Number(d.added) || 0;
       if (returned) onRefresh();
       if (!good.length) {
@@ -715,7 +732,13 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     }
     setSaving(false);
     if (started) { notify(`Uploading ${num(started)} photo${started === 1 ? "" : "s"}. They join the gallery as they arrive.`); soon(); if (there.length) void catchUp(true, { ids: there }); }
-    else { const d = await catchUp(true, { ids: there }); notify(d.added ? `${num(d.added)} photos were already on Drive and are added now.` : "These photos are already in the gallery."); }
+    else {
+      const d = await catchUp(true, { ids: there });
+      if (d.state === "unknown") notify(NOT_YET, { error: true });
+      else if (d.state === "held") notify(HELD, { error: true });
+      else if (d.added) notify(`${num(d.added)} photo${d.added === 1 ? " was" : "s were"} already on Drive and ${d.added === 1 ? "is" : "are"} added now.`);
+      else if (!d.short) notify("These photos are already in the gallery.");
+    }
     onAdded();
   }
 
@@ -724,7 +747,9 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     setSaving(true);
     const d = await catchUp(false, { all: true });
     setSaving(false);
-    if (d.added) onAdded();
+    if (d.state === "held") return notify(HELD, { error: true });
+    if (d.state === "unknown") notify(NOT_YET, { error: true });
+    if (d.state === "unknown" || d.added) onAdded();
   }
 
   const pick = (list: FileList | null) => { setFiles([...(list ?? [])]); };
@@ -874,13 +899,10 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
 
 /** Choose the cover: the first photo guests see, and the picture of the link on WhatsApp / Facebook. */
 function FaceCover({ g, onClose, onSaved }: { g: FaceDetail; onClose: () => void; onSaved: (d: FaceDetail) => void }) {
-  const [list, setList] = useState<{ total: number; photos: FacePhoto[] } | null>(null);
-  const [more, setMore] = useState(false);
-  const ask = useCallback((skip: number) => apiFetch(`${API}/face-search/${g.id}/photos?take=120&skip=${skip}&filter=ready`).then(r => (r.ok ? r.json() : null)).catch(() => null), [g.id]);
-  useEffect(() => { let on = true; void ask(0).then(d => { if (on) setList(d ?? { total: 0, photos: [] }); }); return () => { on = false; }; }, [ask]);
-  const items: CoverItem[] = (list?.photos ?? []).filter(p => !p.hidden).map(p => ({ id: p.id, src: facePhotoUrl(p, 320), name: p.fileName }));
+  const list = useGrown(`${API}/face-search/${g.id}/photos?filter=ready`, photosOf, 120);
+  const items: CoverItem[] = (list.rows ?? []).filter(p => !p.hidden).map(p => ({ id: p.id, src: facePhotoUrl(p, 320), name: p.fileName }));
   return (
-    <CoverPicker items={items} current={g.coverPhotoId ?? null} loading={list === null} who="a guest" auto="the first Highlight (or the first photo)"
+    <CoverPicker items={items} current={g.coverPhotoId ?? null} loading={list.state === "loading"} onRetry={list.state === "error" ? () => void list.load() : undefined} who="a guest" auto="the first Highlight (or the first photo)"
       cover={g.cover ? facePhotoUrl(g.cover, 1200) : ""} focus={g.coverFocus ?? null} uploaded={!!g.coverImage}
       onUpload={async file => {
         const r = await sendCover(`${API}/face-search/${g.id}/cover`, file, apiFetch);
@@ -896,7 +918,7 @@ function FaceCover({ g, onClose, onSaved }: { g: FaceDetail; onClose: () => void
         notify("Cover saved");
         return true;
       }}
-      more={list ? { left: list.total - list.photos.length, busy: more, load: async () => { setMore(true); const d = await ask(list.photos.length); setMore(false); if (d) setList({ total: d.total, photos: [...list.photos, ...d.photos] }); } } : undefined}
+      more={list.more !== "no" ? { left: list.left, busy: list.more === "loading", failed: list.more === "error", load: list.showMore } : undefined}
       onClose={onClose}
       onPick={async id => {
         const r = await apiFetch(`${API}/face-search/${g.id}`, json({ coverPhotoId: id }, "PATCH")).catch(() => null);

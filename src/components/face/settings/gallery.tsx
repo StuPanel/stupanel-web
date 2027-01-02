@@ -10,18 +10,19 @@ import { GALLERY_PAGES, problems, type PageId } from "./model";
 import { Basic, Cards, Close, Details, Down, Links, Mark, Overview, See, Shared, Tell, type Look } from "./pages";
 import { useSave } from "./use-save";
 
-export function GallerySettings({ g, page, onPage, onBack, slot, looks, onSaved, onCover, onAct, onRemoved }: {
+export function GallerySettings({ g, page, onPage, onBack, slot, looks, onSaved, onLost, onCover, onAct, onRemoved }: {
   g: FaceDetail; page: PageId | null; onPage: (p: PageId | null) => void; onBack: () => void; slot: HTMLElement | null; /** Before publishing: what is missing (photos, credits…) */ looks: Look[];
-  onSaved: (g: FaceDetail) => void; onCover: () => void; onAct: (a: "unpublish" | "close" | "reopen") => Promise<void> | void; onRemoved: () => void;
+  onSaved: (g: FaceDetail) => void; /** No answer to a save: what is really saved is read again */ onLost?: () => void; onCover: () => void; onAct: (a: "unpublish" | "close" | "reopen") => Promise<void> | void; onRemoved: () => void;
 }) {
   const { companyName } = useAuth();
   /** The client and guest uploads save on their own route; the menu's line follows them. */
   const [extra, setExtra] = useState<Partial<FaceSettings>>({});
   const base = useMemo(() => ({ ...g.settings, ...extra }), [g.settings, extra]);
   const { s, save, view } = useSave({
-    base, title: g.title,
+    of: g.id, base, title: g.title,
     send: async (patch, more) => {
-      const r = await apiFetch(`${API}/face-search/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(Object.keys(patch).length ? { settings: patch } : {}), ...more }) });
+      const r = await apiFetch(`${API}/face-search/${g.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(Object.keys(patch).length ? { settings: patch } : {}), ...more }) }).catch(() => null);
+      if (!r) { onLost?.(); return { error: "No answer came. This is not confirmed as saved." }; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) return { error: errText(d, "Could not save. Please try again.") };
       onSaved(d);

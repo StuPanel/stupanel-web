@@ -91,7 +91,11 @@ export function useRecord<T>(url: string, read: Read<T>) {
   /** The whole record as a change answered it. An answer still on its way may be older, so it is asked for again. */
   const put = useCallback((data: T) => { setGot({ data, failed: false, status: 200 }); if (asking.current) void load(); }, [load]);
   const retry = useCallback(() => { setGot(g => ({ ...g, failed: false })); void load(); }, [load]);
-  return { ...got, busy, load, patch, change, put, retry };
+  /** Asks when there is time: an answer on its way is waited for first, so looking often never stops the looking. */
+  const late = useRef(false);
+  const soon = useCallback(() => { if (asking.current) late.current = true; else void load(); }, [load]);
+  useEffect(() => { if (!busy && late.current) { late.current = false; void load(); } }, [busy, load]);
+  return { ...got, busy, load, soon, patch, change, put, retry };
 }
 
 /**

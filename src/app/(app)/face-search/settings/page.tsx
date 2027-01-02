@@ -47,7 +47,7 @@ export default function FaceStudioSettingsPage() {
 }
 
 function Inside({ d, setD, g }: { d: Studio; setD: React.Dispatch<React.SetStateAction<Studio | null>>; g: FaceDetail | null }) {
-  const { companyName } = useAuth();
+  const { companyName, user } = useAuth();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [page, setPage] = useState<PageId | null>(() => { const v = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("set"); return isPage(v) && STUDIO_PAGES.includes(v) ? v : null; });
   const [entry] = useState(page);
@@ -56,7 +56,7 @@ function Inside({ d, setD, g }: { d: Studio; setD: React.Dispatch<React.SetState
   const deep = !samePage(page, entry, "new"), toEntry = () => onPage(entry);
   useBackClose(deep, toEntry);
   const { s, save, view } = useSave({
-    base: d.settings,
+    of: `studio:${companyName}:${user?.id ?? ""}`, base: d.settings,
     send: async patch => {
       const r = await send("", "PATCH", { settings: patch }), x = await r.json().catch(() => ({}));
       if (!r.ok) return { error: errText(x, "Could not save. Please try again.") };

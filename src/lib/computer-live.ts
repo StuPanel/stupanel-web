@@ -26,7 +26,14 @@ export type SenderState = {
   folder: string | null;
   sent: number;
   waiting: number;
+  /** Photos that did not go yet (each once, however often it was tried) */
   failed: number;
+  /** Photos on Google Drive that the gallery has not confirmed yet */
+  unconfirmed: number;
+  /** It was asked, and no sure answer came */
+  unsure: boolean;
+  /** It is being asked now */
+  confirming: boolean;
   /** The newest sent files, newest first */
   recent: { name: string; at: number }[];
   error: string | null;
@@ -97,7 +104,7 @@ function later(fn: () => void, ms: number): () => void {
 }
 
 class Sender {
-  state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, recent: [], error: null, notSent: null, checkedAt: null };
+  state: SenderState = { status: "idle", folder: null, sent: 0, waiting: 0, failed: 0, unconfirmed: 0, unsure: false, confirming: false, recent: [], error: null, notSent: null, checkedAt: null };
   private listeners = new Set<(s: SenderState) => void>();
   private dir: DirHandle | null = null;
   private timer: (() => void) | null = null;
@@ -105,14 +112,18 @@ class Sender {
   private seen = new Set<string>();
   /** Files seen once: sent only when their size is the same on the next look (the camera finished writing). */
   private settling = new Map<string, number>();
-  /** How many times a photo did not go: after 5 it is left until the next Start (one bad file must not go round for ever). */
+  /** Photos that did not go yet, and how often each was tried: after 5 it is left until "Try again" (one bad file must not go round for ever). */
   private tries = new Map<string, number>();
   private round = 0;
   private queue: { key: string; file: File }[] = [];
   /** Files being sent right now (not in the queue any more, not yet seen). */
   private inflight = new Set<string>();
   private busy = 0;
-  private sinceSync = 0;
+  /** Sent to Drive, and the gallery did not say yet that it took them in. */
+  private unconfirmed = 0;
+  private syncing: Promise<void> | null = null;
+  private syncTries = 0;
+  private syncLater: (() => void) | null = null;
   private wake: { release(): Promise<void> } | null = null;
   private readonly dev = typeof window === "undefined" ? "" : deviceId();
 
@@ -214,9 +225,9 @@ class Sender {
       const h = await (window as unknown as { showDirectoryPicker(o?: object): Promise<DirHandle> }).showDirectoryPicker({ id: "stupanel-live", mode: "read" });
       if (this.state.status !== "running") this.forget();
       this.dir = h;
-      this.queue = [];
+      this.queue = []; this.tries.clear();
       this.loadSeen();
-      this.set({ folder: h.name, error: null, notSent: null, status: this.state.status === "running" ? "running" : "idle" });
+      this.set({ folder: h.name, error: null, notSent: null, failed: 0, status: this.state.status === "running" ? "running" : "idle" });
       const n = (await this.list().catch(() => [])).filter(f => !this.seen.has(f.key)).length;
       this.set({ notSent: n });
       return true;
@@ -240,10 +251,11 @@ class Sender {
     }
     if (!old) {
       // Everything in the folder now counts as already there: only new photos go.
-      for (const f of await this.list()) this.seen.add(f.key);
+      // (a photo that was tried before and did not go is still to be sent)
+      for (const f of await this.list()) if (!this.tries.has(f.key)) this.seen.add(f.key);
       this.saveSeen();
     }
-    this.tries.clear();
+    for (const k of this.tries.keys()) this.tries.set(k, 0);
     this.set({ status: "running", error: null, notSent: null });
     this.keep();
     dropWaiting(this.galleryId);
@@ -263,7 +275,8 @@ class Sender {
     this.stopTimer();
     this.queue = [];
     void this.wake?.release().catch(() => undefined); this.wake = null;
-    await this.sync();
+    // What the gallery did not confirm is asked again later, also after Stop.
+    await Promise.race([this.sync(), new Promise(ok => setTimeout(ok, 8_000))]);
     await apiFetch(`${API}/live/${this.galleryId}/stop`, { method: "POST", headers: this.headers() }).catch(() => null);
     this.set({ status: "stopped", waiting: 0 });
     this.forget();
@@ -303,8 +316,12 @@ class Sender {
     void (async () => {
       try {
         const now = Date.now();
-        const queued = new Set(this.queue.map(q => q.key));
-        for (const f of await this.list()) {
+        const queued = new Set(this.queue.map(q => q.key)), files = await this.list();
+        // A photo that was taken out of the folder (or saved anew) is not waited for any more.
+        const there = new Set(files.map(f => f.key));
+        for (const k of this.tries.keys()) if (!there.has(k) && !queued.has(k) && !this.inflight.has(k)) this.tries.delete(k);
+        if (this.state.failed !== this.tries.size) this.settled();
+        for (const f of files) {
           if (this.seen.has(f.key) || queued.has(f.key) || this.inflight.has(f.key) || (this.tries.get(f.key) ?? 0) >= 5) continue;
           // Wait until the file stops changing (a camera or Lightroom may still be writing it).
           if (now - f.file.lastModified < 2000) continue;
@@ -336,7 +353,7 @@ class Sender {
         this.busy--;
         this.inflight.delete(job.key);
         this.set({ waiting: this.queue.length + this.busy });
-        if (!this.queue.length && !this.busy && this.sinceSync) void this.sync();
+        if (!this.queue.length && !this.busy && this.unconfirmed && !this.syncLater) void this.sync();
         this.pump();
       });
     }
@@ -363,24 +380,82 @@ class Sender {
       const c = await apiFetch(`${API}/live/${this.galleryId}/complete`, { method: "POST", headers: this.headers(), body: JSON.stringify({ fileId: id }) });
       if (!c.ok) throw new Error("complete");
       this.seen.add(job.key); this.saveSeen();
-      this.sinceSync++;
-      this.set({ sent: this.state.sent + 1, recent: [{ name: f.name, at: Date.now() }, ...this.state.recent].slice(0, 6), error: null });
+      this.tries.delete(job.key);
+      this.unconfirmed++; this.sinceAsked++; rememberSync(this.galleryId, this.unconfirmed);
+      this.set({ sent: this.state.sent + 1, unconfirmed: this.unconfirmed, recent: [{ name: f.name, at: Date.now() }, ...this.state.recent].slice(0, 6) });
+      this.settled();
       this.keep();
-      if (this.sinceSync >= SYNC_EVERY) void this.sync();
+      if (this.sinceAsked >= SYNC_EVERY && !this.syncLater) void this.sync();
     } catch {
       // No internet or a hiccup: it goes again on a later look (the folder still has it).
       if (!navigator.onLine) { this.set({ error: "No internet. Photos wait and go when it is back." }); return; }
       const n = (this.tries.get(job.key) ?? 0) + 1;
       this.tries.set(job.key, n);
-      this.set({ failed: this.state.failed + 1, error: n >= 5 ? `${job.file.name} did not go after 5 tries. Press Stop, then Start, to try it again.` : "A photo could not be sent; it will be tried again." });
+      this.settled(job.file.name);
     }
   }
 
-  /** The gallery adds what arrived and starts reading faces. */
-  private async sync() {
-    this.sinceSync = 0;
-    await apiFetch(`${API}/live/${this.galleryId}/sync`, { method: "POST", headers: this.headers() }).catch(() => null);
+  /** The number of photos that did not go, and what is said about them: gone as soon as the last of them went. */
+  private settled(name?: string) {
+    const left = [...this.tries.values()], over = left.filter(n => n >= 5).length;
+    // Stopped by the studio, or the folder can't be read: that stays said.
+    if (this.state.status === "paused" && this.state.error) { this.set({ failed: left.length }); return; }
+    this.set({ failed: left.length, error: over ? `${over === 1 && name ? name : over === 1 ? "1 photo" : `${over} photos`} did not go after 5 tries.` : left.some(n => n > 0) ? "A photo could not be sent; it will be tried again." : null });
   }
+  /** "Try again" for photos that were given up. */
+  retryFailed() {
+    for (const k of this.tries.keys()) this.tries.set(k, 0);
+    this.set({ error: null });
+    if (this.state.status === "running") this.tick();
+  }
+
+  /** Photos sent since the gallery was last asked. */
+  private sinceAsked = 0;
+  /**
+   * The gallery adds what arrived and starts reading faces. Until it says so the photos count as not confirmed, and it
+   * is asked again (never uploaded again; asking twice adds and charges nothing twice).
+   */
+  sync(): Promise<void> {
+    if (this.syncing) return this.syncing;
+    this.syncLater?.(); this.syncLater = null;
+    const n = this.unconfirmed;
+    this.sinceAsked = 0;
+    this.set({ confirming: n > 0 });
+    this.syncing = (async () => {
+      const stop = new AbortController(), late = setTimeout(() => stop.abort(), 90_000);
+      const r = await apiFetch(`${API}/live/${this.galleryId}/sync`, { method: "POST", headers: this.headers(), signal: stop.signal }).catch(() => null);
+      const d = r?.ok ? (await r.json().catch(() => null)) as { added?: number; unread?: boolean } | null : null;
+      clearTimeout(late);
+      const sure = !!d && typeof d.added === "number" && !d.unread;
+      if (sure) { this.unconfirmed = Math.max(0, this.unconfirmed - n); this.syncTries = 0; }
+      rememberSync(this.galleryId, this.unconfirmed);
+      // The gallery is gone: nothing to ask any more.
+      if (r?.status === 404) { this.unconfirmed = 0; rememberSync(this.galleryId, 0); }
+      this.set({ unconfirmed: this.unconfirmed, unsure: !sure && this.unconfirmed > 0, confirming: false });
+      this.syncing = null;
+      if (!this.unconfirmed) return;
+      // New photos came while it was asked: soon. Not confirmed: after a longer wait each time, ten times.
+      const wait = sure ? 3_000 : this.syncTries < 10 ? Math.min(120_000, 5_000 * 2 ** this.syncTries++) : 0;
+      if (wait) this.syncLater = later(() => { this.syncLater = null; void this.sync(); }, wait);
+    })();
+    return this.syncing;
+  }
+  /** After the page was closed or loaded again: the gallery is asked about the photos it did not confirm. */
+  carryOn(n: number) { if (this.unconfirmed || this.syncing || !(n > 0)) return; this.unconfirmed = n; this.set({ unconfirmed: n }); void this.sync(); }
+  /** "Try now" on that line. */
+  syncNow() { this.syncTries = 0; void this.sync(); }
+}
+
+/** Galleries that did not confirm their photos yet, kept in this browser so a closed page does not forget them. */
+const OPEN_KEY = "sp_live_pc_open";
+type OpenSyncs = Record<string, { n: number; who: string }>;
+function openSyncs(): OpenSyncs { try { return (JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") ?? {}) as OpenSyncs; } catch { return {}; } }
+function rememberSync(galleryId: string, n: number) {
+  try {
+    const all = openSyncs(), me = who;
+    if (n && me) all[galleryId] = { n, who: me }; else delete all[galleryId];
+    localStorage.setItem(OPEN_KEY, JSON.stringify(all));
+  } catch { /* only this page remembers */ }
 }
 
 const senders = new Map<string, Sender>();
@@ -417,6 +492,7 @@ export async function goOnAfterRefresh(me: string | null): Promise<Kept[]> {
   who = me;
   if (looked || !me || !computerLiveSupported()) return [];
   looked = true;
+  for (const [id, o] of Object.entries(openSyncs())) if (o?.who === me) computerSender(id).carryOn(o.n);
   const on: Kept[] = [];
   for (const k of await keptLive()) {
     if (Date.now() - k.alive > KEEP_MS) { void forgetLive(k.galleryId); continue; }

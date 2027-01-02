@@ -2507,3 +2507,184 @@ test("Package rows: ids from their place for a page kept from before, and the fo
   const old = made1({ days: [{ name: "A", hours: "", team: "" }, { id: "d1", name: "B", hours: "", team: "" }] }); assert.deepEqual(offerRows(old).days.map(d => d.id), ["d2", "d1"]);
   const slim = slimSite(pub([made1()]), "contact").content.offers![0]; assert.equal(slim.days.length, 3); assert.equal(slim.extras.length, 3); assert.equal(slimSite(pub([made1()]), "about").content.offers![0].extras.length, 0); assert.equal(extraCost({ price: 5, perDay: true }, 3, ["d1"]), 5);
 });
+
+// ─── Face Search: a gallery, its photos, who sends, the settings, guests' photos, Live from a computer ───
+import FacePage from "../src/app/(app)/face-search/[id]/page";
+import { useSave } from "../src/components/face/settings/use-save";
+import { SaveNote } from "../src/components/face/settings/frame";
+import GuestAdd from "../src/app/f/[token]/add/page";
+import { computerSender } from "../src/lib/computer-live";
+import { confirmFace } from "../src/lib/face-sync";
+import type { FaceSettings } from "../src/lib/face";
+
+const faceSet = { guestsSee: "own", strictness: "balanced", clientLimit: 200, liveWho: "team" };
+let faceN = 0, FG = "";
+const faceOf = (title = "First", more: object = {}, counts: object = {}) => ({ id: FG.split("/")[2], title, status: "draft", link: "http://x/f/t", settings: faceSet, program: { id: "b1", number: "PRG-1", eventName: "Holud", eventDate: null, client: "Rina" }, client: null, cover: null, coverPhotoId: null, folders: [{ name: "Holud", photos: 2 }, { name: "Wedding", photos: 1 }], creditsUsed: 0, credits: { plan: 0, purchased: 50, total: 50, planResetAt: null }, ready: true, off: null,
+  counts: { photos: 3, ready: 3, waiting: 0, failed: 0, noFace: 0, faces: 3, hidden: 1, guests: 0, searched: 0, found: 0, ...counts }, ...more });
+const shot1 = (id: string, more: object = {}) => ({ id, fileName: `${id}.jpg`, folder: null, driveFileId: `d${id}`, width: 1, height: 1, highlight: false, takenAt: null, status: "ready", faceCount: 1, hidden: false, ...more });
+const shots = (ids: string[], total = ids.length) => ({ total, photos: ids.map(x => shot1(x)) });
+const noWait = { sent: 0, added: 0, refused: 0, waiting: [] };
+const paramsOf = (v: object) => Object.assign(Promise.resolve(v), { status: "fulfilled", value: v }) as unknown as Promise<never>;
+/** The gallery's page, open and read. Its parts are left waiting. */
+async function openFace(tab = "", g: object | null = {}, counts: object = {}) {
+  const id = `face${++faceN}`; FG = `/face-search/${id}`; w.history.replaceState(null, "", `${FG}${tab}`); auto = a => (a.path === "/live/now" ? { galleries: [] } : undefined);
+  await open(<><FacePage params={paramsOf({ id })} /><FeedbackHost /></>);
+  if (g) { await waiting(FG).answer(faceOf("First", g, counts)); await tick(5); }
+}
+const P = () => `${FG}/photos`, CL = () => `${FG}/client`;
+const names1 = () => [...document.querySelectorAll('button[aria-label^="Tick "],button[aria-label^="Untick "]')].map(x => x.getAttribute("aria-label")!.replace(/^(Unt|T)ick /, "").replace(".jpg", ""));
+const sayYes = (name: string) => act(async () => { [...document.querySelectorAll("button")].filter(b => b.textContent === name).pop()!.click(); await new Promise(r => setTimeout(r, 0)); });
+
+test("Face gallery: a status that was confirmed is not undone by an older look; a look that fails says so", async () => {
+  await openFace(); await waiting(P()).answer(shots(["a", "b", "c"])); await waiting(CL()).answer(noWait);
+  has("Not published"); await press("Publish"); await tick(5);
+  await sentAs("POST", `${FG}/action`).answer(faceOf("First", { status: "published" })); has("Published"); await waiting(FG).answer({}, 503); await tick(5);
+  has("Could not read this gallery again", "Published"); not("Not published"); await press("Try again"); const old = waiting(FG); await old.answer(faceOf("Newest", { status: "published" })); has("Newest"); not("Could not read this gallery again");
+});
+
+test("Face gallery: no answer to Publish is not called a failure, and the status is read again", async () => {
+  await openFace("", { status: "closed", publishedAt: "2031-01-01" }); await press("Open for guests again"); await sentAs("POST", `${FG}/action`).cut(); has("No answer came"); await waiting(FG).answer(faceOf("First", { status: "published" })); has("Published");
+});
+
+test("Face photos: a late answer of another filter or folder never shows; what was ticked goes with its list", async () => {
+  await openFace(); await waiting(P()).answer(shots(["a", "b", "c"])); assert.deepEqual(names1(), ["a", "b", "c"]); await press("Tick a.jpg"); has("1 chosen");
+  await press(/^Highlights/); not("1 chosen"); assert.deepEqual(names1(), []); const high = waiting(P(), { filter: "highlights" });
+  await press(/^Hidden/); await waiting(P(), { filter: "hidden" }).answer(shots(["h"])); await high.answer(shots(["x"])); assert.deepEqual(names1(), ["h"]);
+  await put(document.querySelector("select"), "1"); assert.deepEqual(names1(), []); await waiting(P(), { filter: "hidden", folder: "Wedding" }).cut(); has("Could not load the photos"); await press("Try again"); await waiting(P(), { folder: "Wedding" }).answer(shots(["w"])); assert.deepEqual(names1(), ["w"]);
+});
+
+const idsOf = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `m${from + i}`);
+test("Face photos: a next page of the filter before is dropped, and a page that no longer fits reads the whole list again", async () => {
+  await openFace("", {}, { photos: 202 }); await waiting(P()).answer(shots(idsOf(200), 202)); await press(/^Show more/); const more = waiting(P(), { skip: "200" }); await press(/^Highlights/); await waiting(P(), { filter: "highlights" }).answer(shots(["h"])); await more.answer(shots(idsOf(2, 200), 202)); assert.deepEqual(names1(), ["h"]);
+  await press(/^All/); await waiting(P(), { skip: "0" }).answer(shots(idsOf(200), 202)); await press(/^Show more/); await waiting(P(), { skip: "200" }).cut(); has("The next photos did not load."); await press(/^Try again/);
+  // A photo was taken out elsewhere: everything moved by one, so one would be lost.
+  await waiting(P(), { skip: "200" }).answer(shots(["m201"], 201)); const all = waiting(P(), { skip: "0" }); assert.equal(all.q.get("take"), "400"); await all.answer(shots(idsOf(201, 1), 201)); assert.equal(names1().length, 201); assert.equal(names1()[199], "m200"); not("Show more");
+});
+
+test("Face gallery: an older look that arrives after a confirmed change is thrown away", async () => {
+  await openFace("", { status: "closed" }, { waiting: 1 }); await tick(4100); const old = waiting(FG); await press("Open again"); await sentAs("POST", `${FG}/action`).answer(faceOf("First", { status: "published" }, { waiting: 1 })); has("Published"); await old.answer(faceOf("Older", { status: "closed" })); has("Published"); not("Older");
+});
+
+test("Face photos: after a change the list counts only when it was read again; no answer keeps the ticks", async () => {
+  await openFace(); await waiting(P()).answer(shots(["a", "b", "c"])); await press("Tick a.jpg"); await press("Tick b.jpg"); await press("Hide"); const one = sentAs("PATCH", P()); assert.deepEqual(one.body, { ids: ["a", "b"], hidden: true });
+  await one.cut(); has("No answer came", "2 chosen"); assert.ok(button("Hide").hasAttribute("disabled")); await waiting(P()).answer({}, 500); has("Could not read these photos again"); assert.ok(button("Hide").hasAttribute("disabled"));
+  await press("Try again"); await waiting(P()).answer(shots(["b", "c"])); not("Could not read these photos again"); has("1 chosen");
+  await press("Hide"); await sentAs("PATCH", P()).answer({ changed: 0 }); has("1 was no longer in the gallery"); await waiting(P()).answer(shots(["c"])); assert.deepEqual(names1(), ["c"]); not("chosen");
+});
+
+test("Face photos: removed is removed, also when an older list arrives after it", async () => {
+  await openFace(); await waiting(P()).answer(shots(["a", "b", "c"])); await press("Tick a.jpg"); await press("Remove"); await tick(5); await sayYes("Remove"); await sentAs("POST", `${P()}/remove`).answer({ removed: 1 }); await tick(5); assert.deepEqual(names1(), ["b", "c"]); has("1 photo removed."); await waiting(P()).answer(shots(["b", "c"])); assert.deepEqual(names1(), ["b", "c"]);
+});
+
+test("Face upload: photos on Drive that the gallery did not confirm are never \"already in the gallery\"; they are asked about again", async () => {
+  await openFace(); await waiting(CL()).answer(noWait); await waiting(P()).answer(shots(["a"]));
+  let got: unknown; void confirmFace(FG.split("/")[2], { ids: ["d1"] }, true).then(x => { got = x; }); await tick(5); await sentAs("POST", `${FG}/uploads/sync`).answer({ added: 0, short: 0, unread: true }); await tick(5); assert.deepEqual(got, { state: "unknown" }); has("the gallery has not confirmed them yet");
+  assert.match(sessionStorage.getItem("stupanel:face-sync") ?? "", /d1/); await press("Try now"); await tick(5); const again = sentAs("POST", `${FG}/uploads/sync`); assert.deepEqual(again.body, { ids: ["d1"] }); await again.answer({ added: 2, short: 0 }); await tick(5);
+  not("has not confirmed them yet"); has("2 photos added."); assert.equal(sessionStorage.getItem("stupanel:face-sync"), null); await waiting(FG).answer(faceOf("After")); has("After");
+});
+
+test("Face upload: what was not confirmed before a refresh is asked again when the gallery opens", async () => {
+  const id = `face${faceN + 1}`; sessionStorage.setItem("stupanel:face-sync", JSON.stringify({ [id]: { all: true, ids: [] } })); await openFace(); assert.deepEqual(sentAs("POST", `${FG}/uploads/sync`).body, { all: true }); await sentAs("POST", `${FG}/uploads/sync`).cut(); await tick(5); has("has not confirmed them yet"); sessionStorage.clear();
+});
+
+test("Face upload: Drive lists that could not be read are not an empty Drive", async () => {
+  await openFace(); await press("Add photos"); await waiting(`${FG}/sources`, { only: "raw" }).answer({ driveConnected: true, credits: { total: 50 }, raw: [], uploaded: [], unread: true }); await waiting(`${FG}/sources`, { only: "delivery" }).answer({ driveConnected: true, credits: { total: 50 }, delivery: [] });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(x => /Raw files/.test(x.textContent!))!.click(); }); has("Could not load the folders on Google Drive"); not("No photos in this program's raw files");
+});
+
+test("Face cover: photos that did not load are not \"no photo yet\"; the next page too", async () => {
+  await openFace(); await waiting(P()).answer(shots(["a"])); await press("Change the cover photo"); await waiting(P(), { filter: "ready" }).answer({}, 500); has("The photos of this gallery did not load."); not("No photo of this gallery is ready yet");
+  await press("Load it again"); await waiting(P(), { filter: "ready" }).answer(shots(idsOf(120), 121)); not("did not load"); await press(/^Show more/); await waiting(P(), { filter: "ready", skip: "120" }).cut(); has("The next photos did not load."); await press(/^Try again/); await waiting(P(), { filter: "ready", skip: "120" }).answer(shots(["c"], 121)); not("The next photos did not load.", "Show more");
+});
+
+const wait1 = (...n: string[]) => ({ ...noWait, added: 4, waiting: n.map(id => ({ id, name: `${id}.jpg`, size: 1, from: null })) });
+const ticks = () => [...document.querySelectorAll('[role="checkbox"]')].map(x => x.getAttribute("aria-label")!.replace(".jpg", ""));
+test("Face, photos from guests: a look that fails is said and hides nothing; nor does Drive that does not answer", async () => {
+  await openFace(); await waiting(CL()).answer({}, 500); has("it is not known if any wait for you"); await press("Try again"); await waiting(CL()).answer(wait1("g1", "g2")); assert.deepEqual(ticks(), ["g1", "g2"]); not("it is not known");
+  await press(/^Add all/); await sentAs("POST", `${CL()}/approve`).cut(); has("No answer came"); assert.deepEqual(ticks(), ["g1", "g2"]); await waiting(CL()).cut(); has("This list may be a little old"); assert.deepEqual(ticks(), ["g1", "g2"]);
+  await press("Try again"); await waiting(CL()).answer({ ...noWait, unread: true }); has("Google Drive did not answer"); assert.deepEqual(ticks(), ["g1", "g2"]);
+});
+test("Face, photos from guests: an older look never brings back what was just added", async () => {
+  await openFace(); await waiting(CL()).answer(wait1("g1", "g2")); await act(async () => { (document.querySelector('[role="checkbox"]') as HTMLElement).click(); }); await press(/^Add 1/); await sentAs("POST", `${CL()}/approve`).cut(); const old = waiting(CL());
+  await press(/^Add 1/); const yes = sentAs("POST", `${CL()}/approve`); assert.deepEqual(yes.body, { ids: ["g1"] }); await yes.answer({ ...wait1("g2"), done: 1 }); await old.answer(wait1("g1", "g2")); assert.deepEqual(ticks(), ["g2"]); has("1 photo added to the gallery");
+});
+
+const LP = () => `/live/${FG.split("/")[2]}/panel`, liveOf = (waitingReview: number, more: object = {}) => ({ review: true, max: null, totals: { sent: 9, waitingReview, guestsWithPhotos: 0, creditsUsed: 9 }, devices: [], ...more });
+test("Face Live: the waiting photos have their own error, their own count, and grow page by page", async () => {
+  await openFace("?tab=live"); await waiting(LP()).answer(liveOf(130)); await waiting(P(), { filter: "review" }).answer({}, 500); has("The photos that wait for you did not load.", "Waiting for you (130)"); not("Nothing waiting."); await press("Load it again");
+  const ids = Array.from({ length: 120 }, (_, i) => `r${i}`); await waiting(P(), { filter: "review" }).answer(shots(ids, 130)); has("Approve these 120", "(10 left)"); await press(/^Show more/); await waiting(P(), { filter: "review", skip: "120" }).answer(shots(Array.from({ length: 10 }, (_, i) => `s${i}`), 130)); has("Approve all"); assert.equal(document.querySelectorAll('button[aria-label^="Approve "]').length, 130);
+  await press("Approve r0.jpg"); await sentAs("PATCH", P()).answer({ changed: 1 }); has("Waiting for you (129)"); await waiting(P(), { filter: "review" }).cut(); has("Could not look at the waiting photos again"); assert.ok(button("Approve all").hasAttribute("disabled")); assert.equal(document.querySelectorAll('button[aria-label^="Approve "]').length, 129);
+});
+test("Face Live: the phones not loading does not touch the photos, and no answer to Approve is not a yes", async () => {
+  await openFace("?tab=live"); await waiting(LP()).cut(); await waiting(P(), { filter: "review" }).answer(shots(["a", "b"])); has("The phones and numbers did not load.", "Waiting for you (2)"); await press("Approve all"); await sentAs("PATCH", P()).cut(); has("No answer came"); not("photos approved"); assert.ok(button("Approve all").hasAttribute("disabled")); await waiting(P(), { filter: "review" }).answer(shots(["b"])); has("Waiting for you (1)"); assert.ok(!button("Approve all").hasAttribute("disabled"));
+});
+
+// Settings
+type Sent1 = { settings: FaceSettings; title?: string } | { error: string };
+let sends: { patch: Record<string, unknown>; end: (r: Sent1) => Promise<void> }[] = [], hand: ReturnType<typeof useSave>;
+const setA = { a: 0, b: 0, c: 0 } as unknown as FaceSettings;
+function Saving({ of }: { of: string }) {
+  const [base, setBase] = useState(setA);
+  const x = useSave({ of, base, send: patch => new Promise(res => { sends.push({ patch: patch as Record<string, unknown>, end: async r => { await act(async () => { if ("settings" in r) setBase(r.settings); res(r); await new Promise(z => setTimeout(z, 0)); }); } }); }) });
+  React.useEffect(() => { hand = x; });
+  return <><SaveNote v={x.view} /><FeedbackHost /></>;
+}
+const S = (x: object) => ({ settings: { a: 0, b: 0, c: 0, ...x } as unknown as FaceSettings }), NO = { error: "No" }, set1 = (x: object) => act(async () => { void hand.save(x as Partial<FaceSettings>); await new Promise(r => setTimeout(r, 0)); });
+test("Face settings: two changes that failed stay unsaved though a later one is saved; both are tried again", async () => {
+  sends = []; await open(<Saving of="one" />); await set1({ a: 1 }); await sends[0].end(NO); has("Not saved"); await set1({ b: 1 }); await sends[1].end(NO); has("2 changes not saved"); await set1({ c: 1 }); await sends[2].end(S({ c: 1 })); has("2 changes not saved"); not("Saved");
+  await press("Try again"); await tick(5); assert.deepEqual(sends[3].patch, { a: 1 }); await sends[3].end(NO); await tick(5); assert.deepEqual(sends[4].patch, { b: 1 }); await sends[4].end(S({ b: 1, c: 1 })); has("Not saved"); await press("Try again"); await tick(5); await sends[5].end(S({ a: 1, b: 1, c: 1 })); has("Saved"); not("not saved", "Not saved");
+});
+test("Face settings: a newer edit wins over the failed one, undo goes to what was really saved, and leaving keeps it", async () => {
+  sends = []; await open(<Saving of="two" />); await set1({ a: 1 }); await set1({ a: 2 }); await sends[0].end(NO); assert.equal((hand.s as unknown as { a: number }).a, 2); await tick(5); await sends[1].end(S({ a: 2 })); has("Saved"); not("Not saved"); await press("Undo"); await tick(5); assert.deepEqual(sends[2].patch, { a: 0 }); await sends[2].end(S({}));
+  await set1({ b: 5 }); await sends[3].end(NO); await shut(); await open(<Saving of="two" />); has("Not saved"); await press("Leave it"); not("Not saved"); none("POST", "/x");
+});
+
+// Guests' photos
+type Up = { url: string; file: File; end: (status: number) => Promise<void>; cut: () => Promise<void> };
+let ups: Up[] = [];
+class FakeXhr { upload: object = {}; status = 0; timeout = 0; url = ""; onload = () => {}; onerror = () => {}; ontimeout = () => {}; open(_m: string, u: string) { this.url = u; } setRequestHeader() {} send(file: File) { ups.push({ url: this.url, file, end: s => act(async () => { this.status = s; this.onload(); await new Promise(r => setTimeout(r, 0)); }), cut: () => act(async () => { this.onerror(); await new Promise(r => setTimeout(r, 0)); }) }); } }
+const GA = "/public/face/tok/guest-add", give = async (files: [string, string][]) => { const el = document.querySelector("#pick") as HTMLInputElement; Object.defineProperty(el, "files", { value: files.map(([n, c]) => new File([c], n, { type: "image/jpeg", lastModified: 5 })), configurable: true }); await act(async () => { el.dispatchEvent(new w.Event("change", { bubbles: true })); await new Promise(r => setTimeout(r, 30)); }); };
+const openAdd = async (left = 5, sent = 0) => { ups = []; Object.assign(globalThis, { XMLHttpRequest: FakeXhr }); URL.createObjectURL = () => "blob:x"; w.history.replaceState(null, "", "/f/tok/add?g=1"); localStorage.setItem("sp-face:tok", JSON.stringify({ key: "gk" })); await open(<GuestAdd params={paramsOf({ token: "tok" })} />); await tick(5); await waiting(GA).answer({ title: "Holud", studio: "Made", logoUrl: null, open: true, why: null, sent, left, limit: 10, review: true }); };
+const sess = () => asks.filter(a => !a.done && a.method === "POST" && a.path === `${GA}/session`), upId = (a: Ask) => (a.body as { uploadId: string }).uploadId;
+
+test("Guest photos: two photos with one name, size and date both go; the same content goes once, whatever its name", async () => {
+  await openAdd(); await give([["IMG_1.jpg", "one"], ["IMG_1.jpg", "two"], ["copy.jpg", "one"]]); await tick(20); const two = sess(); assert.equal(two.length, 2); assert.notEqual(upId(two[0]), upId(two[1])); has("The same photo, chosen twice");
+});
+test("Guest photos: only the server says a photo was sent before; then the numbers are asked again", async () => {
+  await openAdd(3, 2); await give([["a.jpg", "one"]]); await tick(10); await sess()[0].answer({ code: "ALREADY_SENT" }, 409); await tick(5); assert.equal(ups.length, 0); has("All 1 sent"); await sentAs("POST", `${GA}/done`).answer({ sent: 4, left: 1, limit: 10 }); has("4 sent so far", "You can add 1 more.");
+  // Chosen again later (the studio may have deleted it): asked again, never left out by its name.
+  await give([["a.jpg", "other"]]); await tick(10); assert.equal(sess().length, 1);
+});
+test("Guest photos: sent but not confirmed is asked about, never uploaded again", async () => {
+  await openAdd(); await give([["a.jpg", "one"]]); await tick(10); const id = upId(sess()[0]); await sess()[0].answer({ uploadUrl: "http://g/1" }); await tick(5); await ups[0].end(200); await tick(5); const d = sentAs("POST", `${GA}/done`); assert.deepEqual(d.body, { uploadIds: [id] }); has("Waiting for the gallery to confirm the last one"); not("Thank you");
+  await d.cut(); await tick(3100); await sentAs("POST", `${GA}/done`).answer({ sent: 0, left: 4, limit: 10, unread: true, arrived: [] }); not("Thank you"); await tick(6100); const last = sentAs("POST", `${GA}/done`); assert.deepEqual(last.body, { uploadIds: [id] }); await last.answer({ sent: 1, left: 4, limit: 10, arrived: [id] }); has("Thank you", "1 sent so far"); assert.equal(ups.length, 1); assert.equal(sess().length, 0);
+});
+test("Guest photos: a signal lost while sending asks for the same photo again; no room is said, and an older number does not undo it", async () => {
+  await openAdd(2); await give([["a.jpg", "one"], ["b.jpg", "two"]]); await tick(10); const [a, b] = sess(), id = upId(a); await a.answer({ uploadUrl: "http://g/1" }); await tick(5); await ups[0].end(200); await tick(5); const late = sentAs("POST", `${GA}/done`); await b.answer({ code: "CLIENT_LIMIT", message: "full" }, 409); await tick(5); has("No room for more photos"); await late.answer({ sent: 1, left: 1, limit: 10, arrived: [id] }); not("You can add 1 more."); await sentAs("POST", `${GA}/done`).answer({ sent: 1, left: 0, limit: 10, arrived: [id] }); not("You can add");
+  await shut(); await openAdd(); await give([["c.jpg", "three"]]); await tick(10); const x = upId(sess()[0]); await sess()[0].answer({ uploadUrl: "http://g/2" }); await tick(5); await ups[0].cut(); await press(/^Try again$/); await tick(20); assert.equal(upId(sess()[0]), x);
+});
+test("Guest photos: a page that could not load is not a broken link", async () => {
+  ups = []; w.history.replaceState(null, "", "/f/tok/add?k=key"); await open(<GuestAdd params={paramsOf({ token: "tok" })} />); await tick(5); await waiting("/public/face/tok/client").cut(); has("This page did not load"); not("link is not working"); await press("Try again"); await waiting("/public/face/tok/client").answer({ message: "This link is not working." }, 404); has("This link is not working");
+});
+
+// Live from a computer
+const pcFile = (n: string, c = n) => ({ kind: "file", name: n, getFile: async () => new File([c], n, { type: "image/jpeg", lastModified: 5 }) });
+async function startPc(files: object[], id = `pc${++faceN}`) {
+  Object.assign(w, { showDirectoryPicker: async () => ({ kind: "directory", name: "Cam", async *values() { yield* files; } }) }); await act(async () => { root = createRoot(document.body.appendChild(document.createElement("div"))); });
+  const s = computerSender(id), L = `/live/${id}`; await s.choose(); const go = s.start(true); await tick(5); await sentAs("POST", `${L}/start`).answer({ ok: true }); await go; await tick(3100); return { s, L, id };
+}
+const realPut = globalThis.fetch;
+/** Google takes the bytes. */
+const google = () => { globalThis.fetch = ((u: string, i?: RequestInit) => (String(u).startsWith("http://google/") ? Promise.resolve(new Response(JSON.stringify({ id: "f1" }))) : realPut(u, i))) as typeof fetch; };
+const sendPc = async (L: string) => { await sentAs("POST", `${L}/session`).answer({ uploadUrl: "http://google/1" }); await tick(5); await sentAs("POST", `${L}/complete`).answer({ ok: true }); await tick(5); };
+test("Live from a computer: photos count as not confirmed until the gallery says so, and are only asked about again", async () => {
+  google(); try {
+    const { s, L, id } = await startPc([pcFile("a.jpg")]); await sendPc(L); assert.equal(s.state.sent, 1); await sentAs("POST", `${L}/sync`).answer({}, 500); await tick(5); assert.deepEqual([s.state.unconfirmed, s.state.unsure], [1, true]); none("POST", `${L}/session`);
+    s.syncNow(); await tick(5); await sentAs("POST", `${L}/sync`).answer({ added: 0, short: 0, unread: true }); await tick(5); assert.equal(s.state.unconfirmed, 1); s.syncNow(); await tick(5); await sentAs("POST", `${L}/sync`).answer({ added: 1, short: 0 }); await tick(5); assert.deepEqual([s.state.unconfirmed, s.state.unsure], [0, false]); assert.ok(!(localStorage.getItem("sp_live_pc_open") ?? "").includes(id)); s.pause();
+  } finally { globalThis.fetch = realPut; }
+});
+test("Live from a computer: one photo that fails twice is one photo, and is forgotten when it went", async () => {
+  google(); try {
+    const { s, L } = await startPc([pcFile("a.jpg")]); await sentAs("POST", `${L}/session`).answer({}, 500); assert.equal(s.state.failed, 1); await tick(6200); await sentAs("POST", `${L}/session`).answer({}, 500); assert.equal(s.state.failed, 1); assert.match(s.state.error!, /tried again/); await tick(6200); await sendPc(L); assert.deepEqual([s.state.failed, s.state.error, s.state.sent], [0, null, 1]); s.pause();
+  } finally { globalThis.fetch = realPut; }
+});

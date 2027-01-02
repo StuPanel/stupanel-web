@@ -16,7 +16,7 @@ import { Field, FormDrawer, inputCls } from "@/components/ui/form-kit";
 import { Chip, Empty, Section, card, linkBtn, softBtn } from "@/components/ui/profile-page";
 import { CLAIM_CATS, CLAIM_STATUS, CatIcon, MoreClaims, catLabel, claimsOf, type Claim } from "@/components/team-costs";
 import { NotFresh, NotLoaded } from "@/components/ui/section-state";
-import { saidNo, useOpenSend } from "@/lib/open-send";
+import { saidNo, useOpenSend, windowIsKept } from "@/lib/open-send";
 import { sendJson } from "@/lib/saver";
 import { useGrown } from "@/lib/use-grown";
 import { isRec } from "@/lib/use-section";
@@ -102,6 +102,7 @@ export function MyCosts({ bookingId, title = "Costs I paid", canAdd = true, onCh
     const r = await sendJson("POST", "/member/claims", { ...body, bookingId, submissionId: x.id });
     if (r.status >= 200 && r.status < 300 && r.data?.id === x.id) { clear(x.id); return r.data as unknown as Claim; }
     if (saidNo(r.status)) { clear(x.id); notify(r.message || "Couldn't save", { error: true }); changed(); return null; }
+    if (!form?.file) windowIsKept();
     notify("No answer came, so it is not known if the studio has this cost. Send it again: it is never added twice.", { error: true });
     void load();
     return null;

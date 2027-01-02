@@ -141,8 +141,8 @@ export function ClaimCard({ c, showProgram, onDone, old }: { c: Claim; showProgr
           )}
           <div className="grid grid-cols-2 sm:flex gap-2">
             {mode === "" && <>
-              <button type="button" onClick={() => { setMode("change"); setAmount(String(c.amount)); setAsked(c.amount); }} className="col-span-2 sm:mr-auto h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold">Change amount</button>
-              <button type="button" disabled={off} onClick={() => setMode("decline")} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><X className="w-4 h-4" />Decline</button>
+              <button type="button" disabled={off} onClick={() => { setMode("change"); setAmount(String(c.amount)); setAsked(c.amount); }} className="disabled:opacity-60 col-span-2 sm:mr-auto h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold">Change amount</button>
+              <button type="button" disabled={off} onClick={() => setMode("decline")} className="disabled:opacity-60 h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><X className="w-4 h-4" />Decline</button>
               <button type="button" disabled={off} onClick={() => act("approve", { asked: c.amount })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
                 {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Approve {formatCurrency(c.amount)}
               </button>

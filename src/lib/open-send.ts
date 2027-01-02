@@ -33,5 +33,7 @@ export function useOpenSend<B>(name: string) {
   const clear = useCallback((id: string) => { const v = read(key); if (v?.includes(id)) write(key, null); }, [key]);
   return { open, start, clear };
 }
+/** What was typed in the open window is kept here now: closing it does not ask "Discard your changes?". */
+export const windowIsKept = () => document.querySelectorAll("[data-sp-dirty]").forEach(x => x.removeAttribute("data-sp-dirty"));
 /** The server said no and did nothing: asking the same again gives the same. Anything else without a yes is "not known". */
 export const saidNo = (status: number) => status >= 400 && status < 500 && ![401, 408, 429].includes(status);

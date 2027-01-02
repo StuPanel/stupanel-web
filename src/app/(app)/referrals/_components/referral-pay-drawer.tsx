@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, HandCoins, Loader2, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
-import { saidNo, useOpenSend, type OpenSend } from "@/lib/open-send";
+import { saidNo, useOpenSend, windowIsKept, type OpenSend } from "@/lib/open-send";
 import { sendJson } from "@/lib/saver";
 import { askFor, isRec, nums, useRecord, type Read } from "@/lib/use-section";
 import { NotFresh, NotLoaded } from "@/components/ui/section-state";
@@ -101,6 +101,7 @@ export function ReferralPayDrawer({ referrerId, onClose, onChanged }: { referrer
       clear(x.id); setTyped(null); setNote("");
       notify(`Paid ${formatCurrency(x.body.amount)}${d ? ` to ${d.name}` : ""}`);
     } else if (saidNo(r.status)) { clear(x.id); setError(r.message || "This payment was not saved."); }
+    else windowIsKept();
     await load(); onChanged();
   });
   async function pay(e: React.FormEvent) {

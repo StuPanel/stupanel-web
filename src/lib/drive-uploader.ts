@@ -14,6 +14,7 @@
  * keeps its place; nothing is lost if the page is closed while paused.
  */
 import { faceOfPath, watchFace } from "@/lib/face-tell";
+import { confirmFace } from "@/lib/face-sync";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { uploadStore } from "@/lib/upload-store";
 
@@ -260,7 +261,7 @@ function syncSoon(path: string) {
       const now = Date.now();
       if (!first) first = now;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { timer = undefined; first = 0; void apiFetch(`${API}${path}`, { method: "POST" }).catch(() => null).then(() => { const f = faceOfPath(path); if (f) watchFace(f); }); }, now - first > 20000 ? 0 : 3000);
+      timer = setTimeout(() => { timer = undefined; first = 0; const f = faceOfPath(path); if (f) void confirmFace(f, {}).then(() => watchFace(f)); else void apiFetch(`${API}${path}`, { method: "POST" }).catch(() => null); }, now - first > 20000 ? 0 : 3000);
     };
     syncers.set(path, fn);
   }

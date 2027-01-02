@@ -18,9 +18,10 @@ const OK_NAME = /\.(jpe?g|png|heic|heif|webp)$/i;
 const AT_ONCE = 3;
 
 type Open = { backdrop?: string | null; title: string; studio: string; logoUrl: string | null; open: boolean; why: "off" | "closed" | "details" | null; sent: number; left: number; limit: number; /** false = photos join the gallery at once, the studio does not look first */ review?: boolean };
-type Item = { id: string; file: File; url: string | null; state: "wait" | "up" | "done" | "fail" | "skip"; pct: number; why?: string };
-
-const fp = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
+/** "sent" = every byte is on Google Drive, the gallery has not said yet that it has it. Such a photo is never sent again, only asked about. */
+type Item = { id: string; file: File; url: string | null; state: "wait" | "up" | "sent" | "done" | "fail" | "skip"; pct: number; why?: string };
+/** When to ask again whether the gallery has the photos that were sent. */
+const PAUSES = [3_000, 6_000, 12_000, 25_000, 60_000];
 
 export default function AddPhotos({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -37,52 +38,97 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   const [info, setInfo] = useState<Open | null>(null);
   useStudioLook(info ? info.backdrop ?? null : undefined);
   const [bad, setBad] = useState<string | null>(null);
+  /** The page could not ask (no internet, a busy server): the link itself may be fine. */
+  const [lost, setLost] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const running = useRef(0);
-  /** Photos being sent right now, by content. */
-  const onWay = useRef(new Set<string>());
+  /** Photos being sent or sent from this page, by content → the item. */
+  const onWay = useRef(new Map<string, string>());
   const queue = useRef<Item[]>([]);
   const seq = useRef(0);
-  const sentKey = `sp.faceClient.${token}`;
+  /** Questions about "how many may I still add" are numbered: an answer to an older one never replaces a newer one. */
+  const asked = useRef(0), told = useRef(0);
+  const count = useCallback((n: number, c: { sent?: unknown; left?: unknown; limit?: unknown }) => {
+    if (n < told.current || typeof c.left !== "number") return;
+    told.current = n;
+    setInfo(i => (i ? { ...i, left: c.left as number, sent: typeof c.sent === "number" ? c.sent : i.sent, limit: typeof c.limit === "number" ? c.limit : i.limit } : i));
+  }, []);
 
   const load = useCallback(async () => {
+    const n = ++asked.current; setLost(false);
     try {
       const r = isGuest ? await fetch(base, { headers: hdr }) : await fetch(`${base}?k=${encodeURIComponent(key)}`);
-      const d = await r.json().catch(() => ({}));
+      const d = await r.json().catch(() => null);
       if (!r.ok && d?.code === "NO_SELFIE") { setBad("Find your photos first, then you can add yours."); return; }
-      if (!r.ok) { setBad(r.status === 429 ? "Too many tries. Please wait a minute and open the link again." : (d?.message || "This link is not working. Please ask the studio for a new one.")); return; }
-      setInfo(d as Open);
-    } catch { setBad("No internet. Check your connection and open the link again."); }
+      if (r.status === 429 || r.status >= 500 || (r.ok && typeof d?.left !== "number")) { setLost(true); return; }
+      if (!r.ok) { setBad(d?.message || "This link is not working. Please ask the studio for a new one."); return; }
+      told.current = n; setInfo(d as Open);
+    } catch { setLost(true); }
   }, [base, key, isGuest, hdr]);
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t); }, [load]);
 
   const patch = (id: string, p: Partial<Item>) => setItems(list => list.map(i => (i.id === id ? { ...i, ...p } : i)));
 
-  /** Photos already sent from this phone (so choosing the same ones again does not send them twice). */
-  const alreadySent = () => { try { return new Set<string>(JSON.parse(localStorage.getItem(sentKey) || "[]")); } catch { return new Set<string>(); } };
-  const remember = (f: File) => { try { const s = alreadySent(); s.add(fp(f)); localStorage.setItem(sentKey, JSON.stringify([...s].slice(-3000))); } catch { /* private mode */ } };
+  // ─── Does the gallery have them? ───────────────────────────────────────────
+  /** Sent and not confirmed yet: item → its content id ("" when this browser can't make one). */
+  const open = useRef(new Map<string, string>());
+  /** The numbers are asked for, also when no photo waits. */
+  const numbers = useRef(false);
+  const asking = useRef(false), more = useRef(false), tries = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [check, setCheck] = useState<"ok" | "asking" | "late">("ok");
+  /** Asks the gallery which photos it has, and how many may still come. Nothing is uploaded here, so asking again costs nothing. */
+  const ask = useCallback(async function again(): Promise<void> {
+    clearTimeout(timer.current);
+    if (asking.current) { more.current = true; return; }
+    asking.current = true; more.current = false; numbers.current = true;
+    const mine = new Map([...open.current].slice(0, 300)), ids = [...mine.values()].filter(Boolean), n = ++asked.current;
+    if (mine.size) setCheck(c => (c === "late" ? c : "asking"));
+    const d = await fetch(`${base}/done`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, ...(ids.length ? { uploadIds: ids } : {}) }) }).then(x => (x.ok ? x.json() : null)).catch(() => null) as { sent?: number; left?: number; limit?: number; unread?: boolean; arrived?: string[] } | null;
+    asking.current = false;
+    if (d && typeof d.left === "number") { count(n, d); numbers.current = false; }
+    const sure = new Set<string>();
+    if (d && typeof d.left === "number" && !d.unread) for (const [item, k] of mine) if (!k || !d.arrived || d.arrived.includes(k)) sure.add(item);
+    for (const x of sure) open.current.delete(x);
+    if (sure.size) { tries.current = 0; setItems(l => l.map(i => (sure.has(i.id) ? { ...i, state: "done" } : i))); }
+    if (more.current || (sure.size && open.current.size)) { void again(); return; }
+    if (!open.current.size) setCheck("ok");
+    if (!open.current.size && !numbers.current) { tries.current = 0; return; }
+    const pause = PAUSES[tries.current++];
+    if (pause) timer.current = setTimeout(() => void again(), pause); else if (open.current.size) setCheck("late");
+  }, [base, hdr, key, count]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const askNow = () => { tries.current = 0; setCheck("asking"); void ask(); };
 
   async function sendOne(it: Item): Promise<void> {
     patch(it.id, { state: "up", pct: 0, why: undefined });
+    // What is in the photo says if it is the same one, never its name, size or date.
     const uploadId = await photoId(it.file);
-    if (uploadId && onWay.current.has(uploadId)) { patch(it.id, { state: "skip", why: "The same photo, chosen twice" }); return; }
-    if (uploadId) onWay.current.add(uploadId);
+    const other = uploadId ? onWay.current.get(uploadId) : undefined;
+    if (other && other !== it.id) { patch(it.id, { state: "skip", why: "The same photo, chosen twice" }); return; }
+    if (uploadId) onWay.current.set(uploadId, it.id);
+    const free = () => { if (uploadId && onWay.current.get(uploadId) === it.id) onWay.current.delete(uploadId); };
     try {
-      const s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size, uploadId }) });
-      const d = await s.json().catch(() => ({}));
+      let s: Response, d: { code?: string; message?: string; uploadUrl?: string } = {};
+      for (let i = 0; ; i++) {
+        s = await fetch(`${base}/session`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined, fileName: it.file.name, mimeType: it.file.type || "image/jpeg", size: it.file.size, uploadId }) });
+        d = await s.json().catch(() => ({}));
+        // Too many questions in a minute (many photos that were sent before): wait a little.
+        if (s.status !== 429 || i === 3) break;
+        await new Promise(ok => setTimeout(ok, 4_000 * (i + 1)));
+      }
       if (!s.ok) {
-        // It got there before; only the answer was lost on the way.
-        if (d?.code === "ALREADY_SENT") { remember(it.file); patch(it.id, { state: "done", pct: 100, why: undefined }); return; }
-        const why = s.status === 429 ? "Too fast. Tap Try again in a moment." : (d?.message || "Could not start. Try again.");
-        patch(it.id, { state: d?.code === "CLIENT_LIMIT" ? "skip" : "fail", why });
-        if (d?.code === "CLIENT_LIMIT") setInfo(i => (i ? { ...i, left: 0 } : i));
+        // The studio's Drive has this very photo from this sender: it is not sent again, and the numbers are asked anew.
+        if (d.code === "ALREADY_SENT") { patch(it.id, { state: "done", pct: 100, why: undefined }); void ask(); return; }
+        free();
+        if (d.code === "CLIENT_LIMIT") { count(++asked.current, { left: 0 }); patch(it.id, { state: "skip", why: "No room for more photos" }); void ask(); return; }
+        patch(it.id, { state: "fail", why: s.status === 429 ? "Too fast. Tap Try again in a moment." : (d.message || "Could not start. Try again.") });
         return;
       }
       await new Promise<void>((resolve, reject) => {
         const x = new XMLHttpRequest();
-        x.open("PUT", d.uploadUrl);
+        x.open("PUT", d.uploadUrl!);
         x.setRequestHeader("Content-Type", it.file.type || "image/jpeg");
         x.upload.onprogress = e => { if (e.lengthComputable) patch(it.id, { pct: Math.min(99, Math.round((e.loaded / e.total) * 100)) }); };
         x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(String(x.status))));
@@ -90,13 +136,13 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
         x.timeout = 10 * 60_000;
         x.send(it.file);
       });
-      remember(it.file);
-      patch(it.id, { state: "done", pct: 100 });
-      const r = await fetch(`${base}/done`, { method: "POST", headers: hdr, body: JSON.stringify({ key: key || undefined }) }).then(x => (x.ok ? x.json() : null)).catch(() => null);
-      if (r) setInfo(i => (i ? { ...i, sent: r.sent, left: r.left, limit: r.limit } : i));
+      open.current.set(it.id, uploadId ?? ""); tries.current = 0;
+      patch(it.id, { state: "sent", pct: 100 });
+      void ask();
     } catch {
+      free();
       patch(it.id, { state: "fail", why: navigator.onLine ? "Did not finish. Tap Try again." : "No internet. Tap Try again when you are back online." });
-    } finally { if (uploadId) onWay.current.delete(uploadId); }
+    }
   }
 
   /** A few photos go at once; when one ends, the next one starts. */
@@ -114,24 +160,19 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
     // Cleared at once, so choosing the same photos again is noticed.
     if (input.current) input.current.value = "";
     setNote(null);
-    const sent = alreadySent();
-    const here = new Set(items.map(i => fp(i.file)));
-    let room = info.left - items.filter(i => i.state === "wait" || i.state === "up").length;
-    let dup = 0, over = 0;
+    // Some of these may be there already (only their content tells), so as many more as were sent before may be tried.
+    let room = info.left + info.sent - items.filter(i => i.state === "wait" || i.state === "up").length;
+    let over = 0;
     const add: Item[] = [];
     for (const f of picked) {
-      const k = fp(f);
-      if (here.has(k) || sent.has(k)) { dup++; continue; }
-      here.add(k);
-      const base: Item = { id: `${k}|${seq.current++}`, file: f, url: null, state: "wait", pct: 0 };
+      const base: Item = { id: `p${seq.current++}`, file: f, url: null, state: "wait", pct: 0 };
       if (!OK_NAME.test(f.name) && !f.type.startsWith("image/")) add.push({ ...base, state: "skip", why: "Not a photo" });
       else if (f.size > MAX_BYTES) add.push({ ...base, state: "skip", why: "Too big (40 MB at most)" });
       else if (f.size === 0) add.push({ ...base, state: "skip", why: "Empty file" });
       else if (room <= 0) { over++; }
       else { room--; add.push({ ...base, url: f.type.startsWith("image/") && !/hei[cf]/i.test(f.type) ? URL.createObjectURL(f) : null }); }
     }
-    const bits = [dup ? `${dup} already sent, left out` : "", over ? `${over} left out: you can add up to ${info.limit.toLocaleString("en")} photos here` : ""].filter(Boolean);
-    if (bits.length) setNote(bits.join(". ") + ".");
+    if (over) setNote(`${over} left out: you can add up to ${info.limit.toLocaleString("en")} photos here.`);
     if (!add.length) return;
     setItems(l => [...l, ...add]);
     queue.current.push(...add.filter(a => a.state === "wait"));
@@ -143,7 +184,8 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
   const drop = (it: Item) => { if (it.url) URL.revokeObjectURL(it.url); setItems(l => l.filter(i => i.id !== it.id)); };
 
   const going = items.filter(i => i.state === "wait" || i.state === "up").length;
-  const done = items.filter(i => i.state === "done").length;
+  const sent = items.filter(i => i.state === "sent").length;
+  const done = items.filter(i => i.state === "done").length + sent;
   const failed = items.filter(i => i.state === "fail").length;
   const total = items.filter(i => i.state !== "skip").length;
 
@@ -155,6 +197,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
     return () => window.removeEventListener("beforeunload", warn);
   }, [going]);
 
+  const again = "mt-5 inline-flex h-12 px-6 rounded-full bg-[#7D5CEF] text-white text-[15px] font-bold items-center gap-2";
   const shell = (children: React.ReactNode) => (
     <main className="min-h-dvh text-[#17151F] sp-shell" style={{ background: "radial-gradient(60% 40% at 10% 0%,color-mix(in srgb, var(--sp-glow-a, rgba(245,165,50,.48)) 62%, transparent),transparent 70%),radial-gradient(55% 40% at 100% 100%,color-mix(in srgb, var(--sp-glow-b, rgba(232,92,120,.40)) 55%, transparent),transparent 72%),var(--sp-base, #FAF4EB)", fontFamily: '"Plus Jakarta Sans",system-ui,sans-serif' }}>
       <div className="mx-auto w-full max-w-[560px] px-4 pt-6 pb-[calc(28px+env(safe-area-inset-bottom))]">{children}</div>
@@ -167,6 +210,14 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
       <h1 className="text-[22px] font-extrabold mt-4">{isGuest ? "Not yet" : "This link is not working"}</h1>
       <p className="text-[15px] text-[#4A4658] mt-2 leading-relaxed">{bad}</p>
       {isGuest && <a href={back} className="mt-5 inline-flex h-12 px-6 rounded-full bg-[#7D5CEF] text-white text-[15px] font-bold items-center">Find my photos</a>}
+    </div>,
+  );
+  if (!info && lost) return shell(
+    <div className="pt-24 text-center" role="alert">
+      <AlertCircle className="w-10 h-10 mx-auto text-[#8A5A00]" aria-hidden />
+      <h1 className="text-[22px] font-extrabold mt-4">This page did not load</h1>
+      <p className="text-[15px] text-[#4A4658] mt-2 leading-relaxed">Check your internet and try again.</p>
+      <button type="button" onClick={() => void load()} className={again}><RotateCw className="w-4 h-4" aria-hidden />Try again</button>
     </div>,
   );
   if (!info) return shell(<div className="pt-32 flex justify-center" role="status" aria-label="Loading"><Loader2 className="w-7 h-7 animate-spin text-[#7D5CEF]" /></div>);
@@ -229,14 +280,20 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
               <p className="text-[15.5px] font-bold" aria-live="polite">
                 {going > 0 ? `Sending… ${done} of ${total}` : failed > 0 ? `${done} sent, ${failed} did not finish` : `All ${done} sent`}
               </p>
-              {going === 0 && failed === 0 && done > 0 && <Check className="w-5 h-5 text-[#1F8A5B]" aria-hidden />}
+              {going === 0 && failed === 0 && !sent && done > 0 && <Check className="w-5 h-5 text-[#1F8A5B]" aria-hidden />}
               {going === 0 && failed > 0 && <button type="button" onClick={retryAll} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13.5px] font-semibold inline-flex items-center gap-1.5"><RotateCw className="w-4 h-4" />Try again</button>}
             </div>
             <div className="mt-3 h-2 rounded-full bg-[#ECE8F4] overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={Math.max(1, total)} aria-valuenow={done} aria-label="Photos sent">
               <div className="h-full rounded-full bg-[#7D5CEF] transition-[width] duration-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
             </div>
             {going > 0 && <p className="text-[13px] text-[#6B6680] mt-2.5">Keep this page open until it says all sent.</p>}
-            {going === 0 && failed === 0 && done > 0 && <p className="text-[13.5px] text-[#4A4658] mt-2.5">{info.review === false ? "Thank you. They are being added to the gallery now." : `Thank you. ${info.studio} will check them and add them to the gallery.`}</p>}
+            {going === 0 && sent > 0 && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2" role="status">
+                <p className="flex-1 basis-[200px] text-[13.5px] text-[#4A4658]">{check === "late" ? `${sent === 1 ? "1 photo is" : `${sent.toLocaleString("en")} photos are`} sent and safe, but the gallery has not confirmed ${sent === 1 ? "it" : "them"} yet. You don’t need to send ${sent === 1 ? "it" : "them"} again.` : `Sent. Waiting for the gallery to confirm ${sent === 1 ? "the last one" : `${sent.toLocaleString("en")} of them`}…`}</p>
+                {check === "late" && <button type="button" onClick={askNow} className="h-10 px-4 rounded-full bg-[#F1EFF6] text-[#17151F] text-[13.5px] font-semibold inline-flex items-center gap-1.5"><RotateCw className="w-4 h-4" aria-hidden />Check again</button>}
+              </div>
+            )}
+            {going === 0 && failed === 0 && !sent && done > 0 && <p className="text-[13.5px] text-[#4A4658] mt-2.5">{info.review === false ? "Thank you. They are being added to the gallery now." : `Thank you. ${info.studio} will check them and add them to the gallery.`}</p>}
           </div>
 
           <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
@@ -248,6 +305,7 @@ export default function AddPhotos({ params }: { params: Promise<{ token: string 
                   : it.state !== "skip" && <span className="absolute inset-0 flex items-center justify-center px-1.5 text-center text-[11px] text-[#6B6680] break-all">{it.file.name}</span>}
                 {it.state === "up" && <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/25"><span className="block h-full bg-white transition-[width] duration-200" style={{ width: `${it.pct}%` }} /></span>}
                 {(it.state === "wait" || it.state === "up") && <span className="absolute inset-0 bg-black/25 flex items-center justify-center"><Loader2 className="w-5 h-5 text-white animate-spin" aria-label="Sending" /></span>}
+                {it.state === "sent" && <span className="absolute right-1.5 top-1.5 w-6 h-6 rounded-full bg-white/95 text-[#176B47] flex items-center justify-center shadow"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-label="Sent, being confirmed" /></span>}
                 {it.state === "done" && <span className="absolute right-1.5 top-1.5 w-6 h-6 rounded-full bg-[#1F8A5B] text-white flex items-center justify-center shadow"><Check className="w-3.5 h-3.5" aria-label="Sent" /></span>}
                 {it.state === "fail" && (
                   <button type="button" onClick={() => retry(it)} className="absolute inset-0 bg-[#A82743]/75 text-white flex flex-col items-center justify-center gap-1 text-[12px] font-semibold px-1 text-center">

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { FolderOpen, Laptop, Loader2, Pause, Play, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { num } from "@/lib/face";
+import { NotFresh } from "@/components/ui/section-state";
 import { CARD_SHADOW } from "@/components/ui/apple";
 import { computerLiveSupported, computerSender, type SenderState } from "@/lib/computer-live";
 
@@ -86,7 +87,7 @@ export function ComputerSender({ galleryId, title, onSent }: { galleryId: string
 
           {(st.sent > 0 || st.status !== "idle") && (
             <div className="mt-4 grid grid-cols-3 rounded-[14px] border border-[#EEEBF4] overflow-hidden">
-              {[["Sent", st.sent, "text-[#176B47]"], ["Waiting", st.waiting, "text-[#17151F]"], ["Tried again", st.failed, st.failed ? "text-[#A82743]" : "text-[#17151F]"]].map(([l, v, c]) => (
+              {[["Sent", st.sent, "text-[#176B47]"], ["Waiting", st.waiting, "text-[#17151F]"], ["Not sent yet", st.failed, st.failed ? "text-[#A82743]" : "text-[#17151F]"]].map(([l, v, c]) => (
                 <div key={l as string} className="px-3 py-2.5 border-r last:border-r-0 border-[#EEEBF4]">
                   <p className="text-[12px] font-semibold text-[#6B6680]">{l}</p>
                   <p className={cn("text-[22px] font-extrabold tabular-nums leading-tight", c as string)}>{v as number}</p>
@@ -94,7 +95,13 @@ export function ComputerSender({ galleryId, title, onSent }: { galleryId: string
               ))}
             </div>
           )}
-          {st.error && <p role="status" className="mt-3 text-[13.5px] text-[#A82743]">{st.error}</p>}
+          {st.error && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p role="status" className="text-[13.5px] text-[#A82743]">{st.error}</p>
+              {running && st.failed > 0 && <button type="button" onClick={() => s.retryFailed()} className="h-9 px-3.5 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#17151F]">Try again now</button>}
+            </div>
+          )}
+          {st.unsure && <NotFresh className="mt-3" what={`${num(st.unconfirmed)} photo${st.unconfirmed === 1 ? " is" : "s are"} safe on your Google Drive, but the gallery has not confirmed ${st.unconfirmed === 1 ? "it" : "them"} yet. It is asked again by itself.`} onRetry={() => s.syncNow()} busy={st.confirming} action="Try now" />}
           {st.recent.length > 0 && (
             <ul className="mt-3 text-[13px] text-[#4A4658] space-y-1">
               {st.recent.map(r => <li key={`${r.name}${r.at}`} className="flex justify-between gap-3"><span className="truncate">{r.name}</span><span className="text-[#8A8599] flex-shrink-0">{ago(r.at)}</span></li>)}

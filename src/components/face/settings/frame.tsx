@@ -3,6 +3,7 @@
  * The frame of the Face Search settings, for one gallery and for all galleries: the menu with "Find a setting", one page
  * at a time, and the phone beside it. On a phone: the list, then one page. Everything saves by itself.
  */
+import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowLeft, Check, ChevronRight, Eye, Loader2, Search, Undo2 } from "lucide-react";
@@ -19,11 +20,12 @@ export function SaveNote({ v }: { v: SaveView }) {
   return (
     <div className="flex items-center gap-1.5 flex-none">
       <span role="status" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#6B6680] whitespace-nowrap">
-        {v.state === "saving" ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Saving…</> : v.state === "error" ? <span className="text-[#B42335] inline-flex items-center gap-1.5"><AlertCircle className="w-4 h-4" aria-hidden />Not saved</span>
+        {v.state === "saving" ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden />Saving…</> : v.state === "error" ? <span className="text-[#B42335] inline-flex items-center gap-1.5"><AlertCircle className="w-4 h-4" aria-hidden />{v.unsaved > 1 ? <>{v.unsaved}<span className="max-sm:hidden"> changes</span> not saved</> : "Not saved"}</span>
           : v.state === "saved" ? <><Check className="w-4 h-4 text-[#1F8A5B]" strokeWidth={3} aria-hidden />Saved</> : <span className="max-sm:hidden">Saves by itself</span>}
       </span>
       {v.state === "error" && <button type="button" onClick={v.retry} className="h-10 px-3 rounded-full text-[13px] font-bold text-[#5B3FD0] hover:bg-[#EEE8FD]">Try again</button>}
-      {v.canUndo && v.state !== "error" && <button type="button" onClick={v.undo} className="h-10 px-3 rounded-full text-[13px] font-bold text-[#17151F] hover:bg-[#F1EEF8] inline-flex items-center gap-1.5"><Undo2 className="w-4 h-4" aria-hidden />Undo</button>}
+      {v.state === "error" && <button type="button" onClick={v.drop} title="Leave the settings as they are saved" className="h-10 px-3 rounded-full text-[13px] font-bold text-[#6B6680] hover:bg-[#F1EEF8]">Leave it</button>}
+      {v.canUndo && <button type="button" onClick={v.undo} className={cn(v.state === "error" && "max-sm:hidden", "h-10 px-3 rounded-full text-[13px] font-bold text-[#17151F] hover:bg-[#F1EEF8] inline-flex items-center gap-1.5")}><Undo2 className="w-4 h-4" aria-hidden />Undo</button>}
     </div>
   );
 }
@@ -119,9 +121,9 @@ export function SettingsFrame({ pages, page, onPage, onBack, title, g, s, studio
           <button type="button" aria-label="Back" onClick={onBack} className="w-11 h-11 rounded-full bg-white flex items-center justify-center flex-none shadow-[0_1px_3px_rgba(22,18,40,.12)]"><ArrowLeft className="w-4 h-4" aria-hidden /></button>
           <div className="flex-1 min-w-0"><p className="text-[14px] font-bold truncate">{title}</p></div>
           <SaveNote v={view} />
-          <button type="button" className="fs-btn" onClick={openPeek}>Preview</button>
+          <button type="button" className={cn("fs-btn", view.state === "error" && "max-sm:hidden")} onClick={openPeek}>Preview</button>
         </StuckBar>
-        <div className="fs-in" key={cur}>
+        <div className="fs-in" key={`${cur}|${view.drops}`}>
           <div className="fs-h flex items-start gap-3">
             <div className="flex-1 min-w-0"><h1>{info.name}</h1><p>{info.sub}</p></div>
             <button type="button" className="fs-btn hidden lg:inline-flex min-[75rem]:!hidden mt-1" onClick={openPeek}><Eye className="w-4 h-4" aria-hidden />Preview</button>

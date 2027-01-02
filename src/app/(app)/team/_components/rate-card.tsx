@@ -77,6 +77,22 @@ export function linesToRates(lines: RateLine[], onlyRoles?: string[]): SavedRate
     }));
 }
 
+const MOST = 10_000_000;
+/** What is wrong with each price that cannot be saved as it is typed, by line. */
+export function rateFaults(lines: RateLine[]): Record<string, string> {
+  const out: Record<string, string> = {}, seen = new Map<string, string>();
+  for (const l of lines) {
+    if (l.rate.trim() === "" && l.withSetup.trim() === "") continue;
+    if ([l.rate, l.withSetup].some(v => v.trim() !== "" && !(Number(v) >= 0 && Number(v) <= MOST))) { out[l.id] = `A price must be a number from 0 to ${MOST.toLocaleString("en-US")}.`; continue; }
+    if (l.unit !== "custom") continue;
+    const name = l.label.trim().toLowerCase(), key = `${l.roleId}|${l.workType}|${name}`;
+    if (!name) out[l.id] = "One price has no name yet. It is saved when you name it.";
+    else if (seen.has(key)) out[l.id] = `“${l.label.trim()}” is there twice. Give one another name to save it.`;
+    else seen.set(key, l.id);
+  }
+  return out;
+}
+
 /** Studio price for the same work + unit (+ program type, falling back to "all programs"). */
 export function studioPrice(studio: SavedRate[] | undefined, l: Pick<RateLine, "roleId" | "unit" | "workType" | "label">) {
   if (!studio?.length) return undefined;
@@ -129,18 +145,20 @@ export function firstLine(roleId: string, defaultUnit: string): RateLine {
  */
 /** `workTypes` = the types that are on (offered for a new price). `allTypes` = every type, so a price
  *  written for a type that was later turned off still shows its name, not its code. */
-export function RateEditor({ roles, lines, onChange, workTypes, allTypes, fallback, emptyText, payMode }: {
+export function RateEditor({ roles, lines, onChange, workTypes, allTypes, fallback, emptyText, payMode, unsaved, faults }: {
   roles: RoleInfo[]; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[];
   /** Studio prices — shown as grey hints in empty boxes. */
   fallback?: SavedRate[];
   emptyText?: string;
   /** Settings → Team & pay → Pay team by. */
   payMode?: string;
+  /** For a list that saves by itself: the prices shown are not all saved yet, and what is wrong with a line. */
+  unsaved?: boolean; faults?: Record<string, string>;
 }) {
   if (!roles.length) return <p className="px-4 py-4 text-sm text-[#A29DB3]">{emptyText ?? "Pick what they do first — then set a price for each."}</p>;
   return (
     <div className="divide-y divide-[#EEEBF4]">
-      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} allTypes={allTypes} fallback={fallback} payMode={payMode} />)}
+      {roles.map(r => <RoleRates key={r.id} role={r} lines={lines} onChange={onChange} workTypes={workTypes} allTypes={allTypes} fallback={fallback} payMode={payMode} unsaved={unsaved} faults={faults} />)}
     </div>
   );
 }
@@ -149,8 +167,8 @@ type Sel = { unit: string; workType: string; label: string };
 const hasPrice = (l: RateLine) => l.rate.trim() !== "" || l.withSetup.trim() !== "";
 const fmtNum = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? `${currencySymbol().trim()}${n.toLocaleString("en-US")}` : ""; };
 
-function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback, payMode }: {
-  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[]; fallback?: SavedRate[]; payMode?: string;
+function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback, payMode, unsaved, faults }: {
+  role: RoleInfo; lines: RateLine[]; onChange: (lines: RateLine[]) => void; workTypes: { id: string; name: string }[]; allTypes?: { id: string; name: string }[]; fallback?: SavedRate[]; payMode?: string; unsaved?: boolean; faults?: Record<string, string>;
 }) {
   const Icon = r.icon;
   const editor = isEditorRole(r.id);
@@ -215,7 +233,7 @@ function RoleRates({ role: r, lines, onChange, workTypes, allTypes, fallback, pa
         </div>
         <p className="mt-2 px-0.5 text-[11.5px] text-[#8A8599]" aria-live="polite">
           {current && hasPrice(current)
-            ? <>Saved for <strong className="font-semibold text-[#4A4658]">{typeName(sel.workType)}</strong>. Pick another program type to give it its own price.</>
+            ? faults?.[current.id] ? <span className="font-semibold text-[#C2304F]">{faults[current.id]}</span> : <>{unsaved ? "Not saved yet: for" : "Saved for"} <strong className="font-semibold text-[#4A4658]">{typeName(sel.workType)}</strong>. Pick another program type to give it its own price.</>
             : <>No price yet for <strong className="font-semibold text-[#4A4658]">{typeName(sel.workType)}</strong>{sel.workType && main.some(l => !l.workType && hasPrice(l)) ? ". The “All programs” price is used." : hint ? ". The studio price is used." : "."}</>}
         </p>
 

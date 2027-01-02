@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useStickyFit } from "@/lib/sticky-fit";
 import { GROUPS, PANE_ALIASES, paneById, searchSettings, type PaneId } from "./_registry";
 import { NotSet, SETUP, SetupBar, SetupFooter, SetupHome, panesToDo, setupDone, type SetupStepId } from "./_setup";
-import { PaneHeader, SettingsCtx, Tile, type Company, type SaveState, type StudioSettings } from "./_ui";
+import { PaneHeader, SettingsCtx, Tile, useSettings, type Company, type SaveState, type StudioSettings } from "./_ui";
 import { BrandingPane, GeneralPane, OnlinePane } from "./_panes/studio";
 import { CatalogPane, InvoicesPane, PaymentPane, QuotesPane, TaxPane } from "./_panes/money";
 import { NumberingPane } from "./_panes/numbering";
@@ -32,6 +32,9 @@ import { MenuPane } from "./_panes/menu";
 import { BillingPane } from "./_panes/billing";
 import { announceMenu } from "@/lib/studio-menu";
 import { useAuth } from "@/context/auth-context";
+import { NotLoaded } from "@/components/ui/section-state";
+import { changedIn, sendJson, useSaver, type Plan } from "@/lib/saver";
+import { isRec } from "@/lib/use-section";
 import { settingsPanesFor } from "@/lib/access";
 
 /** Logo & look: the logo and the studio's backdrop on one page, each part for whoever may change it. */
@@ -58,6 +61,37 @@ const PANE_VIEWS: Record<PaneId, () => React.ReactElement> = {
   security: SecurityPane, billing: BillingPane, data: DataPane,
 };
 
+const NO_DATA: Company = {};
+const COMPANY: Plan = {
+  url: "/companies/me", read: v => (isRec(v) && "name" in v ? v : null), what: "Settings",
+  send: fields => sendJson("PATCH", "/companies/me", fields),
+  // The name, logo, currency and country show in other parts of the app too.
+  saved: f => {
+    const d = { ...("name" in f && { companyName: f.name }), ...("logoUrl" in f && { logoUrl: f.logoUrl || null }), ...("country" in f && { country: f.country }), ...("currency" in f && { currency: f.currency }) };
+    if (Object.keys(d).length) window.dispatchEvent(new CustomEvent("branding-updated", { detail: d }));
+  },
+};
+const RULES: Plan = {
+  url: "/companies/settings", read: v => (isRec(v) && isRec(v.features) && Array.isArray(v.workTypes) ? v : null), what: "Settings",
+  send: async (fields, server) => {
+    // A list is saved whole: say which list it was made from, so a change somebody else just made in it is not lost.
+    const known = Object.fromEntries(Object.keys(fields).filter(k => Array.isArray(fields[k]) && Array.isArray(server[k])).map(k => [k, server[k]]));
+    const r = await sendJson("PATCH", "/companies/settings", { ...fields, ...(Object.keys(known).length && { known }) });
+    return { ...r, record: r.data && Array.isArray(r.data.workTypes) ? r.data : null };
+  },
+  // The sidebar and phone bar follow the studio's features and menu: tell them at once.
+  saved: (f, now) => { const s = now as unknown as StudioSettings; if ("features" in f || "menu" in f) announceMenu({ features: s.features, menu: s.menu ?? null }); },
+};
+
+/** Pages made of the studio's details (companies/me): without them they would show empty boxes, and save those. */
+const NEEDS_COMPANY = new Set<PaneId>(["general", "branding", "online", "bookings", "quotes", "invoices", "catalog", "numbering", "portal", "notifications", "reminders", "security"]);
+function PaneView({ id }: { id: PaneId }) {
+  const { company } = useSettings(), View = PANE_VIEWS[id];
+  if (NEEDS_COMPANY.has(id) && !company?.shown) return company?.failed
+    ? <div className="bg-white rounded-[20px]"><NotLoaded what="Your studio's details did not load." onRetry={() => void company.load()} className="py-10" /></div> : <PaneSkeleton />;
+  return <View />;
+}
+
 // Old links used ?tab=… — keep them working.
 const OLD_TABS: Record<string, PaneId> = {
   studio: "general", branding: "branding", social: "online", payment: "payment", quotation: "quotes",
@@ -74,9 +108,9 @@ function paneFromUrl(): PaneId | null {
 }
 
 export default function SettingsPage() {
-  const [data, setData] = useState<Company | null>(null);
-  const [studio, setStudio] = useState<StudioSettings | null>(null);
-  const [failed, setFailed] = useState(false);
+  // The studio's details and its settings come and save on their own: one that does not load leaves the other usable.
+  const company = useSaver("company", COMPANY), rules = useSaver("settings", RULES);
+  const data = company.shown as Company | null, studio = rules.shown as StudioSettings | null;
   const [pane, setPane] = useState<PaneId>("general");
   const [mobileOpen, setMobileOpen] = useState(false); // mobile: showing a pane (not the list)
   // Studio setup: the guide's own page, and the step open in it (null = the list of steps).
@@ -86,11 +120,9 @@ export default function SettingsPage() {
   const chosePane = useRef(false);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
-  const [state, setState] = useState<SaveState>("idle");
   const searchRef = useRef<HTMLInputElement>(null);
   const sideBox = useStickyFit<HTMLElement>(0, false);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const params = useSearchParams();
   const { user } = useAuth();
@@ -139,75 +171,27 @@ export default function SettingsPage() {
     const fromUrl = paneFromUrl();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (fromUrl) { chosePane.current = true; setPane(fromUrl); setMobileOpen(true); }
-    apiFetch(`${API}/companies/me`)
-      .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(setData)
-      .catch(() => setFailed(true));
-    apiFetch(`${API}/companies/settings`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => setStudio(d))
-      .catch(() => setStudio(null));
   }, []);
 
-  const savedOk = useCallback(() => {
-    setState("saved");
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    savedTimer.current = setTimeout(() => setState("idle"), 1800);
-  }, []);
+  // "Saved" shows for a moment after the last save.
+  const saves = company.saves + rules.saves;
+  const [told, setTold] = useState(saves);
+  useEffect(() => { const t = setTimeout(() => setTold(saves), 1800); return () => clearTimeout(t); }, [saves]);
+  const state: SaveState = company.saving || rules.saving ? "saving" : company.unsaved.length || rules.unsaved.length ? "error" : saves !== told ? "saved" : "idle";
 
-  // Studio settings (features, work types, shifts…): send only the changed section.
-  const patchStudio = useCallback(async <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => {
-    let before: StudioSettings | null = null;
-    setStudio(s => { before = s; return s ? { ...s, [key]: value } : s; });
-    setState("saving");
-    try {
-      const r = await apiFetch(`${API}/companies/settings`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [key]: value }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save");
-      setStudio(d as StudioSettings);
-      // The sidebar and phone bar follow the studio's features and menu: tell them at once.
-      if (key === "features" || key === "menu") announceMenu({ features: (d as StudioSettings).features, menu: (d as StudioSettings).menu ?? null });
-      savedOk();
-      return true;
-    } catch (e) {
-      if (before) setStudio(before);
-      setState("error");
-      notify(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Couldn't save — check your internet", { error: true });
-      return false;
-    }
-  }, [savedOk]);
-
-  // Save one or more fields. Shows the change at once; puts it back if saving fails.
-  const patch = useCallback(async (payload: Record<string, unknown>) => {
-    let before: Company | null = null;
-    setData(d => { before = d; return d ? { ...d, ...payload } : d; });
-    setState("saving");
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    try {
-      const r = await apiFetch(`${API}/companies/me`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save");
-      }
-      setState("saved");
-      savedTimer.current = setTimeout(() => setState("idle"), 1800);
-      return true;
-    } catch (e) {
-      if (before) setData(before);
-      setState("error");
-      notify(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "Couldn't save — check your internet", { error: true });
-      return false;
-    }
-  }, []);
+  const { save: saveCompany, learn } = company, { save: saveRules } = rules;
+  /** Save one or more of the studio's details. */
+  const patch = useCallback((payload: Record<string, unknown>) => saveCompany(payload), [saveCompany]);
+  // Studio settings: the pane gives a whole section, only what it changed in there is sent.
+  const patchStudio = useCallback(<K extends keyof StudioSettings>(key: K, value: StudioSettings[K], wait = 0) => {
+    const part = isRec(value) ? changedIn(studio?.[key], value) : value;
+    return saveRules({ [key]: isRec(part) && !Object.keys(part).length ? value : part }, wait);
+  }, [studio, saveRules]);
 
   // Studio setup (owner only): which steps are done, and the pages still to do.
   const owner = user?.role === "owner";
   const done = useMemo(() => setupDone(data, studio), [data, studio]);
-  const guideOn = owner && !!studio && !studio.setup?.hidden;
+  const guideOn = owner && !!data && !!studio && !studio.setup?.hidden;
   const allDone = SETUP.every(x => done.has(x.id));
   const todo = useMemo(() => (guideOn && !allDone ? panesToDo(done) : new Set<PaneId>()), [guideOn, allDone, done]);
   const countDone = SETUP.filter(x => done.has(x.id)).length;
@@ -234,9 +218,9 @@ export default function SettingsPage() {
   const payReady = useCallback(async () => {
     const fresh = await apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).catch(() => null) as Company | null;
     if (!fresh) return true; // no internet: go by the button
-    setData(d => (d ? { ...d, payAccounts: fresh.payAccounts } : d));
+    learn({ payAccounts: fresh.payAccounts });
     return setupDone(fresh, null).has("pay");
-  }, []);
+  }, [learn]);
 
   // The open step is in the address, so a reload stays on it.
   useEffect(() => {
@@ -325,20 +309,9 @@ export default function SettingsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (failed) return (
-    <div className="max-w-md mx-auto text-center py-20">
-      <p className="text-base font-bold text-[#17151F]">Couldn&apos;t load settings</p>
-      <p className="text-sm text-[#6B6680] mt-1">Check your internet and try again.</p>
-      <button onClick={() => window.location.reload()} className="mt-5 h-11 px-5 rounded-full bg-[#16141D] text-white text-sm font-semibold">Try again</button>
-    </div>
-  );
-
-  if (!data) return <SettingsSkeleton />;
-
   // A page this manager may not open falls back to their first one.
   const shownPane: PaneId = !allowed || allowed.has(pane) ? pane : (groups[0]?.panes[0]?.id ?? pane);
   const current = paneById(shownPane)!;
-  const View = PANE_VIEWS[shownPane];
 
   const searchBox = (ref: React.RefObject<HTMLInputElement | null>, id: string, onWhite = true) => (
     <div role="search" className={cn("sp-sx sp-sx-plain h-11", !onWhite && "shadow-[0_8px_24px_rgba(22,18,40,.05)]")}>
@@ -382,14 +355,14 @@ export default function SettingsPage() {
   );
 
   return (
-    <SettingsCtx.Provider value={{ data, patch, state, studio, patchStudio }}>
+    <SettingsCtx.Provider value={{ data: data ?? NO_DATA, patch, state, studio, saved: rules.server as StudioSettings | null, patchStudio, company, rules }}>
       <div className="md:grid md:grid-cols-[272px_minmax(0,1fr)] md:gap-6 md:items-start">
 
         {/* ── Desktop sidebar ── */}
         <aside ref={sideBox} className="hidden md:flex flex-col sticky top-[68px] max-h-[calc(100vh-5.5rem)] sp-glass bg-white rounded-[22px] shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] overflow-hidden">
           <div className="p-3 pb-2">{searchBox(searchRef, "settings-search")}</div>
           <nav className="flex-1 overflow-y-auto px-2 pb-3" aria-label="Settings sections">
-            {!q && owner && studio && (
+            {!q && owner && data && studio && (
               <button onClick={() => openGuide(null)} aria-current={guide ? "page" : undefined}
                 className={cn("w-full h-11 mt-1 px-2.5 rounded-[12px] flex items-center gap-3 text-sm font-bold transition-colors",
                   guideOn && !allDone ? "bg-[#16141D] text-white hover:bg-[#2A2735]" : guide ? "bg-[#EEE8FD] text-[#5B3FD0]" : "text-[#4A4658] hover:bg-[#F5F3FA]")}>
@@ -474,11 +447,10 @@ export default function SettingsPage() {
                   <SetupBar idx={stepIdx} done={done} onExit={() => setStepIdx(null)} />
                   {SETUP[stepIdx].panes.map((pid, n) => {
                     const p = paneById(pid)!;
-                    const StepView = PANE_VIEWS[pid];
                     return (
                       <section key={pid} className={cn("sp-rise", n > 0 && "mt-10")} style={{ animationDelay: `${n * 90}ms` }}>
                         <PaneHeader icon={p.icon} color={p.color} title={p.title} sub={p.sub} />
-                        <StepView />
+                        <PaneView id={pid} />
                       </section>
                     );
                   })}
@@ -495,7 +467,7 @@ export default function SettingsPage() {
                   if (window.history.state?.spPane) { window.history.back(); return; }
                   setMobileOpen(false); window.history.replaceState(window.history.state, "", window.location.pathname);
                 }} />
-              <View />
+              <PaneView id={shownPane} />
             </div>
           )}
         </div>
@@ -511,22 +483,14 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{text.slice(0, i)}<mark className="bg-transparent text-[#5B3FD0]">{text.slice(i, i + word.length)}</mark>{text.slice(i + word.length)}</>;
 }
 
-function SettingsSkeleton() {
+function PaneSkeleton() {
   return (
-    <div className="md:grid md:grid-cols-[272px_minmax(0,1fr)] md:gap-6" aria-busy="true" aria-label="Loading settings">
-      <div className="hidden md:block bg-white rounded-[22px] p-3 space-y-2">
-        <div className="sp-skel h-11 rounded-full" />
-        {Array.from({ length: 9 }).map((_, i) => <div key={i} className="sp-skel h-9 rounded-[12px]" />)}
-      </div>
-      <div className="space-y-4">
-        <div className="flex items-center gap-4"><div className="sp-skel w-[52px] h-[52px] rounded-[15px]" /><div className="sp-skel h-7 w-48 rounded-full" /></div>
-        {Array.from({ length: 2 }).map((_, i) => (
-          <div key={i} className="bg-white rounded-[20px] p-4 space-y-4">
-            {Array.from({ length: 3 }).map((__, j) => <div key={j} className="sp-skel h-8 rounded-full" />)}
-          </div>
-        ))}
-      </div>
+    <div className="space-y-4" role="status" aria-label="Loading settings">
+      {Array.from({ length: 2 }).map((_, i) => (
+        <div key={i} className="bg-white rounded-[20px] p-4 space-y-4">
+          {Array.from({ length: 3 }).map((__, j) => <div key={j} className="sp-skel h-8 rounded-full" />)}
+        </div>
+      ))}
     </div>
   );
 }
-

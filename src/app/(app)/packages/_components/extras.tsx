@@ -11,15 +11,17 @@ import { Field, FormDrawer, FormGroup, SwitchRow, inputCls } from "@/components/
 import { askConfirm, notify } from "@/components/feedback";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { currencyPad, currencySymbol, formatCurrency, getStudioCurrency } from "@/lib/format";
+import { CURRENCY_OPTIONS, currencyPad, currencySymbol, formatCurrency, getStudioCurrency } from "@/lib/format";
 import { jumpToField } from "@/lib/jump-to-field";
+import { sendJson } from "@/lib/saver";
+import { isRec, type Read } from "@/lib/use-section";
 import { EXTRA_CATEGORIES, EXTRA_IDEAS, EXTRA_UNITS, extraLook, unitLabel, type Extra } from "@/lib/extras";
 
-export type Draft = { id: string | null; name: string; category: string; unit: string; price: string; description: string; isActive: boolean };
-const blank = (): Draft => ({ id: null, name: "", category: "", unit: "day", price: "", description: "", isActive: true });
+export type Draft = { id: string | null; name: string; category: string; unit: string; price: string; /** Its own currency: a new one starts with the studio's. */ currency: string; description: string; isActive: boolean };
+const blank = (): Draft => ({ id: null, name: "", category: "", unit: "day", price: "", currency: getStudioCurrency(), description: "", isActive: true });
 
-export function ExtrasList({ extras, all = extras, searching, loading, onAdd, onEdit }: {
-  extras: Extra[]; all?: Extra[]; searching?: boolean; loading: boolean; onAdd: (d?: Partial<Draft>) => void; onEdit: (x: Extra) => void;
+export function ExtrasList({ extras, all = extras, searching, onAdd, onEdit }: {
+  extras: Extra[]; all?: Extra[]; searching?: boolean; onAdd: (d?: Partial<Draft>) => void; onEdit: (x: Extra) => void;
 }) {
   const ideas = searching ? [] : EXTRA_IDEAS.filter(i => !all.some(x => x.name.trim().toLowerCase() === i.name.toLowerCase()));
   const ideaChips = ideas.length > 0 && (
@@ -36,7 +38,6 @@ export function ExtrasList({ extras, all = extras, searching, loading, onAdd, on
     </div>
   );
 
-  if (loading) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" aria-label="Loading" /></div>;
   if (!extras.length) return (
     <div className="space-y-4">
       <EmptyState icon={Sparkles} title="No extras yet" text="Things you sell on top of a package — an extra photographer, drone, album. Set the price once; in a quote they're one tap."
@@ -81,24 +82,24 @@ export function ExtraDrawer({ draft, onClose, onSaved }: { draft: Draft; onClose
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setF(p => ({ ...p, [k]: v }));
-  const cur = getStudioCurrency();
+  const cur = f.currency;
 
   async function save() {
     if (!f.name.trim()) { setError("Give the extra a name."); jumpToField("name"); return; }
     const price = Number(f.price);
     if (f.price.trim() === "" || isNaN(price) || price < 0) { setError("Write the price."); jumpToField("price"); return; }
     setSaving(true); setError("");
-    try {
-      const body = { name: f.name.trim(), category: f.category || undefined, unit: f.unit, defaultPrice: price, description: f.description.trim(), isActive: f.isActive, ...(f.id ? {} : { currency: cur }) };
-      const r = await apiFetch(f.id ? `${API}/service-catalog/${f.id}` : `${API}/service-catalog`, {
-        method: f.id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setError((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't save."); return; }
-      notify(f.id ? "Extra saved" : "Extra added");
-      onSaved(); onClose();
-    } catch { setError("Something went wrong. Please try again."); }
-    finally { setSaving(false); }
+    // "No kind" is sent as null (left out would mean "not changed"); the currency only when it was changed here.
+    const body = { name: f.name.trim(), category: f.category || null, unit: f.unit, defaultPrice: price, description: f.description.trim(), isActive: f.isActive, ...(f.id && f.currency === draft.currency ? {} : { currency: f.currency }) };
+    const r = await sendJson(f.id ? "PATCH" : "POST", f.id ? `/service-catalog/${f.id}` : "/service-catalog", body);
+    setSaving(false);
+    if (r.status < 200 || r.status >= 300) {
+      setError(r.status ? r.message || "Couldn't save. Please try again." : f.id ? "No answer came, so it may not be saved. Save it again." : "No answer came, so it is not known if it was added. Look in the list before you add it again.");
+      if (!r.status) onSaved();
+      return;
+    }
+    notify(f.id ? "Extra saved" : "Extra added");
+    onSaved(); onClose();
   }
 
   /** A copy ("Drone (copy)") to change, e.g. a second price. */
@@ -106,7 +107,8 @@ export function ExtraDrawer({ draft, onClose, onSaved }: { draft: Draft; onClose
     if (!f.id) return;
     const r = await apiFetch(`${API}/service-catalog/${f.id}/duplicate`, { method: "POST" }).catch(() => null);
     const d = await r?.json().catch(() => null);
-    if (!r?.ok || !d?.id) { notify("Couldn't make a copy", { error: true }); return; }
+    if (!r) { notify("No answer came. Look in the list before you copy it again.", { error: true }); onSaved(); return; }
+    if (!r.ok || !d?.id) { notify("Couldn't make a copy", { error: true }); return; }
     notify(`${d.name} made`); onSaved(); onClose();
   }
 
@@ -114,7 +116,7 @@ export function ExtraDrawer({ draft, onClose, onSaved }: { draft: Draft; onClose
     if (!f.id) return;
     if (!(await askConfirm({ title: `Delete "${f.name}"?`, message: "It won't be offered in new quotes. Quotes and invoices that already have it don't change.", confirmLabel: "Delete", danger: true }))) return;
     const r = await apiFetch(`${API}/service-catalog/${f.id}`, { method: "DELETE" }).catch(() => null);
-    if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
+    if (!r?.ok && r?.status !== 404) { notify(r ? "Couldn't delete it. Please try again." : "No answer came, so it may still be there. Try again.", { error: true }); onSaved(); return; }
     notify("Extra deleted"); onSaved(); onClose();
   }
 
@@ -132,20 +134,26 @@ export function ExtraDrawer({ draft, onClose, onSaved }: { draft: Draft; onClose
       {error && <p role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#C2304F] text-sm">{error}</p>}
       <FormGroup>
         <Field label="Name" required name="name">{id => <input id={id} value={f.name} maxLength={255} onChange={e => set("name", e.target.value)} placeholder="e.g. Drone" className={inputCls} />}</Field>
-        <div className="grid grid-cols-[1fr_150px]">
+        <div className="grid grid-cols-[1fr_130px]">
           <Field label="Price" required name="price">{id => (
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6680] text-sm">{currencySymbol(cur).trim()}</span>
-              <input id={id} inputMode="decimal" value={f.price} onChange={e => set("price", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} style={{ paddingLeft: currencyPad(cur) }} />
+              <input id={id} inputMode="decimal" value={f.price} onChange={e => set("price", e.target.value.replace(/[^\d.]/g, ""))} placeholder="0" className={inputCls} style={{ paddingLeft: currencyPad(cur) ?? "2rem" }} />
             </div>
           )}</Field>
+          <Field label="Currency">{id => (
+            <select id={id} value={cur} onChange={e => set("currency", e.target.value)} className={cn(inputCls, "cursor-pointer px-2.5")}>
+              {CURRENCY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.value}</option>)}
+              {!CURRENCY_OPTIONS.some(c => c.value === cur) && <option value={cur}>{cur}</option>}
+            </select>
+          )}</Field>
+        </div>
           <Field label="Counted">{id => (
             <select id={id} value={f.unit} onChange={e => set("unit", e.target.value)} className={cn(inputCls, "cursor-pointer px-2.5")}>
               {EXTRA_UNITS.map(u => <option key={u.id} value={u.id}>{u.label}</option>)}
               {!EXTRA_UNITS.some(u => u.id === f.unit) && <option value={f.unit}>{unitLabel(f.unit)}</option>}
             </select>
           )}</Field>
-        </div>
       </FormGroup>
       <FormGroup title="Kind" note={f.unit === "day" ? "Per day: in a quote you pick the days, and the price counts each one." : undefined}>
         <div className="p-4 flex flex-wrap gap-2">
@@ -162,12 +170,7 @@ export function ExtraDrawer({ draft, onClose, onSaved }: { draft: Draft; onClose
 }
 
 export const draftOf = (x?: Extra | null, seed?: Partial<Draft>): Draft => x
-  ? { id: x.id, name: x.name, category: x.category ?? "", unit: x.unit || "service", price: String(Number(x.defaultPrice)), description: x.description ?? "", isActive: x.isActive }
+  ? { id: x.id, name: x.name, category: x.category ?? "", unit: x.unit || "service", price: String(Number(x.defaultPrice)), currency: x.currency || getStudioCurrency(), description: x.description ?? "", isActive: x.isActive }
   : { ...blank(), ...seed };
 
-export async function loadExtras(): Promise<Extra[]> {
-  const r = await apiFetch(`${API}/service-catalog`);
-  if (!r.ok) return [];
-  const d = await r.json().catch(() => []);
-  return Array.isArray(d) ? d : (d?.data ?? []);
-}
+export const readExtras: Read<Extra[]> = v => { const l = Array.isArray(v) ? v : isRec(v) ? v.data : null; return Array.isArray(l) && l.every(x => isRec(x) && typeof x.id === "string" && typeof x.name === "string") ? l as Extra[] : null; };

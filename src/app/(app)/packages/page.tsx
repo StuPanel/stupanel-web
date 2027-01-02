@@ -24,8 +24,10 @@ import { Hint } from "@/components/ui/hint";
 import { DEFAULT_SHIFTS, activeShifts, type StudioShift } from "@/lib/shifts";
 import { jumpToField } from "@/lib/jump-to-field";
 import { TabBar, useTab } from "@/components/ui/profile-page";
-import type { Extra } from "@/lib/extras";
-import { ExtraDrawer, ExtrasList, draftOf, loadExtras } from "./_components/extras";
+import { sendJson } from "@/lib/saver";
+import { isRec, useLast, useSection, type Read } from "@/lib/use-section";
+import { NotFresh, NotLoaded, Waiting } from "@/components/ui/section-state";
+import { ExtraDrawer, ExtrasList, draftOf, readExtras } from "./_components/extras";
 import { ReadyDrawer, offerWebsiteUpdate } from "./_components/ready-drawer";
 import { ComparisonDrawer, PosterDrawer } from "./_components/poster/poster-drawer";
 
@@ -45,9 +47,11 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v));
 const str = (v: number | undefined | null) => (v == null ? "" : String(v));
 
 // ─── Drawer ───────────────────────────────────────────────────────────────────
-function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles, shifts }: {
+/** The studio's program types, shifts and own kinds of work: a day plan may only be saved with the real ones. */
+type Setup = { state: "loading" | "error" | "ready"; retry: () => void };
+function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles, shifts, setup }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing?: Pkg | null;
-  workTypes: WorkType[]; customRoles: string[]; shifts: StudioShift[];
+  workTypes: WorkType[]; customRoles: string[]; shifts: StudioShift[]; setup: Setup;
 }) {
   const isEdit = !!editing;
   const blank = (): Form => ({
@@ -134,6 +138,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
   }
 
   async function save() {
+    if (setup.state !== "ready") return; // the day plan is made from the studio's shifts and roles
     if (!f.name.trim()) { setError("Give the package a name."); jumpToField(); return; }
     for (const [k, label] of [["basePrice", "Price"], ["deliveryDays", "Delivery days"], ["durationHours", "Hours"], ["durationDays", "Days"], ["photoEditCount", "Edited photos"], ["trailerCount", "Trailers"], ["fullVideoCount", "Full videos"]] as const) {
       const v = f[k] as string;
@@ -168,18 +173,17 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       correctionsIncluded: f.corrections === "" ? null : f.corrections === "yes",
       correctionLimit: f.corrections === "yes" ? Number(f.correctionLimit) : null,
     };
-    try {
-      const r = await apiFetch(isEdit ? `${API}/packages/${editing!.id}` : `${API}/packages`, {
-        method: isEdit ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save."); return; }
-      notify(isEdit ? "Saved" : "Package added");
-      onSaved(); onClose();
-      // The same package on the website: ask whether to update it there too
-      if (isEdit) void offerWebsiteUpdate(editing!.id, askConfirm);
-    } catch { setError("Something went wrong. Please try again."); }
-    finally { setSaving(false); }
+    const r = await sendJson(isEdit ? "PATCH" : "POST", isEdit ? `/packages/${editing!.id}` : "/packages", body);
+    setSaving(false);
+    if (r.status < 200 || r.status >= 300) {
+      setError(r.status ? r.message || "Couldn't save. Please try again." : isEdit ? "No answer came, so it may not be saved. Nothing you typed is lost: save it again." : "No answer came, so it is not known if it was added. Look in the list before you add it again.");
+      if (!r.status) onSaved(); // the list is read again
+      return;
+    }
+    notify(isEdit ? "Saved" : "Package added");
+    onSaved(); onClose();
+    // The same package on the website: ask whether to update it there too
+    if (isEdit) void offerWebsiteUpdate(editing!.id, askConfirm);
   }
 
   const sym = currencySymbol(f.currency).trim();
@@ -197,16 +201,17 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
     <FormDrawer open={open} onClose={onClose} icon={Package} color="violet" title={isEdit ? "Edit package" : "New package"} sub={isEdit ? editing!.name : "A ready-made offer for programs and quotes"}
       footer={<>
         <button type="button" onClick={onClose} className="h-11 px-5 rounded-full bg-[#F5F3FA] text-[#4A4658] text-sm font-semibold">Cancel</button>
-        <button type="button" onClick={save} disabled={saving}
+        <button type="button" onClick={save} disabled={saving || setup.state !== "ready"}
           className="flex-1 h-11 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}{isEdit ? "Save changes" : "Add package"}
         </button>
       </>}>
       {error && <p role="alert" className="mb-4 px-4 py-3 rounded-[14px] bg-[#FDECEF] text-[#C2304F] text-sm">{error}</p>}
+      {setup.state === "error" && <NotFresh className="mb-4" what="Your program types, shifts and kinds of work did not load, so this package can't be saved yet. What you type stays here." onRetry={setup.retry} />}
 
       <FormGroup>
         <Field label="Name" required>{id => <input id={id} value={f.name} maxLength={255} onChange={e => set("name", e.target.value)} placeholder="e.g. Wedding Premium" className={inputCls} />}</Field>
-        <Field label="Program type" hint={workTypes.length ? "Its parts become the days of this package. Set types in Settings → Program types." : "Add program types in Settings → Program types to fill days by type."}>
+        <Field label="Program type" hint={setup.state !== "ready" ? "Your program types are not here yet." : workTypes.length ? "Its parts become the days of this package. Set types in Settings → Program types." : "Add program types in Settings → Program types to fill days by type."}>
           {id => (
             <select id={id} value={type ? type.name : f.category} onChange={e => pickType(e.target.value)} className={cn(inputCls, "cursor-pointer")}>
               <option value="">No type</option>
@@ -265,7 +270,7 @@ function PackageDrawer({ open, onClose, onSaved, editing, workTypes, customRoles
       </FormGroup>
 
       <FormGroup title={<Hint text="Say which roles are needed on each day, and how many. When you pick this package in a program, its days, shifts and empty seats are added for you; you only choose the people." example="Wedding: 1 Lead Photographer, 1 Photographer and 1 Cinematographer on the Day shift.">Team for each day</Hint>} note="Roles and numbers only. A role can have a level (Lead, Senior, Junior); clients see it too. You choose the people in the program.">
-        <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} />
+        {setup.state === "ready" ? <DayPlanEditor days={planDays} onChange={setPlan} roles={roles} shifts={shifts} /> : <Waiting s={setup} />}
       </FormGroup>
 
       <FormGroup title="What the client gets">
@@ -460,22 +465,33 @@ export default function PackagesPage() {
 }
 
 const TABS = ["packages", "extras"] as const;
+const NONE: Pkg[] = [], NO_ROLES: string[] = [];
+const readPackages: Read<Pkg[]> = v => (Array.isArray(v) && v.every(p => isRec(p) && typeof p.id === "string" && typeof p.name === "string") ? v as Pkg[] : null);
+const readRoles: Read<string[]> = v => (Array.isArray(v) && v.every(x => typeof x === "string") ? v : null);
+const readSetup: Read<{ workTypes: WorkType[]; shifts: StudioShift[] }> = v => (isRec(v) && Array.isArray(v.workTypes) ? { workTypes: v.workTypes as WorkType[], shifts: Array.isArray(v.shifts) && v.shifts.length ? v.shifts as StudioShift[] : DEFAULT_SHIFTS } : null);
+/** Offered or not, said outright: sent twice it stays the same. */
+const offer = async (id: string, isActive: boolean) => { const r = await sendJson("PATCH", `/packages/${id}/toggle`, { isActive }); return r.status >= 200 && r.status < 300; };
 
 function PackagesPageInner() {
   const params = useSearchParams();
   const [tab, setTab] = useTab("/packages", TABS, params.get("tab"));
-  const [extras, setExtras] = useState<Extra[]>([]);
-  const [extrasLoading, setExtrasLoading] = useState(true);
+  // A list that did not come is never "no packages": the last one that came stays, and the page says so.
+  const [pkgGen, setPkgGen] = useState(0), [extraGen, setExtraGen] = useState(0);
+  const ofPackages = useSection(`${API}/packages`, readPackages, pkgGen), ofExtras = useSection(`${API}/service-catalog`, readExtras, extraGen);
+  const lastPackages = useLast(ofPackages), lastExtras = useLast(ofExtras);
+  const packages = lastPackages ?? NONE, extras = useMemo(() => lastExtras ?? [], [lastExtras]);
+  const fetchPackages = useCallback(() => setPkgGen(g => g + 1), []), fetchExtras = useCallback(() => setExtraGen(g => g + 1), []);
+  const ofSetup = useSection(`${API}/companies/settings`, readSetup), ofRoles = useSection(`${API}/team/custom-roles`, readRoles);
+  const workTypes = useMemo(() => (ofSetup.data?.workTypes ?? []).filter(w => w.active), [ofSetup.data]);
+  const shifts = useMemo(() => activeShifts(ofSetup.data?.shifts ?? DEFAULT_SHIFTS), [ofSetup.data]);
+  const setup: Setup = {
+    state: ofSetup.state === "error" || ofRoles.state === "error" ? "error" : ofSetup.data && ofRoles.data ? "ready" : "loading",
+    retry: () => { if (ofSetup.state === "error") ofSetup.retry(); if (ofRoles.state === "error") ofRoles.retry(); },
+  };
   const [extraDraft, setExtraDraftRaw] = useState<ReturnType<typeof draftOf> | null>(null);
   const [extraKey, setExtraKey] = useState(0);
   const setExtraDraft = (d: ReturnType<typeof draftOf> | null) => { if (d) setExtraKey(k => k + 1); setExtraDraftRaw(d); };
-  const fetchExtras = useCallback(() => loadExtras().then(setExtras).finally(() => setExtrasLoading(false)), []);
-  const [packages, setPackages] = useState<Pkg[]>([]);
-  const [workTypes, setWorkTypes] = useState<WorkType[]>([]);
-  const [customRoles, setCustomRoles] = useState<string[]>([]);
-  const [shifts, setShifts] = useState<StudioShift[]>(DEFAULT_SHIFTS);
   const [q, setQ] = useState("");
-  const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const [editTarget, setEditTarget] = useState<Pkg | null>(null);
   const [readyOpen, setReadyOpen] = useState(false);
@@ -493,25 +509,8 @@ function PackagesPageInner() {
   const [compact, setCompact] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("sp.pkgShort") === "1"; } catch { return false; } });
   const flipCompact = () => setCompact(c => { try { localStorage.setItem("sp.pkgShort", c ? "0" : "1"); } catch { /* private mode */ } setOpenId(null); return !c; });
 
-  const fetchPackages = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${API}/packages`);
-      if (res.ok) setPackages(await res.json());
-    } catch { /* keep the old list */ }
-    finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => {
-    fetchPackages();
-    fetchExtras();
-    apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!d) return; setWorkTypes((d.workTypes ?? []).filter((w: WorkType) => w.active)); if (Array.isArray(d.shifts) && d.shifts.length) setShifts(d.shifts); }).catch(() => {});
-    apiFetch(`${API}/team/custom-roles`).then(r => (r.ok ? r.json() : [])).then(d => setCustomRoles(Array.isArray(d) ? d : [])).catch(() => {});
-  }, [fetchPackages, fetchExtras]);
-
   async function toggle(pkg: Pkg) {
-    const r = await apiFetch(`${API}/packages/${pkg.id}/toggle`, { method: "PATCH" }).catch(() => null);
-    if (!r?.ok) { notify("Couldn't change it", { error: true }); return; }
+    if (!(await offer(pkg.id, !pkg.isActive))) { notify("Couldn't change it. Please try again.", { error: true }); fetchPackages(); return; }
     notify(pkg.isActive ? `${pkg.name} hidden from programs and quotes` : `${pkg.name} offered again`);
     fetchPackages();
   }
@@ -520,16 +519,17 @@ function PackagesPageInner() {
   async function copy(pkg: Pkg) {
     const r = await apiFetch(`${API}/packages/${pkg.id}/duplicate`, { method: "POST" }).catch(() => null);
     const d = await r?.json().catch(() => null);
-    if (!r?.ok || !d?.id) { notify("Couldn't make a copy", { error: true }); return; }
+    if (!r) { notify("No answer came. Look in the list before you copy it again.", { error: true }); fetchPackages(); return; }
+    if (!r.ok || !d?.id) { notify("Couldn't make a copy", { error: true }); return; }
     notify(`${d.name} made`);
-    await fetchPackages();
+    fetchPackages();
     setEditTarget(d); setDrawer(true);
   }
 
   async function remove(pkg: Pkg) {
     if (!(await askConfirm({ title: `Delete "${pkg.name}"?`, message: "It won't be offered any more. Programs and quotes that already use it keep their price and details.", confirmLabel: "Delete", danger: true }))) return;
     const r = await apiFetch(`${API}/packages/${pkg.id}`, { method: "DELETE" }).catch(() => null);
-    if (!r?.ok) { notify("Couldn't delete", { error: true }); return; }
+    if (!r?.ok && r?.status !== 404) { notify(r ? "Couldn't delete it. Please try again." : "No answer came, so it may still be there. Try again.", { error: true }); fetchPackages(); return; }
     notify("Package deleted");
     fetchPackages();
   }
@@ -559,11 +559,13 @@ function PackagesPageInner() {
   async function hidePicked() {
     setHiding(true);
     const ids = [...picked];
-    const done = await Promise.all(ids.map(id => apiFetch(`${API}/packages/${id}/toggle`, { method: "PATCH" }).then(r => r.ok).catch(() => false)));
+    const done = await Promise.all(ids.map(id => offer(id, false)));
     setHiding(false);
     const ok = done.filter(Boolean).length;
     notify(ok === ids.length ? `${ok} package${ok === 1 ? "" : "s"} hidden from programs and quotes` : `${ok} of ${ids.length} hidden. Please try the rest again.`, ok === ids.length ? undefined : { error: true });
-    stopPicking(); fetchPackages();
+    // The ones that did not go through stay chosen.
+    if (ok === ids.length) stopPicking(); else setPicked(new Set(ids.filter((_, i) => !done[i])));
+    fetchPackages();
   }
   const shownExtras = useMemo(() => extras.filter(x => matches(q, x.name, x.category, x.description)), [extras, q]);
   const openNew = () => { setEditTarget(null); setDrawer(true); };
@@ -573,7 +575,7 @@ function PackagesPageInner() {
   return (
     <div className="space-y-4">
       <PageHeader icon={HeaderIcon} color="violet" title="Packages"
-        sub={isExtras ? <>{extras.length} extra{extras.length === 1 ? "" : "s"} you sell on top of a package</> : <>{packages.length} package{packages.length === 1 ? "" : "s"} you offer</>}>
+        sub={!(isExtras ? lastExtras : lastPackages) ? (isExtras ? "What you sell on top of a package" : "What you offer") : isExtras ? <>{extras.length} extra{extras.length === 1 ? "" : "s"} you sell on top of a package</> : <>{packages.length} package{packages.length === 1 ? "" : "s"} you offer</>}>
         {list.length > 0 && <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={q} onChange={setQ} placeholder={isExtras ? "Search extras" : "Search packages"} />}
         <button type="button" onClick={() => setReadyOpen(true)} className="h-10 px-4 rounded-full bg-white border border-[#E4E0EE] hover:bg-[#F7F5FB] text-[#4A4658] text-sm font-semibold inline-flex items-center gap-1.5 flex-shrink-0">
           <PackagePlus className="w-4 h-4" /><span className="hidden sm:inline">Ready-made</span>
@@ -586,7 +588,7 @@ function PackagesPageInner() {
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <TabBar label="Packages and extras" value={tab} onChange={t => { setTab(t); setQ(""); }}
-            tabs={[{ id: "packages", label: "Packages", count: packages.length }, { id: "extras", label: "Extras", count: extras.length }]} />
+            tabs={[{ id: "packages", label: "Packages", count: lastPackages?.length }, { id: "extras", label: "Extras", count: lastExtras?.length }]} />
         </div>
         {!isExtras && packages.length > 0 && (
           <div className="flex gap-2 flex-shrink-0">
@@ -602,12 +604,16 @@ function PackagesPageInner() {
         )}
       </div>
 
+      {(isExtras ? lastExtras && ofExtras.state === "error" : lastPackages && ofPackages.state === "error") && (
+        <NotFresh what={`Your ${isExtras ? "extras" : "packages"} could not be read again. What you see is from before.`} onRetry={isExtras ? ofExtras.retry : ofPackages.retry} />
+      )}
       {isExtras ? (
-        q && extras.length > 0 && shownExtras.length === 0
+        !lastExtras ? (ofExtras.state === "error" ? <NotLoaded what="Your extras did not load. Nothing is lost." onRetry={ofExtras.retry} className="py-16 bg-white rounded-[20px]" /> : <RowsSkeleton n={4} />)
+          : q && extras.length > 0 && shownExtras.length === 0
           ? <EmptyState icon={Search} title={`No extras match "${q}"`} text="Try another name." />
-          : <ExtrasList extras={shownExtras} all={extras} searching={!!q} loading={extrasLoading} onAdd={seed => setExtraDraft(draftOf(null, seed))} onEdit={x => setExtraDraft(draftOf(x))} />
-      ) : loading ? (
-        <RowsSkeleton n={4} />
+          : <ExtrasList extras={shownExtras} all={extras} searching={!!q} onAdd={seed => setExtraDraft(draftOf(null, seed))} onEdit={x => setExtraDraft(draftOf(x))} />
+      ) : !lastPackages ? (
+        ofPackages.state === "error" ? <NotLoaded what="Your packages did not load. Nothing is lost." onRetry={ofPackages.retry} className="py-16 bg-white rounded-[20px]" /> : <RowsSkeleton n={4} />
       ) : packages.length === 0 ? (
         <EmptyState icon={Package} title="No packages yet" text="Start with StuPanel's ready-made packages and change the prices, or make your own. Pick one when you add a program or a quote and its price and days fill in."
           action={<div className="flex flex-wrap gap-2 justify-center"><MainButton icon={PackagePlus} onClick={() => setReadyOpen(true)}>Add ready-made packages</MainButton><button type="button" onClick={openNew} className="h-10 px-4 rounded-full bg-[#F5F3FA] text-[#4A4658] text-sm font-semibold">New package</button></div>} />
@@ -645,7 +651,7 @@ function PackagesPageInner() {
       {compare && <ComparisonDrawer pkgs={compare} onClose={() => setCompare(null)} />}
       <ReadyDrawer open={readyOpen} onClose={() => setReadyOpen(false)} onAdded={() => { fetchPackages(); fetchExtras(); }} />
       <PackageDrawer open={drawer} onClose={() => { setDrawer(false); setEditTarget(null); }} onSaved={fetchPackages} editing={editTarget}
-        workTypes={workTypes} customRoles={customRoles} shifts={activeShifts(shifts)} />
+        workTypes={workTypes} customRoles={ofRoles.data ?? NO_ROLES} shifts={shifts} setup={setup} />
     </div>
   );
 }

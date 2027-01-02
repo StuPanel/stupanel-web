@@ -70,10 +70,20 @@ import AlbumEditor from "../src/app/(app)/album-studio/[id]/page";
 import { ExportDialog } from "../src/components/album/export-dialog";
 import { VersionsDialog } from "../src/components/album/versions-dialog";
 import type { AlbumDetail, Spread } from "../src/lib/album/types";
+import SettingsPage from "../src/app/(app)/settings/page";
+import InvoiceDesigner from "../src/app/(app)/settings/invoice-design/page";
+import PackagesPage from "../src/app/(app)/packages/page";
+import { ExtraDrawer, draftOf } from "../src/app/(app)/packages/_components/extras";
+import { rateFaults, type RateLine } from "../src/app/(app)/team/_components/rate-card";
+import { changedIn, over } from "../src/lib/saver";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
 let meLate: () => boolean = () => false;
+/** Everyone who signs in here is somebody else: nothing kept for one test shows in the next. */
+let who = 0;
+/** The made-up studio's invoice design. */
+let designed: object = {};
 let asks: Ask[] = [], auto: (a: Ask) => unknown = () => undefined, root: ReturnType<typeof createRoot>, currency = "BDT", role = "owner";
 const tick = (ms = 0) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 // The server never hears that a request was given up: a late answer always arrives, as it can for real.
@@ -84,7 +94,7 @@ globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej
     cut: async () => { a.done = true; await act(async () => { rej(new TypeError("Failed to fetch")); await new Promise(r => setTimeout(r, 0)); }); },
   };
   const now = a.path === "/auth/me" ? { id: "u1", role, firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
-    : a.path.startsWith("/activity/") || a.path === "/numbering" || a.path === "/studio-invoices/design" ? {} : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
+    : a.path.startsWith("/activity/") || a.path === "/numbering" || (a.path === "/studio-invoices/design" && a.method === "GET") ? designed : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
   if (now !== undefined) { a.done = true; res(new Response(JSON.stringify(now), { status: 200 })); return; }
   asks.push(a);
 })) as typeof fetch;
@@ -106,7 +116,7 @@ async function put(el: Element | null, value: string) {
 /** The request still waiting for an answer. */
 const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.method === "GET" && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
 
-beforeEach(() => { went.length = 0; goTo("/"); asks = []; auto = () => undefined; meLate = () => false; currency = "BDT"; role = "owner"; localStorage.clear(); localStorage.setItem("access_token", "made-up"); });
+beforeEach(() => { went.length = 0; goTo("/"); asks = []; designed = {}; auto = () => undefined; meLate = () => false; currency = "BDT"; role = "owner"; localStorage.clear(); localStorage.setItem("access_token", `made-up-${++who}`); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; });
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -1623,4 +1633,156 @@ test("Album editor: an album or layouts that did not load say so, with a retry; 
 test("Program page: a day saved without its shifts does not break the page", async () => {
   await open(pageOfProgram("b1")); await waiting("/bookings/b1").answer(madeProgram({ eventDays: [{ date: "2027-02-01", eventType: "Made-up day" }] }) as object);
   has("Holud of Rina"); not("unexpected error");
+});
+
+// ─── Settings ────────────────────────────────────────────────────────────────
+
+const madeTypes = [{ id: "w", name: "Wedding", active: true, events: [{ id: "h", name: "Holud" }] }, { id: "b", name: "Birthday", active: true, events: [] }];
+const madeRules = (more: object = {}) => ({
+  language: { ui: "en" }, features: { photoSelection: true, musicSelection: true, albumTracking: false, faceRecognition: false }, workTypes: madeTypes, shiftTemplates: [],
+  shifts: [{ id: "d", name: "Day", start: "10:00", end: "16:00", active: true }], teamPay: { mode: "per_shift" }, teamView: { clientContact: "all" }, booking: { warnDoubleBooking: true, askBeforeConfirm: true, autoStatus: true },
+  delivery: { lockWhenDue: false, managerCanUnlock: false }, paymentReminders: { enabled: false, afterEveryDays: 7, maxAfter: 3 }, eventReminders: { team: true, client: false }, studioRates: [], setup: { done: [], hidden: true }, ...more,
+});
+const openPaneOf = async (pane: string) => { goTo(`/settings?pane=${pane}`); window.history.replaceState(null, "", `/settings?pane=${pane}`); await open(<SettingsPage />); };
+const sentTo = (path: string, method = "PATCH") => asks.filter(a => a.path === path && a.method === method);
+const on = (label: string) => document.querySelector(`[role="switch"][aria-label="${label}"]`)!.getAttribute("aria-checked") === "true";
+const box = (label: string) => document.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+const leave = async (el: HTMLElement) => act(async () => { el.dispatchEvent(new w.FocusEvent("focusout", { bubbles: true })); });
+
+test("Settings: the studio's settings that do not load say so, with a retry; the rest works", async () => {
+  await openPaneOf("bookings");
+  await waiting("/companies/settings").answer({}, 500); has("These settings did not load.", "Cancellation policy"); not("Warn about double booking");
+  await press("Load it again"); await waiting("/companies/settings").cut(); has("These settings did not load.");
+  await press("Load it again"); await waiting("/companies/settings").answer(madeRules()); has("Warn about double booking"); not("did not load");
+});
+
+test("Settings: the studio's details that do not load leave the other pages usable, and never show empty boxes", async () => {
+  await openPaneOf("bookings"); await act(async () => root.unmount()); document.body.innerHTML = "";
+  let first = true; meLate = () => { const late = !first; first = false; return late; }; asks = [];
+  await openPaneOf("general");
+  await waiting("/companies/settings").answer(madeRules()); await waiting("/companies/me").answer({}, 503);
+  has("Your studio's details did not load."); assert.equal(document.querySelector('input[aria-label="Studio name"]'), null);
+  await press("Program types"); assert.equal(box("Program type name").value, "Wedding");
+  await press("Studio details"); await press("Load it again"); await waiting("/companies/me").answer({ name: "Made Up Studio", currency: "BDT" }); assert.equal(box("Studio name").value, "Made Up Studio");
+});
+
+test("Settings: changes go one at a time, only what was changed; a refused one takes no other with it", async () => {
+  await openPaneOf("bookings"); await waiting("/companies/settings").answer(madeRules());
+  await press("Warn about double booking"); await press("Ask before confirming"); await press("Move status by itself");
+  assert.deepEqual(sentTo("/companies/settings").map(a => a.body), [{ booking: { warnDoubleBooking: false } }]);
+  await change("PATCH").answer({ message: "Made-up refusal" }, 400);
+  assert.ok(on("Warn about double booking")); assert.ok(!on("Ask before confirming")); assert.ok(!on("Move status by itself"));
+  assert.deepEqual(sentTo("/companies/settings")[1].body, { booking: { askBeforeConfirm: false, autoStatus: false } });
+  await change("PATCH").answer(madeRules({ booking: { warnDoubleBooking: true, askBeforeConfirm: false, autoStatus: false } }));
+  assert.ok(!on("Ask before confirming")); not("Not saved");
+});
+
+test("Settings: an older answer does not undo a newer switch, and no answer keeps the change to save again or undo", async () => {
+  await openPaneOf("bookings"); await waiting("/companies/settings").answer(madeRules());
+  await press("Warn about double booking"); const first = change("PATCH"); await press("Warn about double booking"); await press("Warn about double booking"); await press("Warn about double booking");
+  await first.answer(madeRules({ booking: { warnDoubleBooking: false, askBeforeConfirm: true, autoStatus: true } })); assert.ok(on("Warn about double booking"));
+  await change("PATCH").cut(); has("Not saved: Program rules.", "No answer came."); assert.ok(on("Warn about double booking"));
+  await press("Save again"); assert.deepEqual(change("PATCH").body, { booking: { warnDoubleBooking: true } }); await change("PATCH").cut();
+  await press("Undo my change"); assert.ok(!on("Warn about double booking")); not("Not saved");
+});
+
+test("Settings: leaving with a change that fails keeps it, and the page shows it when it is opened again", async () => {
+  await openPaneOf("bookings"); await waiting("/companies/settings").answer(madeRules()); await press("Warn about double booking");
+  await act(async () => root.unmount()); document.body.innerHTML = ""; await change("PATCH").cut(); await tick(5);
+  await openPaneOf("bookings"); await waiting("/companies/settings").answer(madeRules()); has("Not saved: Program rules."); assert.ok(!on("Warn about double booking"));
+  await press("Save again"); await change("PATCH").answer(madeRules({ booking: { warnDoubleBooking: false, askBeforeConfirm: true, autoStatus: true } })); not("Not saved"); assert.ok(!on("Warn about double booking"));
+});
+
+test("Settings: a list somebody else changed is not overwritten; the person decides", async () => {
+  await openPaneOf("worktypes"); await waiting("/companies/settings").answer(madeRules());
+  await press("Birthday on"); const a = change("PATCH"); assert.deepEqual((a.body as { known: object }).known, { workTypes: madeTypes });
+  await a.answer({ code: "SETTINGS_CHANGED", message: "Someone else changed this list." }, 409);
+  const theirs = [{ ...madeTypes[0], name: "Biye" }, madeTypes[1]];
+  await waiting("/companies/settings").answer(madeRules({ workTypes: theirs })); has("Not saved: Program types.", "Someone else changed this list."); assert.ok(!on("Birthday on"));
+  await press("Undo my change"); assert.ok(on("Birthday on")); assert.equal(box("Program type name").value, "Biye");
+});
+
+test("Settings: a part renamed and not answered is sent again with the same name", async () => {
+  await openPaneOf("worktypes"); await waiting("/companies/settings").answer(madeRules()); await press("Open Wedding");
+  await put(box("Part name"), "Gaye holud"); await leave(box("Part name")); await change("PATCH").answer({}, 500); has("Not saved: Program types.");
+  assert.equal(box("Part name").value, "Gaye holud"); await press("Save again");
+  assert.equal((change("PATCH").body as { workTypes: typeof madeTypes }).workTypes[0].events[0].name, "Gaye holud");
+  await change("PATCH").answer(madeRules({ workTypes: [{ ...madeTypes[0], events: [{ id: "h", name: "Gaye holud" }] }, madeTypes[1]] })); not("Not saved");
+});
+
+test("Tax: a failed read is not 'no tax', and a change counts only when it is saved", async () => {
+  await openPaneOf("tax"); await waiting("/studio-invoices/design/vat").answer({}, 500); has("it is not known if tax is on"); not("No tax is added");
+  await press("Load it again"); await waiting("/studio-invoices/design/vat").answer({ on: false, percent: 5, label: "VAT" }); has("No tax is added.");
+  await press("Add tax"); assert.deepEqual(change("PATCH").body, { on: true }); has("Saving… Until then no tax is used.", "No tax is added."); not("5% VAT is added");
+  await change("PATCH").cut(); has("Your change is not saved. Still in use: no tax.", "No tax is added."); assert.ok(on("Add tax"));
+  await press("Save again"); await change("PATCH").answer({ on: true, percent: 5, label: "VAT" }); has("5% VAT is added to every program"); not("not saved", "Saving");
+  await put(box("Tax rate"), "7.5"); await leave(box("Tax rate")); assert.deepEqual(change("PATCH").body, { percent: 7.5 }); has("5% VAT is added"); await change("PATCH").answer({ message: "Made-up refusal" }, 400); assert.equal(box("Tax rate").value, "5");
+});
+
+test("Invoice designer: another colour does not bring an older VAT back", async () => {
+  await open(<InvoiceDesigner />); has("Your invoice design did not load.");
+  designed = { design: { thanksText: "Old words", vat: { on: true, percent: 15, label: "VAT" } }, company: { name: "Made Up Studio" } }; await press("Load it again"); has("Invoice design");
+  const thanks = () => document.querySelector('input[aria-label="Thank-you line"]') as HTMLInputElement;
+  await put(thanks(), "New words"); await leave(thanks()); await tick(550);
+  const a = change("PUT"); assert.equal((a.body as { keepVat: boolean }).keepVat, true); assert.equal((a.body as { design: { thanksText: string } }).design.thanksText, "New words"); await a.cut(); has("Not saved: Invoice design."); assert.equal(thanks().value, "New words");
+  await press("Save again"); await change("PUT").answer(designed); await press("Add VAT"); await tick(550); assert.equal((change("PUT").body as { keepVat: boolean }).keepVat, false);
+});
+
+const rate = (more: Partial<RateLine>): RateLine => ({ id: Math.random().toString(36), roleId: "photographer", unit: "per_shift", rate: "", withSetup: "", workType: "", label: "", ...more });
+test("Studio prices: what cannot be saved is found", () => {
+  const a = rate({ rate: "-5" }), b = rate({ unit: "custom", rate: "100" }), c = rate({ unit: "custom", rate: "1", label: "Full day" }), d = rate({ unit: "custom", rate: "2", label: "full DAY " }), e = rate({ unit: "custom" }), f = rate({ withSetup: "20000000" });
+  assert.deepEqual(Object.keys(rateFaults([a, b, c, d, e, f, rate({ rate: "0" })])).sort(), [a.id, b.id, d.id, f.id].sort());
+});
+
+test("Studio prices: saved in order, shown as not saved until they are, and a wrong one holds back only itself", async () => {
+  const line = { roleId: "photographer", rateType: "per_shift", rate: 3000 };
+  await openPaneOf("team"); await waiting("/companies/settings").answer(madeRules({ studioRates: [line] })); await waiting("/team/custom-roles").answer([]); has("All prices are saved");
+  const price = () => box("Photographer — work only"), rates = () => (change("PATCH").body as { studioRates: object[] }).studioRates;
+  await put(price(), "3500"); has("Saving…"); not("All prices are saved"); assert.equal(sentTo("/companies/settings").length, 0);
+  await put(price(), "3600"); await tick(950); assert.deepEqual(rates(), [{ ...line, rate: 3600 }]); const first = change("PATCH");
+  await put(price(), "3700"); await tick(950); assert.equal(sentTo("/companies/settings").length, 1);
+  await first.answer(madeRules({ studioRates: [{ ...line, rate: 3600 }] })); assert.equal(price().value, "3700"); assert.deepEqual(rates(), [{ ...line, rate: 3700 }]);
+  await change("PATCH").cut(); has("Your team still gets the saved ones.", "Not saved: Studio prices."); await press("Save again"); await change("PATCH").answer(madeRules({ studioRates: [{ ...line, rate: 3700 }] })); has("All prices are saved");
+  // A negative price is not sent; the saved one stays.
+  const before = sentTo("/companies/settings").length; await put(price(), "-1"); await tick(950); assert.equal(sentTo("/companies/settings").length, before); has("A price must be a number from 0");
+  await put(price(), "3800"); await act(async () => root.unmount()); document.body.innerHTML = ""; await tick(5); assert.deepEqual(rates(), [{ ...line, rate: 3800 }]); // leaving sends it at once
+  await change("PATCH").answer(madeRules({ studioRates: [{ ...line, rate: 3800 }] })); await openPaneOf("team");
+});
+
+test("Settings values: only changed fields are sent, lists whole", () => {
+  assert.deepEqual(changedIn({ a: 1, b: { c: 1, d: [1] }, e: null }, { a: 1, b: { c: 2, d: [1] }, e: null }), { b: { c: 2 } });
+  assert.deepEqual(over({ a: 1, b: { c: 1, d: [1, 2] } }, { b: { d: [3] } }), { a: 1, b: { c: 1, d: [3] } });
+});
+
+test("Service catalog: not loaded is not empty, and a failed save keeps the form", async () => {
+  const s = { id: "s1", name: "Made drone", category: "Drone", unit: "day", defaultPrice: "50", currency: "USD", isActive: true, sortOrder: 0 };
+  await openPaneOf("catalog"); await waiting("/service-catalog").answer({}, 500); not("No services yet"); await press("Load it again"); await waiting("/service-catalog").answer([s]); has("Made drone", "USD 50");
+  await press("Edit Made drone"); await press("Save"); await change("PATCH").cut(); has("it may not be saved"); await waiting("/service-catalog").answer({}, 500); has("Made drone", "could not be read again");
+});
+
+// ─── Packages ────────────────────────────────────────────────────────────────
+
+const madePkg = (id: string, more: object = {}) => ({ id, name: `Pack ${id}`, basePrice: 100, currency: "BDT", isActive: true, priceIsNegotiable: false, category: "Wedding", eventTypesIncluded: ["Holud"], staffing: [], ritualsIncluded: [], ...more });
+test("Packages: a failed list is not 'no packages'; every package is counted, and a failed refresh keeps them", async () => {
+  await open(<PackagesPage />); await waiting("/packages").answer({}, 500); has("Your packages did not load."); not("No packages yet", "0 packages");
+  await press("Load it again"); await waiting("/packages").answer(Array.from({ length: 230 }, (_, i) => madePkg(String(i)))); has("230 packages you offer", "Pack 229");
+  await press("Short view"); await press("Short view"); w.confirm = () => true;
+  await press("Extras"); has("What you sell on top of a package"); await waiting("/service-catalog").cut(); has("Your extras did not load."); not("No extras yet");
+});
+
+test("Package form: nothing is saved before the studio's shifts and roles are here; what was typed stays", async () => {
+  await open(<PackagesPage />); await waiting("/packages").answer([madePkg("1")]); await waiting("/companies/settings").answer({}, 500); await waiting("/team/custom-roles").answer([]);
+  await press("New package"); await put(document.querySelector('input[placeholder="e.g. Wedding Premium"]'), "My typed name"); has("can't be saved yet"); assert.ok(button("Add package").disabled);
+  await press("Load it again"); await waiting("/companies/settings").answer(madeRules({ shifts: [{ id: "n", name: "Made night", start: "18:00", end: "23:00", active: true }] }));
+  assert.equal((document.querySelector('input[placeholder="e.g. Wedding Premium"]') as HTMLInputElement).value, "My typed name"); not("can't be saved yet");
+  await put(document.querySelector('input[aria-label="New day"]'), "Reception"); await press("Add package");
+  const a = change("POST"); assert.match(JSON.stringify((a.body as { dayPlan: object }).dayPlan), /Made night/); await a.cut(); has("not known if it was added"); assert.equal((document.querySelector('input[placeholder="e.g. Wedding Premium"]') as HTMLInputElement).value, "My typed name");
+});
+
+test("Extra: a cleared kind is sent as cleared, and its own currency shows and stays", async () => {
+  const x = { id: "x1", name: "Made drone", category: "Drone", unit: "day", defaultPrice: 50, currency: "USD", isActive: true } as never; let closed = 0;
+  await open(<ExtraDrawer draft={draftOf(x)} onClose={() => { closed++; }} onSaved={() => {}} />); has("$"); not("৳");
+  await press("Drone"); await press("Save changes"); const a = change("PATCH"); assert.equal((a.body as { category: unknown }).category, null); assert.ok(!("currency" in (a.body as object)));
+  await a.cut(); has("it may not be saved"); assert.equal(closed, 0);
+  await put([...document.querySelectorAll("select")].find(e => e.value === "USD")!, "BDT"); await press("Save changes"); assert.equal((change("PATCH").body as { currency: string }).currency, "BDT"); await change("PATCH").answer({ id: "x1" }); assert.equal(closed, 1);
 });

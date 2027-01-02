@@ -8,7 +8,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { StudioLogo } from "@/components/studio-logo";
 import { BUTTON_WORDS, type ButtonKind } from "@/components/public/studio-buttons";
-import { Group, NumberField, Row, Switch, TextArea, TextField, useSettings } from "../_ui";
+import { Group, NoStudio, NumberField, Row, Switch, TextArea, TextField, useSettings } from "../_ui";
 import { EmailUsageGroup } from "./email-usage";
 import { ChevronDown, Clock3 } from "lucide-react";
 
@@ -90,7 +90,7 @@ export function PortalPane() {
             onCommit={v => patch({ portalWelcomeMessage: v })} />
         </Row>
       </Group>
-      {studio?.portal && <PortalButtons />}
+      {!studio ? <NoStudio /> : studio.portal && <PortalButtons />}
       <Group title="Tabs clients see" note="Changes apply to every client's portal right away.">
         <Row label="Programs" hint="Always shown"><Switch label="Programs" on onChange={() => {}} disabled /></Row>
         {PORTAL_TABS.map(t => (
@@ -141,7 +141,7 @@ export function NotificationsPane() {
   const prefs: Prefs = { studio: { ...DEF.studio, ...(raw.studio ?? {}) }, client: { ...DEF.client, ...(raw.client ?? {}) }, team: { ...DEF.team, ...(raw.team ?? {}) } };
   const toggle = (who: "studio" | "client" | "team", key: string, v: boolean) => {
     forgetEmailPrefs();
-    return patch({ notificationPrefs: { ...prefs, [who]: { ...prefs[who], [key]: v } } });
+    return patch({ notificationPrefs: { [who]: { [key]: v } } });
   };
 
   return (
@@ -192,7 +192,8 @@ export function RemindersPane() {
 // ─── Payment reminders (companies.settings → paymentReminders) ────────────────
 function PaymentRemindersGroup() {
   const { studio, patchStudio } = useSettings();
-  if (!studio?.paymentReminders) return null;
+  if (!studio) return null; // said once, by the group above
+  if (!studio.paymentReminders) return null;
   const r = studio.paymentReminders;
   const set = (p: Partial<typeof r>) => patchStudio("paymentReminders", { ...r, ...p });
   const plan = !r.enabled
@@ -216,7 +217,8 @@ function PaymentRemindersGroup() {
 // ─── Program reminders (companies.settings → eventReminders; days = bookingReminderDays) ──
 function EventRemindersGroup() {
   const { data, patch, studio, patchStudio } = useSettings();
-  if (!studio?.eventReminders) return null;
+  if (!studio) return <NoStudio />;
+  if (!studio.eventReminders) return null;
   const e = studio.eventReminders;
   const days = Number(data.bookingReminderDays ?? 3);
   const when = days === 1 ? "the day before" : `${days} days before`;

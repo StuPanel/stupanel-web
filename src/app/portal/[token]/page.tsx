@@ -147,7 +147,7 @@ function Portal({ token }: { token: string }) {
   const program = pid ? data.bookings.find(b => b.id === pid) : undefined;
   const only = data.bookings.length === 1 ? data.bookings[0] : undefined;
   // Reading the messages, or opening files, changes what Home shows: kept in step without loading again.
-  const readChat = () => setData(d => (d && d.unread ? { ...d, unread: 0 } : d));
+  const readChat = (unread: number) => setData(d => (d && d.unread !== unread ? { ...d, unread } : d));
   const sawFiles = (id: string) => setData(d => (d ? { ...d, bookings: d.bookings.map(b => (b.id === id && b.delivery ? { ...b, delivery: { ...b.delivery, seenAt: new Date().toISOString(), added: 0 } } : b)) } : d));
   const afterChange = () => { loadExtras(); if (openPart) window.history.replaceState(null, "", pid ? `?p=${pid}` : window.location.pathname); };
   // Photo selections made with just the client, no program (Faisal 6-DEC-2026): shown on Home

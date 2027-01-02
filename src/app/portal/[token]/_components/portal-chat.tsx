@@ -1,12 +1,16 @@
 "use client";
 
-import { everyVisible } from "@/lib/every-visible";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, Loader2, Check, CheckCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
 import { portalHeaders } from "@/lib/portal-session";
 import { fmtDate } from "@/lib/format";
+import { useSeen, useThread } from "@/lib/chat-thread";
+import { sentBy, useOutbox } from "@/lib/chat-outbox";
+import { isRec } from "@/lib/use-section";
+import { OlderRow, OnTheWay, useStay } from "@/components/chat/parts";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 
 function fmtTime(iso: string) {
   const d = new Date(iso);
@@ -23,54 +27,19 @@ interface DMMessage {
   senderClientId: string | null;
 }
 
-export function PortalChat({ token, brand, companyName, onRead }: { token: string; brand: string; companyName: string; onRead?: () => void }) {
-  const [failed, setFailed] = useState(false);
-  const [messages, setMessages] = useState<DMMessage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const load = useCallback(async (withSpinner = false) => {
-    if (withSpinner) setLoading(true);
-    try {
-      const res = await fetch(`${API}/public/portal/${token}/messages`, { headers: portalHeaders(token) });
-      if (!res.ok) return; // what is on the screen stays
-      const data = await res.json();
-      setMessages(Array.isArray(data) ? data : []);
-      onRead?.();
-    } catch { /* no connection: the next look brings them */ } finally {
-      if (withSpinner) {
-        setLoading(false);
-        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
-      }
-    }
-  }, [token]);
-
-  useEffect(() => {
-    load(true);
-    return everyVisible(() => void load(false), 4000);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
-
-  async function sendMessage() {
-    if (!text.trim() || sending) return;
-    setSending(true); setFailed(false);
-    try {
-      const r = await fetch(`${API}/public/portal/${token}/messages`, {
-        method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: JSON.stringify({ content: text.trim() }),
-      });
-      if (!r.ok) throw new Error();
-      setText("");
-      textareaRef.current?.focus();
-      await load(false);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } catch { setFailed(true); /* the words stay in the box */ } finally { setSending(false); }
-  }
+export function PortalChat({ token, brand, companyName, onRead }: { token: string; brand: string; companyName: string; onRead?: (unread: number) => void }) {
+  const scroller = useRef<HTMLDivElement>(null), textareaRef = useRef<HTMLTextAreaElement>(null), url = `${API}/public/portal/${token}/messages`;
+  const thread = useThread<DMMessage>({ id: token, seen: useSeen(), onRead, get: (q, signal) => fetch(`${url}?${q}`, { headers: portalHeaders(token), signal }) });
+  const { add, list: messages } = thread;
+  const box = useOutbox(`portal:${token}`,
+    (id, content) => sentBy(() => fetch(url, { method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: JSON.stringify({ content, id }) })),
+    m => { if (isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string") add(m as unknown as DMMessage); });
+  useEffect(() => { if (messages) box.arrived(new Set(messages.map(m => m.id))); }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [posted, setPosted] = useState(0), onScroll = useStay(scroller, token, messages, posted);
+  function sendMessage() { if (box.post()) { setPosted(n => n + 1); textareaRef.current?.focus(); } }
 
   const groupedMessages: { date: string; msgs: DMMessage[] }[] = [];
-  for (const msg of messages) {
+  for (const msg of messages ?? []) {
     const dateKey = fmtDate(msg.createdAt);
     const last = groupedMessages[groupedMessages.length - 1];
     if (last && last.date === dateKey) last.msgs.push(msg);
@@ -79,11 +48,15 @@ export function PortalChat({ token, brand, companyName, onRead }: { token: strin
 
   return (
     <div className="bg-white rounded-[22px] sp-card shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)] flex flex-col h-[62vh] min-h-[420px] overflow-hidden">
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/40">
-        {loading ? (
+      {messages && thread.failed && <NotFresh className="m-3" what="New messages could not be read. What you see is from before." onRetry={thread.retry} />}
+      <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/40">
+        <OlderRow state={thread.older} onMore={thread.showOlder} />
+        {!messages && thread.failed ? (
+          <NotLoaded what="Your messages did not load." onRetry={thread.retry} className="py-10" />
+        ) : !messages ? (
           <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin" style={{ color: brand }} /></div>
         ) : messages.length === 0 ? (
-          <div className="text-center py-12">
+          !box.out.length && <div className="text-center py-12">
             <MessageCircle className="w-10 h-10 text-[#E4E0EC] mx-auto mb-2" />
             <p className="text-sm text-[#8A8599]">No messages yet</p>
             <p className="text-[13px] text-[#6B6680] mt-1">Send {companyName} a message anytime</p>
@@ -103,7 +76,7 @@ export function PortalChat({ token, brand, companyName, onRead }: { token: strin
                   <div key={msg.id} className={cn("flex animate-in fade-in slide-in-from-bottom-1 duration-200", isMe ? "justify-end" : "justify-start")}>
                     <div className={cn("max-w-[85%] sm:max-w-sm flex flex-col", isMe ? "items-end" : "items-start")}>
                       <div
-                        className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed break-words",
+                        className={cn("px-3 py-2 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
                           isMe ? "text-white rounded-br-sm" : "bg-white text-[#17151F] border border-[#E4E0EC] rounded-bl-sm shadow-sm")}
                         style={isMe ? { backgroundColor: brand } : {}}>
                         {msg.content}
@@ -123,16 +96,15 @@ export function PortalChat({ token, brand, companyName, onRead }: { token: strin
             </div>
           ))
         )}
-        <div ref={messagesEndRef} />
+        <OnTheWay box={box} bubble="px-3 py-2 rounded-2xl rounded-br-sm text-sm leading-relaxed text-white" style={{ backgroundColor: brand }} />
       </div>
 
       <div className="px-3 py-3 border-t border-[#F1EFF6] bg-white flex-shrink-0">
-        {failed && <p role="alert" className="mb-2 px-1 text-[13px] font-semibold text-[#B42347]">Not sent. Check your internet and try again.</p>}
         <div className="flex items-end gap-2">
           <textarea
             ref={textareaRef}
-            value={text}
-            onChange={e => setText(e.target.value)}
+            value={box.draft} maxLength={2000} aria-label="Message"
+            onChange={e => box.setDraft(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
             placeholder={`Message ${companyName}…`}
             rows={1}
@@ -141,10 +113,10 @@ export function PortalChat({ token, brand, companyName, onRead }: { token: strin
           />
           <button
             onClick={sendMessage} type="button" aria-label="Send"
-            disabled={!text.trim() || sending}
+            disabled={!box.draft.trim()}
             className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-white"
             style={{ backgroundColor: brand }}>
-            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            <Send className="w-4 h-4" />
           </button>
         </div>
       </div>

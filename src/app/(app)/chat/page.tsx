@@ -39,7 +39,9 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
-    const load = () => loadChatUnread().then(d => { if (d) setUnread(d); });
+    // Only the newest count is shown; one that does not come changes nothing.
+    let turn = 0;
+    const load = () => { const mine = ++turn; void loadChatUnread().then(d => { if (d && mine === turn) setUnread(d); }); };
     load();
     window.addEventListener(CHAT_READ_EVENT, load);
     const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 30000);
@@ -115,9 +117,9 @@ export default function ChatPage() {
         )}
       </div>
 
-      {tab === "programs" && <ProgramsChat />}
-      {tab === "team" && <DirectChat kind="team" />}
-      {tab === "clients" && <DirectChat kind="clients" />}
+      {tab === "programs" && <ProgramsChat unread={unread?.programs ?? null} />}
+      {tab === "team" && <DirectChat key="team" kind="team" unread={unread?.team ?? null} />}
+      {tab === "clients" && <DirectChat key="clients" kind="clients" unread={unread?.clients ?? null} />}
     </div>
   );
 }

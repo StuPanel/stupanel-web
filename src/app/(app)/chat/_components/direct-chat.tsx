@@ -1,15 +1,18 @@
 "use client";
 
-import { everyVisible } from "@/lib/every-visible";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import {
   MessageCircle, Send, Loader2, Search, ChevronLeft, CheckCheck, Check, UserCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { chatTime, saidBy } from "@/lib/chat-time";
-import { notify } from "@/components/feedback";
+import { chatTime } from "@/lib/chat-time";
 import { chatRead } from "@/lib/chat-unread";
+import { readRows, usePolled, useSeen, useThread } from "@/lib/chat-thread";
+import { sentBy, useOutbox } from "@/lib/chat-outbox";
+import { askFor, isRec } from "@/lib/use-section";
+import { OlderRow, OnTheWay, useStay } from "@/components/chat/parts";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 
 interface Contact {
   key: string; name: string; avatarUrl?: string | null; sub?: string | null;
@@ -24,106 +27,54 @@ interface DMMessage {
 /** "cinematographer, video_editor" → "Cinematographer, video editor" (role keys are not for reading). */
 const roleWords = (t: string) => t.replace(/_/g, " ");
 
-export function DirectChat({ kind }: { kind: "team" | "clients" }) {
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [loadingContacts, setLoadingContacts] = useState(true);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Contact | null>(null);
-  const [messages, setMessages] = useState<DMMessage[]>([]);
-  const [msgLoading, setMsgLoading] = useState(false);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [mobileShowChat, setMobileShowChat] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+const readContacts = readRows<Contact>(x => isRec(x) && typeof x.key === "string" && typeof x.name === "string" && typeof x.unreadCount === "number");
+const askContacts = (url: string, stop: AbortController) => askFor(url, readContacts, stop);
+const PART = 30;
 
-  const listSeq = useRef(0);
-  const [listFailed, setListFailed] = useState(false);
-  /** The person whose chat is open now: an answer that comes late for someone else is dropped. */
-  const openKey = useRef<string | null>(null);
-  const drafts = useRef<Record<string, string>>({});
-
-  const loadContacts = useCallback(async (q?: string) => {
-    const url = kind === "team"
-      ? `${API}/direct-messages/team`
-      : `${API}/direct-messages/clients${q?.trim() ? `?search=${encodeURIComponent(q.trim())}` : ""}`;
-    const n = ++listSeq.current;
-    const data = await apiFetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    if (n !== listSeq.current) return;
-    if (Array.isArray(data)) { setContacts(data); setListFailed(false); } else setListFailed(true);
-  }, [kind]);
-
+/** `unread` = all unread messages of this tab, as the server counts them (the list may show only a search). */
+export function DirectChat({ kind, unread }: { kind: "team" | "clients"; unread: number | null }) {
+  const [search, setSearch] = useState(""), word = search.trim();
+  // Who is asked for: the word a moment after the typing stops, and how many. Another word starts short again.
+  const [ask, setAsk] = useState({ word: "", limit: PART });
   useEffect(() => {
-    setLoadingContacts(true);
-    loadContacts().finally(() => setLoadingContacts(false));
-  }, [loadContacts]);
-
-  useEffect(() => {
-    if (kind !== "clients") return;
-    const t = setTimeout(() => loadContacts(search), 300);
+    const t = setTimeout(() => setAsk(a => (a.word === word ? a : { word, limit: PART })), word ? 300 : 0);
     return () => clearTimeout(t);
-  }, [search, kind, loadContacts]);
+  }, [word]);
+  const list = usePolled(kind === "team" ? `${API}/direct-messages/team` : `${API}/direct-messages/clients?limit=${ask.limit}${ask.word ? `&search=${encodeURIComponent(ask.word)}` : ""}`, askContacts, 4000);
+  // "Show more" asks the same list again, longer: what was there stays until it is here.
+  const [kept, setKept] = useState<{ word: string; rows: Contact[]; total: number } | null>(null);
+  if (list.data && (kept?.rows !== list.data.rows)) setKept({ word: ask.word, ...list.data });
+  const have = list.data ?? (kept?.word === ask.word ? kept : null);
+  const searching = kind === "clients" && (word !== ask.word || (!have && !list.failed));
 
-  const loadThread = useCallback(async (contact: Contact, withSpinner = false) => {
-    if (withSpinner) setMsgLoading(true);
-    const param = kind === "team" ? `withUserId=${contact.key}` : `withClientId=${contact.key}`;
-    const data = await apiFetch(`${API}/direct-messages/thread?${param}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    if (openKey.current !== contact.key) return;
-    if (Array.isArray(data)) setMessages(data);
-    else if (withSpinner) notify("Couldn't load the messages — check your internet", { error: true });
-    if (withSpinner) {
-      setMsgLoading(false);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
-    }
-    setContacts(prev => prev.map(c => c.key === contact.key ? { ...c, unreadCount: 0 } : c));
-    if (withSpinner) chatRead(0);
-  }, [kind]);
+  const [selected, setSelected] = useState<Contact | null>(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
+  const seen = useSeen(mobileShowChat), scroller = useRef<HTMLDivElement>(null), textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** What the server said is left unread after a chat was read; the list's own number counts again once it is newer. */
+  const [left, setLeft] = useState<Record<string, { n: number; at: number }>>({});
+  const reload = list.load;
+  const onRead = useCallback((n: number, read: number, key: string) => {
+    setLeft(l => (l[key]?.n === n && !read ? l : { ...l, [key]: { n, at: Date.now() } }));
+    if (read) chatRead(0);
+  }, []);
+  const contacts = (have?.rows ?? []).filter(c => kind !== "team" || c.name.toLowerCase().includes(word.toLowerCase()))
+    .map(c => { const l = left[c.key]; return l && l.at > list.at ? { ...c, unreadCount: l.n } : c; });
 
-  function selectContact(c: Contact) {
-    if (selected) drafts.current[selected.key] = text;
-    setText(drafts.current[c.key] ?? "");
-    openKey.current = c.key;
-    setMessages([]);
-    setSelected(c);
-    setMobileShowChat(true);
-    loadThread(c, true);
-  }
+  const key = selected?.key ?? "", param = kind === "team" ? "withUserId" : "withClientId";
+  const thread = useThread<DMMessage>({ id: key, seen, onRead, get: (q, signal) => apiFetch(`${API}/direct-messages/thread?${param}=${key}&${q}`, { signal }) });
+  const { add, list: messages } = thread;
+  const box = useOutbox(key ? `${kind}:${key}` : "",
+    (id, content) => sentBy(() => apiFetch(`${API}/direct-messages/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [param]: key, content, id }) })),
+    m => { if (isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string") add(m as unknown as DMMessage); void reload(); });
+  const { arrived } = box;
+  useEffect(() => { if (messages) arrived(new Set(messages.map(m => m.id))); }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [posted, setPosted] = useState(0), onScroll = useStay(scroller, key, messages, posted);
 
-  // Poll the open thread + contact list every few seconds for a "live" feel.
-  useEffect(() => {
-    if (!selected) return;
-    return everyVisible(() => {
-      loadThread(selected);
-      loadContacts(kind === "clients" ? search : undefined);
-    }, 4000);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, kind]);
-
-  async function sendMessage() {
-    if (!text.trim() || !selected || sending) return;
-    setSending(true);
-    const body = kind === "team" ? { withUserId: selected.key, content: text.trim() } : { withClientId: selected.key, content: text.trim() };
-    try {
-      const res = await apiFetch(`${API}/direct-messages/send`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
-      // Not sent: the words stay in the box.
-      if (!res.ok) { notify(await saidBy(res, "Couldn't send. Please try again."), { error: true }); return; }
-      delete drafts.current[selected.key];
-      if (openKey.current !== selected.key) return;
-      setText("");
-      textareaRef.current?.focus();
-      await loadThread(selected);
-      await loadContacts(kind === "clients" ? search : undefined);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } catch { notify("Couldn't send — check your internet", { error: true }); }
-    finally { setSending(false); }
-  }
-
-  const totalUnread = contacts.reduce((s, c) => s + c.unreadCount, 0);
+  function selectContact(c: Contact) { setSelected(c); setMobileShowChat(true); }
+  function sendMessage() { if (box.post()) { setPosted(n => n + 1); textareaRef.current?.focus(); } }
 
   const groupedMessages: { date: string; msgs: DMMessage[] }[] = [];
-  for (const msg of messages) {
+  for (const msg of messages ?? []) {
     const dateKey = new Date(msg.createdAt).toLocaleDateString("en-BD", { day: "numeric", month: "short", year: "numeric" });
     const last = groupedMessages[groupedMessages.length - 1];
     if (last && last.date === dateKey) last.msgs.push(msg);
@@ -143,9 +94,9 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
         <div className="px-4 py-4 border-b border-[#F1EFF6]">
           <div className="flex items-center gap-2 mb-3">
             <h2 className="font-bold text-[#17151F] capitalize">{kind}</h2>
-            {totalUnread > 0 && (
+            {!!unread && (
               <span className="h-5 min-w-5 px-1.5 rounded-full bg-[#C2304F] text-white text-xs font-bold flex items-center justify-center">
-                {totalUnread}
+                {unread}
               </span>
             )}
           </div>
@@ -158,18 +109,17 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {loadingContacts ? (
-            <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
-          ) : contacts.filter(c => kind === "team" ? c.name.toLowerCase().includes(search.toLowerCase()) : true).length === 0 ? (
+          {have && list.failed && <NotFresh className="m-3" what="The list could not be read again. What you see is from before." onRetry={() => void reload()} />}
+          {!have && list.failed ? (
+            <NotLoaded what="The list did not load." onRetry={() => void reload()} className="py-10" />
+          ) : !have || searching ? (
+            <div role="status" aria-label="Loading" className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
+          ) : contacts.length === 0 ? (
             <div className="text-center py-10 px-4">
               <MessageCircle className="w-8 h-8 text-[#E4E0EC] mx-auto mb-2" />
-              <p className="text-sm text-[#8A8599]">
-                {listFailed ? "Couldn't load the list — check your internet" : kind === "clients" && search.trim() ? "No matching client" : `No ${emptyLabel}s yet`}
-              </p>
+              <p className="text-sm text-[#8A8599]">{word ? `No ${emptyLabel} found for “${word}”` : `No ${emptyLabel}s yet`}</p>
             </div>
-          ) : contacts
-            .filter(c => kind === "team" ? c.name.toLowerCase().includes(search.toLowerCase()) : true)
-            .map(c => {
+          ) : contacts.map(c => {
               const isActive = selected?.key === c.key;
               return (
                 <button key={c.key} onClick={() => selectContact(c)}
@@ -201,6 +151,13 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                 </button>
               );
             })}
+          {!searching && have && have.rows.length < have.total && (
+            <div className="px-4 py-3 text-center">
+              <p className="text-[12.5px] text-[#6B6680] tabular-nums">{have.rows.length} of {have.total} clients</p>
+              <button type="button" disabled={!list.data && !list.failed} onClick={() => (list.failed ? void reload() : setAsk(a => ({ ...a, limit: a.limit + PART })))}
+                className="mt-1.5 h-10 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#ECE8F5] text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2 disabled:opacity-60">{!list.data && !list.failed && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}Show more</button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -232,11 +189,15 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/50">
-              {msgLoading ? (
-                <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
+            {messages && thread.failed && <NotFresh className="m-3 mb-0" what="New messages could not be read. What you see is from before." onRetry={thread.retry} />}
+            <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/50">
+              <OlderRow state={thread.older} onMore={thread.showOlder} />
+              {!messages && thread.failed ? (
+                <NotLoaded what="The messages did not load." onRetry={thread.retry} className="py-10" />
+              ) : !messages ? (
+                <div role="status" aria-label="Loading" className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
               ) : messages.length === 0 ? (
-                <div className="text-center py-16">
+                !box.out.length && <div className="text-center py-16">
                   <MessageCircle className="sp-empty-icon" />
                   <p className="text-sm text-[#8A8599]">No messages yet</p>
                   <p className="text-xs text-[#B5B0C4] mt-1">Send the first message to {selected.name}</p>
@@ -274,7 +235,7 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                   </div>
                 ))
               )}
-              <div ref={messagesEndRef} />
+              <OnTheWay box={box} bubble="px-3 py-2 rounded-2xl rounded-br-sm text-sm leading-relaxed bg-[#7D5CEF] text-white" />
             </div>
 
             <div className="px-4 py-3 border-t border-[#F1EFF6] bg-white flex-shrink-0">
@@ -282,8 +243,8 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                 <div className="flex-1 relative">
                   <textarea
                     ref={textareaRef}
-                    value={text}
-                    onChange={e => setText(e.target.value)}
+                    value={box.draft}
+                    onChange={e => box.setDraft(e.target.value)}
                     onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
                     placeholder="Type a message… (Enter to send, Shift+Enter for new line)"
                     rows={1} maxLength={5000} aria-label="Message"
@@ -293,9 +254,9 @@ export function DirectChat({ kind }: { kind: "team" | "clients" }) {
                 </div>
                 <button
                   onClick={sendMessage} aria-label="Send"
-                  disabled={!text.trim() || sending}
+                  disabled={!box.draft.trim()}
                   className="w-10 h-10 rounded-2xl bg-[#7D5CEF] hover:bg-[#5B3FD0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
-                  {sending ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Send className="w-4 h-4 text-white" />}
+                  <Send className="w-4 h-4 text-white" />
                 </button>
               </div>
               <p className="text-xs text-[#B5B0C4] mt-1.5 ml-1">Enter to send · Shift+Enter for new line</p>

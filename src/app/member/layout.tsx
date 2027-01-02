@@ -1,5 +1,6 @@
 "use client";
 import { everyVisible } from "@/lib/every-visible";
+import { CHAT_READ_EVENT } from "@/lib/chat-unread";
 import { isSupportTab, leaveSupportTab } from "@/lib/support-tab";
 import { pushForget } from "@/lib/push";
 import { PushBoot } from "@/components/push-boot";
@@ -232,11 +233,14 @@ export default function MemberLayout({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     const load = () => apiFetch(`${API}/member/admin-chat/unread`)
-      .then(r => r.ok ? r.json() : 0)
-      .then(n => setChatUnread(typeof n === "number" ? n : 0))
+      .then(r => (r.ok ? r.json() : null))
+      // A count that did not come is not "nothing unread": the last one stays.
+      .then(n => { if (typeof n === "number") setChatUnread(n); })
       .catch(() => {});
     load();
-    return everyVisible(load, 30_000);
+    const stop = everyVisible(load, 30_000);
+    window.addEventListener(CHAT_READ_EVENT, load);
+    return () => { stop(); window.removeEventListener(CHAT_READ_EVENT, load); };
   }, []);
 
   useEffect(() => {

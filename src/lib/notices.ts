@@ -8,7 +8,9 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { BadgeCheck, Gift, Info, Megaphone, Sparkles, type LucideIcon } from "lucide-react";
-import { apiFetch, API_URL } from "@/lib/api";
+import { API_URL } from "@/lib/api";
+import { sendJson, whose } from "@/lib/saver";
+import { askFor, isRec, type Read } from "@/lib/use-section";
 
 export type NoticeKind = "update" | "offer" | "feature" | "info" | "important";
 
@@ -70,51 +72,109 @@ function rememberClosed(id: string) {
 }
 
 // ── one shared store ─────────────────────────────────────────────────────────
-type State = { items: Notice[]; loading: boolean; loaded: boolean };
-let state: State = { items: [], loading: false, loaded: false };
+/**
+ * What the server said (`rows`) and what was done here (`marks`) are kept apart. Seen / opened / closed shows at once,
+ * and is sent until the server has written it down; `unsaved` counts those that did not go through yet. A task is done
+ * only when the server says so.
+ */
+type Mark = "seen" | "opened" | "closed";
+type State = { items: Notice[]; loading: boolean; loaded: boolean; /** The last read did not come. */ failed: boolean; unsaved: number };
+const EMPTY: State = { items: [], loading: false, loaded: false, failed: false, unsaved: 0 };
+let state: State = EMPTY, rows: Notice[] = [], owner = "";
+const marks = new Map<string, Set<Mark>>(), toSend = new Map<string, Set<Mark>>();
+let broken = new Set<string>(), sending = 0, sends = 0, resend: ReturnType<typeof setTimeout> | undefined;
 const subs = new Set<() => void>();
-const set = (s: Partial<State>) => { state = { ...state, ...s }; subs.forEach(f => f()); };
-let inFlight: Promise<void> | null = null;
-let lastLoad = 0;
+function set(p: Partial<State> = {}) {
+  const hidden = closedThisVisit();
+  const items = rows.map(n => {
+    const m = marks.get(n.id);
+    return { ...n, seen: n.seen || !!m?.size, opened: n.opened || !!m?.has("opened"), closed: n.closed || !!m?.has("closed") || (n.everyVisit && hidden.includes(n.id)) };
+  });
+  state = { ...state, ...p, items, unsaved: [...broken].filter(id => toSend.has(id)).length };
+  subs.forEach(f => f());
+}
+const isNotice = (x: unknown): x is Notice => isRec(x) && typeof x.id === "string" && typeof x.title === "string" && typeof x.content === "string" && typeof x.seen === "boolean";
+const readNotices: Read<Notice[]> = v => (Array.isArray(v) && v.every(isNotice) ? v : null);
+
+let turn = 0, lastLoad = 0, changed = 0, inFlight: Promise<void> | null = null;
+/** Somebody else is signed in on this tab now: nothing of the one before is shown or sent. */
+function mine() {
+  const me = whose();
+  if (me === owner) return;
+  owner = me; rows = []; marks.clear(); toSend.clear(); broken = new Set(); turn++; inFlight = null; sending = 0; lastLoad = 0;
+  set({ ...EMPTY });
+}
 
 export function loadNotices(force = false): Promise<void> {
+  mine();
   if (inFlight) return inFlight;
-  if (!force && state.loaded && Date.now() - lastLoad < 60_000) return Promise.resolve();
+  if (!force && state.loaded && !state.failed && Date.now() - lastLoad < 60_000) return Promise.resolve();
+  const me = ++turn;
   set({ loading: true });
-  inFlight = apiFetch(`${API_URL}/announcements`)
-    .then(r => (r.ok ? r.json() : null))
-    .then((rows: Notice[] | null) => {
-      if (Array.isArray(rows)) {
-        const hidden = closedThisVisit();
-        lastLoad = Date.now();
-        set({ items: rows.map(n => (n.everyVisit && hidden.includes(n.id) ? { ...n, closed: true } : n)), loaded: true });
-      }
-    })
-    .catch(() => {})
-    .finally(() => { inFlight = null; set({ loading: false }); });
+  inFlight = (async () => {
+    for (;;) {
+      const before = changed, { data } = await askFor(`${API_URL}/announcements`, readNotices, new AbortController());
+      if (me !== turn) return;
+      // A task was changed while this answer was on its way: it may be from before that.
+      if (data && before !== changed) continue;
+      inFlight = null;
+      if (data) { rows = data; lastLoad = Date.now(); }
+      set({ loading: false, failed: !data, loaded: state.loaded || !!data });
+      if (data) void send();
+      return;
+    }
+  })();
   return inFlight;
 }
 
-function patch(ids: string[], p: Partial<Notice>) {
-  set({ items: state.items.map(n => (ids.includes(n.id) ? { ...n, ...p } : n)) });
+/** Sends what the server does not have yet, one after another. Nothing here can count twice, so it is simply sent again. */
+async function send() {
+  if (sending) return;
+  const run = sending = ++sends; clearTimeout(resend); resend = undefined;
+  try {
+    // Only seen: together in one request, by name (a notice that came meanwhile is not among them).
+    const seen = [...toSend].filter(([, w]) => w.size === 1 && w.has("seen")).map(([id]) => id);
+    if (seen.length > 1) {
+      const r = await sendJson("POST", "/announcements/read-all", { ids: seen });
+      if (run !== sending) return;
+      if (r.status >= 200 && r.status < 300) seen.forEach(id => { const w = toSend.get(id); w?.delete("seen"); if (!w?.size) { toSend.delete(id); broken.delete(id); } });
+      else { seen.forEach(id => broken.add(id)); set(); return; }
+    }
+    for (const [id, set_] of [...toSend]) for (const what of [...set_]) {
+      if (run !== sending) return;
+      const r = await sendJson("POST", `/announcements/${id}/${what}`, {});
+      if (run !== sending) return;
+      // Written down, or the notice is gone: nothing left to send.
+      if ((r.status >= 200 && r.status < 300) || r.status === 404 || r.status === 403) { set_.delete(what); if (!set_.size) { toSend.delete(id); broken.delete(id); } }
+      else { broken.add(id); break; }
+    }
+    set();
+  } finally {
+    if (run === sending) { // else somebody else is signed in now
+      sending = 0;
+      if (broken.size) resend = setTimeout(() => void send(), 30_000);
+      else if (toSend.size) void send();
+    }
+  }
 }
-
-function post(path: string) {
-  apiFetch(`${API_URL}/announcements/${path}`, { method: "POST" }).catch(() => {});
+function mark(id: string, ...what: Mark[]) { note(id, what); set(); void send(); }
+function note(id: string, what: Mark[]) {
+  const had = marks.get(id) ?? new Set<Mark>(), fresh = what.filter(x => !had.has(x));
+  if (!fresh.length) return;
+  marks.set(id, new Set([...had, ...fresh]));
+  // "Opened" and "closed" count as seen on the server too.
+  const last = fresh.filter(x => x !== "seen" || fresh.length === 1);
+  toSend.set(id, new Set([...(toSend.get(id) ?? []), ...last]));
 }
 
 export const noticeActions = {
   seen(id: string) {
     const n = state.items.find(x => x.id === id);
-    if (!n || n.seen) return;
-    patch([id], { seen: true });
-    post(`${id}/seen`);
+    if (n && !n.seen) mark(id, "seen");
   },
   opened(id: string) {
     const n = state.items.find(x => x.id === id);
-    if (!n || n.opened) return;
-    patch([id], { seen: true, opened: true });
-    post(`${id}/opened`);
+    if (n && !n.opened) mark(id, "seen", "opened");
   },
   /**
    * The banner's X: the banner stops showing on every device; the notice stays in the list.
@@ -122,30 +182,28 @@ export const noticeActions = {
    */
   closed(id: string) {
     if (state.items.find(x => x.id === id)?.everyVisit) rememberClosed(id);
-    patch([id], { seen: true, closed: true });
-    post(`${id}/closed`);
+    mark(id, "seen", "closed");
   },
-  /** Task notice: mark done (or undo) for the whole studio. Returns an error message, or null. */
+  /** Task notice: mark done (or undo) for the whole studio. Shown when the server has it. Returns an error message, or null. */
   async setDone(id: string, done: boolean): Promise<string | null> {
-    const before = state.items.find(x => x.id === id)?.done ?? null;
-    patch([id], { done: done ? { byName: "You", at: new Date().toISOString() } : null, seen: true });
-    try {
-      const r = await apiFetch(`${API_URL}/announcements/${id}/${done ? "done" : "undone"}`, { method: "POST" });
-      const b = await r.json().catch(() => ({}));
-      if (!r.ok) { patch([id], { done: before }); return b.message || "Could not save. Try again."; }
-      patch([id], { done: b.done ?? null });
+    const r = await sendJson("POST", `/announcements/${id}/${done ? "done" : "undone"}`, {});
+    changed++;
+    if (r.status >= 200 && r.status < 300 && r.data && "done" in r.data) {
+      const now = (isRec(r.data.done) ? r.data.done : null) as Notice["done"];
+      rows = rows.map(n => (n.id === id ? { ...n, done: now, seen: true } : n));
+      set();
       return null;
-    } catch {
-      patch([id], { done: before });
-      return "Could not save. Check the internet and try again.";
     }
+    if (r.status >= 400 && r.status < 500) return r.message || "Could not save. Try again.";
+    // No answer: it may be saved. How it stands now is read, and only that is shown.
+    await loadNotices(true);
+    const now = rows.find(n => n.id === id);
+    if (!state.failed && now && !!now.done === done) return null;
+    return state.failed ? "No answer came, so it is not known if this was saved. Check the internet and look again." : "It was not saved. Try again.";
   },
-  seenAll() {
-    const fresh = state.items.filter(n => !n.seen).map(n => n.id);
-    if (!fresh.length) return;
-    patch(fresh, { seen: true });
-    post("read-all");
-  },
+  seenAll() { state.items.filter(n => !n.seen).forEach(n => note(n.id, ["seen"])); set(); void send(); },
+  /** What did not go through is sent again now. */
+  again() { void send(); },
 };
 
 export function useNotices() {
@@ -154,9 +212,17 @@ export function useNotices() {
     () => state,
     () => state,
   );
-  useEffect(() => { loadNotices(); }, []);
+  useEffect(() => {
+    void loadNotices();
+    const look = () => { if (document.visibilityState === "visible") void loadNotices(); };
+    const online = () => { if (state.failed) void loadNotices(true); void send(); };
+    document.addEventListener("visibilitychange", look); window.addEventListener("online", online);
+    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("online", online); };
+  }, []);
   const unseen = s.items.filter(n => !n.seen);
   /** For the banner: live, meant for a banner, not closed yet, and (a task) not done by the studio. Newest first. */
   const banner = s.items.filter(n => n.live && n.showBanner && !n.closed && !(n.isTask && n.done));
   return { ...s, unseen, banner, refresh: () => loadNotices(true) };
 }
+/** The notice as it is now (a task may have been marked done since it was opened). */
+export const useNoticeNow = (n: Notice | null) => { const { items } = useNotices(); return n && (items.find(x => x.id === n.id) ?? n); };

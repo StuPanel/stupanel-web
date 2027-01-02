@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:pay": "npx --yes esbuild@0.25.0 tests/pay.test.ts --bundle --platform=node --format=cjs --jsx=automatic --outfile=node_modules/.cache/pay.test.cjs --log-level=error && node node_modules/.cache/pay.test.cjs",
-    "test:money": "npm i --prefix node_modules/.cache/dom --no-save --no-audit --no-fund --loglevel=error jsdom@26.1.0 && npx --yes esbuild@0.25.0 tests/money-pages.test.tsx --bundle --platform=node --format=cjs --jsx=automatic --external:jsdom --alias:next/navigation=./tests/fake-navigation.ts --define:process.env.NODE_ENV='\"test\"' --define:process.env.NEXT_PUBLIC_API_URL='\"http://localhost/v1\"' --outfile=node_modules/.cache/money.test.cjs --log-level=error && NODE_PATH=node_modules/.cache/dom/node_modules node --test-force-exit node_modules/.cache/money.test.cjs"
+    "test:money": "npm i --prefix node_modules/.cache/dom --no-save --no-audit --no-fund --loglevel=error jsdom@26.1.0 && npx --yes esbuild@0.25.0 tests/money-pages.test.tsx --bundle --platform=node --format=cjs --jsx=automatic --external:jsdom --alias:next/navigation=./tests/fake-navigation.ts --alias:socket.io-client=./tests/fake-socket.ts --define:process.env.NODE_ENV='\"test\"' --define:process.env.NEXT_PUBLIC_API_URL='\"http://localhost/v1\"' --banner:js='globalThis.document ??= {};' --outfile=node_modules/.cache/money.test.cjs --log-level=error && NODE_PATH=node_modules/.cache/dom/node_modules node --test-force-exit node_modules/.cache/money.test.cjs"
   },
   "dependencies": {
     "@mediapipe/face_detection": "0.4.1646425229",

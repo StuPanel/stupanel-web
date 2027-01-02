@@ -1,12 +1,17 @@
 "use client";
 
-import { everyVisible } from "@/lib/every-visible";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { MessageCircle, Send, Loader2, Check, CheckCheck, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chatTime } from "@/lib/chat-time";
-import { notify } from "@/components/feedback";
+import { chatRead } from "@/lib/chat-unread";
+import { useSeen, useThread } from "@/lib/chat-thread";
+import { sentBy, useOutbox } from "@/lib/chat-outbox";
+import { whose } from "@/lib/saver";
+import { isRec } from "@/lib/use-section";
+import { OlderRow, OnTheWay, useStay } from "@/components/chat/parts";
+import { NotFresh } from "@/components/ui/section-state";
 import { LoadFailed } from "../_components/kit";
 
 interface DMMessage {
@@ -15,63 +20,27 @@ interface DMMessage {
 }
 
 export default function MemberChatPage() {
-  const [messages, setMessages] = useState<DMMessage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [myId, setMyId] = useState("");
+  const [myId] = useState(() => (typeof window === "undefined" ? "" : whose().split("|")[0]));
   const [studio, setStudio] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scroller = useRef<HTMLDivElement>(null), textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token") ?? "";
-    try { setMyId(JSON.parse(atob(token.split(".")[1])).sub); } catch {}
     // Which studio this chat goes to (a member can work for more than one).
     apiFetch(`${API}/auth/me`).then(r => (r.ok ? r.json() : null)).then(d => setStudio(d?.company?.name ?? "")).catch(() => {});
   }, []);
 
-  const load = useCallback(async (withSpinner = false) => {
-    if (withSpinner) setLoading(true);
-    try {
-      const res = await apiFetch(`${API}/member/admin-chat`);
-      const data = res.ok ? await res.json() : null;
-      if (Array.isArray(data)) { setMessages(data); setFailed(false); } else setFailed(true);
-    } catch { setFailed(true); // what is already on the screen stays
-    } finally {
-      if (withSpinner) {
-        setLoading(false);
-        setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    load(true);
-    return everyVisible(() => void load(false), 4000);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function sendMessage() {
-    if (!text.trim() || sending) return;
-    setSending(true);
-    try {
-      const res = await apiFetch(`${API}/member/admin-chat`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: text.trim() }),
-      });
-      // Not sent: the words stay in the box.
-      if (!res.ok) { const d = await res.json().catch(() => ({})); notify((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't send. Please try again.", { error: true }); return; }
-      setText("");
-      textareaRef.current?.focus();
-      await load(false);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } catch { notify("Couldn't send — check your internet", { error: true }); }
-    finally { setSending(false); }
-  }
+  const seen = useSeen(), onRead = useCallback((_left: number, read: number) => { if (read) chatRead(0); }, []);
+  const thread = useThread<DMMessage>({ id: "studio", seen, onRead, get: (q, signal) => apiFetch(`${API}/member/admin-chat?${q}`, { signal }) });
+  const { add, list: messages } = thread;
+  const box = useOutbox("member:studio",
+    (id, content) => sentBy(() => apiFetch(`${API}/member/admin-chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, id }) })),
+    m => { if (isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string") add(m as unknown as DMMessage); });
+  useEffect(() => { if (messages) box.arrived(new Set(messages.map(m => m.id))); }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [posted, setPosted] = useState(0), onScroll = useStay(scroller, "studio", messages, posted);
+  function sendMessage() { if (box.post()) { setPosted(n => n + 1); textareaRef.current?.focus(); } }
 
   const groupedMessages: { date: string; msgs: DMMessage[] }[] = [];
-  for (const msg of messages) {
+  for (const msg of messages ?? []) {
     const dateKey = new Date(msg.createdAt).toLocaleDateString("en-BD", { day: "numeric", month: "short", year: "numeric" });
     const last = groupedMessages[groupedMessages.length - 1];
     if (last && last.date === dateKey) last.msgs.push(msg);
@@ -90,13 +59,15 @@ export default function MemberChatPage() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F5F3FA]">
-        {loading ? (
+      {messages && thread.failed && <NotFresh className="m-3" what="New messages could not be read. What you see is from before." onRetry={thread.retry} />}
+      <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F5F3FA]">
+        <OlderRow state={thread.older} onMore={thread.showOlder} />
+        {!messages && !thread.failed ? (
           <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
-        ) : failed && messages.length === 0 ? (
-          <LoadFailed what="your messages" onRetry={() => load(true)} />
+        ) : !messages ? (
+          <LoadFailed what="your messages" onRetry={thread.retry} />
         ) : messages.length === 0 ? (
-          <div className="text-center py-16">
+          !box.out.length && <div className="text-center py-16">
             <span className="w-14 h-14 rounded-full bg-[#EEE8FD] flex items-center justify-center mx-auto mb-3"><MessageCircle className="w-6 h-6 text-[#5B3FD0]" /></span>
             <p className="text-base font-bold text-[#17151F]">No messages yet</p>
             <p className="text-sm text-[#6B6680] mt-1">Ask the studio anything about your work.</p>
@@ -134,7 +105,7 @@ export default function MemberChatPage() {
             </div>
           ))
         )}
-        <div ref={messagesEndRef} />
+        <OnTheWay box={box} bubble="px-3.5 py-2 rounded-[18px] rounded-br-md text-[15px] leading-relaxed bg-[#7D5CEF] text-white" />
       </div>
 
       <div className="px-3 py-3 border-t border-[#EEEBF4] bg-white flex-shrink-0">
@@ -142,8 +113,8 @@ export default function MemberChatPage() {
           <div className="flex-1 relative">
             <textarea
               ref={textareaRef}
-              value={text}
-              onChange={e => setText(e.target.value)}
+              value={box.draft}
+              onChange={e => box.setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
               placeholder="Write a message…" aria-label="Message"
               rows={1} maxLength={5000}
@@ -153,9 +124,9 @@ export default function MemberChatPage() {
           </div>
           <button
             onClick={sendMessage} aria-label="Send"
-            disabled={!text.trim() || sending}
+            disabled={!box.draft.trim()}
             className="w-11 h-11 rounded-full bg-[#7D5CEF] hover:bg-[#6C4BE0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
-            {sending ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Send className="w-4 h-4 text-white" />}
+            <Send className="w-4 h-4 text-white" />
           </button>
         </div>
       </div>

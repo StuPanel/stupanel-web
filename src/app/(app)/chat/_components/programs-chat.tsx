@@ -1,18 +1,22 @@
 "use client";
 import { SearchInline } from "@/components/ui/apple";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { apiFetch } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch, API_URL as API, WS_URL } from "@/lib/api";
 import { io, Socket } from "socket.io-client";
 import {
-  MessageCircle, Send, Camera, Loader2, Search, ChevronLeft,
+  MessageCircle, Send, Camera, Loader2, ChevronLeft,
   CheckCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chatTime } from "@/lib/chat-time";
-import { notify } from "@/components/feedback";
 import { chatRead } from "@/lib/chat-unread";
-import { API_URL as API, WS_URL } from "@/lib/api";
+import { readRows, usePolled, useSeen, withNewest, withOlder, withOne, type Thread } from "@/lib/chat-thread";
+import { useOutbox, type Sent } from "@/lib/chat-outbox";
+import { whose } from "@/lib/saver";
+import { askFor, isRec } from "@/lib/use-section";
+import { OlderRow, OnTheWay, useStay } from "@/components/chat/parts";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 
 const STATUS_COLOR: Record<string, string> = {
   inquiry: "bg-[#C2304F]", quote_sent: "bg-[#9E3A8C]", confirmed: "bg-[#7D5CEF]",
@@ -32,178 +36,169 @@ interface Message {
   user: { id: string; firstName: string; lastName: string; avatarUrl?: string; isOwner: boolean; memberRoles: string[] };
 }
 
-export function ProgramsChat() {
-  const [bookings, setBookings] = useState<BookingChat[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [listFailed, setListFailed] = useState(false);
-  const [selBooking, setSelBooking] = useState<BookingChat | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [msgLoading, setMsgLoading] = useState(false);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+const readPrograms = readRows<BookingChat>(x => isRec(x) && typeof x.id === "string" && typeof x.unreadCount === "number");
+const askPrograms = (url: string, stop: AbortController) => askFor(url, readPrograms, stop);
+const isMsg = (m: unknown): m is Message => isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string" && typeof m.content === "string" && isRec(m.user) && Array.isArray(m.readBy);
+/** The answer to a question asked over the live connection: null = refused, cut off or too slow. */
+const askLive = (sock: Socket, event: string, body: Rec) => new Promise<Rec | null>(done => { sock.timeout(10_000).emit(event, body, (err: unknown, d: unknown) => done(err || !isRec(d) ? null : d)); });
+type Rec = Record<string, unknown>;
+
+/** `unread` = all unread program messages, as the server counts them. */
+export function ProgramsChat({ unread }: { unread: number | null }) {
+  const [search, setSearch] = useState(""), word = search.trim(), [asked, setAsked] = useState("");
+  useEffect(() => { const t = setTimeout(() => setAsked(word), word ? 300 : 0); return () => clearTimeout(t); }, [word]);
+  // Programs with messages first; the search looks through every program. New messages on others show by themselves.
+  const list = usePolled(`${API}/chat/bookings${asked ? `?search=${encodeURIComponent(asked)}` : ""}`, askPrograms, 30_000), searching = word !== asked;
+  /** The list is asked again when something in the open chat changed. */
+  const reload = list.load;
+  const [selBooking, setSelBooking] = useState<BookingChat | null>(null), openId = selBooking?.id ?? "";
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [myId, setMyId] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const openIdRef = useRef<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [myId] = useState(() => (typeof window === "undefined" ? "" : whose().split("|")[0]));
+  const [mobileShowChat, setMobileShowChat] = useState(false), seen = useSeen(mobileShowChat);
+  const scroller = useRef<HTMLDivElement>(null), textareaRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [mobileShowChat, setMobileShowChat] = useState(false);
+
+  /** The chat on the screen. `id` binds everything that arrives to its program. */
+  const [chat, setChat] = useState<{ id: string; thread: Thread<Message> | null; failed: boolean; more: "idle" | "loading" | "error" }>({ id: "", thread: null, failed: false, more: "idle" });
+  const liveRef = useRef({ id: "", sock: null as Socket | null, turn: 0, older: 0, marking: false });
+  const mine = chat.id === openId && openId ? chat : null, messages = mine?.thread?.list ?? null;
+
+  /** Opens the chat of now on the live connection: the newest part, laid over what is here (also after a break). */
+  const join = useCallback(async () => {
+    const { id, sock } = liveRef.current, turn = ++liveRef.current.turn;
+    if (!id) return;
+    if (!sock?.connected) return;
+    const d = await askLive(sock, "join_booking", { bookingId: id, answer: true });
+    if (liveRef.current.turn !== turn || liveRef.current.id !== id) return;
+    const part = d && d.bookingId === id && Array.isArray(d.messages) && d.messages.every(isMsg) && typeof d.older === "boolean" ? { list: d.messages as Message[], older: d.older } : null;
+    setChat(c => { const had = c.id === id ? c : { id, thread: null, failed: false, more: "idle" as const }; return part ? { ...had, thread: withNewest(had.thread, part), failed: false } : { ...had, failed: true }; });
+  }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token") ?? "";
-    try {
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      setMyId(payload.sub);
-    } catch {}
-
     // The sign-in key is read again at every connection: it changes every few minutes, and a chat that reconnected with
     // an old one stayed dead until the page was refreshed.
     const sock = io(`${WS_URL}/chat`, {
       auth: cb => cb({ token: localStorage.getItem("access_token") ?? "" }),
       transports: ["websocket"],
     });
+    liveRef.current.sock = sock;
     let again: ReturnType<typeof setTimeout> | null = null, tries = 0, since = 0;
     // The sign-in key changes every few minutes: the connection is told, so it goes on without a break.
     let key = localStorage.getItem("access_token");
     const renew = setInterval(() => {
-      const now = localStorage.getItem("access_token");
-      if (sock.connected && now && now !== key) { key = now; sock.emit("renew", { token: now }); }
+      const k = localStorage.getItem("access_token");
+      if (sock.connected && k && k !== key) { key = k; sock.emit("renew", { token: k }); }
     }, 5_000);
     sock.on("connect", () => {
       setConnected(true);
       since = Date.now(); key = localStorage.getItem("access_token");
       // Back after a break: open the program's chat again (this also brings the messages missed meanwhile).
-      if (openIdRef.current) sock.emit("join_booking", { bookingId: openIdRef.current });
+      void join();
     });
-    sock.on("history", () => { tries = 0; });
+    const ask = () => { void apiFetch(`${API}/auth/me`).catch(() => null).finally(() => { if (liveRef.current.sock === sock) sock.connect(); }); };
     sock.on("disconnect", why => {
-      setConnected(false);
+      setConnected(false); setTypingUsers([]);
       // It worked for a while, so this is a new break, not one more failed try.
       if (since && Date.now() - since > 30_000) tries = 0;
-      // The server closed it (an old key): any API call gets a fresh one, then connect again, a few times at most.
-      if (why !== "io server disconnect" || tries >= 5) return;
-      again = setTimeout(() => { apiFetch(`${API}/auth/me`).catch(() => null).finally(() => sock.connect()); }, 1000 * 2 ** tries++);
+      // The server closed it (an old key): any API call gets a fresh one, then connect again; slower and slower, never given up.
+      if (why === "io server disconnect") again = setTimeout(ask, Math.min(60_000, 1000 * 2 ** tries++));
+    });
+    sock.on("new_message", (msg: unknown) => {
+      if (!isMsg(msg) || (msg.bookingId && msg.bookingId !== liveRef.current.id)) return;
+      setChat(c => (c.id === liveRef.current.id && c.thread ? { ...c, thread: withOne(c.thread, msg) } : c));
+      void reload();
+    });
+    sock.on("message_deleted", (d: { bookingId?: string; id?: string }) => {
+      if (d?.bookingId !== liveRef.current.id) return;
+      setChat(c => (c.id === liveRef.current.id && c.thread ? { ...c, thread: { ...c.thread, list: c.thread.list.filter(m => m.id !== d.id) } } : c));
+      void reload(); chatRead(0);
+    });
+    sock.on("typing", (data: { firstName: string; isTyping: boolean }) => {
+      setTypingUsers(prev => data.isTyping ? [...new Set([...prev, data.firstName])] : prev.filter(x => x !== data.firstName));
     });
     setSocket(sock);
-    return () => { clearInterval(renew); if (again) clearTimeout(again); sock.disconnect(); };
-  }, []);
-
-  // The list: programs with messages first. Typing in the search looks through every program of the studio.
-  const listSeq = useRef(0);
-  const loadList = useCallback(async (q: string) => {
-    const n = ++listSeq.current;
-    const d = await apiFetch(`${API}/chat/bookings${q ? `?search=${encodeURIComponent(q)}` : ""}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    if (n !== listSeq.current) return;
-    if (Array.isArray(d)) { setBookings(d.map((b: BookingChat) => (b.id === openIdRef.current ? { ...b, unreadCount: 0 } : b))); setListFailed(false); } else setListFailed(true);
-    setLoading(false);
-  }, []);
+    return () => { liveRef.current.sock = null; liveRef.current.turn++; clearInterval(renew); if (again) clearTimeout(again); sock.disconnect(); };
+  }, [join, reload]);
+  // Still no connection after a while: said, with a way to try again (it also goes on trying by itself).
+  const stuck = !!openId && !connected && !messages && !mine?.failed;
   useEffect(() => {
-    const q = search.trim();
-    const t = setTimeout(() => void loadList(q), q ? 300 : 0);
-    // New messages on other programs show by themselves.
-    const every = setInterval(() => { if (document.visibilityState === "visible") void loadList(q); }, 30_000);
-    return () => { clearTimeout(t); clearInterval(every); };
-  }, [search, loadList]);
+    if (!stuck) return;
+    const t = setTimeout(() => setChat(c => (c.id === openId ? { ...c, failed: true } : { id: openId, thread: null, failed: true, more: "idle" })), 10_000);
+    return () => clearTimeout(t);
+  }, [stuck, openId]);
 
+  // Read: only what is really on the screen of somebody who sees it, and only counted once the server wrote it down.
+  const [left, setLeft] = useState<Record<string, { n: number; at: number }>>({}), [markTry, setMarkTry] = useState(0);
+  const toMark = seen && connected && messages ? messages.filter(m => !m.readBy.includes(myId)).slice(0, 300).map(m => m.id) : [], markKey = toMark.join();
   useEffect(() => {
-    if (!socket) return;
-
-    socket.on("history", (msgs: Message[]) => {
-      // The answer for a program that is no longer the open one.
-      if (msgs[0]?.bookingId && msgs[0].bookingId !== openIdRef.current) return;
-      setMessages(msgs);
-      setHasMore(msgs.length >= 40);
-      setMsgLoading(false);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "instant" }), 50);
+    const { id, sock } = liveRef.current;
+    if (!markKey || !sock || liveRef.current.marking) return;
+    const ids = markKey.split(",");
+    let later: ReturnType<typeof setTimeout> | undefined;
+    liveRef.current.marking = true;
+    void askLive(sock, "mark_read", { bookingId: id, messageIds: ids }).then(d => {
+      liveRef.current.marking = false;
+      if (d?.ok !== true || typeof d.unread !== "number") { later = setTimeout(() => setMarkTry(t => t + 1), 5000); return; }
+      const done = new Set(ids), unreadNow = d.unread;
+      setChat(c => (c.id === id && c.thread ? { ...c, thread: { ...c.thread, list: c.thread.list.map(m => (done.has(m.id) ? { ...m, readBy: [...m.readBy, myId] } : m)) } } : c));
+      setLeft(l => ({ ...l, [id]: { n: unreadNow, at: Date.now() } }));
+      setMarkTry(t => t + 1); // what came meanwhile is next
+      chatRead(0);
     });
+    return () => clearTimeout(later);
+  }, [markKey, markTry, myId, socket]);
 
-    socket.on("new_message", (msg: Message) => {
-      // The chat is open, so this message is seen.
-      if (msg.bookingId && msg.bookingId === openIdRef.current) { socket.emit("mark_read", { bookingId: msg.bookingId, messageIds: [msg.id] }); chatRead(); }
-      if (msg.bookingId && msg.bookingId !== openIdRef.current) return;
-      setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-      setBookings(prev => prev.map(b =>
-        b.id === msg.bookingId ? { ...b, lastMessage: { content: msg.content, user: msg.user, createdAt: msg.createdAt }, unreadCount: 0 } : b
-      ));
-    });
+  const box = useOutbox(openId ? `program:${openId}` : "", async (id, content): Promise<Sent> => {
+    const sock = liveRef.current.sock;
+    if (!sock?.connected) return { unsure: true };
+    const d = await askLive(sock, "send_message", { bookingId: openId, content, id });
+    return d?.ok === true ? { ok: true, message: d.message } : typeof d?.error === "string" ? { refused: d.error } : { unsure: true };
+  }, m => {
+    if (isMsg(m)) setChat(c => (c.id === liveRef.current.id && c.thread ? { ...c, thread: withOne(c.thread, m) } : c));
+    void reload();
+  });
+  useEffect(() => { if (messages) box.arrived(new Set(messages.map(m => m.id))); }, [messages]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (connected) box.kick(); }, [connected, openId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [posted, setPosted] = useState(0), onScroll = useStay(scroller, openId, messages, posted);
+  function sendMessage() { if (box.post()) { setPosted(x => x + 1); textareaRef.current?.focus(); } }
 
-    socket.on("more_messages", (msgs: Message[]) => {
-      // Older ones of a program that is no longer the open one; or the same page asked for twice.
-      if (msgs[0]?.bookingId && msgs[0].bookingId !== openIdRef.current) return;
-      setMessages(prev => { const have = new Set(prev.map(m => m.id)); return [...msgs.filter(m => !have.has(m.id)), ...prev]; });
-      setHasMore(msgs.length >= 40);
-    });
-
-    socket.on("typing", (data: { firstName: string; isTyping: boolean }) => {
-      setTypingUsers(prev =>
-        data.isTyping ? [...new Set([...prev, data.firstName])] : prev.filter(n => n !== data.firstName)
-      );
-    });
-
-    return () => {
-      socket.off("history");
-      socket.off("new_message");
-      socket.off("more_messages");
-      socket.off("typing");
-    };
-  }, [socket]);
-
-  /** Words typed and not sent yet, kept per program (they used to follow you into the next program's chat). */
-  const drafts = useRef<Record<string, string>>({});
   function selectBooking(booking: BookingChat) {
-    if (selBooking) drafts.current[selBooking.id] = text;
-    setText(drafts.current[booking.id] ?? "");
-    openIdRef.current = booking.id;
-    if (selBooking) socket?.emit("leave_booking", { bookingId: selBooking.id });
-    setSelBooking(booking);
-    setMessages([]);
-    setTypingUsers([]);
-    setMsgLoading(true);
     setMobileShowChat(true);
-    socket?.emit("join_booking", { bookingId: booking.id });
-    setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, unreadCount: 0 } : b));
-    chatRead();
-  }
-
-  function sendMessage() {
-    if (!text.trim() || !selBooking || !socket || sending) return;
-    if (!connected) { notify("No connection to the chat yet. Your words are kept — try again in a moment.", { error: true }); return; }
-    setSending(true);
-    const id = selBooking.id;
-    // The words leave the box only when the server says they are saved.
-    socket.timeout(8000).emit("send_message", { bookingId: id, content: text.trim() }, (err: unknown, d?: { ok?: boolean; error?: string }) => {
-      setSending(false);
-      if (err || !d?.ok) { notify(d?.error || "Couldn't send. Please try again.", { error: true }); return; }
-      delete drafts.current[id];
-      if (openIdRef.current === id) { setText(""); textareaRef.current?.focus(); }
-    });
+    if (liveRef.current.id === booking.id) return;
+    if (liveRef.current.id) socket?.emit("leave_booking", { bookingId: liveRef.current.id });
+    liveRef.current.id = booking.id; liveRef.current.older++;
+    setSelBooking(booking);
+    setTypingUsers([]);
+    void join();
   }
 
   function handleTyping() {
-    if (!selBooking || !socket) return;
-    socket.emit("typing", { bookingId: selBooking.id, isTyping: true });
+    if (!openId || !socket?.connected) return;
+    socket.emit("typing", { bookingId: openId, isTyping: true });
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      socket.emit("typing", { bookingId: selBooking.id, isTyping: false });
+      socket.emit("typing", { bookingId: openId, isTyping: false });
     }, 1500);
   }
 
-  function loadMore() {
-    if (!selBooking || !socket || messages.length === 0) return;
-    socket.emit("load_more", { bookingId: selBooking.id, before: messages[0].createdAt, beforeId: messages[0].id });
+  async function loadMore() {
+    const first = mine?.thread?.list[0], id = openId, turn = ++liveRef.current.older;
+    if (!first || mine?.more === "loading") return;
+    setChat(c => (c.id === id ? { ...c, more: "loading" } : c));
+    const d = liveRef.current.sock?.connected ? await askLive(liveRef.current.sock, "load_more", { bookingId: id, before: first.createdAt, beforeId: first.id, answer: true }) : null;
+    if (liveRef.current.older !== turn) return;
+    const part = d && d.bookingId === id && Array.isArray(d.messages) && d.messages.every(isMsg) && typeof d.older === "boolean" ? { list: d.messages as Message[], older: d.older } : null;
+    setChat(c => (c.id !== id || !c.thread ? c : part ? { ...c, more: "idle", thread: c.thread.list[0]?.id === first.id ? withOlder(c.thread, part) : c.thread } : { ...c, more: "error" }));
   }
 
-  const filtered = bookings;
-
-  const totalUnread = bookings.reduce((s, b) => s + b.unreadCount, 0);
+  const have = searching ? null : list.data;
+  const filtered = (have?.rows ?? []).map(b => { const l = left[b.id]; return l && l.at > list.at ? { ...b, unreadCount: l.n } : b; });
+  const retry = () => { setChat(c => (c.id === openId ? { ...c, failed: false } : c)); if (socket?.connected) void join(); else socket?.connect(); };
 
   const groupedMessages: { date: string; msgs: Message[] }[] = [];
-  for (const msg of messages) {
+  for (const msg of messages ?? []) {
     const dateKey = new Date(msg.createdAt).toLocaleDateString("en-BD", { day: "numeric", month: "short", year: "numeric" });
     const last = groupedMessages[groupedMessages.length - 1];
     if (last && last.date === dateKey) last.msgs.push(msg);
@@ -221,9 +216,9 @@ export function ProgramsChat() {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <h2 className="font-bold text-[#17151F]">Programs</h2>
-              {totalUnread > 0 && (
+              {!!unread && (
                 <span className="h-5 min-w-5 px-1.5 rounded-full bg-[#C2304F] text-white text-xs font-bold flex items-center justify-center">
-                  {totalUnread}
+                  {unread}
                 </span>
               )}
             </div>
@@ -233,13 +228,15 @@ export function ProgramsChat() {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
+          {have && list.failed && <NotFresh className="m-3" what="The list could not be read again. What you see is from before." onRetry={() => void list.load()} />}
+          {!have && !searching && list.failed ? (
+            <NotLoaded what="Your programs did not load." onRetry={() => void list.load()} className="py-10" />
+          ) : !have ? (
+            <div role="status" aria-label="Loading" className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-10 px-4">
               <MessageCircle className="w-8 h-8 text-[#E4E0EC] mx-auto mb-2" />
-              <p className="text-sm text-[#8A8599]">{listFailed ? "Couldn't load your programs" : "No programs found"}</p>
-              {listFailed && <button type="button" onClick={() => void loadList(search.trim())} className="mt-2 text-[13px] font-semibold text-[#5B3FD0]">Try again</button>}
+              <p className="text-sm text-[#8A8599]">No programs found</p>
             </div>
           ) : filtered.map(b => {
             const isActive = selBooking?.id === b.id;
@@ -321,19 +318,17 @@ export function ProgramsChat() {
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/50">
-              {hasMore && (
-                <div className="flex justify-center">
-                  <button onClick={loadMore} className="text-xs text-[#7D5CEF] hover:text-[#5B3FD0] bg-white border border-[#E4E0EC] px-4 py-1.5 rounded-full font-medium shadow-sm hover:shadow transition-all">
-                    Load older messages
-                  </button>
-                </div>
-              )}
+            {!connected && messages && <p role="status" className="m-3 mb-0 rounded-[14px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-2.5 text-[13px]">No live connection now. Connecting again… What you write is sent then.</p>}
+            {connected && messages && mine?.failed && <NotFresh className="m-3 mb-0" what="New messages could not be read. What you see is from before." onRetry={retry} />}
+            <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-3 space-y-4 bg-[#F7F5FB]/50">
+              <OlderRow state={!mine?.thread?.older ? "no" : mine.more === "idle" ? "can" : mine.more} onMore={() => void loadMore()} />
 
-              {msgLoading ? (
-                <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /></div>
+              {!messages && mine?.failed ? (
+                <NotLoaded what="The messages did not load." onRetry={retry} className="py-10" />
+              ) : !messages ? (
+                <div role="status" className="flex flex-col items-center gap-3 py-10"><Loader2 className="w-5 h-5 animate-spin text-indigo-400" aria-label="Loading" />{!connected && <p className="text-[13px] text-[#6B6680]">Connecting to the chat…</p>}</div>
               ) : messages.length === 0 ? (
-                <div className="text-center py-16">
+                !box.out.length && <div className="text-center py-16">
                   <MessageCircle className="sp-empty-icon" />
                   <p className="text-sm text-[#8A8599]">No messages yet</p>
                   <p className="text-xs text-[#B5B0C4] mt-1">Send the first message to your team</p>
@@ -383,7 +378,7 @@ export function ProgramsChat() {
                   </div>
                 ))
               )}
-              <div ref={messagesEndRef} />
+              <OnTheWay box={box} bubble="px-3 py-2 rounded-2xl rounded-br-sm text-sm leading-relaxed bg-[#7D5CEF] text-white" />
             </div>
 
             <div className="px-4 py-3 border-t border-[#F1EFF6] bg-white flex-shrink-0">
@@ -391,8 +386,8 @@ export function ProgramsChat() {
                 <div className="flex-1 relative">
                   <textarea
                     ref={textareaRef}
-                    value={text}
-                    onChange={e => { setText(e.target.value); handleTyping(); }}
+                    value={box.draft}
+                    onChange={e => { box.setDraft(e.target.value); handleTyping(); }}
                     onKeyDown={e => {
                       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
                     }}
@@ -404,7 +399,7 @@ export function ProgramsChat() {
                 </div>
                 <button
                   onClick={sendMessage} aria-label="Send"
-                  disabled={!text.trim() || !connected || sending}
+                  disabled={!box.draft.trim()}
                   className="w-10 h-10 rounded-2xl bg-[#7D5CEF] hover:bg-[#5B3FD0] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center flex-shrink-0 transition-all shadow-sm hover:shadow">
                   <Send className="w-4 h-4 text-white" />
                 </button>

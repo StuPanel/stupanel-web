@@ -7,11 +7,11 @@
  */
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Loader2, Mail, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, Mail, RotateCw, XCircle } from "lucide-react";
 import { StudioLogo } from "@/components/studio-logo";
 import { CreatePassword, MIN_PASSWORD } from "@/components/create-password";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { enterSession, postPublic, type Session } from "@/lib/studio-session";
+import { enterSession, isSession, postPublic, type Session } from "@/lib/studio-session";
 import { clearAccessTokenCookie } from "@/lib/auth-cookie";
 import { cn } from "@/lib/utils";
 
@@ -20,10 +20,17 @@ type Info = {
   email: string; firstName: string; invitedBy: string | null; expired: boolean; hasAccount: boolean;
 };
 
+const NO_ANSWER = "No answer came, so you may already be in the team. Press the button again. If it then says the invite is no longer valid, you have probably joined already.";
+
 export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState("");
+  /** The invite did not load (something else than "no longer valid"). */
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  /** No answer to Accept: they may be in the team already. */
+  const [maybeIn, setMaybeIn] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
   const [busy, setBusy] = useState<"" | "accept" | "decline">("");
   const [declined, setDeclined] = useState(false);
@@ -34,37 +41,49 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
     try { setLoggedIn(!!localStorage.getItem("access_token")); } catch { /* ignore */ }
-    fetch(`${API}/auth/invites/${encodeURIComponent(token)}`)
+    let live = true;
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 30_000);
+    fetch(`${API}/auth/invites/${encodeURIComponent(token)}`, { signal: stop.signal })
       .then(async r => {
-        const d = await r.json().catch(() => ({}));
-        if (r.ok) setInfo(d); else setError(Array.isArray(d.message) ? d.message[0] : d.message || "This invite is no longer valid.");
+        const d = await r.json().catch(() => null);
+        if (!live) return;
+        if (r.ok && d?.studio?.name) setInfo(d);
+        // Only StuPanel's own "no" means the invite is gone.
+        else if (r.status === 404 || r.status === 400 || r.status === 410) setError(Array.isArray(d?.message) ? d.message[0] : d?.message || "This invite is no longer valid.");
+        else setFailed(true);
       })
-      .catch(() => setError("Couldn't load the invite. Please check your internet and try again."));
-  }, [token]);
+      .catch(() => { if (live) setFailed(true); })
+      .finally(() => clearTimeout(late));
+    return () => { live = false; clearTimeout(late); stop.abort(); };
+  }, [token, tries]);
 
   const here = `/invite/${token}`;
 
   async function acceptSignedIn() {
-    setBusy("accept"); setFormError("");
+    if (busy) return;
+    setBusy("accept"); setFormError(""); setMaybeIn(false);
     const r = await apiFetch(`${API}/auth/invites/${encodeURIComponent(token)}/accept-signed-in`, { method: "POST", credentials: "include" }).catch(() => null);
     const d = await r?.json().catch(() => ({}));
-    if (r?.ok) { enterSession(d as Session); return; }
+    if (r?.ok && isSession(d)) { enterSession(d); return; }
     setBusy("");
+    if (!r || r.ok || r.status >= 500) { setMaybeIn(true); setFormError(NO_ANSWER); return; }
     setFormError(Array.isArray(d?.message) ? d.message[0] : d?.message || "Couldn't accept. Please try again.");
   }
 
   async function acceptNew(e: React.FormEvent) {
     e.preventDefault();
     if (pass.length < MIN_PASSWORD) { setFormError(`Your password needs at least ${MIN_PASSWORD} characters.`); return; }
-    setBusy("accept"); setFormError("");
-    const r = await postPublic<Session>(`/auth/invites/${encodeURIComponent(token)}/accept`, { password: pass });
+    if (busy) return;
+    setBusy("accept"); setFormError(""); setMaybeIn(false);
+    const r = await postPublic<Session>(`/auth/invites/${encodeURIComponent(token)}/accept`, { password: pass }, { good: isSession, lost: NO_ANSWER });
     if (r.ok) { enterSession(r.data); return; }
-    setBusy(""); setFormError(r.error);
+    setBusy(""); setMaybeIn(r.lost); setFormError(r.error);
   }
 
   async function decline() {
-    setBusy("decline");
-    const r = await postPublic(`/auth/invites/${encodeURIComponent(token)}/decline`);
+    if (busy) return;
+    setBusy("decline"); setFormError(""); setMaybeIn(false);
+    const r = await postPublic(`/auth/invites/${encodeURIComponent(token)}/decline`, undefined, { lost: "No answer came, so the invite may or may not be declined. Press Decline again." });
     setBusy("");
     if (r.ok) setDeclined(true); else setFormError(r.error);
   }
@@ -83,6 +102,11 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
       </Message>
     );
   }
+  if (!info && failed) return (
+    <Message icon="bad" title="The invite did not load" text="Your invite is not changed. Check your internet and try again.">
+      <button type="button" onClick={() => { setFailed(false); setTries(n => n + 1); }} className="h-11 px-5 rounded-full bg-[#7D5CEF] text-white text-sm font-semibold inline-flex items-center gap-2"><RotateCw className="w-4 h-4" />Try again</button>
+    </Message>
+  );
   if (!info) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>;
   if (declined) return <Message icon="ok" title="Invite declined" text={`You won't join ${info.studio.name}. If this was a mistake, ask them to send a new invite.`} />;
   if (info.expired) return <Message icon="bad" title="This invite has expired" text={`Invites work for 7 days. Ask ${info.studio.name} to send it again.`} />;
@@ -97,7 +121,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         </p>
       </div>
 
-      {formError && <div role="alert" className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{formError}</div>}
+      {formError && <div role="alert" className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{formError}{maybeIn && <Link href={loggedIn ? "/dashboard" : "/login"} className="block mt-1.5 font-semibold underline underline-offset-2">{loggedIn ? "Look in my studios" : "Go to sign in"}</Link>}</div>}
 
       {info.hasAccount ? (
         <>

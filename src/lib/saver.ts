@@ -57,10 +57,10 @@ export type Kept = {
 const TOO_LONG = 30_000;
 const NO_ANSWER = "No answer came. Check the internet.";
 /** PATCH / PUT with a limit on the wait; status 0 = no answer. */
-export async function sendJson(method: string, path: string, body: unknown, limit = TOO_LONG, headers: Record<string, string> = {}): Promise<Answer & { data: Rec | null }> {
+export async function sendJson(method: string, path: string, body: unknown, limit = TOO_LONG, headers: Record<string, string> = {}, /** The answer is a new sign-in: its cookie must be kept. */ signsIn = false): Promise<Answer & { data: Rec | null }> {
   const stop = new AbortController(), late = setTimeout(() => stop.abort(), limit), text = JSON.stringify(body);
   try {
-    const r = await callApi(`${API}${path}`, { method, headers: { "Content-Type": "application/json", ...headers }, body: text, signal: stop.signal, keepalive: text.length < 15_000 });
+    const r = await callApi(`${API}${path}`, { method, headers: { "Content-Type": "application/json", ...headers }, body: text, signal: stop.signal, ...(signsIn ? { credentials: "include" as const } : {}), keepalive: text.length < 15_000 });
     const d: unknown = await r.json().catch(() => null), data = isRec(d) ? d : null, m = data?.message;
     return { status: r.status, data, message: Array.isArray(m) ? String(m[0]) : typeof m === "string" ? m : undefined, changed: data?.code === "SETTINGS_CHANGED" };
   } catch { return { status: 0, data: null }; }

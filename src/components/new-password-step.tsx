@@ -6,8 +6,14 @@
  */
 import { useState } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { askFor, isRec, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { saidNo } from "@/lib/open-send";
+import { went, whyNot } from "@/lib/confirmed";
 import { CreatePassword, MIN_PASSWORD } from "@/components/create-password";
+
+const readMust: Read<{ must: boolean }> = v => (isRec(v) && typeof v.mustChangePassword === "boolean" ? { must: v.mustChangePassword } : null);
 
 export function NewPasswordStep({ currentPassword, onDone }: { currentPassword: string; onDone: () => void }) {
   const [pass, setPass] = useState("");
@@ -17,18 +23,16 @@ export function NewPasswordStep({ currentPassword, onDone }: { currentPassword: 
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (pass.length < MIN_PASSWORD) { setError(`Your password needs at least ${MIN_PASSWORD} characters.`); return; }
     if (pass === currentPassword) { setError("Choose a password different from the one the studio gave you."); return; }
     setBusy(true); setError("");
-    try {
-      const r = await apiFetch(`${API}/profile/change-password`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword: pass }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setError(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save. Please try again."); return; }
-      onDone();
-    } finally { setBusy(false); }
+    const r = await sendJson("PATCH", "/profile/change-password", { currentPassword, newPassword: pass });
+    let ok = went(r);
+    // No clear answer: StuPanel knows if this person still has to choose a password.
+    if (!ok && !saidNo(r.status)) ok = (await askFor(`${API}/auth/me`, readMust, new AbortController())).data?.must === false;
+    setBusy(false);
+    if (ok) onDone(); else setError(whyNot(r, "No answer came, and your password may not be saved. Press the button again."));
   }
 
   return (

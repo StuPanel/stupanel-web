@@ -9,9 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { localPhone } from "@/lib/countries";
-import { rememberAfterLogin } from "@/lib/studio-session";
+import { postPublic, rememberAfterLogin } from "@/lib/studio-session";
 import { RobotCheck } from "@/components/auth/robot-check";
 import { API_URL } from "@/lib/api";
+import { isRec, useSection, type Read } from "@/lib/use-section";
+import { NotFresh } from "@/components/ui/section-state";
+
+/** Whether the "not a robot" check is on: said by StuPanel, never guessed. */
+const readRules: Read<{ robotCheck: string | null }> = v => (isRec(v) && (v.robotCheck === null || typeof v.robotCheck === "string") ? { robotCheck: v.robotCheck || null } : null);
 
 const COUNTRIES = [
   { code: "BD", dial: "+880", flag: "🇧🇩", name: "Bangladesh" },
@@ -79,11 +84,10 @@ export default function RegisterPage() {
   const [dialCode, setDialCode] = useState("+880");
   const [showPassword, setShowPassword] = useState(false);
   /** The robot check (when StuPanel has it on), its answer, and a new one after each try. */
-  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const rules = useSection(`${API_URL}/auth/signup-rules`, readRules), siteKey = rules.data?.robotCheck ?? null;
   const [robotToken, setRobotToken] = useState("");
   const [round, setRound] = useState(0);
   const [trap, setTrap] = useState("");
-  useEffect(() => { fetch(`${API_URL}/auth/signup-rules`).then(r => (r.ok ? r.json() : null)).then(d => setSiteKey(d?.robotCheck ?? null)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   /** The email already has an account: offer to sign in. */
@@ -102,34 +106,24 @@ export default function RegisterPage() {
       setError("The studio name looks like an email. Type your studio's name.");
       return;
     }
-    if (siteKey && !robotToken) { setError("One moment: the \"not a robot\" check below is not finished yet."); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const up = () => window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
+    if (loading) return;
+    // The safety check is never skipped because StuPanel could not say if it is needed.
+    if (!rules.data) { setError(rules.state === "error" ? "The safety check did not load. Press \"Load it again\" above the button, then create your account." : "One moment: the safety check is still loading."); return up(); }
+    if (siteKey && !robotToken) { setError("One moment: the \"not a robot\" check below is not finished yet."); return up(); }
     setLoading(true);
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1"}/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          ...form,
-          phone: localPhone(dialCode, form.phone) ? `${dialCode}${localPhone(dialCode, form.phone)}` : undefined,
-          ...(robotToken ? { robotToken } : {}), ...(trap ? { website: trap } : {}),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setRobotToken(""); setRound(n => n + 1); // each answer works once
-        setInTeam(data.code === "WORKS_IN_TEAM"); setTaken(res.status === 409 && data.code !== "WORKS_IN_TEAM");
-        setError(res.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : (Array.isArray(data.message) ? data.message[0] : data.message) || "Couldn't create your account. Please try again.");
-        window.scrollTo({ top: 0, behavior: "smooth" }); // the message is above the form
-        return;
-      }
-      // Do NOT store tokens — redirect to email verification page
-      window.location.href = `/check-email?email=${encodeURIComponent(form.email.trim())}${data.emailSent === false ? "&sent=0" : ""}`;
-    } catch {
-      setError("Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    const r = await postPublic<{ code?: string; emailSent?: boolean }>("/auth/register", {
+      ...form,
+      phone: localPhone(dialCode, form.phone) ? `${dialCode}${localPhone(dialCode, form.phone)}` : undefined,
+      ...(robotToken ? { robotToken } : {}), ...(trap ? { website: trap } : {}),
+    }, { lost: "No answer came, so your account may already be made. Look for our email first. If there is none, press the button again: what you typed is still here." });
+    setLoading(false);
+    // Do NOT store tokens — redirect to email verification page
+    if (r.ok) { window.location.href = `/check-email?email=${encodeURIComponent(form.email.trim())}${r.data.emailSent === false ? "&sent=0" : ""}`; return; }
+    setRobotToken(""); setRound(n => n + 1); // each answer works once, also one whose try got lost
+    setInTeam(r.data.code === "WORKS_IN_TEAM"); setTaken(r.status === 409 && r.data.code !== "WORKS_IN_TEAM");
+    setError(r.status === 429 ? "Too many tries from this connection. Wait 10 minutes, then try again." : r.error);
+    up();
   }
 
   const selected = COUNTRIES.find(c => c.dial === dialCode) ?? COUNTRIES[0];
@@ -262,6 +256,8 @@ export default function RegisterPage() {
           <label htmlFor="website">Leave this empty</label>
           <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" value={trap} onChange={e => setTrap(e.target.value)} />
         </div>
+        {rules.state === "error" && <NotFresh what="The safety check did not load, so an account can't be created yet. What you typed stays." onRetry={rules.retry} busy={rules.busy} />}
+        {rules.state === "loading" && <p role="status" className="text-[13px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Loading the safety check…</p>}
         {siteKey && <RobotCheck key={round} siteKey={siteKey} onToken={setRobotToken} />}
 
         <Button type="submit" disabled={loading}

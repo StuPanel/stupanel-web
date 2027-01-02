@@ -6,9 +6,9 @@
  */
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, RotateCw } from "lucide-react";
 import { StudioList } from "@/components/studio-list";
-import { enterSession, fromLink, postPublic, takeAfterLogin, type Session, type StudioCard } from "@/lib/studio-session";
+import { enterSession, fromLink, isSession, postPublic, takeAfterLogin, type Session, type StudioCard } from "@/lib/studio-session";
 
 type TicketInfo = { studios: StudioCard[] };
 
@@ -22,17 +22,24 @@ function Chooser() {
   const [failed, setError] = useState("");
   const error = failed || (ticket || link === null ? "" : "This sign-in link has expired. Please sign in again.");
   const [busy, setBusy] = useState<string | null>(null);
+  /** The list did not come, but the link is still good: it can be asked for again. */
+  const [again, setAgain] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     if (!ticket) return;
-    postPublic<TicketInfo>("/auth/ticket-studios", { ticket }).then(r => {
-      if (r.ok) setInfo(r.data); else setError(r.error);
+    let live = true;
+    postPublic<TicketInfo>("/auth/ticket-studios", { ticket }, { good: d => Array.isArray((d as TicketInfo | null)?.studios), lost: "Your studios did not load. Check your internet and try again." }).then(r => {
+      if (!live) return;
+      if (r.ok) setInfo(r.data); else { setError(r.error); setAgain(r.lost || r.status === 429); }
     });
-  }, [ticket]);
+    return () => { live = false; };
+  }, [ticket, tries]);
 
   async function pick(s: StudioCard) {
+    if (busy) return;
     setBusy(s.userId); setError("");
-    const r = await postPublic<Session>("/auth/choose-studio", { ticket, userId: s.userId });
+    const r = await postPublic<Session>("/auth/choose-studio", { ticket, userId: s.userId }, { good: isSession, lost: `${s.name} did not open: no answer came. Tap it again.` });
     if (!r.ok) { setBusy(null); setError(r.error); return; }
     enterSession(r.data, takeAfterLogin());
   }
@@ -43,10 +50,11 @@ function Chooser() {
         <h2 className="text-2xl font-bold text-[#17151F]">Choose a studio</h2>
         <p className="text-[#6B6680] mt-1 text-sm">You work with more than one studio. You can switch any time from the studio name.</p>
       </div>
-      {error && <div className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</div>}
+      {error && <div role="alert" className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</div>}
+      {!info && again && error && <button type="button" onClick={() => { setError(""); setAgain(false); setTries(n => n + 1); }} className="mb-2 h-11 px-5 rounded-full bg-[#F1EFF6] text-[#17151F] text-sm font-semibold inline-flex items-center gap-2"><RotateCw className="w-4 h-4" />Try again</button>}
       {info ? <StudioList studios={info.studios} busyId={busy} onPick={pick} />
         : !error && <div className="py-10 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>}
-      <Link href="/login" className="inline-block mt-6 text-sm font-semibold text-[#7D5CEF] hover:text-[#5B3FD0]">← Back to sign in</Link>
+      <Link href="/login" className="block mt-6 text-sm font-semibold text-[#7D5CEF] hover:text-[#5B3FD0]">← Back to sign in</Link>
     </div>
   );
 }

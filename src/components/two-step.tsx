@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import { KeyRound, Loader2, Mail, Smartphone } from "lucide-react";
-import { postPublic } from "@/lib/studio-session";
+import { isSignIn, postPublic } from "@/lib/studio-session";
 
 export type TwoStepTicket = { ticket: string; app: boolean; email: boolean; sentTo: string | null };
 
@@ -15,19 +15,24 @@ export function TwoStepStep({ step, onDone, onBack }: { step: TwoStepTicket; onD
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
+  const [sending, setSending] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!code.trim()) return setError(backup ? "Type one of your backup codes." : "Type the 6-digit code.");
+    if (busy) return;
     setBusy(true); setError("");
-    const r = await postPublic("/auth/2fa", { ticket: step.ticket, code: code.trim() });
+    // A code works once: after a lost answer it may be used up, so say how to go on.
+    const r = await postPublic("/auth/2fa", { ticket: step.ticket, code: code.trim() }, { good: isSignIn, lost: "No answer came. Press Continue again. If this code is not taken any more, use a new one." });
     setBusy(false);
     if (!r.ok) { setError(r.error); if (/sign in again/i.test(r.error)) setTimeout(onBack, 2500); return; }
     onDone(r.data);
   }
   async function resend() {
-    setSent(""); setError("");
-    const r = await postPublic<{ sentTo: string }>("/auth/2fa/resend", { ticket: step.ticket });
+    if (sending) return;
+    setSending(true); setSent(""); setError("");
+    const r = await postPublic<{ sentTo: string }>("/auth/2fa/resend", { ticket: step.ticket }, { lost: "No answer came. A new code may be on its way: check your email before you ask again." });
+    setSending(false);
     if (!r.ok) return setError(r.error);
     setSent(`A new code was sent to ${r.data.sentTo}.`);
   }
@@ -56,7 +61,7 @@ export function TwoStepStep({ step, onDone, onBack }: { step: TwoStepTicket; onD
         </button>
       </form>
       <div className="mt-5 flex flex-col gap-2 text-sm">
-        {step.email && !backup && <button type="button" onClick={() => void resend()} className="text-left font-semibold text-[#7D5CEF] hover:text-[#5B3FD0]">Send the email code again</button>}
+        {step.email && !backup && <button type="button" onClick={() => void resend()} disabled={sending} className="text-left font-semibold text-[#7D5CEF] hover:text-[#5B3FD0] disabled:opacity-60">{sending ? "Sending a new code…" : "Send the email code again"}</button>}
         <button type="button" onClick={() => { setBackup(b => !b); setCode(""); setError(""); }} className="text-left font-semibold text-[#7D5CEF] hover:text-[#5B3FD0]">
           {backup ? "Use the 6-digit code instead" : "Use a backup code"}
         </button>

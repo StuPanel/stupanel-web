@@ -1,5 +1,6 @@
 "use client";
 import { PushBoot } from "@/components/push-boot";
+import { addressOpen } from "@/lib/first-steps";
 import { SetupNudge } from "@/components/setup-nudge";
 
 import { rememberPanel } from "@/components/layout/panel-switch";
@@ -151,6 +152,8 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
     if (role === "staff") { router.replace("/member/dashboard"); return; }
     // Left before the first steps were finished: back to them (country, money and ready-made packages come from there).
     if (user?.role === "owner" && !user.impersonatedBy && user.company?.onboardingCompleted === false) { router.replace("/onboarding"); return; }
+    // The studio is ready, but the page was closed before its web address was settled: once more, to say how it is.
+    if (user?.role === "owner" && !user.impersonatedBy && pathname === "/dashboard" && addressOpen()) { router.replace("/onboarding"); return; }
     if (user?.role === "manager" && !canOpen(user, pathname)) { router.replace(homeFor(user)); return; }
     if (user?.role === "manager") rememberPanel("studio");
     if (!user) {

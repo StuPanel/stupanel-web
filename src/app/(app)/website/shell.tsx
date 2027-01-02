@@ -6,6 +6,7 @@ import { AlertTriangle, ChevronRight, Copy, ExternalLink, Loader2, Search, Undo2
 import { inputCls } from "@/components/ui/form-kit";
 import { cn } from "@/lib/utils";
 import type { Change } from "./changes";
+import type { DraftNow } from "./draft-keeper";
 import { GROUPS, TABS, findSettings, groupOf, type GroupId, type Tab } from "./tabs";
 
 export type MenuProps = { tab: Tab | null; go: (t: Tab, part?: string) => void; counts: Partial<Record<Tab, number>>; changed: Set<Tab>; photos: { n: number; max: number } };
@@ -99,12 +100,15 @@ export const StatusPill = ({ s }: { s: Status }) => <span className={cn("we-pill
 
 export type PublishInfo = { busy: boolean; /** Never published */ fresh: boolean; /** Taken offline by the studio */ off: boolean; dirty: boolean; /** How many changes */ n: number };
 export type PublishState = PublishInfo & {
-  status: Status; saving: "idle" | "saving" | "saved"; list: Change[];
+  status: Status; draft: DraftNow; list: Change[];
   onPublish: () => void; onOnline: () => void; onUndoOne: (c: Change) => void; onRemoveAll: () => void; go: (t: Tab) => void; /** Things still to finish (a first publish) */ left: string[];
 };
 /** The one main button: what it does now, and its words. */
 export const mainLabel = (p: PublishInfo) => (p.off ? "Put it online" : p.fresh ? "Publish website" : !p.dirty ? "Published" : p.n ? `Publish ${p.n} change${p.n > 1 ? "s" : ""}` : "Publish changes");
 export const mainOff = (p: PublishInfo) => p.busy || (!p.off && !p.fresh && !p.dirty);
+
+/** Only what StuPanel answered is called saved. */
+export const savedWords = (p: Pick<PublishState, "draft" | "fresh" | "dirty">) => (p.draft.state === "clash" || p.draft.state === "failed" || p.draft.why ? "Not saved yet" : p.draft.state !== "saved" ? "Saving…" : p.fresh || p.dirty ? "Draft saved" : "Everything is published");
 
 /** Every change since the last publish; each can be taken back by itself. */
 export function PublishSheet({ p, onClose, className }: { p: PublishState; onClose: () => void; className?: string }) {
@@ -152,7 +156,6 @@ export function PublishSheet({ p, onClose, className }: { p: PublishState; onClo
 
 export function TopBar({ p, url, slug, onCopy, undoable, onUndo, open, setOpen }: { p: PublishState; url: string; slug: string; onCopy: () => void; undoable: number; onUndo: () => void; open: boolean; setOpen: (v: boolean) => void }) {
   const host = url.replace(/^https?:\/\//, ""), live = !p.fresh && !p.off;
-  const saved = p.saving === "saving" ? "Saving…" : p.fresh ? "Draft saved" : p.dirty ? "Draft saved" : "Everything is published";
   return (
     <div className="we-top hidden lg:flex">
       <div className="flex items-center gap-2 min-w-0">
@@ -161,7 +164,7 @@ export function TopBar({ p, url, slug, onCopy, undoable, onUndo, open, setOpen }
         <button type="button" onClick={onCopy} className="we-ico" aria-label="Copy the link" title="Copy the link"><Copy className="w-4 h-4" aria-hidden /></button>
       </div>
       <div className="flex items-center gap-2 flex-none">
-        <span className="we-help mr-1 hidden xl:inline" role="status">{saved}</span>
+        <span className={cn("we-help mr-1", p.draft.state === "saved" && "hidden xl:inline", (p.draft.why || p.draft.state === "clash") && "!text-[#A3243F] !font-semibold")} role="status">{savedWords(p)}</span>
         <button type="button" disabled={!undoable || p.busy} onClick={onUndo} className="we-ico" aria-label="Undo the last change" title="Undo the last change"><Undo2 className="w-[18px] h-[18px]" aria-hidden /></button>
         <a href={live && !p.dirty ? url : `/site/${slug}?preview=1`} target="_blank" rel="noopener noreferrer" className="we-btn plain"><ExternalLink className="w-4 h-4" aria-hidden />{live && !p.dirty ? "View website" : "View draft"}</a>
         <button type="button" disabled={mainOff(p)} onClick={() => (p.off ? p.onOnline() : setOpen(!open))} aria-haspopup={p.off ? undefined : "dialog"} aria-expanded={p.off ? undefined : open} className="we-btn main">{p.busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{mainLabel(p)}</button>

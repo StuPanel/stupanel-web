@@ -11,9 +11,10 @@ import { FilmTheater } from "./site-film";
 import { FILM_FRAME, aboutFrame, fitOf, placeOf, storyFrame } from "@/lib/site-frames";
 import { parseLegal, standardLegal } from "./site-legal";
 import { PackageBrowser } from "./site-packages";
+import { readBuild, saveBuild } from "@/lib/site-pick";
 import { OfferCards, OfferPage, bookChoices, liveOffers } from "./site-offers";
 import { layoutOf } from "@/lib/site-style";
-import { AlbumGrid, AutoArt, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, buildKey, money, readBuild, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
+import { AlbumGrid, AutoArt, BookForm, StoryPic, addressLines, cropStyle, MonoAlbums, MonoRows, Ph, money, useKept, type SiteAlbum, type SiteData, type SiteMember, type SitePageName, type SiteTeamMember, type SiteCrop, type SitePhoto, Heading } from "./site-view";
 import { areasOf, longDate, photoAlt, townOf } from "@/lib/site-seo";
 import { MemberPage } from "./site-member";
 import { TITLE, useWords } from "./words";
@@ -210,9 +211,11 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
   // Build your own: one package and any add-ons; the choice travels to the booking form.
   const [pick, setPick] = useState(() => (live ? readBuild(data.slug).pkg : ""));
   const [extra, setExtra] = useState<string[]>(() => (live ? readBuild(data.slug).addons : []));
-  const keep = (pkg: string, list: string[]) => { try { sessionStorage.setItem(buildKey(data.slug), JSON.stringify({ pkg, addons: list })); } catch { /* private window */ } };
+  const keep = (pkg: string, list: string[]) => saveBuild(data.slug, { pkg, addons: list });
   const [tag, setTag] = useState("");
-  const [ask, setAsk] = useState(() => (live ? new URLSearchParams(window.location.search).get("package") ?? readBuild(data.slug).pkg : ""));
+  const offers = page === "contact" ? { list: liveOffers(data), cur: data.currency ?? "BDT" } : undefined;
+  const [ask, setAsk] = useState(() => (live ? readBuild(data.slug, offers && { offers: offers.list, cur: offers.cur, dayName: d => d }).pkg : ""));
+  const packagesHref = (o?: string) => L(o ? `/packages/${o}` : "/packages");
   if (page === "home") return null;
   if (page === "member") return member ? <MemberPage m={member} data={data} L={L} scan={!!scan} /> : null;
   const keys = TITLES[page];
@@ -311,7 +314,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
       <>
         <PageHead keys={keys} subKey="packSub2" />
         <section className="wrap" style={{ paddingTop: 30, paddingBottom: "clamp(70px,9vw,130px)", textAlign: "center" }}>
-          <PackageBrowser packages={packages} ask={p => <Link href={askHref(p.name)} className="cap ul">{w("packageAsk")}</Link>} />
+          <PackageBrowser packages={packages} ask={p => <Link href={askHref(p.name)} onClick={() => saveBuild(data.slug, { pkg: p.name, addons: [] })} className="cap ul">{w("packageAsk")}</Link>} />
           {packages.length === 0 && <p>{w("soonPackages")}</p>}
           {packages.length > 0 && addons.length > 0 && (() => {
             const chosen = packages.find(p => p.name === pick);
@@ -442,7 +445,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <div className="mbk" id="book">
           <h1 className="cz" style={fit(s("mBooking"))}>{w("mBooking")}</h1>
           <p className="mbs">{w("mBookingSub")}</p>
-          <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} />
+          <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} offers={offers} packagesHref={packagesHref} />
         </div>
         <div className="mct">
           {c.phone && <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a>}
@@ -463,7 +466,7 @@ function InnerBody({ live, page, data, preview, L, openAlbum, wa, thanks, storyI
         <section className="wrap" style={{ paddingTop: 50, paddingBottom: "clamp(70px,9vw,130px)" }}>
           <div className="ctg">
             <div style={{ background: "var(--card)", boxShadow: "0 30px 70px rgba(var(--sh),.16)", padding: "clamp(30px,5vw,56px) clamp(22px,4vw,56px)", textAlign: "center", borderTop: "4px solid var(--ac)" }} id="book">
-              <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} />
+              <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare onDone={thanks} offers={offers} packagesHref={packagesHref} />
             </div>
             <aside>
               {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="cap ol" style={{ display: "block", textAlign: "center", marginBottom: 34 }}>{w("waChat")}</a>}

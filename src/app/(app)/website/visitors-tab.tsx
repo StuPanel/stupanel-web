@@ -4,9 +4,11 @@
  * Visits, visitors, contact taps and booking forms; a bar per day; top pages, where people came from,
  * phone or computer, and country.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
-import { API_URL as API, apiFetch } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
+import { isRec, nums, useSection, type Read } from "@/lib/use-section";
 import { cn } from "@/lib/utils";
 import { Pick2 } from "./ed-kit";
 
@@ -19,6 +21,14 @@ type Report = {
   series?: Day[]; top?: Record<string, Top[]>;
   /** Each website package: looks at its page, booking forms sent from it */
   packages?: { id: string; views: number; leads: number }[];
+};
+
+/** Only an answer about the days that were asked for. */
+const readReport: Read<Report> = (v, q) => {
+  if (!isRec(v) || typeof v.allowed !== "boolean") return null;
+  if (!v.allowed) return { allowed: false };
+  const good = String(v.days) === q.get("days") && nums(v.totals, ["views", "visitors", "contacts", "leads"]) && nums(v.before, ["views", "visitors", "leads"]) && Array.isArray(v.series) && isRec(v.top);
+  return good ? v as unknown as Report : null;
 };
 
 const RANGES = [7, 30, 90, 365] as const;
@@ -157,20 +167,13 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
   /** Website packages (for their names) */ offers?: { id: string; name: string }[];
 }) {
   const [days, setDays] = useState<number>(30);
-  const [r, setR] = useState<Report | null>(null);
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async (d: number) => {
-    setBusy(true);
-    try {
-      const res = await apiFetch(`${API}/site/visitors?days=${d}`);
-      if (res.ok) setR(await res.json());
-    } finally { setBusy(false); }
-  }, []);
-  useEffect(() => {
-    if (!active) return;
-    const id = setTimeout(() => { void load(days); }, 0);
-    return () => clearTimeout(id);
-  }, [active, days, load]);
+  const [gen, setGen] = useState(0);
+  const got = useSection(active ? `${API}/site/visitors?days=${days}` : "", readReport, gen), r = got.data;
+  /** Asked for again and it did not come: the last numbers of these same days stay, and it says so. */
+  const [last, setLast] = useState<{ days: number; r: Report } | null>(null);
+  if (r && (last?.r !== r || last.days !== days)) setLast({ days, r });
+  const shown = r ?? (last?.days === days ? last.r : null), old = !r && !!shown && got.state === "error";
+  const again = () => (got.state === "error" ? got.retry() : setGen(g => g + 1));
 
   const pageName = (k: string) => {
     if (PAGE[k]) return PAGE[k];
@@ -181,19 +184,23 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
     return k;
   };
 
-  if (!r) return <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#6B6680]" /></div>;
-  if (!r.allowed) return <div className="rounded-[14px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3 text-[13px] text-[#7A5410]">Website visitors are not part of your plan.</div>;
-  const t = r.totals!, b = r.before!, top = r.top ?? {};
+  const head = (
+    <div className="flex items-center gap-2 flex-wrap">
+      <Pick2 label="Time range" value={String(days)} options={RANGES.map(d => [String(d), RANGE_NAME[d]] as const)} onPick={v => setDays(Number(v))} className="!bg-[#E9E5F2] max-sm:w-full max-sm:[&_button]:px-2" />
+      <button type="button" onClick={again} disabled={got.busy || got.state === "loading"} aria-label="Refresh" className="we-ico ml-auto">
+        <RefreshCw className={cn("w-4 h-4", (got.busy || got.state === "loading") && "animate-spin")} />
+      </button>
+    </div>
+  );
+  if (!shown) return <div className="space-y-6">{head}{got.state === "error" ? <NotLoaded what={`The visitors of the last ${RANGE_NAME[days]} could not load.`} onRetry={got.retry} className="py-16" /> : <div role="status" aria-label="Loading the visitors" className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-[#6B6680]" /></div>}</div>;
+  if (!shown.allowed) return <div className="rounded-[14px] border border-[#F2D9A6] bg-[#FFF8EA] px-4 py-3 text-[13px] text-[#7A5410]">Website visitors are not part of your plan.</div>;
+  const t = shown.totals!, b = shown.before!, top = shown.top ?? {};
   const rate = t.visitors ? Math.round((t.leads / t.visitors) * 1000) / 10 : 0;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2 flex-wrap">
-        <Pick2 label="Time range" value={String(days)} options={RANGES.map(d => [String(d), RANGE_NAME[d]] as const)} onPick={v => setDays(Number(v))} className="!bg-[#E9E5F2] max-sm:w-full max-sm:[&_button]:px-2" />
-        <button type="button" onClick={() => void load(days)} disabled={busy} aria-label="Refresh" className="we-ico ml-auto">
-          <RefreshCw className={cn("w-4 h-4", busy && "animate-spin")} />
-        </button>
-      </div>
+      {head}
+      {old && <NotFresh what="These numbers are from a moment ago. The newest could not load." onRetry={got.retry} busy={got.busy} />}
 
       {!published && <p className="rounded-[14px] bg-[#F5F3FA] px-4 py-3 text-[13px] text-[#4A4658]">Visits are counted once your website is published.</p>}
 
@@ -206,10 +213,10 @@ export function VisitorsTab({ active, published, albums, stories, offers }: {
 
       <section className="we-box p-5">
         <h3 className="text-[16px] font-semibold text-[#17151F] mb-3">Visits</h3>
-        {t.views === 0 ? <p className="text-[13px] text-[#6B6680]">No visits in this time yet.</p> : r.series && r.series.length > 0 && <Bars series={r.series} />}
+        {t.views === 0 ? <p className="text-[13px] text-[#6B6680]">No visits in this time yet.</p> : shown.series && shown.series.length > 0 && <Bars series={shown.series} />}
       </section>
 
-      {((offers ?? []).length > 0 || (r.packages ?? []).length > 0) && <Packages rows={r.packages ?? []} name={id => (offers ?? []).find(o => o.id === id)?.name ?? null} />}
+      {((offers ?? []).length > 0 || (shown.packages ?? []).length > 0) && <Packages rows={shown.packages ?? []} name={id => (offers ?? []).find(o => o.id === id)?.name ?? null} />}
 
       <div className="grid md:grid-cols-2 gap-6">
         <List title="Pages people open" rows={top.page ?? []} name={pageName} empty="No visits yet." />

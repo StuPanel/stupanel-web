@@ -20,7 +20,7 @@ import { API_URL as API, apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { placeKeys, placeOf, withoutPlaces } from "@/lib/site-frames";
 import { HOME_PACKAGES, cropStyle, type SiteContent, type SiteCrop } from "@/components/site/site-view";
-import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
+import { OFFER_ROWS, liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
 
 type Photo = { id: string; url: string; thumbUrl?: string | null; blur: string };
 const small = (p: Photo) => p.thumbUrl || p.url;
@@ -40,6 +40,8 @@ type PlanPlace = { side?: string | null; shifts?: { start?: string | null; end?:
 
 
 const slug = (v: string) => (v || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/g, "");
+/** The id of a new day or extra: it stays when the row is renamed or moved. */
+const rowId = () => Math.random().toString(36).slice(2, 10);
 const tmpId = () => `new-${Math.random().toString(36).slice(2, 8)}`;
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 
@@ -96,7 +98,7 @@ function planDays(p: Program, fallbackHours: string): { days: SiteOffer["days"];
   const list = p.dayPlan?.days ?? [];
   if (!list.length) return null;
   let people = 0;
-  const days = list.slice(0, 7).map(d => {
+  const days = list.map(d => {
     const places = d.places ?? [];
     const teams = places.map(placeTeam);
     people = Math.max(people, teams.reduce((n, t) => n + t.people, 0));
@@ -130,8 +132,8 @@ function fromProgram(p: Program, keep?: SiteOffer): SiteOffer {
   const events = (p.eventTypesIncluded?.length ? p.eventTypesIncluded : p.ritualsIncluded ?? []).filter(Boolean);
   const team = teamLine(p);
   const dayList: SiteOffer["days"] = planned ? planned.days : events.length
-    ? events.slice(0, 7).map(e => ({ name: e, hours: hours ? `${hours} hours` : "", team }))
-    : days > 1 ? Array.from({ length: Math.min(days, 7) }, (_, i) => ({ name: `Day ${i + 1}`, hours: hours ? `${hours} hours` : "", team })) : [];
+    ? events.slice(0, OFFER_ROWS).map(e => ({ name: e, hours: hours ? `${hours} hours` : "", team }))
+    : days > 1 ? Array.from({ length: Math.min(days, OFFER_ROWS) }, (_, i) => ({ name: `Day ${i + 1}`, hours: hours ? `${hours} hours` : "", team })) : [];
   const gets: SiteOffer["gets"] = [];
   if (p.photoEditAll) gets.push({ t: "All photos edited", d: "" });
   else if (num(p.photoEditCount)) gets.push({ t: `${num(p.photoEditCount)} edited photos`, d: "" });
@@ -166,6 +168,9 @@ function missing(o: SiteOffer): string[] {
   if (!o.extras.length) out.push("extras");
   return out;
 }
+
+/** A name that two rows have. */
+const twice = (l: { name: string }[]) => l.map(x => x.name.trim()).find((n, i, all) => n && all.indexOf(n) !== i);
 
 const Need = ({ on }: { on: boolean }) => (on ? <span className="ml-2 inline-flex items-center h-5 px-2 rounded-full bg-[#FFF4D6] text-[#8A5A00] text-[12px] font-bold align-middle">Fill this</span> : null);
 const iconBtn = "w-10 h-10 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] disabled:opacity-30 text-[#6B6680] flex items-center justify-center flex-shrink-0";
@@ -404,19 +409,20 @@ function CardPreview({ o, cover, crop }: { o: SiteOffer; cover?: Photo; crop?: S
 }
 
 function Rows<T>({ list, max, empty, set, row, add, label }: {
-  list: T[]; max: number; empty: T; set: (l: T[]) => void; label: string;
+  list: T[]; max: number; empty: T | (() => T); set: (l: T[]) => void; label: string;
   row: (x: T, put: (p: Partial<T>) => void, i: number) => React.ReactNode; add: string;
 }) {
   return (
     <div>
       {list.map((x, i) => (
-        <div key={i} className="flex gap-2 items-start py-1.5">
+        <div key={(x as { id?: string }).id ?? i} className="flex gap-2 items-start py-1.5">
           <div className="flex-1 min-w-0">{row(x, p => set(list.map((y, k) => (k === i ? { ...y, ...p } : y))), i)}</div>
           <button type="button" aria-label={`Move ${label} ${i + 1} up`} disabled={i === 0} onClick={() => { const l = [...list]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; set(l); }} className={cn(iconBtn, "hidden sm:flex")}><ArrowUp className="w-4 h-4" /></button>
           <button type="button" aria-label={`Remove ${label} ${i + 1}`} onClick={() => set(list.filter((_, k) => k !== i))} className={delBtn}><Trash2 className="w-4 h-4" /></button>
         </div>
       ))}
-      {list.length < max && <button type="button" onClick={() => set([...list, empty])} className={cn(addBtn, "px-0")}><Plus className="w-4 h-4" />{add}</button>}
+      {list.length >= max && <p role="status" className="py-2 text-[13px] text-[#8A5200]">{list.length > max ? `Only the first ${max} can be shown and booked. Remove ${list.length - max} before you publish.` : `${max} is the most one package can hold.`}</p>}
+      {list.length < max && <button type="button" onClick={() => set([...list, typeof empty === "function" ? (empty as () => T)() : empty])} className={cn(addBtn, "px-0")}><Plus className="w-4 h-4" />{add}</button>}
     </div>
   );
 }
@@ -533,24 +539,26 @@ function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, a
 
       </Step>
       <Step n={4} {...fold(4)} title="Short facts" done={o.facts.length > 0} help="Two to three small facts under the name on the card (3 days · 4 people · 3 films). All of them show as tiles on the package page.">
-      <Rows label="fact" list={o.facts} max={50} empty={{ v: "", l: "" }} set={l => put({ facts: l })} add="Add a fact"
+      <Rows label="fact" list={o.facts} max={OFFER_ROWS} empty={{ v: "", l: "" }} set={l => put({ facts: l })} add="Add a fact"
         row={(f, p) => <div className="grid grid-cols-[90px_1fr] gap-2"><input aria-label="Number" className={inputCls} value={f.v} maxLength={12} placeholder="3" onChange={e => p({ v: e.target.value })} /><input aria-label="What" className={inputCls} value={f.l} maxLength={24} placeholder="days" onChange={e => p({ l: e.target.value })} /></div>} />
 
       </Step>
       <Step n={5} {...fold(5)} title="Day by day" done={o.days.length > 0} help="One row for each event. On the package page they show in order, and the booking form opens one event for each row, so the client only picks the dates.">
-      <Rows label="day" list={o.days} max={50} empty={{ name: "", hours: "", team: "" }} set={l => put({ days: l })} add="Add a day"
+      <Rows label="day" list={o.days} max={OFFER_ROWS} empty={() => ({ id: rowId(), name: "", hours: "", team: "" })} set={l => put({ days: l })} add="Add a day"
         row={(d, p) => <div className="grid sm:grid-cols-[1fr_110px_1.4fr] gap-2"><input aria-label="Event" className={inputCls} value={d.name} maxLength={40} placeholder="Holud" onChange={e => p({ name: e.target.value })} /><input aria-label="Hours" className={inputCls} value={d.hours} maxLength={24} placeholder="6 hours" onChange={e => p({ hours: e.target.value })} /><input aria-label="Team" className={inputCls} value={d.team} maxLength={240} placeholder="1 photographer, 1 cinematographer" onChange={e => p({ team: e.target.value })} /></div>} />
+      {twice(o.days) && <p className="text-[13px] text-[#6B6680]">Two days have the name “{twice(o.days)}”. That is fine: where it matters, visitors and you see which day it is (Day 1, Day 2).</p>}
 
       </Step>
       <Step n={6} {...fold(6)} title="What the client gets" done={o.gets.length > 0} help="Photos, films, album, delivery time. Each line shows with a tick on the package page.">
-      <Rows label="item" list={o.gets} max={50} empty={{ t: "", d: "" }} set={l => put({ gets: l })} add="Add a line"
+      <Rows label="item" list={o.gets} max={OFFER_ROWS} empty={{ t: "", d: "" }} set={l => put({ gets: l })} add="Add a line"
         row={(g, p) => <div className="grid sm:grid-cols-[1fr_1.4fr] gap-2"><input aria-label="What" className={inputCls} value={g.t} maxLength={60} placeholder="40-page album" onChange={e => p({ t: e.target.value })} /><input aria-label="Detail" className={inputCls} value={g.d} maxLength={160} placeholder="Photos chosen online (optional)" onChange={e => p({ d: e.target.value })} /></div>} />
 
       </Step>
       <Step n={7} {...fold(7)} title="Extras (add-ons)" done={o.extras.length > 0} help="Things the client can tick, like Drone or a second album. The total updates as they tick, and you see what they chose on the lead. A per-day extra on a package of several days is counted for each day the client picks.">
-      <Rows label="extra" list={o.extras} max={50} empty={{ name: "", price: 0 }} set={l => put({ extras: l })} add="Add an extra"
+      <Rows label="extra" list={o.extras} max={OFFER_ROWS} empty={() => ({ id: rowId(), name: "", price: 0 })} set={l => put({ extras: l })} add="Add an extra"
         row={(x, p) => <div><div className="grid grid-cols-[1fr_120px] gap-2"><input aria-label="Extra" className={inputCls} value={x.name} maxLength={60} placeholder="Drone" onChange={e => p({ name: e.target.value })} /><input aria-label="Price" className={inputCls} inputMode="numeric" value={x.price || ""} placeholder="৳ 0" onChange={e => p({ price: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></div>
           {o.days.length > 1 && <label className="mt-1 flex items-center gap-2 text-[13px] text-[#4A4658] min-h-[36px]"><input type="checkbox" className="w-4 h-4 accent-[#7D5CEF]" checked={!!x.perDay} onChange={e => p({ perDay: e.target.checked || undefined })} />Price is for one day — the client picks the days</label>}</div>} />
+      {o.extras.some(x => !x.name.trim() && x.price) && <p className="text-[13px] text-[#8A5200]">An extra without a name is not shown on the website.</p>}
 
       </Step>
       <Step n={8} {...fold(8)} title="Film" optional done={!!o.film} help="A YouTube link of a trailer for this package. It plays on the package page (optional).">
@@ -562,10 +570,10 @@ function OfferEditor({ o, i, put, settle, rename, taken, photo, crops, choose, a
       <div className="flex justify-end mb-1.5"><AutofillText field="package.note" value={o.note} onFill={v => put({ note: v })} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} /></div>
       <textarea aria-label="Good to know" className={inputCls.replace("h-11", "min-h-[84px] py-2.5 leading-relaxed")} value={o.note} maxLength={1000} placeholder="A 30% advance books your date. Outside the city we add travel." onChange={e => put({ note: e.target.value })} />
       <AdvanceMismatch what="This note" text={o.note} onFix={v => put({ note: v })} />
-      <Rows label="question" list={o.faqs} max={50} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
+      <Rows label="question" list={o.faqs} max={OFFER_ROWS} empty={{ q: "", a: "" }} set={l => put({ faqs: l })} add="Add a question"
         row={(f, p) => <div className="grid gap-2"><input aria-label="Question" className={inputCls} value={f.q} maxLength={160} placeholder="Can we swap a day?" onChange={e => p({ q: e.target.value })} /><input aria-label="Answer" className={inputCls} value={f.a} maxLength={800} placeholder="Answer" onChange={e => p({ a: e.target.value })} /></div>} />
-      <div className="mt-1"><AutofillAdd field="package.faq" max={50} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} have={o.faqs.map(f => f.q)}
-        onAdd={v => put({ faqs: [...o.faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, 50) })} /></div>
+      <div className="mt-1"><AutofillAdd field="package.faq" max={OFFER_ROWS} ctx={{ events: o.days.map(d => d.name), packageName: o.name }} have={o.faqs.map(f => f.q)}
+        onAdd={v => put({ faqs: [...o.faqs.filter(f => f.q.trim() || f.a.trim()), { q: v.a, a: v.b }].slice(0, OFFER_ROWS) })} /></div>
 
       </Step>
       <Step n={10} {...fold(10)} title="Link and showing it" done help="Use this link on Facebook, in an ad or on WhatsApp. Turn it off to keep the package here without showing it.">

@@ -2328,3 +2328,182 @@ test("Music: sent from another phone, or an answer that got lost: shown as it is
   await press("Ask to change"); await put(document.querySelector("textarea"), "another song please"); await press("Send request"); await sentNow(`${MU}/reopen`).cut(); has("Your request was not sent."); assert.equal((document.querySelector("textarea") as HTMLTextAreaElement).value, "another song please");
   await press("Send request"); await sentNow(`${MU}/reopen`).answer({ message: "Your choices are still open — you can change them now." }, 400); assert.equal(again, 2); await act(async () => set(withIdeas())); not("Your songs are with the studio"); has("Your choices");
 });
+
+// ─── The website: editor, visitors, domain and the public form ───────────────
+
+import WebsitePage from "../src/app/(app)/website/page";
+import { settled } from "../src/app/(app)/website/draft-keeper";
+import { ContactForm as FormOnSite, type SiteData } from "./site-form";
+import { clearBuild, hasBuild } from "../src/lib/site-pick";
+import { extraCost, offerRows, type SiteOffer } from "../src/lib/site-offer-kit";
+import { slimSite } from "../src/lib/site-slim";
+import { FeedbackHost } from "../src/components/feedback";
+
+const SITE = "/site";
+const words0 = { script: "", headline: "First words", kicker: "", intro: "", heroPhotos: [], slides: [], events: [], aboutTitle: "", aboutText: "", aboutPhoto: null, team: [], filmUrl: "", filmTitle: "", filmPhoto: null, albums: [], films: [], stories: [], reviews: [], faqs: [], offers: [], hide: [], phone: "", whatsapp: "", email: "", address: "", hours: "", facebook: "", instagram: "", youtube: "", footerLine: "", showPackages: false };
+const pictureOf = (id: string) => ({ id, url: `https://x.test/${id}`, thumbUrl: null, width: 3, height: 2, blur: "" });
+const madeSite = (rev: string, content: object = {}, more: object = {}) => ({ slug: "made", theme: "gold", content: { ...words0, ...content }, published: { theme: "gold", content: words0 }, rev, isPublished: true, publishedAt: "2031-01-01T00:00:00Z", hasChanges: false, photos: [], photoLimit: 10, studio: { name: "Made Studio", logoUrl: null }, customDomain: null, customDomainState: null, ...more });
+const sentAs = (method: string, path: string) => { const a = asks.filter(x => !x.done && x.method === method && x.path === path).pop(); assert.ok(a, `no ${method} ${path}; waiting: ${asks.filter(x => !x.done).map(x => `${x.method} ${x.path}`).join(", ")}`); return a; };
+const none = (method: string, path: string) => assert.ok(!asks.some(x => !x.done && x.method === method && x.path === path), `${method} ${path} was sent`);
+const bodyOf = (a: Ask) => a.body as { content: { headline: string; aboutText: string }; base?: string };
+const openSite = async (tab: string, site = madeSite("r1")) => { w.history.replaceState(null, "", `/website?tab=${tab}`); await open(<><WebsitePage /><FeedbackHost /></>); await waiting(SITE).answer(site); await tick(5); };
+const headline = () => [...document.querySelectorAll("textarea, input")].find(e => (e as HTMLInputElement).value.startsWith("First") || e.hasAttribute("data-made")) as HTMLInputElement;
+const typeHead = async (v: string) => { const el = headline(); assert.ok(el, "no headline box"); el.setAttribute("data-made", ""); await put(el, v); };
+const shut = async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; };
+
+test("Website draft: only an answer makes it saved; a failed save says so, tries again and keeps the words", async () => {
+  await openSite("home"); has("Everything is published"); await typeHead("First A"); has("Saving…"); not("Draft saved");
+  await tick(720); await sentAs("PATCH", SITE).cut(); has("Not saved yet", "Your last changes are not saved yet", "No answer came."); not("Draft saved");
+  const e = new w.Event("beforeunload", { cancelable: true }); w.dispatchEvent(e); assert.ok(e.defaultPrevented);
+  await sentAs("PATCH", SITE).answer({}, 502); has("Not saved yet"); await press("Try again"); const a = sentAs("PATCH", SITE); assert.equal(bodyOf(a).content.headline, "First A"); assert.equal(bodyOf(a).base, "r1");
+  await a.answer(madeSite("r2", { headline: "First A" })); has("Draft saved"); not("Not saved yet", "Try again"); assert.equal(sessionStorage.length, 0);
+});
+
+test("Website draft: after a lost answer the same draft goes first, then the newer words on top of it", async () => {
+  await openSite("home"); await typeHead("First A"); await tick(720); const lost = sentAs("PATCH", SITE); await typeHead("First AB"); await lost.cut();
+  await press("Try again"); const one = sentAs("PATCH", SITE); assert.equal(bodyOf(one).content.headline, "First A"); assert.equal(bodyOf(one).base, "r1"); await one.answer(madeSite("r2", { headline: "First A" }));
+  const two = sentAs("PATCH", SITE); assert.equal(bodyOf(two).content.headline, "First AB"); assert.equal(bodyOf(two).base, "r2"); not("Draft saved"); await two.answer(madeSite("r3", { headline: "First AB" })); has("Draft saved"); assert.equal(headline().value, "First AB");
+});
+
+test("Website draft: leaving the page or a refresh brings back what was not saved, and sends it", async () => {
+  await openSite("home"); await typeHead("First kept"); await shut(); await sentAs("PATCH", SITE).cut();
+  await open(<WebsitePage />); await waiting(SITE).answer(madeSite("r1")); await tick(5); assert.equal(headline().value, "First kept"); await sentAs("PATCH", SITE).cut(); has("Not saved yet");
+  // A refresh: nothing is left of this page but what this tab kept.
+  const key = Object.keys(sessionStorage).find(k => k.includes("website:"))!, box = sessionStorage.getItem(key)!; await shut(); asks = [];
+  localStorage.setItem("access_token", `made-up-${++who}`); sessionStorage.clear(); sessionStorage.setItem(`sp-unsaved:website:made-up-${who}`, box);
+  await openSite("home", madeSite("r9", { headline: "First other" })); assert.equal(headline().value, "First kept"); has("are back"); const a = sentAs("PATCH", SITE); assert.equal(bodyOf(a).base, "r1", "on the draft it was made on: StuPanel decides"); await a.answer({ code: "newer_draft", message: "x" }, 409); has("changed in another window"); sessionStorage.clear();
+});
+
+test("Website draft: what the server tidied is shown once nobody is typing, and never over newer words", async () => {
+  const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), v = (c: object) => ({ theme: "gold", content: { ...words0, ...c } as never });
+  const sent = v({ headline: "A  ", aboutText: "B  " }), got = v({ headline: "A", aboutText: "B" }), newer = { theme: "gold", content: { ...sent.content as object, aboutText: "B  more" } as never };
+  assert.deepEqual(settled(newer, sent, got, eq).content, { ...words0, headline: "A", aboutText: "B  more" }); assert.equal(settled(got, got, got, eq), got);
+  await openSite("home"); await typeHead("First A  "); headline().focus(); await tick(720); await sentAs("PATCH", SITE).answer(madeSite("r2", { headline: "First A" })); await tick(5); assert.equal(headline().value, "First A  ");
+  await act(async () => { headline().blur(); await new Promise(r => setTimeout(r, 5)); }); assert.equal(headline().value, "First A"); await tick(750); none("PATCH", SITE);
+});
+
+test("Website: another window was first: nothing is thrown away until the newest is really here", async () => {
+  await openSite("home"); await typeHead("First mine"); await tick(720); await sentAs("PATCH", SITE).answer({ code: "newer_draft", message: "x" }, 409); has("changed in another window", "Not saved yet"); await typeHead("First mine 2"); await tick(720); none("PATCH", SITE);
+  await press("Show the newest"); await waiting(SITE).cut(); has("could not load. Yours is still on this screen", "changed in another window"); assert.equal(headline().value, "First mine 2"); assert.equal(button("Undo the last change").disabled, false);
+  await press("Keep what is on this screen"); const a = sentAs("PATCH", SITE); assert.equal(bodyOf(a).base, undefined); assert.equal(bodyOf(a).content.headline, "First mine 2"); await a.answer(madeSite("r5", { headline: "First mine 2" })); has("Draft saved"); not("another window");
+});
+
+test("Website: the newest version replaces the screen, but words typed meanwhile can be brought back", async () => {
+  await openSite("home"); await typeHead("First mine"); await tick(720); await sentAs("PATCH", SITE).answer({ code: "newer_draft", message: "x" }, 409);
+  await press("Show the newest"); const g = waiting(SITE); await typeHead("First typed meanwhile"); await g.answer(madeSite("r7", { headline: "First of the other" })); assert.equal(headline().value, "First of the other"); has("What you typed meanwhile was not kept"); await press("Undo"); assert.equal(headline().value, "First typed meanwhile");
+  await tick(720); assert.equal(bodyOf(sentAs("PATCH", SITE)).base, "r7");
+});
+
+const undoAll = async () => { await press(/^Publish \d+ change/); await press("Undo all"); await press("Remove my changes"); };
+test("Website: Undo all that fails keeps the changes and the undo steps; a lost answer is looked up", async () => {
+  await openSite("home"); await typeHead("First A"); await tick(720); await sentAs("PATCH", SITE).answer(madeSite("r2", { headline: "First A" }));
+  await undoAll(); const r = sentAs("POST", `${SITE}/revert`); assert.deepEqual(r.body, { base: "r2" }); await r.answer({}, 500); await waiting(SITE).answer(madeSite("r2", { headline: "First A" }, { hasChanges: true })); has("Your changes are still here"); not("Back to the published version"); assert.equal(headline().value, "First A"); assert.equal(button("Undo the last change").disabled, false);
+  await undoAll(); await sentAs("POST", `${SITE}/revert`).cut(); await waiting(SITE).answer(madeSite("r3")); has("Back to the published version"); assert.equal(headline().value, "First words"); assert.equal(button("Undo the last change").disabled, true);
+});
+
+test("Website: Publish sends the draft that was looked at; words typed meanwhile stay and wait", async () => {
+  await openSite("home"); await typeHead("First A"); await press(/^Publish 1 change/); await press("Publish now"); const s = sentAs("PATCH", SITE); none("POST", `${SITE}/publish`); await typeHead("First AB"); await s.answer(madeSite("r2", { headline: "First A" }));
+  const p = sentAs("POST", `${SITE}/publish`); assert.deepEqual(p.body, { base: "r2" }); none("PATCH", SITE); await typeHead("First ABC");
+  await p.answer(madeSite("r2", { headline: "First A" }, { published: { theme: "gold", content: { ...words0, headline: "First A" } }, publishedAt: "2031-02-02T00:00:00Z" })); assert.equal(headline().value, "First ABC"); has("waits for the next Publish", "Publish 1 change"); assert.equal(button("Undo the last change").disabled, false);
+  await tick(20); const n = sentAs("PATCH", SITE); assert.equal(bodyOf(n).base, "r2"); assert.equal(bodyOf(n).content.headline, "First ABC"); await n.answer(madeSite("r3", { headline: "First ABC" })); has("Draft saved", "Publish 1 change");
+});
+
+test("Website: another draft than the one looked at is not published; nor one that is not saved", async () => {
+  await openSite("home", madeSite("r1", { headline: "First A" })); await press(/^Publish 1 change/); await press("Publish now"); await sentAs("POST", `${SITE}/publish`).answer({ code: "newer_draft", message: "x" }, 409); await waiting(SITE).answer(madeSite("r8", { headline: "First by another" })); has("nothing was published", "look at it again"); assert.equal(headline().value, "First by another"); not("Visitors now see");
+  await typeHead("First B"); await press(/^Publish 1 change/); await press("Publish now"); await sentAs("PATCH", SITE).cut(); has("not saved yet, so nothing was published"); none("POST", `${SITE}/publish`); assert.equal(headline().value, "First B");
+});
+
+test("Website: taken offline and online again without touching the draft on the screen", async () => {
+  await openSite("address"); await press("Take the website offline"); await press("Take offline"); await sentAs("POST", `${SITE}/unpublish`).answer(madeSite("rX", { headline: "old" }, { isPublished: false })); has("The website is offline", "Put it online");
+  await press(/^Put it online$/); await sentAs("POST", `${SITE}/online`).cut(); await waiting(SITE).answer(madeSite("rX", {}, { isPublished: true })); has("online again");
+});
+
+const visits = (days: number, n: number) => ({ allowed: true, days, totals: { views: n, visitors: n, contacts: 0, leads: 0 }, before: { views: 0, visitors: 0, leads: 0 }, series: [{ day: "2031-01-01", views: n, visitors: n, contacts: 0, leads: 0 }], top: {}, packages: [] });
+const VIS = `${SITE}/visitors`;
+test("Visitors: a late answer about 30 days is never under 7 days; a failed load says so", async () => {
+  await openSite("visitors"); const late = waiting(VIS, { days: "30" }); await press("7 days"); await late.answer(visits(30, 3030)); not("3,030");
+  await waiting(VIS, { days: "7" }).answer({}, 500); has("The visitors of the last 7 days could not load."); not("3,030"); await press("Load it again"); await waiting(VIS, { days: "7" }).answer(visits(7, 707)); has("707");
+  await press("Refresh"); has("707"); await waiting(VIS, { days: "7" }).cut(); has("707", "The newest could not load"); await press("Load it again"); await waiting(VIS, { days: "7" }).answer(visits(7, 708)); has("708"); not("could not load");
+  // An answer about other days than asked for is no answer.
+  await press("3 months"); not("708"); await waiting(VIS, { days: "90" }).answer(visits(30, 909)); not("909"); has("could not load");
+});
+
+test("Address: each check is about the address in the box; one that fails can be done again", async () => {
+  await openSite("address"); await press("Change address"); const box = () => [...document.querySelectorAll("input")].find(e => e.maxLength === 40)!; await put(box(), "one-name"); has("Checking if this address is free"); await tick(420); const old = waiting(`${SITE}/slug-check`, { slug: "one-name" });
+  await put(box(), "two-name"); await tick(420); await old.answer({ slug: "one-name", ok: true, message: "This address is free" }); not("This address is free"); assert.equal(button("Use this address").disabled, true);
+  await waiting(`${SITE}/slug-check`, { slug: "two-name" }).cut(); has("We could not check this address."); await press("Check again"); await tick(420); await waiting(`${SITE}/slug-check`, { slug: "two-name" }).answer({ slug: "two-name", ok: true, message: "This address is free" }); has("This address is free"); assert.equal(button("Use this address").disabled, false);
+});
+
+const DOM = `${SITE}/domain`, domNow = (more: object = {}) => ({ allowed: true, ready: true, domain: "made.test", main: "made.test", twin: null, state: "live", error: null, checkedAt: "2031-01-01T00:00:00Z", records: [], ...more });
+test("Own domain: a load that fails can be tried again; 'could not check' is neither working nor broken", async () => {
+  await openSite("address"); await waiting(DOM).cut(); has("Your domain could not load."); await press("Load it again"); await waiting(DOM).answer(domNow()); has("Working", "Last checked");
+  await press("Check now"); const c = sentAs("POST", `${DOM}/check`); assert.deepEqual(c.body, { domain: "made.test" }); assert.equal(button("Disconnect domain").disabled, true); await c.cut(); has("Worked when last checked", "Not known now"); not("Stopped working", "Last checked");
+  await press("Check again"); await sentAs("POST", `${DOM}/check`).answer(domNow({ error: "Could not check right now. Try again in a minute." })); has("Worked when last checked", "Not known now"); await press("Check again"); await sentAs("POST", `${DOM}/check`).answer(domNow({ error: "Its records no longer point at StuPanel." })); has("Stopped working"); not("Not known now");
+});
+test("Own domain: a press is for the domain shown; changed meanwhile, the page shows the one of now", async () => {
+  await openSite("address"); await waiting(DOM).answer(domNow()); await press("Disconnect domain"); await press("Send code to the owner"); const c = sentAs("POST", `${DOM}/code`); assert.deepEqual(c.body, { domain: "made.test" }); await c.answer({ code: "other_domain", message: "Your domain was changed a moment ago. This is how it is now." }, 409);
+  await waiting(DOM).answer(domNow({ domain: "newer.test", main: "newer.test" })); has("newer.test", "changed a moment ago"); not("Send code to the owner");
+});
+
+const pics = async (names: string[], type = "image/jpeg") => { const el = document.querySelector('input[type="file"][multiple]') as HTMLInputElement; Object.defineProperty(el, "files", { value: names.map(n => new File(["x"], n, { type })), configurable: true }); await act(async () => { el.dispatchEvent(new w.Event("change", { bubbles: true })); await new Promise(r => setTimeout(r, 5)); }); };
+const PHS = `${SITE}/photos`, idOf = (a: Ask) => String((a.body as FormData).get("id"));
+test("Photos: nothing is sent when the website is full or over its limit; the limit is asked for first", async () => {
+  await openSite("photos", madeSite("r1", {}, { photoLimit: 2, photos: ["a", "b", "c"].map(pictureOf) })); await pics(["1.jpg", "2.jpg"]); none("POST", PHS); await waiting(SITE).answer(madeSite("r1", {}, { photoLimit: 2, photos: ["a", "b", "c"].map(pictureOf) })); await tick(5); none("POST", PHS); has("2 photos did not fit.", "holds 2");
+  // Room was made elsewhere.
+  await pics(["1.jpg", "2.jpg"]); await waiting(SITE).answer(madeSite("r1", {}, { photoLimit: 2, photos: [pictureOf("a")] })); await tick(5); await sentAs("POST", PHS).answer(pictureOf("n1")); none("POST", PHS); has("1 photo added", "1 photo did not fit.");
+});
+test("Photos: what failed is counted, and only that is sent again, as the same photo", async () => {
+  await openSite("photos"); await pics(["1.jpg", "2.jpg", "3.jpg", "4.txt"].slice(0, 3)); await sentAs("POST", PHS).answer(pictureOf("n1")); await tick(5); const two = sentAs("POST", PHS), id = idOf(two); await two.cut(); await tick(5); await sentAs("POST", PHS).answer({ message: "no" }, 400); await tick(5);
+  has("1 photo added", "1 photo did not go through.", "Not a photo we can read: 3.jpg"); await press(/^Try it again/); await tick(5); const again = sentAs("POST", PHS); assert.equal(idOf(again), id); await again.answer(pictureOf("n2")); await tick(5); not("did not go through"); assert.equal(document.querySelectorAll('button[aria-label="Remove this photo"]').length, 2); none("POST", PHS);
+});
+test("Photos: full in the middle: the rest is not tried, and is counted as not fitting", async () => {
+  await openSite("photos"); await pics(["1.jpg", "2.jpg", "3.jpg"]); await sentAs("POST", PHS).answer(pictureOf("n1")); await tick(5); await sentAs("POST", PHS).answer({ code: "photos_full", limit: 1, message: "full" }, 400); await waiting(SITE).answer(madeSite("r1", {}, { photoLimit: 1, photos: [pictureOf("n1")] })); await tick(5); none("POST", PHS); has("2 photos did not fit.", "holds 1"); assert.equal(document.querySelectorAll('button[aria-label="Remove this photo"]').length, 1);
+});
+
+// The public form
+const made1 = (more: object = {}): SiteOffer => ({ id: "royal", name: "Royal", group: "", tagline: "", cover: null, photos: [], price: 50000, was: null, from: false, badge: "", ends: "", facts: [], days: [{ id: "d1", name: "Wedding", hours: "", team: "" }, { id: "d2", name: "Wedding", hours: "", team: "" }, { id: "d3", name: "Reception", hours: "", team: "" }], gets: [], extras: [{ id: "x1", name: "Drone", price: 1000, perDay: true }, { id: "x2", name: "Album", price: 300 }, { id: "x3", name: "Album", price: 700 }], note: "", faqs: [], hidden: false, src: null, srcAt: "", ...more });
+const pub = (offers: SiteOffer[]) => ({ slug: "made", theme: "gold", publishedAt: null, currency: "BDT", studio: { name: "Made Studio", logoUrl: null }, content: { ...words0, offers }, photos: {}, packages: [], addons: [] }) as unknown as SiteData;
+const openOnSite = async (page: "contact" | "packages", at: string, offers = [made1()]) => { Object.assign(globalThis, { FormData: w.FormData }); w.history.replaceState(null, "", at); await open(<FormOnSite page={page} data={pub(offers)} />); await tick(5); };
+const ENQ = "/public/site/made/enquiry", fill = async () => { await put(document.querySelector('input[name="name"]'), "Rima"); await put(document.querySelector('input[name="phone"]'), "01712345678"); };
+const submit = () => act(async () => { document.querySelector("form")!.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 0)); });
+const fresh = () => { clearBuild("made"); sessionStorage.clear(); };
+const chips = () => [...document.querySelectorAll(".chip")].map(x => x.textContent);
+
+test("Package page: two extras of one name and two days of one name are chosen one by one; the total is the server's", async () => {
+  fresh(); await openOnSite("packages", "/packages/royal"); const box = (n: number) => act(async () => { (document.querySelectorAll('.ofx input[type="checkbox"]')[n] as HTMLInputElement).click(); });
+  await box(2); has("৳ 50,700"); assert.equal(document.querySelectorAll(".ofx label.on").length, 1); await box(0); has("৳ 53,700"); await press("Wedding (Day 1)"); await press("Reception"); has("৳ 51,700"); assert.deepEqual(chips(), ["Drone — Wedding (Day 2) (+৳ 1,000)", "Album (+৳ 700)"]);
+  await fill(); await submit(); const b = sentAs("POST", ENQ).body as Record<string, unknown>; assert.deepEqual([b.offerId, b.extraIds, b.extraDayIds, b.seenTotal, b.addons], ["royal", ["x1", "x3"], { x1: ["d2"] }, 51700, undefined]); assert.equal((b.events as object[]).length, 3);
+  await press("Remove Album (+৳ 700)"); has("৳ 51,000"); assert.equal(chips().length, 1);
+});
+
+test("Package → form: the choice comes along without any storage in the browser", async () => {
+  fresh(); const keep = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")!, off = { get() { throw new Error("off"); }, configurable: true }; Object.defineProperty(globalThis, "sessionStorage", off);
+  try {
+    await openOnSite("packages", "/packages/royal"); await act(async () => { (document.querySelectorAll('.ofx input[type="checkbox"]')[1] as HTMLInputElement).click(); }); went.length = 0; await press(/Book this package|book/i); const to = went.at(-1)!; assert.match(to, /offer=royal&x=x2/);
+    await shut(); await openOnSite("contact", "/contact"); has("Package: Royal"); assert.deepEqual(chips(), ["Album (+৳ 300)"]); assert.equal(document.querySelectorAll("fieldset.evr").length, 3);
+    // A new tab or a refresh: only the address is left.
+    await shut(); clearBuild("made"); await openOnSite("contact", `/contact?${to.split("?")[1]}`); has("Package: Royal"); assert.deepEqual(chips(), ["Album (+৳ 300)"]); await fill(); await submit(); assert.deepEqual((sentAs("POST", ENQ).body as { extraIds: string[] }).extraIds, ["x2"]);
+  } finally { Object.defineProperty(globalThis, "sessionStorage", keep); }
+});
+
+test("Form: a choice that can't be brought back is said, with the way to choose again", async () => {
+  for (const at of ["/contact?offer=gone", "/contact?offer=royal&x=x9", "/contact?offer=royal&x=x1&d=x1-d9"]) { fresh(); await openOnSite("contact", at); has("We could not bring over the package you chose", "Choose the package again"); not("Package: Royal"); assert.equal(document.querySelectorAll("fieldset.evr").length, 1); await shut(); }
+  fresh(); assert.equal((w.history.replaceState(null, "", "/contact"), hasBuild("made")), false); await openOnSite("contact", "/contact"); not("could not bring over"); await shut();
+  fresh(); sessionStorage.setItem("sg-build-made", "{broken"); await openOnSite("contact", "/contact"); has("could not bring over"); fresh();
+});
+
+test("Form: no answer, sent again: the same enquiry; other words or a later one is a new one", async () => {
+  fresh(); await openOnSite("contact", "/contact"); await fill(); await submit(); await submit(); assert.equal(asks.filter(a => a.path === ENQ).length, 1); const id = (a: Ask) => (a.body as { submissionId: string }).submissionId; const one = sentAs("POST", ENQ); await one.cut(); has("never counted twice");
+  await submit(); const two = sentAs("POST", ENQ); assert.equal(id(two), id(one)); await two.answer({}, 503); await put(document.querySelector("textarea"), "more words"); await submit(); const three = sentAs("POST", ENQ); assert.notEqual(id(three), id(one)); await three.answer({ ok: true }); assert.ok(went.at(-1)!.includes("thank-you"));
+  await submit(); assert.notEqual(id(sentAs("POST", ENQ)), id(three));
+});
+
+test("Form: every advertised day is there, and a package that changed is opened again", async () => {
+  fresh(); const many = made1({ days: Array.from({ length: 12 }, (_, i) => ({ id: `d${i + 1}`, name: `Day ${i + 1}`, hours: "", team: "" })) }); await openOnSite("contact", "/contact?offer=royal", [many]); assert.equal(document.querySelectorAll("fieldset.evr").length, 12); await fill(); await submit(); const a = sentAs("POST", ENQ); assert.equal((a.body as { events: object[] }).events.length, 12);
+  await a.answer({ code: "offer_changed", message: "x" }, 400); has("This package changed a moment ago"); assert.ok(document.querySelector('.err a[href$="/packages/royal"]'));
+});
+
+test("Package rows: ids from their place for a page kept from before, and the form's page has what it needs", () => {
+  const old = made1({ days: [{ name: "A", hours: "", team: "" }, { id: "d1", name: "B", hours: "", team: "" }] }); assert.deepEqual(offerRows(old).days.map(d => d.id), ["d2", "d1"]);
+  const slim = slimSite(pub([made1()]), "contact").content.offers![0]; assert.equal(slim.days.length, 3); assert.equal(slim.extras.length, 3); assert.equal(slimSite(pub([made1()]), "about").content.offers![0].extras.length, 0); assert.equal(extraCost({ price: 5, perDay: true }, 3, ["d1"]), 5);
+});

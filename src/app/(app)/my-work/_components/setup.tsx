@@ -21,7 +21,7 @@ import { PayChoice } from "@/components/my-work/pay-choice";
 import { rolesText } from "@/lib/member-levels";
 import { saveMyWork, setMyWork, type MyWork, type MyWorkStatus, type PayTo } from "@/lib/my-work";
 
-export function Setup({ d, old, reload, openJoin }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<void>; openJoin: () => void }) {
+export function Setup({ d, old, reload, openJoin }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<unknown>; openJoin: () => void }) {
   const [payBusy, setPayBusy] = useState(false);
   const [edit, setEdit] = useState<"" | "rates" | "gear">("");
   const [lines, setLines] = useState<RateLine[]>([]);

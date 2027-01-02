@@ -4,33 +4,41 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Loader2, RotateCcw, ShieldAlert } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { useRecord } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { saidNo } from "@/lib/open-send";
+import { went, whyNot } from "@/lib/confirmed";
+import { NotLoaded } from "@/components/ui/section-state";
 import { clearAccessTokenCookie } from "@/lib/auth-cookie";
 import { notify } from "@/components/feedback";
-import { ExportDrawer, Prove, longDate, type DataStatus } from "@/components/studio-data/studio-data";
+import { ExportDrawer, Prove, longDate, readStatus } from "@/components/studio-data/studio-data";
 
 export default function StudioClosedPage() {
-  const [s, setS] = useState<DataStatus | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const now = useRecord(signedIn ? `${API}/studio-data/status` : "", readStatus), s = now.data;
   const [exporting, setExporting] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [creds, setCreds] = useState<{ password?: string; code?: string }>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!localStorage.getItem("access_token")) { window.location.href = "/login"; return; }
-    apiFetch(`${API}/studio-data/status`).then(async r => (r.ok ? setS(await r.json()) : setFailed(true))).catch(() => setFailed(true));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSignedIn(true);
   }, []);
   async function stop() {
+    if (busy) return;
     setBusy(true);
-    try {
-      const r = await apiFetch(`${API}/studio-data/delete/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(creds) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify((Array.isArray(d.message) ? d.message[0] : d.message) || "Couldn't stop it", { error: true }); if (r.status === 409) setS(p => (p ? { ...p, deleting: true } : p)); return; }
-      notify("The deletion is stopped — your studio is open again");
-      window.location.href = "/dashboard";
-    } finally { setBusy(false); }
+    const r = await sendJson("POST", "/studio-data/delete/cancel", creds);
+    // Without a clear answer: no date any more = it is stopped.
+    const open = went(r) || (!saidNo(r.status) && (await now.load())?.scheduledFor === null);
+    setBusy(false);
+    if (!open) { notify(whyNot(r, "No answer came, and the deletion is not stopped yet as far as we can see. Try again."), { error: true }); if (r.status === 409) void now.load(); return; }
+    notify("The deletion is stopped — your studio is open again");
+    window.location.href = "/dashboard";
   }
-  if (failed) return <p className="text-center text-[15px] text-[#4A4658]">Only the studio owner can open this page. <Link href="/login" className="font-semibold text-[#5B3FD0]">Sign in</Link></p>;
+  if (now.failed && now.status === 403) return <p className="text-center text-[15px] text-[#4A4658]">Only the studio owner can open this page. <Link href="/login" className="font-semibold text-[#5B3FD0]">Sign in</Link></p>;
+  if (!s && now.failed && !now.busy) return <NotLoaded what="This did not load, so we can't show the date. Nothing is changed." onRetry={now.retry} />;
   if (!s) return <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF] mx-auto" />;
   if (!s.scheduledFor) return (
     <div className="text-center"><p className="text-[16px] text-[#17151F] font-semibold">{s.studioName} is open.</p><Link href="/dashboard" className="mt-4 inline-flex h-12 px-6 rounded-full bg-[#17151F] text-white font-semibold items-center">Open StuPanel</Link></div>

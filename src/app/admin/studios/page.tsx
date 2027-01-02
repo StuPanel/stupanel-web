@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Loader2, Search, ChevronLeft, ChevronRight,
@@ -13,12 +13,23 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
-import { can, getPlatformUser, mustStop } from "@/lib/platform-api";
+import { callApi } from "@/lib/call-api";
+import { askFor, isRec, listOf, useKept, useRecord, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { went, whyNot } from "@/lib/confirmed";
+import { can, getPlatformUser } from "@/lib/platform-api";
 import { askConfirm, notify } from "@/components/feedback";
 import { StudioDeletionsTab } from "../_components/studio-deletions";
+import { AdminNotFresh, AdminNotLoaded, AdminWaiting } from "../_components/states";
 
-function getToken() { return sessionStorage.getItem("admin_token") ?? ""; }
-function authH() { return { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }; }
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Studios = { items: any[]; total: number; pages: number };
+const isStudio = (x: unknown) => isRec(x) && typeof x.id === "string" && typeof x.name === "string";
+const readStudios: Read<Studios> = v => (isRec(v) && Array.isArray(v.items) && v.items.every(isStudio) && typeof v.total === "number" && typeof v.pages === "number" ? v as Studios : null);
+const readArchived = listOf<any>(x => isStudio(x) && isRec(x) && typeof x.archivedAt === "string" && isRec(x._count));
+/** How a studio is now: what really happened when no clear answer came. */
+const readNow: Read<{ archived: boolean; gone: boolean }> = v => (isRec(v) && typeof v.slug === "string" && "deletedAt" in v ? { archived: !!v.deletedAt, gone: v.slug.startsWith("deleted-") } : null);
+const studioNow = (id: string) => askFor(`${API}/admin/studios/${id}`, readNow, new AbortController()).then(x => x.data);
 
 function fmtDate(d: string) {
   return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -66,40 +77,38 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
   async function exportExcel() {
     setExporting(true);
     try {
-      const res = await fetch(`${API}/admin/studios/${studio.id}/export`, { headers: { Authorization: `Bearer ${getToken()}` } });
-      if (!res.ok) { setError("Export failed"); return; }
+      const res = await callApi(`${API}/admin/studios/${studio.id}/export`);
+      if (!res.ok) { setError((await res.json().catch(() => null))?.message || "The file could not be made. Try again."); return; }
       const blob = await res.blob();
+      if (!blob.size) throw new Error();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const fileName = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${studio.name}-StuPanel-data.xlsx`;
       a.href = url; a.download = fileName; a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
       setExported(true);
-    } catch { setError("Export failed"); }
+    } catch { setError("The file did not reach you. Download it again."); }
     finally { setExporting(false); }
   }
 
   async function proceed() {
     if (!deleteType) { setError("Please choose a delete option"); return; }
+    if (loading) return;
+    const instant = deleteType === "instant";
     setLoading(true); setError("");
-    try {
-      const endpoint = deleteType === "instant" ? "instant-delete" : "archive";
-      const res = await fetch(`${API}/admin/studios/${studio.id}/${endpoint}`, {
-        method: "POST", headers: authH(),
-        body: deleteType === "instant" ? JSON.stringify({ confirm: typed, code, freeSiteName: freeName }) : undefined,
-      });
-      const d = await res.json();
-      if (!res.ok) { setError(Array.isArray(d.message) ? d.message.join(", ") : d.message || "Operation failed"); return; }
-      if (deleteType === "instant") onDeleted(studio.id);
-      else onArchived(studio.id);
-      onClose();
-    } catch { setError("Something went wrong"); }
-    finally { setLoading(false); }
+    const r = await sendJson("POST", `/admin/studios/${studio.id}/${instant ? "instant-delete" : "archive"}`, instant ? { confirm: typed, code, freeSiteName: freeName } : {}, instant ? 120_000 : undefined);
+    const now = went(r) ? null : await studioNow(studio.id);
+    setLoading(false);
+    if (!went(r) && !(now && (instant ? now.gone : now.archived))) { setError(whyNot(r, now ? "No answer came, and the studio is not changed as far as we can see. Look at the list again before you try once more." : "No answer came, so it may or may not be done. Look at the list again before you try once more.")); return; }
+    if (went(r) && typeof r.data?.message === "string") notify(r.data.message);
+    if (instant) onDeleted(studio.id); else onArchived(studio.id);
+    onClose();
   }
+  const shut = () => { if (!loading) onClose(); };
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/70 z-40" onClick={onClose} />
+      <div className="fixed inset-0 bg-black/70 z-40" onClick={shut} />
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div className="bg-slate-900 border border-red-900/50 rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
           {/* Header */}
@@ -113,7 +122,7 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
                 <p className="text-xs text-slate-400 mt-0.5">{studio.name}</p>
               </div>
             </div>
-            <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-800 text-slate-400"><X className="w-4 h-4" /></button>
+            <button onClick={shut} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-800 text-slate-400"><X className="w-4 h-4" /></button>
           </div>
 
           <div className="p-5 space-y-4">
@@ -122,10 +131,10 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
               className="w-full flex items-center gap-3 p-3 rounded-xl border border-slate-700 hover:border-indigo-600/50 hover:bg-indigo-500/5 transition-colors text-left">
               <Download className="w-4 h-4 text-indigo-400 flex-shrink-0" />
               <div>
-                <p className="text-sm font-medium text-slate-200">{exporting ? "Preparing the file…" : "Download all data (Excel)"}</p>
-                <p className="text-xs text-slate-500">Every sheet the owner gets: clients, programs, money, team and more. Do this before deleting.</p>
+                <p className="text-sm font-medium text-slate-200">{exporting ? "Preparing the file…" : exported ? "The download has started" : "Download all data (Excel)"}</p>
+                <p className="text-xs text-slate-400">{exported ? "We can't see if it was saved. Open the file before you delete. Press here to download it again." : "Every sheet the owner gets: clients, programs, money, team and more. Do this before deleting."}</p>
               </div>
-              {exporting ? <Loader2 className="w-4 h-4 animate-spin text-indigo-400 ml-auto" /> : exported ? <Check className="w-4 h-4 text-emerald-400 ml-auto flex-shrink-0" /> : null}
+              {exporting ? <Loader2 className="w-4 h-4 animate-spin text-indigo-400 ml-auto" /> : null}
             </button>
 
             {/* Delete options */}
@@ -157,7 +166,7 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
 
             {deleteType === "instant" && (
               <>
-                {!exported && <p className="text-xs text-amber-200 bg-amber-900/20 border border-amber-800/40 px-3 py-2 rounded-lg">You have not downloaded this studio&apos;s data yet. After deleting there is no copy.</p>}
+                {!exported && <p className="text-xs text-amber-200 bg-amber-900/20 border border-amber-800/40 px-3 py-2 rounded-lg">You have not downloaded this studio&apos;s data here. After deleting there is no copy.</p>}
                 <DeleteProof name={studio.name} typed={typed} setTyped={setTyped} code={code} setCode={setCode} />
                 <label className="flex items-start gap-2.5 text-sm text-slate-300 bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2.5 cursor-pointer">
                   <input type="checkbox" checked={freeName} onChange={e => setFreeName(e.target.checked)} className="accent-indigo-500 w-4 h-4 mt-0.5" />
@@ -171,7 +180,7 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
             {error && <p className="text-xs text-red-400 bg-red-900/20 px-3 py-2 rounded-lg border border-red-900/30">{error}</p>}
 
             <div className="flex gap-3 pt-1">
-              <Button variant="outline" onClick={onClose} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
+              <Button variant="outline" onClick={shut} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
               <Button onClick={proceed} disabled={loading || !deleteType || (deleteType === "instant" && !proofOk(studio.name, typed, code))}
                 className={cn("flex-1 h-10 gap-2 text-white", deleteType === "instant" ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700")}>
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : deleteType === "instant" ? <Trash2 className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
@@ -187,57 +196,47 @@ function DeleteModal({ studio, onClose, onDeleted, onArchived }: {
 
 // ─── Archived Studios Tab ─────────────────────────────────────────────────────
 function ArchivedTab() {
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const list = useRecord(`${API}/admin/studios/archived`, readArchived), items = list.data;
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [pwError, setPwError] = useState("");
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
+  /** Nothing is done with a list that is from before. */
+  const held = !!actionLoading || list.failed || list.busy;
 
-  async function load() {
-    setLoading(true);
-    try {
-      const res = await fetch(`${API}/admin/studios/archived`, { headers: authH() });
-      const d = await res.json();
-      setItems(Array.isArray(d) ? d : []);
-    } finally { setLoading(false); }
-  }
-
-  useEffect(() => { load(); }, []);
-
-  async function restore(id: string) {
-    setActionLoading(id);
-    try {
-      const res = await fetch(`${API}/admin/studios/${id}/restore`, { method: "POST", headers: authH() });
-      if (res.ok) { setItems(prev => prev.filter(s => s.id !== id)); notify("The studio is back."); }
-      else notify((await res.json().catch(() => null))?.message || "Could not bring the studio back. Try again.", { error: true });
-    } catch { notify("Could not reach StuPanel. Try again.", { error: true }); } finally { setActionLoading(null); }
+  async function restore(s: any) {
+    if (held) return;
+    setActionLoading(s.id);
+    const r = await sendJson("POST", `/admin/studios/${s.id}/restore`, {}), now = await list.load();
+    setActionLoading(null);
+    if (went(r) || (now && !now.some(x => x.id === s.id) && (await studioNow(s.id))?.archived === false)) notify(`${s.name} is back.`);
+    else notify(whyNot(r, now ? `No answer came. Look at the list: if ${s.name} is still in it, it is not back yet.` : "No answer came, so it may or may not be back. Load the list again to see."), { error: true });
   }
 
   async function permanentDelete() {
-    if (!deleteTarget) return;
-    setActionLoading(deleteTarget.id);
-    setPwError("");
-    try {
-      const res = await fetch(`${API}/admin/studios/${deleteTarget.id}/permanent-delete`, {
-        method: "POST", headers: authH(), body: JSON.stringify({ confirm: typed, code }),
-      });
-      const d = await res.json();
-      if (!res.ok) { setPwError(d.message || "Failed"); setActionLoading(null); return; }
-      setItems(prev => prev.filter(s => s.id !== deleteTarget.id));
-      setDeleteTarget(null); setTyped(""); setCode("");
-    } finally { setActionLoading(null); }
+    if (!deleteTarget || actionLoading) return;
+    const s = deleteTarget;
+    setActionLoading(s.id); setPwError("");
+    const r = await sendJson("POST", `/admin/studios/${s.id}/permanent-delete`, { confirm: typed, code }, 120_000);
+    const now = went(r) ? null : await studioNow(s.id);
+    setActionLoading(null);
+    void list.load();
+    if (!went(r) && !now?.gone) { setPwError(whyNot(r, now ? "No answer came, and the studio is not deleted as far as we can see. Look at the list again before you try once more." : "No answer came, so it may or may not be deleted. Look at the list again before you try once more.")); return; }
+    notify(typeof r.data?.message === "string" ? r.data.message : `${s.name} is deleted.`);
+    setDeleteTarget(null); setTyped(""); setCode("");
   }
+  const shutDelete = () => { if (!actionLoading) setDeleteTarget(null); };
 
   return (
     <div className="space-y-4">
-      {loading ? (
-        <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
+      {items && list.failed && <AdminNotFresh what="The archived studios could not be read again. What you see is from before, so nothing can be done with it." onRetry={list.retry} busy={list.busy} />}
+      {!!items?.length && <p className="text-xs text-slate-400">{items.length.toLocaleString()} archived studio{items.length === 1 ? "" : "s"}</p>}
+      {!items ? (list.failed && !list.busy ? <AdminNotLoaded what="The archived studios did not load, so we can't say if there are any." onRetry={list.retry} /> : <AdminWaiting />
       ) : items.length === 0 ? (
         <div className="text-center py-16 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl">No archived studios</div>
       ) : (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
+        <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-700">
@@ -266,12 +265,12 @@ function ArchivedTab() {
                   </td>
                   <td className="px-4 py-3">
                     <div className={cn("flex items-center gap-1.5", !can(getPlatformUser(), "studios.delete") && "hidden")}>
-                      <Button size="sm" variant="ghost" onClick={() => restore(s.id)} disabled={actionLoading === s.id}
+                      <Button size="sm" variant="ghost" onClick={() => void restore(s)} disabled={held}
                         className="h-7 px-2 text-emerald-400 hover:bg-emerald-900/20 gap-1 text-xs">
                         {actionLoading === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}Restore
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => { setDeleteTarget(s); setPwError(""); }}
-                        disabled={actionLoading === s.id}
+                      <Button size="sm" variant="ghost" onClick={() => { setDeleteTarget(s); setPwError(""); setTyped(""); setCode(""); }}
+                        disabled={held}
                         className="h-7 px-2 text-red-400 hover:bg-red-900/20 gap-1 text-xs">
                         <Trash2 className="w-3 h-3" />Delete
                       </Button>
@@ -287,7 +286,7 @@ function ArchivedTab() {
       {/* Permanent Delete confirm modal */}
       {deleteTarget && (
         <>
-          <div className="fixed inset-0 bg-black/70 z-40" onClick={() => setDeleteTarget(null)} />
+          <div className="fixed inset-0 bg-black/70 z-40" onClick={shutDelete} />
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div className="bg-slate-900 border border-red-900/50 rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
               <div className="flex items-center gap-3">
@@ -300,9 +299,9 @@ function ArchivedTab() {
                 </div>
               </div>
               <DeleteProof name={deleteTarget.name} typed={typed} setTyped={setTyped} code={code} setCode={setCode} />
-              {pwError && <p className="text-xs text-red-400">{pwError}</p>}
+              {pwError && <p role="alert" className="text-xs text-red-400">{pwError}</p>}
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setDeleteTarget(null)} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
+                <Button variant="outline" onClick={shutDelete} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
                 <Button onClick={permanentDelete} disabled={actionLoading === deleteTarget.id || !proofOk(deleteTarget.name, typed, code)}
                   className="flex-1 h-10 bg-red-600 hover:bg-red-700 text-white gap-2">
                   {actionLoading === deleteTarget.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Delete
@@ -331,60 +330,48 @@ export default function AdminStudiosPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"active" | "deleting" | "archived">("active");
   const [deletingCount, setDeletingCount] = useState<number | null>(null);
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [loading, setLoading] = useState(true);
+  /** What the list is asked for. Another word or kind starts at page 1. */
+  const [ask, setAsk] = useState({ search: "", status: "", page: 1 });
+  const [gen, setGen] = useState(0);
+  const list = useKept(`${API}/admin/studios?${new URLSearchParams({ page: String(ask.page), limit: "15", ...(ask.search && { search: ask.search }), ...(ask.status && { status: ask.status }) })}`, readStudios, gen);
+  const d = list.data, pages = d?.pages ?? 1;
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
-  const [error, setError] = useState("");
   const me = getPlatformUser();
   const maySuspend = can(me, "studios.suspend"), mayDelete = can(me, "studios.delete");
+  /** Nothing is done with rows that are from before, or while another change is on its way. */
+  const held = !!actionLoading || list.old;
+  const find = (status = ask.status) => { const next = { search: search.trim(), status, page: 1 }; setAsk(next); setGen(g => g + 1); };
+  const again = () => setGen(g => g + 1);
+  // The last one of a page went away: the page before it.
+  if (d && !list.old && ask.page > 1 && ask.page > d.pages) setAsk(a => ({ ...a, page: Math.max(1, d.pages) }));
 
-  const load = useCallback(async (p = 1, s = search, st = status) => {
-    setLoading(true);
-    const q = new URLSearchParams({ page: String(p), limit: "15", ...(s && { search: s }), ...(st && { status: st }) });
-    const res = await fetch(`${API}/admin/studios?${q}`, { headers: authH() });
-    if (mustStop(res)) return;
-    const d = await res.json().catch(() => ({}));
-    setError(res.ok ? "" : d.message || "The studios did not load. Try again.");
-    setItems(d.items ?? []);
-    setTotal(d.total ?? 0);
-    setPages(d.pages ?? 1);
-    setPage(p);
-    setLoading(false);
-  }, [router, search, status]);
-
-  useEffect(() => { load(); }, []);
   // How many studios are waiting to be deleted, for the tab label.
   useEffect(() => {
-    fetch(`${API}/admin/studios/deletions`, { headers: authH() })
+    callApi(`${API}/admin/studios/deletions`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setDeletingCount((d.waiting ?? []).length))
+      .then((x) => x && setDeletingCount((x.waiting ?? []).length))
       .catch(() => {});
   }, []);
 
   async function toggleSuspend(studio: any) {
-    if (studio.isActive && !(await askConfirm({ title: `Suspend ${studio.name}?`, message: "Its owner and team can't use StuPanel until you turn it back on. Nothing is deleted.", confirmLabel: "Suspend", danger: true }))) return;
+    if (held) return;
+    const off = studio.isActive;
+    if (off && !(await askConfirm({ title: `Suspend ${studio.name}?`, message: "Its owner and team can't use StuPanel until you turn it back on. Nothing is deleted.", confirmLabel: "Suspend", danger: true }))) return;
     setActionLoading(studio.id);
-    const res = await fetch(`${API}/admin/studios/${studio.id}/${studio.isActive ? "suspend" : "reactivate"}`, { method: "PATCH", headers: authH() }).catch(() => null);
-    if (res?.ok) { notify(studio.isActive ? `${studio.name} is suspended.` : `${studio.name} is on again.`); await load(page); }
-    else notify((await res?.json().catch(() => null))?.message || "Could not change the studio. Try again.", { error: true });
-    setActionLoading(null);
+    const r = await sendJson("PATCH", `/admin/studios/${studio.id}/${off ? "suspend" : "reactivate"}`, {});
+    setActionLoading(null); again();
+    if (went(r)) notify(off ? `${studio.name} is suspended.` : `${studio.name} is on again.`);
+    else notify(whyNot(r, `No answer came. The list is read again: it shows how ${studio.name} is now.`), { error: true });
   }
-
-  function onDeleted(id: string) { setItems(prev => prev.filter(s => s.id !== id)); setTotal(t => t - 1); }
-  function onArchived(id: string) { setItems(prev => prev.filter(s => s.id !== id)); setTotal(t => t - 1); }
 
   return (
     <div className="p-6 md:p-8 space-y-5">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Studios</h1>
-          <p className="text-sm text-slate-400 mt-0.5">{total} {search || status ? "found" : "in all"}</p>
+          <p className="text-sm text-slate-400 mt-0.5">{activeTab !== "active" ? "\u00a0" : d ? `${d.total.toLocaleString()} ${ask.search || ask.status ? "found" : "in all"}` : "\u00a0"}</p>
         </div>
       </div>
 
@@ -409,11 +396,11 @@ export default function AdminStudiosPage() {
             <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
               <Input value={search} onChange={e => setSearch(e.target.value)}
-                onKeyDown={e => { if (e.key === "Enter") load(1, search, status); }}
+                onKeyDown={e => { if (e.key === "Enter") find(); }} aria-label="Search by name or email"
                 placeholder="Search by name, email..."
                 className="pl-9 bg-slate-800 border-slate-700 text-white placeholder:text-slate-600 h-9" />
             </div>
-            <select aria-label="Which studios" value={status} onChange={e => { setStatus(e.target.value); load(1, search, e.target.value); }}
+            <select aria-label="Which studios" value={ask.status} onChange={e => find(e.target.value)}
               className="bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg px-3 h-9 outline-none">
               <option value="">All studios</option>
               <option value="paid">Paid</option>
@@ -423,19 +410,17 @@ export default function AdminStudiosPage() {
               <option value="expired">Ended, view-only</option>
               <option value="suspended">Suspended</option>
             </select>
-            <Button onClick={() => load(1, search, status)} size="sm" variant="outline"
+            <Button onClick={() => { if (search.trim() !== ask.search) find(); else again(); }} disabled={list.busy} size="sm" variant="outline"
               className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-9 gap-1.5">
-              <RefreshCw className="w-3.5 h-3.5" />Refresh
+              <RefreshCw className={cn("w-3.5 h-3.5", list.busy && "animate-spin")} />Refresh
             </Button>
           </div>
 
+          {list.failed && <AdminNotFresh what="The studios could not be read again. What you see is from before, so nothing can be done with it." onRetry={list.retry} busy={list.busy} />}
           {/* Table */}
           <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden">
-            {loading ? (
-              <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
-            ) : error ? (
-              <div role="alert" className="text-center py-16 text-red-300 text-sm">{error}</div>
-            ) : items.length === 0 ? (
+            {!d ? (list.state === "error" ? <AdminNotLoaded plain what="The studios did not load." onRetry={list.retry} /> : <AdminWaiting />
+            ) : d.items.length === 0 ? (
               <div className="text-center py-16 text-slate-500">No studios found</div>
             ) : (
               <div className="overflow-x-auto">
@@ -448,7 +433,7 @@ export default function AdminStudiosPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-700/50">
-                    {items.map(studio => {
+                    {d.items.map(studio => {
                       return (
                       <tr key={studio.id} className="hover:bg-slate-700/30 transition-colors">
                         <td className="px-4 py-3">
@@ -490,13 +475,13 @@ export default function AdminStudiosPage() {
                               <ExternalLink className="w-3 h-3" />Open
                             </Link>
                             {maySuspend && (
-                              <Button size="sm" variant="ghost" onClick={() => toggleSuspend(studio)} disabled={actionLoading === studio.id}
+                              <Button size="sm" variant="ghost" onClick={() => void toggleSuspend(studio)} disabled={held}
                                 className={cn("h-7 px-2 gap-1 text-xs", studio.isActive ? "text-orange-400 hover:bg-orange-900/20" : "text-emerald-400 hover:bg-emerald-900/20")}>
                                 {studio.isActive ? <><Ban className="w-3 h-3" />Suspend</> : <><CheckCircle className="w-3 h-3" />Activate</>}
                               </Button>
                             )}
                             {mayDelete && (
-                              <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(studio)}
+                              <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(studio)} disabled={held}
                                 className="h-7 px-2 text-red-400 hover:bg-red-900/20 gap-1 text-xs">
                                 <Trash2 className="w-3 h-3" />Delete
                               </Button>
@@ -512,14 +497,14 @@ export default function AdminStudiosPage() {
             )}
           </div>
 
-          {pages > 1 && (
+          {d && pages > 1 && (
             <div className="flex items-center justify-between">
-              <p className="text-xs text-slate-500">Page {page} of {pages} ({total} total)</p>
+              <p className="text-xs text-slate-400">Page {ask.page} of {pages} ({d.total.toLocaleString()} total)</p>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => load(page - 1)} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">
+                <Button size="sm" variant="outline" disabled={ask.page <= 1} onClick={() => setAsk(a => ({ ...a, page: a.page - 1 }))} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">
                   <ChevronLeft className="w-3.5 h-3.5" />Prev
                 </Button>
-                <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => load(page + 1)} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">
+                <Button size="sm" variant="outline" disabled={ask.page >= pages} onClick={() => setAsk(a => ({ ...a, page: a.page + 1 }))} className="bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800 h-8 gap-1">
                   Next<ChevronRight className="w-3.5 h-3.5" />
                 </Button>
               </div>
@@ -530,10 +515,11 @@ export default function AdminStudiosPage() {
 
       {deleteTarget && (
         <DeleteModal
+          key={deleteTarget.id}
           studio={deleteTarget}
           onClose={() => setDeleteTarget(null)}
-          onDeleted={onDeleted}
-          onArchived={onArchived}
+          onDeleted={again}
+          onArchived={again}
         />
       )}
     </div>

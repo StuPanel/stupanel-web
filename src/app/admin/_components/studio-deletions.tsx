@@ -6,10 +6,14 @@ import { AlertTriangle, CheckCircle2, Clock, Copy, Download, Loader2, Mail, Mess
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { API_URL as API } from "@/lib/api";
+import { askFor, isRec, useRecord, type Read } from "@/lib/use-section";
+import { readWhole, useGrown, type Piece } from "@/lib/use-grown";
+import { sendJson } from "@/lib/saver";
+import { sayWhy } from "@/lib/call-api";
+import { went, whyNot } from "@/lib/confirmed";
+import { notify } from "@/components/feedback";
+import { AdminMore, AdminNotFresh, AdminNotLoaded, AdminWaiting } from "./states";
 
-function authH() {
-  return { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` };
-}
 function day(d?: string | null) {
   return d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 }
@@ -28,6 +32,13 @@ type Former = {
   id: string; studioName: string; ownerName: string | null; ownerEmail: string | null; ownerPhone: string | null; studioPhone: string | null;
   joinedAt: string | null; deletedAt: string; deletedBy: string;
 };
+
+const readWaiting: Read<Waiting[]> = v => (isRec(v) && Array.isArray(v.waiting) && v.waiting.every(x => isRec(x) && typeof x.id === "string" && typeof x.deletesOn === "string" && isRec(x.counts)) ? v.waiting as Waiting[] : null);
+/** Open again: neither deleted nor waiting for it. */
+const readOpen: Read<true> = v => (isRec(v) && v.deletedAt === null && v.deletionScheduledFor === null ? true : null);
+const pieceWith = (key: string) => (v: unknown) => (isRec(v) && Array.isArray(v.rows) && typeof v.total === "number" && v.rows.every(x => isRec(x) && typeof x.id === "string" && typeof x[key] === "string") ? v : null);
+const readDone = pieceWith("deletedAt") as Read<Piece<Done>>, readFormer = pieceWith("studioName") as Read<Piece<Former>>;
+const FORMER = `${API}/admin/studios/former`;
 
 /** "01712…" → digits WhatsApp understands (Bangladesh numbers get 880 in front). */
 const waNumber = (p: string) => { const d = p.replace(/\D/g, ""); return d.startsWith("0") ? `88${d}` : d; };
@@ -52,51 +63,56 @@ function ContactButtons({ email, phone }: { email?: string | null; phone?: strin
  * (Settings → Your data). They are locked for 15 days, then deleted by the hourly job.
  */
 export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void }) {
-  const [waiting, setWaiting] = useState<Waiting[]>([]);
-  const [done, setDone] = useState<Done[]>([]);
-  const [former, setFormer] = useState<Former[]>([]);
+  // Three lists, each on its own: one that does not come says so and leaves the others.
+  const wait = useRecord(`${API}/admin/studios/deletions`, readWaiting), waiting = wait.data;
+  const gone = useGrown(`${API}/admin/studios/deleted`, readDone, 50), done = gone.rows;
+  const kept = useGrown(FORMER, readFormer, 50), former = kept.rows;
   const [copied, setCopied] = useState(false);
   const [forget, setForget] = useState<Former | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"" | "forget" | "copy" | "csv">("");
+  const [why, setWhy] = useState("");
   const [target, setTarget] = useState<Waiting | null>(null);
+  useEffect(() => { if (waiting) onCount?.(waiting.length); }, [waiting, onCount]);
 
-  async function load() {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`${API}/admin/studios/deletions`, { headers: authH() });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(d.message || "Could not load."); return; }
-      setWaiting(d.waiting ?? []);
-      setDone(d.deleted ?? []);
-      const f = await fetch(`${API}/admin/studios/former`, { headers: authH() }).then(r => (r.ok ? r.json() : [])).catch(() => []);
-      setFormer(Array.isArray(f) ? f : []);
-      onCount?.((d.waiting ?? []).length);
-    } finally { setLoading(false); }
+  /** Every former owner, not only the ones on the screen; null when they did not all come. */
+  async function everyone(): Promise<Former[] | null> {
+    if (former && kept.more === "no" && !kept.old) return former;
+    const all = await readWhole<Former, unknown>(FORMER, readFormer, Math.max(kept.total, 1), new AbortController());
+    return all && all.rows.length === all.total ? all.rows : null;
   }
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const emails = [...new Set(former.map(f => f.ownerEmail).filter((e): e is string => !!e && !e.includes("•") && !e.includes("*")))];
+  const lost = (what: string) => notify(`Not all former owners came, so nothing was ${what}. Try again.`, { error: true });
+  const real = (e: string | null): e is string => !!e && !e.includes("•") && !e.includes("*");
   async function copyEmails() {
-    try { await navigator.clipboard.writeText(emails.join(", ")); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+    if (busy) return;
+    setBusy("copy");
+    const all = await everyone();
+    setBusy("");
+    if (!all) return lost("copied");
+    try { await navigator.clipboard.writeText([...new Set(all.map(f => f.ownerEmail).filter(real))].join(", ")); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { notify("The browser did not let StuPanel copy. Press it once more, or use the CSV.", { error: true }); }
   }
-  function downloadCsv() {
+  async function downloadCsv() {
+    if (busy) return;
+    setBusy("csv");
+    const all = await everyone();
+    setBusy("");
+    if (!all) return lost("downloaded");
     const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [["Studio", "Owner", "Email", "Phone", "Studio phone", "Joined", "Deleted", "Deleted by"],
-      ...former.map(f => [f.studioName, f.ownerName, f.ownerEmail, f.ownerPhone, f.studioPhone, f.joinedAt?.slice(0, 10), f.deletedAt.slice(0, 10), f.deletedBy])];
+      ...all.map(f => [f.studioName, f.ownerName, f.ownerEmail, f.ownerPhone, f.studioPhone, f.joinedAt?.slice(0, 10), f.deletedAt.slice(0, 10), f.deletedBy])];
     const url = URL.createObjectURL(new Blob(["\uFEFF" + rows.map(r => r.map(q).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url; a.download = "stupanel-former-studios.csv"; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement("a"); a.href = url; a.download = "stupanel-former-studios.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function forgetNow() {
-    if (!forget) return;
-    const res = await fetch(`${API}/admin/studios/former/${forget.id}`, { method: "DELETE", headers: authH() });
-    if (res.ok) setFormer(prev => prev.filter(f => f.id !== forget.id));
+    if (!forget || busy) return;
+    setBusy("forget"); setWhy("");
+    const r = await sendJson("DELETE", `/admin/studios/former/${forget.id}`, {});
+    setBusy("");
+    // Asked twice it is the same, so without a clear answer it can simply be pressed again.
+    if (!went(r)) return setWhy(whyNot(r, "No answer came, so they may or may not be removed. Press Remove again."));
     setForget(null);
+    kept.patch(p => ({ ...p, rows: p.rows.filter(f => f.id !== forget.id), total: p.total - 1 })); void kept.load();
   }
-
-  if (loading) return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>;
-  if (error) return <div className="text-center py-16 text-red-400 bg-slate-800 border border-slate-700 rounded-xl text-sm">{error}</div>;
 
   return (
     <div className="space-y-6">
@@ -108,9 +124,11 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-white flex items-center gap-2">
           <Clock className="w-4 h-4 text-amber-400" />Waiting to be deleted
-          <span className="text-xs font-normal text-slate-500">{waiting.length}</span>
+          {waiting && <span className="text-xs font-normal text-slate-400">{waiting.length}</span>}
         </h2>
-        {waiting.length === 0 ? (
+        {waiting && wait.failed && <AdminNotFresh what="This could not be read again. What you see is from before, so no deletion can be stopped from it." onRetry={wait.retry} busy={wait.busy} />}
+        {!waiting ? (wait.failed && !wait.busy ? <AdminNotLoaded className="py-10" what="The studios waiting to be deleted did not load, so we can't say if there are any." onRetry={wait.retry} /> : <AdminWaiting className="py-10" />
+        ) : waiting.length === 0 ? (
           <div className="text-center py-10 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl text-sm">No studio is waiting to be deleted</div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
@@ -132,7 +150,7 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                   <dt className="text-slate-500">Deleted on</dt><dd className="text-red-300 font-medium">{day(s.deletesOn)}</dd>
                   <dt className="text-slate-500">Asked by</dt><dd className="text-slate-200 truncate">{s.requestedBy ?? "—"}</dd>
                   <dt className="text-slate-500">Data</dt><dd className="text-slate-200">{s.counts.clients} clients · {s.counts.bookings} programs · {s.counts.users} people</dd>
-                  <dt className="text-slate-500">Downloaded data</dt>
+                  <dt className="text-slate-500">Data file made</dt>
                   <dd className={s.dataDownloadedAt ? "text-emerald-300" : "text-slate-400"}>
                     {s.dataDownloadedAt ? <span className="inline-flex items-center gap-1"><Download className="w-3 h-3" />{day(s.dataDownloadedAt)}</span> : "No"}
                   </dd>
@@ -144,7 +162,7 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                 {s.working && <p className="text-xs text-amber-200 bg-amber-900/20 border border-amber-800/40 rounded-lg px-3 py-2 break-words">It can no longer be stopped.{s.problem ? ` Not finished yet: ${s.problem}. Tried again every 10 minutes.` : ""}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <ContactButtons email={s.ownerEmail} phone={s.ownerPhone} />
-                  {!s.working && <Button size="sm" variant="ghost" onClick={() => setTarget(s)}
+                  {!s.working && <Button size="sm" variant="ghost" onClick={() => setTarget(s)} disabled={wait.failed || wait.busy}
                     className="h-8 px-3 text-emerald-400 hover:bg-emerald-900/20 gap-1.5 text-xs">
                     <RotateCcw className="w-3.5 h-3.5" />Stop the deletion
                   </Button>}
@@ -158,9 +176,11 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-white flex items-center gap-2">
           <Trash2 className="w-4 h-4 text-slate-400" />Deleted
-          <span className="text-xs font-normal text-slate-500">{done.length}</span>
+          {done && <span className="text-xs font-normal text-slate-400">{gone.total.toLocaleString()}</span>}
         </h2>
-        {done.length === 0 ? (
+        {gone.failed && <AdminNotFresh what="This could not be read again. What you see is from before." onRetry={() => void gone.load()} busy={gone.busy} />}
+        {!done ? (gone.state === "error" ? <AdminNotLoaded className="py-8" what="The deleted studios did not load." onRetry={() => void gone.load()} /> : <AdminWaiting className="py-8" />
+        ) : done.length === 0 ? (
           <div className="text-center py-8 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl text-sm">No studio deleted yet</div>
         ) : (
           <div className="bg-slate-800 border border-slate-700 rounded-xl divide-y divide-slate-700/60">
@@ -176,6 +196,7 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                 </span>
               </div>
             ))}
+            <AdminMore shown={done.length} total={gone.total} more={gone.more} onMore={gone.showMore} />
           </div>
         )}
         <p className="text-xs text-slate-500">Their data is gone; only billing records and the studio name are kept. They cannot be restored.</p>
@@ -185,14 +206,14 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-indigo-300" />Former owners
-            <span className="text-xs font-normal text-slate-500">{former.length}</span>
+            {former && <span className="text-xs font-normal text-slate-400">{kept.total.toLocaleString()}</span>}
           </h2>
-          {former.length > 0 && (
+          {!!former?.length && (
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={copyEmails} disabled={!emails.length} className="h-8 bg-transparent border-slate-700 text-slate-200 hover:bg-slate-800 gap-1.5 text-xs">
-                {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}{copied ? "Copied" : `Copy ${emails.length} email${emails.length === 1 ? "" : "s"}`}
+              <Button size="sm" variant="outline" onClick={() => void copyEmails()} disabled={!!busy || !former.some(f => real(f.ownerEmail))} className="h-8 bg-transparent border-slate-700 text-slate-200 hover:bg-slate-800 gap-1.5 text-xs">
+                {busy === "copy" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}{copied ? "Copied" : "Copy all emails"}
               </Button>
-              <Button size="sm" variant="outline" onClick={downloadCsv} className="h-8 bg-transparent border-slate-700 text-slate-200 hover:bg-slate-800 gap-1.5 text-xs"><Download className="w-3.5 h-3.5" />CSV</Button>
+              <Button size="sm" variant="outline" onClick={() => void downloadCsv()} disabled={!!busy} className="h-8 bg-transparent border-slate-700 text-slate-200 hover:bg-slate-800 gap-1.5 text-xs">{busy === "csv" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}CSV</Button>
             </div>
           )}
         </div>
@@ -200,7 +221,9 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
           The name, email and phone of the owner of each deleted studio — kept so you can tell them about new features. They were told when they deleted,
           and can remove themselves from the link in their last email. In every email you send them, say how to stop getting emails.
         </p>
-        {former.length === 0 ? (
+        {kept.failed && <AdminNotFresh what="The former owners could not be read again. What you see is from before." onRetry={() => void kept.load()} busy={kept.busy} />}
+        {!former ? (kept.state === "error" ? <AdminNotLoaded className="py-8" what="The former owners did not load." onRetry={() => void kept.load()} /> : <AdminWaiting className="py-8" />
+        ) : former.length === 0 ? (
           <div className="text-center py-8 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl text-sm">No former owners yet</div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
@@ -211,7 +234,7 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
                     <p className="font-semibold text-white break-words">{f.ownerName || "No name"}</p>
                     <p className="text-xs text-slate-400 break-words">{f.studioName} · deleted {day(f.deletedAt)}{f.deletedBy === "admin" ? " by StuPanel" : ""}</p>
                   </div>
-                  <button type="button" onClick={() => setForget(f)} aria-label={`Remove ${f.ownerName || f.studioName}'s contact details`}
+                  <button type="button" onClick={() => { setWhy(""); setForget(f); }} disabled={kept.old} aria-label={`Remove ${f.ownerName || f.studioName}'s contact details`}
                     className="shrink-0 w-8 h-8 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-900/20 inline-flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
                 <div className="text-xs text-slate-300 space-y-1">
@@ -223,46 +246,45 @@ export function StudioDeletionsTab({ onCount }: { onCount?: (n: number) => void 
             ))}
           </div>
         )}
+        {former && <AdminMore className="bg-slate-800 border border-slate-700 rounded-xl" shown={former.length} total={kept.total} more={kept.more} onMore={kept.showMore} />}
       </section>
 
       {forget && (
         <>
-          <div className="fixed inset-0 bg-black/70 z-40" onClick={() => setForget(null)} />
+          <div className="fixed inset-0 bg-black/70 z-40" onClick={() => { if (!busy) setForget(null); }} />
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
             <div className="pointer-events-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
               <p className="font-bold text-white text-sm">Remove these contact details?</p>
               <p className="text-xs text-slate-400 break-words">{forget.ownerName || "The owner"} of {forget.studioName}. Their name, email and phone are deleted and cannot be brought back.</p>
+              {why && <p role="alert" className="text-xs text-red-300">{why}</p>}
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => setForget(null)} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
-                <Button onClick={forgetNow} className="flex-1 h-10 bg-red-600 hover:bg-red-700 text-white gap-2"><Trash2 className="w-4 h-4" />Remove</Button>
+                <Button variant="outline" onClick={() => { if (!busy) setForget(null); }} className="flex-1 h-10 bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800">Cancel</Button>
+                <Button onClick={() => void forgetNow()} disabled={!!busy} className="flex-1 h-10 bg-red-600 hover:bg-red-700 text-white gap-2">{busy === "forget" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Remove</Button>
               </div>
             </div>
           </div>
         </>
       )}
 
-      {target && <StopModal studio={target} onClose={() => setTarget(null)} onStopped={() => { setTarget(null); load(); }} />}
+      {target && <StopModal studio={target} look={wait.load} onClose={() => setTarget(null)} onStopped={() => { notify(`The deletion of ${target.name} is stopped.`); setTarget(null); }} />}
     </div>
   );
 }
 
-function StopModal({ studio, onClose, onStopped }: { studio: Waiting; onClose: () => void; onStopped: () => void }) {
+function StopModal({ studio, look, onClose, onStopped }: { studio: Waiting; /** Reads the waiting studios again. */ look: () => Promise<Waiting[] | null>; onClose: () => void; onStopped: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function stop() {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`${API}/admin/studios/${studio.id}/stop-deletion`, {
-        method: "POST",
-        headers: { ...authH(), "X-Reason": reason.trim().slice(0, 500) },
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(d.message || "Could not stop it."); return; }
-      onStopped();
-    } finally { setBusy(false); }
+    if (busy) return;
+    setBusy(true); setError("");
+    const r = await sendJson("POST", `/admin/studios/${studio.id}/stop-deletion`, {}, undefined, sayWhy(reason));
+    const now = await look();
+    setBusy(false);
+    // Without a clear answer: not waiting any more = it is stopped (one that has begun stays in the list).
+    if (went(r) || (now && !now.some(x => x.id === studio.id) && (await askFor(`${API}/admin/studios/${studio.id}`, readOpen, new AbortController())).data)) return onStopped();
+    setError(whyNot(r, now ? "No answer came, and it is not stopped yet. Try again." : "No answer came, so it may or may not be stopped. Load the list again to see."));
   }
 
   return (

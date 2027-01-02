@@ -5,7 +5,8 @@
  * never shown, and a part that did not come says so instead of looking empty or zero.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { callApi, isAdminCall } from "@/lib/call-api";
+import { mustStop } from "@/lib/platform-api";
 
 export type Rec = Record<string, unknown>;
 export const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -22,8 +23,10 @@ export async function askFor<T>(url: string, read: Read<T>, stop: AbortControlle
   const timer = setTimeout(() => stop.abort(), TOO_LONG);
   let status = 0;
   try {
-    const r = await apiFetch(url, { signal: stop.signal });
+    const r = await callApi(url, { signal: stop.signal });
     status = r.status;
+    // StuPanel's own panel: a sign-in that ended goes to its sign-in page, a role that may not see this is told so.
+    if (isAdminCall(url)) mustStop(r);
     return { data: r.ok ? read(await r.json(), new URL(url, window.location.origin).searchParams) : null, status };
   } catch { return { data: null, status }; }
   finally { clearTimeout(timer); }
@@ -65,6 +68,18 @@ export function useLast<T>(s: Section<T>): T | null {
 }
 
 /**
+ * One page of a list, asked by its whole address (search, filter, page). Only the answer to the address of now is shown.
+ * Asked again (a higher `gen`), what was there stays until the new answer; `old` = nothing should be done with these rows now.
+ */
+export function useKept<T>(url: string, read: Read<T>, gen = 0) {
+  const s = useSection(url, read, gen);
+  const [last, setLast] = useState<{ url: string; data: T } | null>(null);
+  if (s.data !== null && !s.busy && (last?.url !== url || last.data !== s.data)) setLast({ url, data: s.data });
+  const data = s.data ?? (last?.url === url ? last.data : null);
+  return { ...s, data, state: data !== null ? "ready" as const : s.state, /** Shown from before: asking again did not work. */ failed: data !== null && s.state === "error", old: s.busy || s.state === "error" };
+}
+
+/**
  * One record a page is about, that can be asked for again after each change (`await load()`) and patched in place.
  * Only the newest question counts; when it does not come, what was there stays and `failed` says so.
  */
@@ -73,15 +88,17 @@ export function useRecord<T>(url: string, read: Read<T>) {
   /** Asked for again and not here yet: what is shown is from before. */
   const [busy, setBusy] = useState(true);
   const asking = useRef<AbortController | null>(null);
-  const load = useCallback(async () => {
-    if (!url) return;
+  /** What came, or null: nothing did, or another question was asked meanwhile. */
+  const load = useCallback(async (): Promise<T | null> => {
+    if (!url) return null;
     asking.current?.abort();
     const mine = new AbortController();
     asking.current = mine; setBusy(true);
     const { data, status } = await askFor(url, read, mine);
-    if (asking.current !== mine) return;
+    if (asking.current !== mine) return null;
     asking.current = null; setBusy(false);
     setGot(g => ({ data: data ?? g.data, failed: data === null, status }));
+    return data;
   }, [url, read]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); return () => { asking.current?.abort(); asking.current = null; }; }, [load]);

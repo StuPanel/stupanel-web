@@ -29,7 +29,7 @@ export function DueChip({ e, today }: { e: EditJob; today: string }) {
   return <Chip tone={n < 0 ? "red" : n <= 3 ? "amber" : "grey"}>{n < 0 ? `${-n} ${n === -1 ? "day" : "days"} late` : n === 0 ? "Due today" : `${n} ${n === 1 ? "day" : "days"} left`}</Chip>;
 }
 
-export function Editing({ d, old, reload }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<void> }) {
+export function Editing({ d, old, reload }: { d: MyWork; /** What is shown is from before. */ old: boolean; reload: () => Promise<unknown> }) {
   const [busy, setBusy] = useState("");
   /** Goes up when a job is finished: the finished ones are asked for again. */
   const [gen, setGen] = useState(0);

@@ -19,7 +19,7 @@ const send = async (path: string, method: string, body: unknown) => {
   return r?.ok ? { data: d } : { error: String((Array.isArray(d?.message) ? d.message[0] : d?.message) || "Couldn't save. Please try again.") };
 };
 
-export function Salary({ d, old, me, reload }: { d: MyWork; /** What is shown is from before. */ old: boolean; me: { id: string; firstName: string }; reload: () => Promise<void> }) {
+export function Salary({ d, old, me, reload }: { d: MyWork; /** What is shown is from before. */ old: boolean; me: { id: string; firstName: string }; reload: () => Promise<unknown> }) {
   const [paying, setPaying] = useState<SalaryToPay | null>(null);
   const [busy, setBusy] = useState("");
   const [all, setAll] = useState(false);

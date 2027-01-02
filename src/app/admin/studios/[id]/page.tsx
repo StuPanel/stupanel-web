@@ -2,7 +2,7 @@
 
 import { useBackClose } from "@/lib/back-stack";
 import { plainAction } from "../../_components/admin-action";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -12,6 +12,10 @@ import {
 import { cn } from "@/lib/utils";
 import { askConfirm } from "@/components/feedback";
 import { API_URL as API } from "@/lib/api";
+import { sayWhy } from "@/lib/call-api";
+import { isRec, nums, useRecord, type Read } from "@/lib/use-section";
+import { useGrown, type Piece } from "@/lib/use-grown";
+import { AdminMore, AdminNotFresh, AdminNotLoaded, AdminWaiting, money, sums, type Sum } from "../../_components/states";
 import { can, getPlatformUser, isAdminHost } from "@/lib/platform-api";
 import { Btn, Msg, Panel, fmtWhen, inp } from "../../_components/staff-kit";
 
@@ -19,20 +23,41 @@ interface Overview {
   studio: {
     id: string; name: string; slug: string; email: string; phone?: string | null; city?: string | null; logoUrl?: string | null;
     createdAt: string; deletedAt?: string | null; isActive: boolean; subscriptionStatus: string;
-    trialEndsAt?: string | null; subscriptionEndsAt?: string | null; storageUsedMb: number; r2Enabled: boolean; r2StorageLimitMb: number;
-    plan?: { id?: string; name: string; priceMonthly: string | number } | null; planId?: string | null;
+    trialEndsAt?: string | null; subscriptionEndsAt?: string | null; storageUsedMb: number; r2Enabled: boolean; r2StorageLimitMb: number; currency: string;
+    plan?: { id?: string; name: string; priceMonthly: string | number; currency: string } | null; planId?: string | null;
     access: { state: string; daysLeft: number | null; endsAt: string | null; free?: boolean };
   };
-  counts: { programs: number; clients: number; users: number; programsLast30: number; clientPayments: number; logins30: number };
-  money: { planIncome: number; planPayments: number; pendingRequests: number; clientPaymentsTotal: number };
+  counts: { programs: number; clients: number; users: number; programsLast30: number; clientPayments: number; logins30: number; /** All there are, however many a list shows. */ planRequests: number; tickets: number };
+  /** Every payment of the studio's whole time; each currency on its own. */
+  money: { planPaid: Sum[]; planPayments: number; pendingRequests: number; clientPaid: Sum[] };
   activity: { lastLoginAt: string | null; daysSinceLogin: number | null; lastProgramAt: string | null; health: number };
   users: { id: string; firstName: string; lastName?: string | null; email: string; phone?: string | null; role: string; memberType: string; isOwner: boolean; isActive: boolean; lastLoginAt?: string | null; createdAt: string }[];
-  planPayments: { id: string; total: number; status: string; paymentMethod: string; paymentReference?: string | null; paidAt?: string | null; createdAt: string }[];
-  tickets: { id: string; ticketNumber: string; subject: string; status: string; priority: string; category: string; updatedAt: string }[];
-  studioLog: { id: string; action: string; entityType?: string | null; description?: string | null; createdAt: string }[];
-  teamLog: { id: string; actorEmail?: string | null; action: string; reason?: string | null; createdAt: string }[];
   /** Website photos kept and the limit: the studio's own (own) or else its plan's (plan; 0 = no limit). */
   sitePhotos?: { kept: number; limit: number; from: "studio" | "plan"; own: number | null; plan: number | null; hardMax: number };
+}
+
+type PlanPay = { id: string; total: number; currency: string; status: string; paymentMethod: string; paymentReference?: string | null; paidAt?: string | null; createdAt: string };
+type Ticket = { id: string; ticketNumber: string; subject: string; status: string; priority: string; category: string; updatedAt: string };
+type StudioLine = { id: string; action: string; entityType?: string | null; description?: string | null; createdAt: string };
+type TeamLine = { id: string; actorEmail?: string | null; action: string; reason?: string | null; createdAt: string };
+const isSums = (v: unknown) => Array.isArray(v) && v.every(x => nums(x, ["amount"]) && typeof x.currency === "string");
+const readOverview: Read<Overview> = v => (isRec(v) && isRec(v.studio) && isRec(v.studio.access) && typeof v.studio.name === "string" && nums(v.counts, ["programs", "clients", "users", "planRequests", "tickets"])
+  && nums(v.money, ["planPayments", "pendingRequests"]) && isSums(v.money.planPaid) && isSums(v.money.clientPaid) && isRec(v.activity) && Array.isArray(v.users) ? v as unknown as Overview : null);
+/** Any of the page's lists: rows with an id, and how many there are in all. */
+const readRows = <T,>(v: unknown): Piece<T> | null => (isRec(v) && Array.isArray(v.rows) && v.rows.every(x => isRec(x) && typeof x.id === "string") && typeof v.total === "number" ? v as unknown as Piece<T> : null);
+
+/** One list of this studio, newest first, to its very end with "Show more". */
+function Lines<T extends { id: string }>({ id, part, what, none, gen, children }: { id: string; part: string; /** "The plan payments" */ what: string; none: string; /** Goes up after a change of the studio. */ gen: number; children: (rows: T[]) => React.ReactNode }) {
+  const l = useGrown<T>(`${API}/admin/studios/${id}/list/${part}`, readRows<T>, 30), { soon } = l;
+  useEffect(() => { if (gen) soon(); }, [gen, soon]);
+  if (!l.rows) return l.state === "error" ? <AdminNotLoaded plain className="py-6" what={`${what} did not load.`} onRetry={() => void l.load()} /> : <AdminWaiting className="py-8" />;
+  return (
+    <>
+      {l.failed && <AdminNotFresh className="mb-4" what={`${what} could not be read again. What you see is from before.`} onRetry={() => void l.load()} busy={l.busy} />}
+      {l.rows.length ? children(l.rows) : <p className="text-sm text-slate-400 text-center py-6">{none}</p>}
+      <AdminMore className="-mx-5 -mb-5 mt-5 px-5 border-t border-slate-700/60" shown={l.rows.length} total={l.total} more={l.more} onMore={l.showMore} />
+    </>
+  );
 }
 
 const ACCESS: Record<string, { label: string; cls: string }> = {
@@ -42,7 +67,6 @@ const ACCESS: Record<string, { label: string; cls: string }> = {
   expired: { label: "Expired · view-only", cls: "bg-red-900/40 text-red-300 border-red-700" },
   suspended: { label: "Suspended", cls: "bg-slate-700 text-slate-300 border-slate-600" },
 };
-const taka = (n: number) => `৳${Math.round(n).toLocaleString("en-IN")}`;
 const H = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}` });
 type Tab = "overview" | "users" | "payments" | "support" | "activity";
 
@@ -67,8 +91,9 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 export default function Studio360Page() {
   const { id } = useParams<{ id: string }>();
   const me = getPlatformUser();
-  const [d, setD] = useState<Overview | null>(null);
-  const [error, setError] = useState("");
+  const now = useRecord(`${API}/admin/studios/${id}/overview`, readOverview), d = now.data, { load } = now;
+  /** Goes up with every change made here: the lists are read again too. */
+  const [gen, setGen] = useState(0);
   const [tab, setTab] = useState<Tab>("overview");
   // Back from another tab comes back to the first one, instead of leaving the page.
   useBackClose(tab !== "overview", () => setTab("overview"));
@@ -98,20 +123,16 @@ export default function Studio360Page() {
     fetch(`${API}/admin/plans`, { headers: H() }).then(r => (r.ok ? r.json() : [])).then(d => setPlans(Array.isArray(d) ? d : [])).catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    const r = await fetch(`${API}/admin/studios/${id}/overview`, { headers: H() });
-    if (!r.ok) { setError(r.status === 404 ? "Studio not found." : "Couldn't load this studio."); return; }
-    setD(await r.json());
-  }, [id]);
-  useEffect(() => { load().catch(() => setError("Couldn't load this studio.")); }, [load]);
-
   async function act(key: string, fn: () => Promise<Response>, ok: string) {
+    if (busy) return;
     setBusy(key); setMsg({}); setMsgAt(key);
-    try {
-      const r = await fn();
-      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.message || "Something went wrong."); }
-      setMsg({ ok }); await load();
-    } catch (e) { setMsg({ error: (e as Error).message }); } finally { setBusy(""); }
+    const r = await fn().catch(() => null), b = r && !r.ok ? await r.json().catch(() => ({})) as { message?: string | string[] } : null;
+    // Whatever the answer: the page then shows how the studio is now.
+    const fresh = await load();
+    setGen(g => g + 1); setBusy("");
+    if (r?.ok) setMsg({ ok });
+    else if (r && r.status < 500) setMsg({ error: (Array.isArray(b?.message) ? b.message[0] : b?.message) || "Something went wrong." });
+    else setMsg({ error: fresh ? "No answer came. What you see now is how the studio is: try again if it is not changed." : "No answer came, so it may or may not be changed. Load the page again to see." });
   }
 
   /** Opens the studio, or — when the studio asks to be asked first — sends the request and waits for the owner. */
@@ -119,7 +140,7 @@ export default function Studio360Page() {
     const tabWin = window.open("", "_blank");
     setBusy("login"); setMsg({}); setMsgAt("login");
     try {
-      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), "Content-Type": "application/json", "x-reason": reason.trim() }, body: JSON.stringify({ mode: visitMode, ...(emergency ? { emergency: true, password: urgentPass } : {}) }) });
+      const r = await fetch(`${API}/admin/studios/${id}/impersonate`, { method: "POST", headers: { ...H(), ...sayWhy(reason) }, body: JSON.stringify({ mode: visitMode, ...(emergency ? { emergency: true, password: urgentPass } : {}) }) });
       const b = await r.json();
       if (r.ok && b.needsApproval) { tabWin?.close(); setAsk(a => ({ ...(a ?? {}), asksFirst: true, state: b.state })); return; }
       if (!r.ok || !b.token) throw new Error(b.message || "Could not open the studio.");
@@ -142,8 +163,12 @@ export default function Studio360Page() {
     return () => { stop = true; clearInterval(t); };
   }, [loginAs, id, visitMode]);
 
-  if (error) return <div className="p-8"><Msg error={error} /></div>;
-  if (!d) return <div className="p-8 text-slate-500 text-sm">Loading…</div>;
+  if (!d) return (
+    <div className="p-6 md:p-8 space-y-5">
+      <Link href="/admin/studios" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white"><ArrowLeft className="w-3.5 h-3.5" />All studios</Link>
+      {!now.failed || now.busy ? <AdminWaiting /> : now.status === 404 ? <Msg error="Studio not found." /> : <AdminNotLoaded what="This studio did not load." onRetry={now.retry} />}
+    </div>
+  );
 
   const s = d.studio;
   const acc = s.access.free ? { label: "Free access", cls: "bg-sky-900/40 text-sky-300 border-sky-700" } : ACCESS[s.access.state] ?? { label: s.subscriptionStatus, cls: "bg-slate-700 text-slate-300 border-slate-600" };
@@ -155,8 +180,8 @@ export default function Studio360Page() {
   const TABS: { key: Tab; label: string; count?: number }[] = [
     { key: "overview", label: "Overview" },
     { key: "users", label: "Users", count: d.users.length },
-    { key: "payments", label: "Plan payments", count: d.planPayments.length },
-    { key: "support", label: "Support", count: d.tickets.length },
+    { key: "payments", label: "Plan payments", count: d.counts.planRequests },
+    { key: "support", label: "Support", count: d.counts.tickets },
     { key: "activity", label: "Activity" },
   ];
 
@@ -164,6 +189,7 @@ export default function Studio360Page() {
     <div className="p-6 md:p-8 space-y-5">
       <Link href="/admin/studios" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white"><ArrowLeft className="w-3.5 h-3.5" />All studios</Link>
 
+      {now.failed && <AdminNotFresh what="This studio could not be read again. What you see is from before." onRetry={now.retry} busy={now.busy} />}
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center gap-4">
         <div className="w-14 h-14 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center overflow-hidden flex-shrink-0">
@@ -249,7 +275,7 @@ export default function Studio360Page() {
         <Stat icon={HeartPulse} label="Health" value={`${health}/100`} sub={healthText} tone={healthTone} />
         <Stat icon={Activity} label="Last active" value={d.activity.daysSinceLogin == null ? "Never" : d.activity.daysSinceLogin === 0 ? "Today" : `${d.activity.daysSinceLogin}d ago`} sub={`${d.counts.logins30} sign-ins in 30 days`} tone="sky" />
         <Stat icon={Camera} label="Programs" value={d.counts.programs} sub={`${d.counts.programsLast30} added in 30 days`} />
-        <Stat icon={Wallet} label="Paid to StuPanel" value={taka(d.money.planIncome)} sub={d.money.pendingRequests ? `${d.money.pendingRequests} payment waiting` : `${d.money.planPayments} payments`} tone="green" />
+        <Stat icon={Wallet} label="Paid to StuPanel" value={sums(d.money.planPaid)} sub={`${d.money.planPayments} payment${d.money.planPayments === 1 ? "" : "s"} in all${d.money.pendingRequests ? ` · ${d.money.pendingRequests} waiting` : ""}`} tone="green" />
       </div>
 
       {/* Tabs */}
@@ -273,14 +299,14 @@ export default function Studio360Page() {
               <Row k="City" v={s.city || "—"} />
               <Row k="Users" v={d.counts.users} />
               <Row k="Clients" v={d.counts.clients} />
-              <Row k="Client payments recorded" v={`${d.counts.clientPayments} · ${taka(d.money.clientPaymentsTotal)}`} />
+              <Row k="Client payments recorded" v={`${d.counts.clientPayments} · ${sums(d.money.clientPaid, s.currency)}`} />
               <Row k="Storage" v={<span className="inline-flex items-center gap-1"><HardDrive className="w-3 h-3" />{s.storageUsedMb} MB{s.r2Enabled ? ` of ${(s.r2StorageLimitMb / 1024).toFixed(0)} GB` : " · cloud storage off"}</span>} />
               <Row k="Last program added" v={fmtWhen(d.activity.lastProgramAt)} />
             </div>
           </Panel>
           <Panel title="Subscription">
             <div className="divide-y divide-slate-700/60 -my-2">
-              <Row k="Plan" v={s.plan ? `${s.plan.name} · ${taka(Number(s.plan.priceMonthly))}/month` : "—"} />
+              <Row k="Plan" v={s.plan ? `${s.plan.name} · ${money(Number(s.plan.priceMonthly), s.plan.currency)}/month` : "—"} />
               <Row k="Status" v={acc.label} />
               <Row k="Trial ends" v={fmtWhen(s.trialEndsAt)} />
               <Row k="Paid until" v={fmtWhen(s.subscriptionEndsAt)} />
@@ -387,13 +413,13 @@ export default function Studio360Page() {
 
       {tab === "payments" && (
         <Panel>
-          {d.planPayments.length === 0 ? <p className="text-sm text-slate-500 text-center py-6">No plan payments yet.</p> : (
-            <div className="-m-5 divide-y divide-slate-700/60">
-              {d.planPayments.map(p => (
+          <Lines<PlanPay> id={id} part="payments" what="The plan payments" none="No plan payments yet." gen={gen}>{rows => (
+            <div className="-mx-5 -mt-5 divide-y divide-slate-700/60">
+              {rows.map(p => (
                 <div key={p.id} className="flex items-center gap-3 px-5 py-3">
                   <CreditCard className="w-4 h-4 text-slate-500" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-white">{taka(p.total)} <span className="text-xs text-slate-400 capitalize">· {p.paymentMethod}</span></p>
+                    <p className="text-sm text-white">{money(p.total, p.currency)} <span className="text-xs text-slate-400 capitalize">· {p.paymentMethod}</span></p>
                     <p className="text-xs text-slate-500 truncate">{fmtWhen(p.paidAt ?? p.createdAt)}{p.paymentReference ? ` · TrxID ${p.paymentReference}` : ""}</p>
                   </div>
                   <span className={cn("text-[11px] px-2 py-0.5 rounded-full border",
@@ -403,16 +429,16 @@ export default function Studio360Page() {
                 </div>
               ))}
             </div>
-          )}
-          {d.money.pendingRequests > 0 && <Link href="/admin/billing" className="block mt-4 text-xs font-semibold text-indigo-300 hover:text-indigo-200">Review waiting payments →</Link>}
+          )}</Lines>
+          {d.money.pendingRequests > 0 && <Link href="/admin/billing" className="block mt-6 text-xs font-semibold text-indigo-300 hover:text-indigo-200">Review waiting payments →</Link>}
         </Panel>
       )}
 
       {tab === "support" && (
         <Panel>
-          {d.tickets.length === 0 ? <p className="text-sm text-slate-500 text-center py-6">No support tickets.</p> : (
-            <div className="-m-5 divide-y divide-slate-700/60">
-              {d.tickets.map(t => (
+          <Lines<Ticket> id={id} part="tickets" what="The support tickets" none="No support tickets." gen={gen}>{rows => (
+            <div className="-mx-5 -mt-5 divide-y divide-slate-700/60">
+              {rows.map(t => (
                 <Link key={t.id} href={`/admin/support?ticket=${t.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-700/30">
                   <LifeBuoy className="w-4 h-4 text-slate-500" />
                   <div className="flex-1 min-w-0">
@@ -423,35 +449,35 @@ export default function Studio360Page() {
                 </Link>
               ))}
             </div>
-          )}
+          )}</Lines>
         </Panel>
       )}
 
       {tab === "activity" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Panel title="What our team did" sub="From the StuPanel activity log">
-            {d.teamLog.length === 0 ? <p className="text-sm text-slate-500">Nothing yet.</p> : (
+            <Lines<TeamLine> id={id} part="team-log" what="What our team did" none="Nothing yet." gen={gen}>{rows => (
               <ul className="space-y-2.5">
-                {d.teamLog.map(l => (
+                {rows.map(l => (
                   <li key={l.id} className="text-xs">
                     <p className="text-slate-200">{plainAction(l.action)}</p>
                     <p className="text-slate-500">{l.actorEmail ?? "System"} · {fmtWhen(l.createdAt)}{l.reason ? ` · “${l.reason}”` : ""}</p>
                   </li>
                 ))}
               </ul>
-            )}
+            )}</Lines>
           </Panel>
-          <Panel title="Inside the studio" sub="Recent changes the studio made">
-            {d.studioLog.length === 0 ? <p className="text-sm text-slate-500">Nothing yet.</p> : (
+          <Panel title="Inside the studio" sub="Changes the studio made">
+            <Lines<StudioLine> id={id} part="studio-log" what="What the studio did" none="Nothing yet." gen={gen}>{rows => (
               <ul className="space-y-2.5">
-                {d.studioLog.map(l => (
+                {rows.map(l => (
                   <li key={l.id} className="text-xs">
                     <p className="text-slate-200">{l.description || `${l.action} ${l.entityType ?? ""}`}</p>
                     <p className="text-slate-500">{fmtWhen(l.createdAt)}</p>
                   </li>
                 ))}
               </ul>
-            )}
+            )}</Lines>
           </Panel>
         </div>
       )}

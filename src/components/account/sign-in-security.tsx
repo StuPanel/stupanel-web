@@ -3,10 +3,15 @@
  * Settings → Security (and My Account for team members): the email you sign in with (change it), a recovery email, and 2-step sign-in
  * (authenticator app or a code by email, with backup codes). Every change asks for your password; codes go by email.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Download, KeyRound, Loader2, Mail, ShieldCheck, Smartphone } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { isRec, useRecord, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { saidNo } from "@/lib/open-send";
+import { went, whyNot } from "@/lib/confirmed";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 import { notify } from "@/components/feedback";
 import { cn } from "@/lib/utils";
 import { CARD_SHADOW } from "@/components/ui/apple";
@@ -24,13 +29,9 @@ const card = cn("bg-white rounded-[20px]", CARD_SHADOW);
 const lbl = "block text-[13px] font-semibold text-[#4A4658] mb-1.5";
 const btn = "h-10 px-4 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50";
 
-async function post<T = Overview>(path: string, body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  const r = await apiFetch(`${API}/account/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  if (!r) return { ok: false, error: "No internet connection. Try again." };
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const m = (d as { message?: string | string[] }).message; return { ok: false, error: (Array.isArray(m) ? m[0] : m) || "That did not work. Try again." }; }
-  return { ok: true, data: d as T };
-}
+const readOverview: Read<Overview> = v => (isRec(v) && typeof v.email === "string" && typeof v.hasPassword === "boolean" && typeof v.canChange === "boolean"
+  && isRec(v.twoFactor) && typeof v.twoFactor.on === "boolean" && typeof v.twoFactor.backupLeft === "number" && (v.recovery === null || isRec(v.recovery)) ? v as Overview : null);
+const NO_QUERY = new URLSearchParams();
 
 function Pw({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   return (
@@ -85,7 +86,7 @@ function BackupCodes({ codes, onClose }: { codes: string[]; onClose: () => void 
 }
 
 export function SignInSecurity() {
-  const [o, setO] = useState<Overview | null>(null);
+  const mine = useRecord(`${API}/account/security`, readOverview), o = mine.data;
   const [open, setOpen] = useState<Open>(null);
   const [pw, setPw] = useState("");
   const [val, setVal] = useState("");
@@ -96,21 +97,46 @@ export function SignInSecurity() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  const load = useCallback(() => { apiFetch(`${API}/account/security`).then(r => (r.ok ? r.json() : null)).then(setO).catch(() => {}); }, []);
-  useEffect(() => { load(); }, [load]);
-
-  function start(which: Open) { setOpen(o => (o === which ? null : which)); setPw(""); setVal(""); setCode(""); setSentTo(""); setQr(null); setErr(""); }
-  async function run<T>(path: string, body: unknown, then: (d: T) => void) {
+  function start(which: Open) { if (busy) return; clean(which); }
+  function clean(which: Open) { setOpen(was => (was === which ? null : which)); setPw(""); setVal(""); setCode(""); setSentTo(""); setQr(null); setErr(""); }
+  /** A step that only sends something back to go on with (a code by email, the QR code): nothing of the account changes yet. */
+  async function step(path: string, body: unknown, then: (d: Record<string, unknown>) => void | Promise<void>, lost: string) {
+    if (busy) return;
     setBusy(true); setErr("");
-    const r = await post<T>(path, body);
+    const r = await sendJson("POST", `/account/${path}`, body);
+    if (went(r) && r.data) await then(r.data); else setErr(whyNot(r, lost));
     setBusy(false);
-    if (!r.ok) return setErr(r.error);
-    then(r.data);
+  }
+  /** A change of the account. Without a clear answer, what StuPanel has now says whether it happened. */
+  async function change(path: string, body: unknown, is: (now: Overview) => boolean | null /* null: it can't be seen there */, done: string, codesLost = false) {
+    if (busy) return false;
+    setBusy(true); setErr("");
+    const r = await sendJson("POST", `/account/${path}`, body), ok = went(r), told = ok ? readOverview(r.data, NO_QUERY) : null;
+    if (told) mine.put(told);
+    const now = told ?? (saidNo(r.status) ? null : await mine.load());
+    setBusy(false);
+    const there = ok || (now ? is(now) : null);
+    if (!there) { setErr(whyNot(r, there === false ? "No answer came, and nothing is changed yet. Try again." : "No answer came, so this may or may not be changed. Try again.")); return false; }
+    clean(null);
+    const fresh = r.data?.backupCodes;
+    if (Array.isArray(fresh) && fresh.length) setCodes(fresh.map(String));
+    notify(!ok && codesLost ? `${done}. Your backup codes did not arrive: press "New codes" to get them.` : done);
+    return true;
   }
 
-  if (!o) return null;
-  if (!o.canChange) return null;
-  const tf = o.twoFactor;
+  const shell = (inside: React.ReactNode) => <section><h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Sign-in &amp; security</h2><div className={cn(card, "overflow-hidden")}>{inside}</div></section>;
+  if (!o) return shell(mine.failed && !mine.busy
+    ? <NotLoaded what="Your sign-in settings did not load, so we can't say if 2-step sign-in is on. Nothing is changed." onRetry={mine.retry} />
+    : <div role="status" aria-label="Loading" className="p-5"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>);
+  // Really not there for this sign-in (a username without an email), which is something else than "did not load".
+  if (!o.canChange) return shell(<p className="p-5 text-[13.5px] text-[#6B6680]">This sign-in has no email, so a recovery email and 2-step sign-in can&apos;t be used with it. Ask the studio owner to add your email.</p>);
+  const tf = o.twoFactor, wasApp = tf.app;
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  async function confirmEmail() {
+    const to = sentTo;
+    if (await change("email-change/confirm", { code }, now => same(now.email, to), `You now sign in with ${to}`)) try { localStorage.setItem("user_email", to); } catch { /* the page still shows it */ }
+  }
+  const newCodes = () => step("2fa/backup-codes", { password: pw }, d => { setCodes(Array.isArray(d.backupCodes) ? d.backupCodes.map(String) : null); clean(null); void mine.load(); }, "No answer came. The old backup codes may already have stopped working: make new ones again.");
   const needPw = !o.hasPassword;
 
   const errBox = err && <p role="alert" className="text-[13px] font-semibold text-[#C2304F] bg-[#FDECEF] px-3.5 py-2.5 rounded-[12px]">{err}</p>;
@@ -122,7 +148,7 @@ export function SignInSecurity() {
       <Pw value={pw} onChange={setPw} id={`pw-off-${what}`} />
       {errBox}
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => void run("2fa/off", { password: pw, what }, d => { setO(d as Overview); notify(lastOne(what) ? "2-step sign-in is off" : done); start(null); })} className={cn(btn, "bg-[#C2304F] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn off</button>
+        <button type="button" disabled={busy} onClick={() => void change("2fa/off", { password: pw, what }, now => !now.twoFactor[what], lastOne(what) ? "2-step sign-in is off" : done)} className={cn(btn, "bg-[#C2304F] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn off</button>
         <button type="button" onClick={() => start(null)} className={cn(btn, "text-[#4A4658]")}>Keep it on</button>
       </div>
     </div>
@@ -132,6 +158,7 @@ export function SignInSecurity() {
     <section>
       <h2 className="px-1 mb-2 text-[13px] font-bold text-[#4A4658]">Sign-in &amp; security</h2>
       {needPw && <p className="mb-2 px-1 text-[12.5px] text-[#6B6680]">You sign in with Google. Set a password above first — every change here asks for it.</p>}
+      {mine.failed && <NotFresh className="mb-3" what="Your sign-in settings could not be read again. What you see is from before." onRetry={mine.retry} busy={mine.busy} />}
       <div className={cn(card, "divide-y divide-[#EEEBF4] overflow-hidden")}>
 
         {/* Login email */}
@@ -148,12 +175,12 @@ export function SignInSecurity() {
                 <label className="block"><span className={lbl}>New email</span><input type="email" value={val} onChange={e => setVal(e.target.value)} autoComplete="email" className={inputCls} /></label>
                 <Pw value={pw} onChange={setPw} id="pw-email" />
                 {errBox}
-                <button type="button" disabled={busy} onClick={() => void run<{ sentTo: string }>("email-change", { email: val, password: pw }, d => setSentTo(d.sentTo))} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Send code to the new email</button>
+                <button type="button" disabled={busy} onClick={() => void step("email-change", { email: val, password: pw }, d => setSentTo(String(d.sentTo ?? val)), "No answer came. A code may be on its way to that email: wait a minute, then ask for a new one here.")} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Send code to the new email</button>
               </>) : (<>
                 <p className="text-[13.5px] text-[#17151F]">We sent a code to <b>{sentTo}</b>.</p>
                 <CodeInput value={code} onChange={setCode} id="code-email" />
                 {errBox}
-                <button type="button" disabled={busy || code.length < 6} onClick={() => void run<{ email: string }>("email-change/confirm", { code }, d => { notify(`You now sign in with ${d.email}`); try { localStorage.setItem("user_email", d.email); } catch { /* ignore */ } start(null); load(); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Change my sign-in email</button>
+                <button type="button" disabled={busy || code.length < 6} onClick={() => void confirmEmail()} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Change my sign-in email</button>
               </>)}
             </div>
           )}
@@ -178,12 +205,12 @@ export function SignInSecurity() {
                 <label className="block"><span className={lbl}>Recovery email</span><input type="email" value={val} onChange={e => setVal(e.target.value)} className={inputCls} /></label>
                 <Pw value={pw} onChange={setPw} id="pw-rec" />
                 {errBox}
-                <button type="button" disabled={busy} onClick={() => void run<{ sentTo: string }>("recovery-email", { email: val, password: pw }, d => setSentTo(d.sentTo))} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Send code</button>
+                <button type="button" disabled={busy} onClick={() => void step("recovery-email", { email: val, password: pw }, d => setSentTo(String(d.sentTo ?? val)), "No answer came. A code may be on its way to that email: wait a minute, then ask for a new one here.")} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Send code</button>
               </>) : (<>
                 <p className="text-[13.5px] text-[#17151F]">We sent a code to <b>{sentTo}</b>.</p>
                 <CodeInput value={code} onChange={setCode} id="code-rec" />
                 {errBox}
-                <button type="button" disabled={busy || code.length < 6} onClick={() => void run("recovery-email/confirm", { code }, d => { setO(d as Overview); notify("Recovery email added"); start(null); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Add recovery email</button>
+                <button type="button" disabled={busy || code.length < 6} onClick={() => void change("recovery-email/confirm", { code }, now => !!now.recovery?.verified && same(now.recovery.email, sentTo), "Recovery email added")} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Add recovery email</button>
               </>)}
             </div>
           )}
@@ -191,7 +218,7 @@ export function SignInSecurity() {
             <div className={panel}>
               <Pw value={pw} onChange={setPw} id="pw-recrm" />
               {errBox}
-              <button type="button" disabled={busy} onClick={() => void run("recovery-email/remove", { password: pw }, d => { setO(d as Overview); notify("Recovery email removed"); start(null); })} className={cn(btn, "bg-[#C2304F] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Remove recovery email</button>
+              <button type="button" disabled={busy} onClick={() => void change("recovery-email/remove", { password: pw }, now => !now.recovery, "Recovery email removed")} className={cn(btn, "bg-[#C2304F] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Remove recovery email</button>
             </div>
           )}
         </div>
@@ -234,14 +261,14 @@ export function SignInSecurity() {
                 {!qr ? (<>
                   <Pw value={pw} onChange={setPw} id="pw-app" />
                   {errBox}
-                  <button type="button" disabled={busy} onClick={() => void run<{ secret: string; uri: string }>("2fa/app", { password: pw }, async d => setQr({ img: await QRCode.toDataURL(d.uri, { margin: 1, width: 220 }), secret: d.secret }))} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Show the QR code</button>
+                  <button type="button" disabled={busy} onClick={() => void step("2fa/app", { password: pw }, async d => setQr({ img: await QRCode.toDataURL(String(d.uri), { margin: 1, width: 220 }), secret: String(d.secret) }), "No answer came. Try again.")} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Show the QR code</button>
                 </>) : (<>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={qr.img} alt="QR code for the authenticator app" width={180} height={180} className="rounded-xl border border-[#EEEBF4] bg-white" />
                   <p className="text-[12.5px] text-[#6B6680]">On this same phone, or can&apos;t scan? In the app choose <b>Enter a setup key</b> and type: <span className="font-mono font-semibold text-[#17151F] break-all">{qr.secret}</span></p>
                   <CodeInput value={code} onChange={setCode} id="code-app" />
                   {errBox}
-                  <button type="button" disabled={busy || code.length < 6} onClick={() => void run<Overview & { backupCodes: string[] | null }>("2fa/app/confirm", { code }, d => { setO(d); if (d.backupCodes) setCodes(d.backupCodes); notify("2-step sign-in is on"); start(null); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
+                  <button type="button" disabled={busy || code.length < 6} onClick={() => void change("2fa/app/confirm", { code }, now => (wasApp ? null : now.twoFactor.app), "2-step sign-in is on", !tf.on)} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
                 </>)}
                 <button type="button" onClick={() => start(null)} className="block text-[13px] font-semibold text-[#6B6680]">Close</button>
               </div>
@@ -251,7 +278,7 @@ export function SignInSecurity() {
                 <p className="text-[13px] text-[#6B6680]">StuPanel is still in your authenticator app, so you don&apos;t need to scan again. (Deleted it from the app? Use &ldquo;Scan again&rdquo;.)</p>
                 <Pw value={pw} onChange={setPw} id="pw-appon" />
                 {errBox}
-                <button type="button" disabled={busy} onClick={() => void run<Overview & { backupCodes: string[] | null }>("2fa/app/on", { password: pw }, d => { setO(d); if (d.backupCodes) setCodes(d.backupCodes); notify("2-step sign-in is on"); start(null); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
+                <button type="button" disabled={busy} onClick={() => void change("2fa/app/on", { password: pw }, now => now.twoFactor.app, "2-step sign-in is on", !tf.on)} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
               </div>
             )}
             {open === "offApp" && offPanel("app", "Authenticator app turned off")}
@@ -272,7 +299,7 @@ export function SignInSecurity() {
                 <p className="text-[13px] text-[#6B6680]">Each time you sign in, StuPanel emails a 6-digit code to <b>{o.email}</b>.</p>
                 <Pw value={pw} onChange={setPw} id="pw-mail" />
                 {errBox}
-                <button type="button" disabled={busy} onClick={() => void run<Overview & { backupCodes: string[] | null }>("2fa/email", { password: pw }, d => { setO(d); if (d.backupCodes) setCodes(d.backupCodes); notify("2-step sign-in is on"); start(null); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
+                <button type="button" disabled={busy} onClick={() => void change("2fa/email", { password: pw }, now => now.twoFactor.email, "2-step sign-in is on", !tf.on)} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Turn on</button>
               </div>
             )}
             {open === "offEmail" && offPanel("email", "Email code turned off")}
@@ -291,7 +318,7 @@ export function SignInSecurity() {
                   <p className="text-[13px] text-[#6B6680]">10 new codes; the old ones stop working.</p>
                   <Pw value={pw} onChange={setPw} id="pw-backup" />
                   {errBox}
-                  <button type="button" disabled={busy} onClick={() => void run<{ backupCodes: string[] }>("2fa/backup-codes", { password: pw }, d => { setCodes(d.backupCodes); start(null); load(); })} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Make new codes</button>
+                  <button type="button" disabled={busy} onClick={() => void newCodes()} className={cn(btn, "bg-[#7D5CEF] text-white")}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Make new codes</button>
                 </div>
               )}
             </div>

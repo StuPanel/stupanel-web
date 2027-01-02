@@ -2,7 +2,9 @@
 
 /** Shared bits of Super Admin → Support: types, words, the API. */
 import { API_URL as API } from "@/lib/api";
-import { readAnswer, type Picture } from "@/lib/support";
+import { type Picture } from "@/lib/support";
+import { isRec, type Read, type Rec } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
 
 export type Status = "open" | "in_progress" | "waiting" | "resolved" | "closed";
 export interface Row {
@@ -10,7 +12,7 @@ export interface Row {
   late: boolean; waitingOnUs: boolean; dueAt: string | null; waitingSince: string | null; lastMessageAt: string; messages: { content: string; senderType: string }[]; _count: { messages: number };
 }
 export interface Counts { todo: number; late: number; mine: number; mineLate: number; none: number; waiting: number }
-export interface Msg { id: string; senderType: string; senderName: string; kind: string; content: string; isInternal: boolean; createdAt: string; attachments: Picture[] }
+export interface Msg { id: string; senderType: string; senderName: string; kind: string; content: string; isInternal: boolean; /** Its own send, when I wrote it. */ key?: string; createdAt: string; attachments: Picture[] }
 export interface Person { id: string; name: string; email: string; takes: boolean }
 type Contact = { email: string; phone?: string | null };
 export interface Detail extends Omit<Row, "companyName" | "messages" | "_count"> {
@@ -40,16 +42,15 @@ export function clock(due: string | null) {
   return m < 0 ? { late: true, soon: false, text: `${t} late` } : { late: false, soon: m <= 60, text: `${t} left` };
 }
 
-export async function deskApi<T>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
-  let r: Response;
-  try {
-    r = await fetch(`${API}/admin/support${path}`, {
-      method: init.method ?? (init.body || init.form ? "POST" : "GET"),
-      headers: { Authorization: `Bearer ${sessionStorage.getItem("admin_token") ?? ""}`, ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
-    });
-  } catch { throw new Error("No connection. Check the internet and try again."); }
-  return readAnswer<T>(r);
-}
+export const DESK = `${API}/admin/support`;
+/** A change on the desk: status 0 = no answer came. */
+export const sendDesk = (method: string, path: string, body: unknown = {}) => sendJson(method, `/admin/support${path}`, body);
+const isRow = (v: unknown) => isRec(v) && typeof v.id === "string" && typeof v.subject === "string" && typeof v.status === "string" && Array.isArray(v.messages);
+export const readRows: Read<{ items: Row[]; total: number; pages: number; counts: Counts }> = v => (isRec(v) && Array.isArray(v.items) && v.items.every(isRow) && typeof v.total === "number" && typeof v.pages === "number" && isRec(v.counts) ? { items: v.items as Row[], total: v.total, pages: Math.max(1, v.pages), counts: v.counts as unknown as Counts } : null);
+export const readDetail: Read<Detail> = v => (isRow(v) && typeof (v as Rec).more === "boolean" && Array.isArray((v as Rec).team) && ((v as Rec).messages as unknown[]).every(m => isRec(m) && typeof m.id === "string" && typeof m.createdAt === "string" && typeof m.content === "string") ? v as unknown as Detail : null);
+export const readPeople: Read<Person[]> = v => (Array.isArray(v) && v.every(p => isRec(p) && typeof p.id === "string" && typeof p.name === "string") ? v as Person[] : null);
+export const readSaved: Read<Saved[]> = v => (Array.isArray(v) && v.every(p => isRec(p) && typeof p.id === "string" && typeof p.body === "string") ? v as Saved[] : null);
+/** The saved replies, and whether they came. */
+export type SavedList = { data: Saved[] | null; failed: boolean; busy: boolean; retry: () => void; load: () => Promise<Saved[] | null> };
 export const visible = () => document.visibilityState === "visible";
 export const sel = "h-10 rounded-lg bg-slate-900 border border-slate-700 text-[13px] text-slate-200 px-2.5";

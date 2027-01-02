@@ -1,49 +1,21 @@
 "use client";
 
-/** Pictures in support messages: choose, paste or drop them, see them while writing, open them in a message. */
-import { useCallback, useRef, useState } from "react";
+/** Pictures in support messages: choose, paste or drop them, see how far each one is, open them in a message. */
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImageOff, ImagePlus, Loader2, X } from "lucide-react";
+import { AlertCircle, ImageOff, ImagePlus, Loader2, RotateCw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Picture } from "@/lib/support";
+import { lookOf, type Pic, type SupportDraft } from "@/lib/support-draft";
 
-const MAX = 5;
-type Item = { id: number; preview: string; done: Picture | null; error?: string };
+type Pics = SupportDraft["pics"];
+export const pastePictures = (pics: Pics, onError: (text: string) => void) => (e: React.ClipboardEvent) => { if (e.clipboardData.files.length) { e.preventDefault(); pics.add(e.clipboardData.files, onError); } };
 
-export function usePictures(upload: (form: FormData) => Promise<Picture>, onError: (text: string) => void) {
-  const [items, setItems] = useState<Item[]>([]);
-  const n = useRef(0);
-  const count = useRef(0);
-  const add = useCallback((files: Iterable<File> | null | undefined) => {
-    const pics = [...(files ?? [])].filter(f => f.type.startsWith("image/"));
-    if (!pics.length) return;
-    if (count.current + pics.length > MAX) onError(`At most ${MAX} pictures in one message.`);
-    for (const f of pics.slice(0, Math.max(0, MAX - count.current))) {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) { onError("Only JPG, PNG or WebP pictures."); continue; }
-      if (f.size > 10 * 1024 * 1024) { onError("This picture is over 10 MB."); continue; }
-      count.current++;
-      const id = ++n.current;
-      const preview = URL.createObjectURL(f);
-      setItems(l => [...l, { id, preview, done: null }]);
-      const form = new FormData(); form.append("file", f);
-      upload(form).then(done => setItems(l => l.map(x => (x.id === id ? { ...x, done } : x))))
-        .catch(e => { count.current--; URL.revokeObjectURL(preview); setItems(l => l.filter(x => x.id !== id)); onError((e as Error).message); });
-    }
-  }, [upload, onError]);
-  const remove = (id: number) => { count.current--; setItems(l => l.filter(x => { if (x.id === id) URL.revokeObjectURL(x.preview); return x.id !== id; })); };
-  const clear = useCallback(() => { count.current = 0; setItems(l => { l.forEach(x => URL.revokeObjectURL(x.preview)); return []; }); }, []);
-  return {
-    items, add, remove, clear, busy: items.some(x => !x.done), ready: items.flatMap(x => (x.done ? [{ path: x.done.path, w: x.done.w, h: x.done.h }] : [])),
-    onPaste: (e: React.ClipboardEvent) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } },
-  };
-}
-type Pics = ReturnType<typeof usePictures>;
-
-export function PictureButton({ pics, dark, label }: { pics: Pics; dark?: boolean; label?: string }) {
+export function PictureButton({ pics, onError, dark, label }: { pics: Pics; onError: (text: string) => void; dark?: boolean; label?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { pics.add(e.target.files); e.target.value = ""; }} />
+      <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => { onError(""); pics.add([...(e.target.files ?? [])], onError); e.target.value = ""; }} />
       <button type="button" onClick={() => ref.current?.click()} aria-label="Add pictures" title="Add pictures"
         className={cn("h-10 rounded-full inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-colors flex-shrink-0", label ? "px-4" : "w-10",
           dark ? "text-slate-300 hover:bg-slate-700" : "bg-[#F5F3FA] text-[#4A4658] hover:bg-[#EEEBF4]")}>
@@ -53,18 +25,32 @@ export function PictureButton({ pics, dark, label }: { pics: Pics; dark?: boolea
   );
 }
 
-export function PictureTray({ pics }: { pics: Pics }) {
+/** A picture that is not in the conversation yet. */
+export function Look({ p, className }: { p: Pic; className?: string }) {
+  const [gone, setGone] = useState(false), src = lookOf(p);
+  // eslint-disable-next-line @next/next/no-img-element
+  return src && !gone ? <img src={src} alt="Picture to send" onError={() => setGone(true)} className={cn("w-full h-full object-cover", className)} />
+    : <span className={cn("w-full h-full flex items-center justify-center", className)}><ImageOff className="w-5 h-5 opacity-60" aria-label="Picture to send" /></span>;
+}
+
+export function PictureTray({ pics, dark }: { pics: Pics; dark?: boolean }) {
   if (!pics.items.length) return null;
+  const bad = pics.items.filter(p => p.state === "bad");
   return (
-    <div className="flex flex-wrap gap-2 pt-1">
-      {pics.items.map(x => (
-        <div key={x.id} className="relative w-16 h-16 rounded-[12px] overflow-hidden bg-black/10">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={x.preview} alt="Picture to send" className={cn("w-full h-full object-cover", !x.done && "opacity-50")} />
-          {!x.done && <Loader2 className="absolute inset-0 m-auto w-5 h-5 text-white animate-spin" />}
-          <button type="button" onClick={() => pics.remove(x.id)} disabled={!x.done} aria-label="Remove picture" className="absolute top-0.5 right-0.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center disabled:hidden"><X className="w-3.5 h-3.5" /></button>
-        </div>
-      ))}
+    <div className="pt-2">
+      <div className="flex flex-wrap gap-2">
+        {pics.items.map(p => (
+          <div key={p.id} className={cn("relative w-16 h-16 rounded-[12px] overflow-hidden", dark ? "bg-slate-700 text-slate-200" : "bg-[#EEEBF4] text-[#4A4658]", p.state === "bad" && "ring-2 ring-[#E0526E]")}>
+            <Look p={p} className={p.state === "ok" ? undefined : "opacity-40"} />
+            {p.state === "up" && <Loader2 className="absolute inset-0 m-auto w-5 h-5 animate-spin" aria-label="Going up" />}
+            {p.state === "bad" && (pics.canRetry(p.id)
+              ? <button type="button" onClick={() => pics.retry(p.id)} aria-label="Try this picture again" className="absolute inset-0 m-auto w-9 h-9 rounded-full bg-[#C2304F] text-white flex items-center justify-center"><RotateCw className="w-4 h-4" /></button>
+              : <AlertCircle className="absolute inset-0 m-auto w-5 h-5 text-[#C2304F]" aria-hidden />)}
+            {p.state !== "up" && <button type="button" onClick={() => pics.remove(p.id)} aria-label="Remove picture" className="absolute top-0.5 right-0.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
+          </div>
+        ))}
+      </div>
+      {bad.length > 0 && <p role="alert" className={cn("text-[13px] mt-1.5", dark ? "text-red-300" : "text-[#C2304F]")}>{bad.length === 1 ? "1 picture is not up yet" : `${bad.length} pictures are not up yet`}: {bad[0].why ?? "Try again."} Nothing is sent without {bad.length === 1 ? "it" : "them"} unless you take {bad.length === 1 ? "it" : "them"} away.</p>}
     </div>
   );
 }

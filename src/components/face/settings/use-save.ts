@@ -12,7 +12,7 @@ import type { FaceSettings } from "@/lib/face";
 type Extra = { title?: string };
 type Step = { patch: Partial<FaceSettings>; extra: Extra };
 export type Sent = { settings: FaceSettings; title?: string } | { error: string };
-export type SaveView = { state: "idle" | "saving" | "saved" | "error"; canUndo: boolean; undo: () => void; retry: () => void; /** How many settings are not saved */ unsaved: number; /** Leave them as they are saved */ drop: () => void };
+export type SaveView = { state: "idle" | "saving" | "saved" | "error"; canUndo: boolean; undo: () => void; retry: () => void; /** How many settings are not saved */ unsaved: number; /** Leave them as they are saved */ drop: () => void; /** Goes up with `drop`: fields that still show the unsaved words start again */ drops: number };
 
 /** A link or number the server could not use comes back empty or as it was: tell the studio what to write. */
 const HELP: Partial<Record<keyof FaceSettings, string>> = {
@@ -105,8 +105,9 @@ export function useSave({ of, base, title, send }: { /** What these settings bel
   }, [past, run]);
   /** Everything that is not saved, each change by itself: one the server refuses does not hold up the others. */
   const retry = useCallback(() => { for (const x of stuckOf.get(of) ?? []) void run(x); }, [of, run]);
-  const drop = useCallback(() => setStuck(() => []), [setStuck]);
+  const [drops, setDrops] = useState(0);
+  const drop = useCallback(() => { setStuck(() => []); setDrops(n => n + 1); }, [setStuck]);
   const unsaved = stuckOf.get(of)?.length ?? 0;
 
-  return { s, save, view: { state: going ? "saving" : unsaved ? "error" : did ? "saved" : "idle", canUndo: past.length > 0, undo, retry, unsaved, drop } satisfies SaveView };
+  return { s, save, view: { state: going ? "saving" : unsaved ? "error" : did ? "saved" : "idle", canUndo: past.length > 0, undo, retry, unsaved, drop, drops } satisfies SaveView };
 }

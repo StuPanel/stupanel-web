@@ -713,12 +713,12 @@ function AddPhotos({ g, onClose, onAdded, onRefresh }: { g: FaceDetail; onClose:
     }
     // Catch up a few seconds after files arrive (and at least every 20 s while they keep coming).
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let first = 0;
+    let first = 0, held = false;
     const soon = () => {
       const now = Date.now();
       if (!first) first = now;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { timer = undefined; first = 0; void catchUp(true); }, now - first > 20000 ? 0 : 3000);
+      timer = setTimeout(() => { timer = undefined; first = 0; void catchUp(true).then(d => { if (d.state === "held" && !held) { held = true; notify(HELD, { error: true }); } }); }, now - first > 20000 ? 0 : 3000);
     };
     let started = 0;
     for (const plan of plans) {

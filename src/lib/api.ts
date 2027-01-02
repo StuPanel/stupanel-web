@@ -19,8 +19,11 @@ export const EMAIL_PROBLEM_EVENT = "stupanel:email-problem";
 function tellEmailProblem(v: string) {
   try { window.dispatchEvent(new CustomEvent(EMAIL_PROBLEM_EVENT, { detail: JSON.parse(decodeURIComponent(v)) })); } catch { /* not ours */ }
 }
+/** Fired when the server says the studio is open again (renewed, or days were added). */
+export const OPEN_EVENT = "stupanel:open";
 let locked = false;
 export const studioLocked = () => locked;
+export function setStudioOpen() { if (!locked) return; locked = false; window.dispatchEvent(new Event(OPEN_EVENT)); }
 
 function notifyIfReadOnly(res: Response) {
   res.clone().json()

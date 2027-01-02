@@ -17,7 +17,8 @@ import { usePathname } from "next/navigation";
 import { CalendarPlus, Loader2, Sparkles, X } from "lucide-react";
 import { apiFetch, API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { TrialState } from "@/lib/billing";
+import { fmtDate, type TrialState } from "@/lib/billing";
+import { extendTrial } from "@/lib/trial";
 
 const KEY = "sp_trial_drop_v1";
 // Free trial length (Admin → Plans → Starter, 30 days since Nov 2026).
@@ -101,10 +102,10 @@ export function TrialDrop({ daysLeft, endsAt }: { daysLeft: number; endsAt: stri
 
   const extend = async () => {
     setExtending(true);
-    const r = await apiFetch(`${API_URL}/billing/trial/extend`, { method: "POST" }).catch(() => null);
+    const r = await extendTrial();
     setExtending(false);
-    if (r?.ok) { setMsg("Done: 7 more days added. Reloading…"); setTimeout(() => window.location.reload(), 1200); }
-    else setMsg("Couldn't add the days. Open Plan & billing.");
+    setMsg(r.error ?? `Done: your free days are added${r.until ? `, until ${fmtDate(r.until)}` : ""}.`);
+    if (!r.error) setTrial(null);
   };
 
   if (onBilling || phase === "hidden") return null;

@@ -18,7 +18,7 @@ interface Req {
   method: Method; trxId: string; senderNumber: string | null; planName: string | null; interval: "monthly" | "yearly" | null;
   rejectReason: string | null; submittedAt: string; approvedAt: string | null; periodEnd: string | null;
   duplicateTrx?: boolean; reviewedBy?: string | null;
-  fullPrice?: number | null; offerPercent?: number | null;
+  fullPrice?: number | null; offerPercent?: number | null; shownAmount?: number | null;
   coupon?: { code: string; off: number; bonusDays: number; bonusCredits: number } | null;
   /** new | renew | upgrade | downgrade, and the unused time on the plan before taken off an upgrade. */
   kind?: "new" | "renew" | "upgrade" | "downgrade" | null;
@@ -197,6 +197,7 @@ export default function AdminBillingPage() {
                       {r.coupon.bonusCredits > 0 ? ` · ${r.coupon.bonusCredits} free Face Search credit${r.coupon.bonusCredits === 1 ? "" : "s"}` : ""}
                     </p>
                   )}
+                  {r.shownAmount != null && r.shownAmount !== r.amount && <p className="text-xs text-amber-300 mt-0.5">The page showed ৳{r.shownAmount.toLocaleString("en-IN")} before the price changed. The studio may have sent that amount: compare before you accept.</p>}
                   {r.kind === "upgrade" && <p className="text-xs text-sky-300 mt-0.5">Bigger plan · starts when approved{r.credit ? ` · ৳${r.credit.amount.toLocaleString("en-IN")} unused ${r.credit.from ?? "plan"} time (${r.credit.days} day${r.credit.days === 1 ? "" : "s"}) taken off${r.fullPrice ? ` the ৳${r.fullPrice.toLocaleString("en-IN")} price` : ""}` : ""}</p>}
                   {r.kind === "downgrade" && <p className="text-xs text-violet-300 mt-0.5">Smaller plan · starts when the plan now ends (not at once)</p>}
                   {!r.coupon && r.offerPercent ? <p className="text-xs text-amber-300 mt-0.5">Trial offer · {r.offerPercent}% off the first month{r.fullPrice ? ` (full price ৳${r.fullPrice.toLocaleString("en-IN")})` : ""}</p> : null}

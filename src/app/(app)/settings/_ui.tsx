@@ -106,7 +106,7 @@ const NAMES: Record<string, string> = {
   paymentReminders: "Payment reminders", eventReminders: "Program reminders", referrals: "Referral pay", music: "Music", features: "Features", menu: "Menu", numbering: "Codes and numbers", portal: "Portal buttons",
   quotes: "Quote settings", appearance: "Backdrop", language: "Language", notificationPrefs: "Email switches", name: "Studio name", phone: "Phone", address: "Address", city: "City", state: "State", country: "Country",
   currency: "Currency", timezone: "Time zone", logoUrl: "Logo", otherLinks: "Links", website: "Website", defaultTerms: "Terms", defaultAdvancePercent: "Advance", defaultValidityDays: "Quote valid for",
-  invoicePrefix: "Invoice code", invoiceDueDays: "Payment due", portalWelcomeMessage: "Welcome message", defaultCancellationPolicy: "Cancellation policy", on: "Tax", percent: "Tax rate", label: "Tax name", design: "Invoice design",
+  invoicePrefix: "Invoice code", invoiceDueDays: "Payment due", portalWelcomeMessage: "Welcome message", defaultCancellationPolicy: "Cancellation policy", on: "Tax", percent: "Tax rate", label: "Tax name", design: "Invoice design", rawAccount: "Raw files account",
 };
 /** Changes that did not go through: they stay on screen, and the person tries again or goes back to what is saved. */
 export function Unsaved({ parts, className }: { parts: (Part | undefined)[]; className?: string }) {

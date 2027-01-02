@@ -8,6 +8,7 @@
  *    is sent again and the server writes it down once.
  *  - One at a time per chat, in the order they were written. Refused by the server: it stays, with the reason.
  */
+import { newUuid } from "@/lib/new-uuid";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { whose } from "@/lib/saver";
 import { notify } from "@/components/feedback";
@@ -26,11 +27,6 @@ const boxOf = (key: string): Box => {
 };
 const tell = (b: Box) => { b.now = { draft: b.draft, out: b.out }; b.heard.forEach(f => f()); };
 const change = (b: Box, id: string, to: Partial<Out> | null) => { b.out = to ? b.out.map(o => (o.id === id ? { ...o, ...to } : o)) : b.out.filter(o => o.id !== id); tell(b); };
-const newId = () => {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
-  const h = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)); h[12] = "4"; h[16] = "89ab"[Math.floor(Math.random() * 4)];
-  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].map(x => x.join("")).join("-");
-};
 
 async function run(b: Box) {
   if (b.running) return;
@@ -71,7 +67,7 @@ const actsOf = (key: string) => {
     post: () => {
       const text = b.draft.trim();
       if (!text || !key) return false;
-      b.draft = ""; b.out = [...b.out, { id: newId(), text, state: b.out.some(o => o.state !== "refused") ? "waiting" : "sending", why: "" }]; tell(b);
+      b.draft = ""; b.out = [...b.out, { id: newUuid(), text, state: b.out.some(o => o.state !== "refused") ? "waiting" : "sending", why: "" }]; tell(b);
       void run(b);
       return true;
     },

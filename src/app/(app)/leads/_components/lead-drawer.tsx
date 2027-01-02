@@ -588,8 +588,8 @@ function WebsitePick({ r }: { r: NonNullable<Lead["request"]> }) {
         <div className="px-4 py-2 divide-y divide-[#F1EEF6] text-[14px]">
           <div className="flex justify-between py-2"><span className="text-[#4A4658]">{r.offer.from ? "Package (from)" : "Package"}</span>
             <span className="font-semibold text-[#17151F]">{r.offer.price === null ? "Ask for the price" : fmtMoney(r.offer.price, cur)}{r.offer.was !== null && r.offer.was !== undefined && <s className="ml-1.5 text-[12px] font-normal text-[#A29DB3]">{fmtMoney(r.offer.was, cur)}</s>}</span></div>
-          {r.extras.map(e => (
-            <div key={e.name} className="flex justify-between py-2"><span className="text-[#4A4658]">+ {e.name}</span><span className="text-[#17151F]">{e.price ? fmtMoney(e.price, cur) : "Free"}</span></div>
+          {r.extras.map((e, i) => (
+            <div key={i} className="flex justify-between py-2"><span className="text-[#4A4658]">+ {e.name}</span><span className="text-[#17151F]">{e.price ? fmtMoney(e.price, cur) : "Free"}</span></div>
           ))}
           {r.total !== null && <div className="flex justify-between py-2.5"><span className="font-bold text-[#17151F]">Total</span><span className="font-bold text-[#17151F] text-[16px]">{fmtMoney(r.total, cur)}</span></div>}
         </div>

@@ -8,12 +8,10 @@
  */
 import { AdvanceMismatch } from "@/components/advance-mismatch";
 import { Hint } from "@/components/ui/hint";
-import { shrink } from "@/lib/shrink-photo";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, Clapperboard, Copy, Crop, Download, ExternalLink, Eye, EyeOff, Globe, ImagePlus, Images, Loader2, MessageSquareQuote, Monitor, PenLine, Plus, Share2, Smartphone, Trash2, Undo2, Users } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clapperboard, Copy, Crop, Download, ExternalLink, Eye, EyeOff, Globe, ImagePlus, Images, Loader2, MessageSquareQuote, Monitor, PenLine, Plus, Share2, Smartphone, Trash2, Undo2, Users } from "lucide-react";
 import "./website.css";
 import { SITE_SUBDOMAINS, siteUrl } from "@/lib/site-url";
-import { DomainGuide } from "./domain-guide";
 import { SeoPreview, SeoTab } from "./seo-tab";
 import { TrackingTab } from "./tracking-tab";
 import { VisitorsTab } from "./visitors-tab";
@@ -29,9 +27,14 @@ import { BrandTab } from "./brand-tab";
 import { FontsTab } from "./fonts-tab";
 import { OWN, PAGE_OF, WordsTab } from "./words-tab";
 import { Stage, useWide, type Device, type TextSpot } from "./stage";
-import { Alert, PhoneMenu, PlanLink, PublishSheet, SideMenu, StatusPill, TopBar, mainLabel, mainOff, type PublishState, type Status } from "./shell";
+import { Alert, PhoneMenu, PlanLink, PublishSheet, SideMenu, StatusPill, TopBar, mainLabel, mainOff, savedWords, type PublishState, type Status } from "./shell";
 import { TABS, TAB_OF_PAGE, groupOf, type Tab } from "./tabs";
-import { changesOf, type Change, type Version } from "./changes";
+import { changesOf, same, type Change, type Version } from "./changes";
+import { draftKeeper, settled, useDraftNow } from "./draft-keeper";
+import { OwnDomain } from "./own-domain";
+import { UploadNote, usePhotoUpload } from "./photo-upload";
+import { sendJson } from "@/lib/saver";
+import { askFor, isRec } from "@/lib/use-section";
 import { EditorCtx } from "./editor-ctx";
 import { ListEditor, ListRow, Thumb } from "./list-editor";
 import { FramePick, PhotoPicker, ScreenPhotos, Slot, badFilm, small, ytId, ytPhoto, type Photo } from "./photo-tools";
@@ -90,13 +93,10 @@ const areaCls = inputCls.replace("h-11", "min-h-[96px] py-2.5 leading-relaxed");
 const newId = () => Math.random().toString(36).slice(2, 10);
 /** "Meherab Hosen Munna" → MM (first and last word, as the Team page shows). */
 const initialsOf = (n: string) => { const w = n.trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
-/** Website → Settings → Your own domain. */
-type DomainInfo = {
-  allowed: boolean; ready: boolean; domain: string | null; main?: string; twin?: string | null; state: "pending" | "live" | null;
-  error?: string | null; checkedAt?: string | null;
-  records: { type: "A" | "CNAME" | "TXT"; name: string; value: string; why: string }[];
-  parts?: { name: string; ok: boolean }[];
-};
+/** The website as the API sends it. A save answers without the published copy. */
+const readSite = (v: unknown): Mine | null => (isRec(v) && typeof v.slug === "string" && typeof v.theme === "string" && isRec(v.content) && Array.isArray(v.photos) ? v as unknown as Mine : null);
+/** No answer, or the server stumbled: it may have been done all the same. */
+const unsure = (status: number) => status === 0 || status >= 500;
 
 /** "December 2026" */
 const monthOf = (d?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : "");
@@ -108,11 +108,13 @@ export default function WebsitePage() {
   const [memberEdit, setMemberEdit] = useState<string | null>(null);
   const [teamPick, setTeamPick] = useState(false);
   const [state, setState] = useState<"load" | "ok" | "denied" | "error">("load");
-  const [saving, setSaving] = useState<"idle" | "saving" | "saved">("idle");
+  const [keeper] = useState(draftKeeper);
+  const draft = useDraftNow(keeper);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [slug, setSlug] = useState("");
-  const [slugNote, setSlugNote] = useState<{ ok: boolean; message: string } | null>(null);
+  /** What was learned about the address in the box; `slug` says about which one. */
+  const [slugNote, setSlugNote] = useState<{ slug: string; state: "free" | "no" | "error"; message: string } | null>(null);
+  const [slugTry, setSlugTry] = useState(0);
   /** The address can only be typed in after "Change address" (no change by a slip). */
   const [editSlug, setEditSlug] = useState(false);
   /** Changing the address of a website that was ever published: warning, then a code from the owner's email. */
@@ -160,8 +162,6 @@ export default function WebsitePage() {
   /** Time the page opened, for "days left" on unused photos. */
   const [openedAt] = useState(() => Date.now());
   const [frame, setFrame] = useState<{ base: string; photo: Photo; title: string; spots: Spot[]; round?: boolean; /** Its key from before */ old?: string } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<{ theme?: string; content?: SiteContent }>({});
   const fileRef = useRef<HTMLInputElement>(null);
   /** The phone preview: gets every change at once (no reload, no wait for the save). */
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -169,89 +169,58 @@ export default function WebsitePage() {
   // The newest site state. Changes made from a picker that stayed open while photos were uploading must
   // build on this, not on the copy the picker saw when it opened (that copy did not have the new photos).
   const live = useRef<Mine | null>(null);
-  /** The draft our changes are made on. */
-  const rev = useRef<string | undefined>(undefined);
-  const take = useCallback((d: Mine) => { rev.current = d.rev; live.current = d; setSite(d); }, []);
+  const take = useCallback((d: Mine) => { live.current = d; setSite(d); }, []);
+  const ask = useCallback(() => askFor(`${API}/site`, readSite, new AbortController()), []);
   const load = useCallback(async () => {
-    try {
-      const res = await apiFetch(`${API}/site`);
-      if (res.status === 403) return setState("denied");
-      if (!res.ok) return setState("error");
-      const d = (await res.json()) as Mine;
-      take(d); setSlug(d.slug); setState("ok");
-    } catch { setState("error"); }
-  }, [take]);
-  useEffect(() => { load(); }, [load]);
+    // What this page sent when it was closed a moment ago arrives first.
+    await keeper.quiet();
+    const { data: d, status } = await ask();
+    if (!d) return setState(status === 403 ? "denied" : "error");
+    setSlug(d.slug); setState("ok");
+    const here = keeper.dirty ? keeper.unsaved : keeper.left();
+    if (!here) { keeper.reset(d.rev, d.theme); return take(d); }
+    // Changes from before (the page was left or refreshed) that StuPanel does not have: shown again, and sent.
+    take({ ...d, theme: here.theme, content: here.content, hasChanges: true });
+    if (!keeper.dirty) { keeper.know(keeper.left()?.rev, d.theme); keeper.edit(here); notify("Your changes that were not saved yet are back"); }
+    void keeper.flush();
+  }, [ask, keeper, take]);
+  useEffect(() => { setTimeout(() => void load(), 0); }, [load]);
 
-  /** The save on its way: saves go one after another, so an older draft never lands after a newer one. */
-  const inFlight = useRef<Promise<void> | null>(null);
-  const failed = useRef(0);
-  const flushRef = useRef<() => Promise<void>>(async () => {});
-  /** The website was changed in another window (or by someone else) while this one had changes of its own: the person decides. */
-  const [clash, setClash] = useState(false);
-  const clashed = useRef(false);
-  const flush = useCallback(async (mine = false) => {
-    while (inFlight.current) await inFlight.current;
-    if (clashed.current && !mine) return;
-    const body = pending.current;
-    pending.current = {};
-    if (!body.theme && !body.content) return;
-    setSaving("saving");
-    const run = (async () => {
-      try {
-        const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, base: mine ? undefined : rev.current }) });
-        if (res.status === 409) {
-          pending.current = { ...body, ...pending.current };
-          clashed.current = true; setClash(true); setSaving("idle");
-          return;
-        }
-        if (!res.ok) throw new Error();
-        const d = (await res.json()) as Mine;
-        rev.current = d.rev;
-        clashed.current = false; setClash(false);
-        // Keep what is on screen (the person may still be typing); take only the server's status.
-        setSite(s => (s ? { ...s, hasChanges: d.hasChanges, isPublished: d.isPublished } : d));
-        failed.current = 0;
-        setSaving(Object.keys(pending.current).length ? "saving" : "saved");
-      } catch {
-        // Kept, not lost: anything newer wins, and the save tries again by itself.
-        pending.current = { ...body, ...pending.current };
-        failed.current += 1;
-        setSaving("idle");
-        if (failed.current === 1) notify("Could not save — trying again. Keep this page open.", { error: true });
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => { void flushRef.current(); }, Math.min(30_000, 3000 * failed.current));
-      }
-    })();
-    inFlight.current = run;
-    try { await run; } finally { inFlight.current = null; }
-  }, []);
-  useEffect(() => { flushRef.current = () => flush(); }, [flush]);
-  /** Everything typed is on the server; false = it is not (no internet, or a newer draft), so nothing may be published or replaced now. */
-  const saved = useCallback(async () => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    await flush();
-    return !Object.keys(pending.current).length;
-  }, [flush]);
-  // Closing the tab with a change not saved yet asks first.
+  /** A save that went through: what StuPanel tidied is shown as soon as nobody is typing or has something open. */
+  const tidy = useRef<{ sent: Version; got: Version } | null>(null);
+  const calm = useRef(true);
+  /** This page is still there: something that took long (a logo) must not write on the draft after it was left. */
+  const open = useRef(false);
+  const settle = useCallback(() => {
+    const t = tidy.current, s = live.current, box = document.activeElement;
+    if (!t || !s || !calm.current || box?.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]), [contenteditable]")) return;
+    tidy.current = null;
+    const v = settled(s, t.sent, t.got, same);
+    if (v !== s) take({ ...s, ...v });
+  }, [take]);
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length || inFlight.current) { e.preventDefault(); e.returnValue = ""; } };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-  const queue = (patch: { theme?: string; content?: SiteContent }) => {
-    pending.current = { ...pending.current, ...patch };
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { void flush(); }, 700);
-  };
-  useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); void flush(); } }, [flush]);
+    open.current = true;
+    const leave = keeper.join((answer, sent) => {
+      const d = readSite(answer);
+      if (!d) return;
+      // What is on the screen stays (the person may still be typing); what the server says about it is taken.
+      setSite(s => (s ? { ...s, hasChanges: d.hasChanges, isPublished: d.isPublished } : s));
+      tidy.current = { sent, got: d };
+      setTimeout(settle, 0);
+    });
+    const on = () => { setTimeout(settle, 0); };
+    document.addEventListener("focusout", on);
+    return () => { document.removeEventListener("focusout", on); open.current = false; leave(); };
+  }, [keeper, settle]);
+  /** Every change goes through here: on the screen at once, and on its way to StuPanel. */
+  const change = (next: Mine) => { put({ ...next, hasChanges: true }); if (open.current) keeper.edit({ theme: next.theme, content: next.content }); };
 
   // Undo: the draft as it was before each change made in this visit (typing in one box counts as one change).
   const past = useRef<{ content: SiteContent; theme: string }[]>([]);
   const lastChange = useRef<{ key: string; t: ReturnType<typeof setTimeout> | null }>({ key: "", t: null });
   const [undoable, setUndoable] = useState(0);
   useLayoutEffect(() => { live.current = site; });
-  const put = (next: Mine) => { live.current = next; setSite(next); };
+  const put = take;
   /** A member shown or hidden (saved at once on their profile): keep the list and the preview in step. */
   const setPeopleShow = (id: string, show: boolean) => {
     const s = live.current;
@@ -305,16 +274,14 @@ export default function WebsitePage() {
     setToast(null);
     lastChange.current.key = "";
     setUndoable(past.current.length);
-    put({ ...site, content: prev.content, theme: prev.theme, hasChanges: true });
-    queue({ content: prev.content, theme: prev.theme });
+    change({ ...site, content: prev.content, theme: prev.theme });
   };
   const set = <K extends keyof SiteContent>(key: K, value: SiteContent[K]) => {
     if (!live.current) return;
     remember(key, typeof value === "string");
     const site = live.current;
     const content = dropStale(site.content, { ...site.content, [key]: value }, ytId);
-    put({ ...site, content, hasChanges: true });
-    queue({ content });
+    change({ ...site, content });
   };
   /** Logo and name: sliders and typing count as one change each, so Undo goes back a step at a time. */
   const setBrand = (brand: SiteContent["brand"], key: string) => {
@@ -326,8 +293,7 @@ export default function WebsitePage() {
     const site = live.current;
     const content = { ...site.content, brand };
     if (!brand) delete content.brand;
-    put({ ...site, content, hasChanges: true });
-    queue({ content });
+    change({ ...site, content });
   };
   /** Fonts and words: like setBrand, and "nothing set" leaves no trace in the website. */
   const setDesign = (patch: Partial<Pick<SiteContent, "fonts" | "words" | "lang" | "style">>, key: string) => {
@@ -336,8 +302,7 @@ export default function WebsitePage() {
     const site = live.current;
     const content = dropStale(site.content, { ...site.content, ...patch }, ytId);
     for (const k of ["fonts", "words", "lang"] as const) if (content[k] === undefined) delete content[k];
-    put({ ...site, content, hasChanges: true });
-    queue({ content });
+    change({ ...site, content });
   };
   /** A whole design at once: the look, its colours, shapes and layouts, and its fonts. */
   const setLook = (d: Design, key: string) => {
@@ -346,16 +311,14 @@ export default function WebsitePage() {
     const site = live.current;
     const content = { ...site.content, style: d.style ?? {}, fonts: d.fonts && Object.keys(d.fonts).length ? d.fonts : undefined };
     if (!content.fonts) delete content.fonts;
-    put({ ...site, theme: d.theme, content, hasChanges: true });
-    queue({ theme: d.theme, content });
+    change({ ...site, theme: d.theme, content });
   };
   /** Only one of the changes since the last publish is taken back. */
   const undoOne = (ch: Change) => {
     if (!live.current) return;
     remember(`undo.${ch.id}`);
     const site = live.current, next = ch.undo({ theme: site.theme, content: site.content });
-    put({ ...site, theme: next.theme, content: next.content, hasChanges: true });
-    queue({ theme: next.theme, content: next.content });
+    change({ ...site, theme: next.theme, content: next.content });
   };
   /** Several fields in one save (two set() calls in a row would lose the first). */
   const setMany = (patch: Partial<SiteContent>) => {
@@ -363,8 +326,7 @@ export default function WebsitePage() {
     remember(Object.keys(patch).join());
     const site = live.current;
     const content = dropStale(site.content, { ...site.content, ...patch }, ytId);
-    put({ ...site, content, hasChanges: true });
-    queue({ content });
+    change({ ...site, content });
   };
   // Send the draft to the phone preview as it changes; the preview asks for it when it (re)loads.
   /** What a press in the preview does: open the text's box in Words, open the part's settings (Pages), or nothing special. */
@@ -496,7 +458,9 @@ export default function WebsitePage() {
     if (second && c) { if (t === "packages") setOffer(second); else { const i = (t === "albums" ? c.albums : c.stories ?? []).findIndex(x => x.id === second); setItem(i < 0 ? null : i); } }
   };
   // An open item starts at its top; Back returns to the same place in the list (the work column on a computer, the page on a phone).
-  const opened = item !== null || offer !== null, listAt = useRef(0);
+  const opened = item !== null || offer !== null;
+  useEffect(() => { calm.current = !opened && !spot; if (calm.current) setTimeout(settle, 0); }, [opened, spot, settle]);
+  const listAt = useRef(0);
   useEffect(() => { listAt.current = 0; }, [tab]);
   useEffect(() => {
     if (wide === null) return;
@@ -541,173 +505,172 @@ export default function WebsitePage() {
   useBackClose(item !== null || offer !== null, () => { setItem(null); setOffer(null); });
   useBackClose(over, closeOver);
 
-  // Address: checked while typing, saved when it is free.
+  // Address: checked while typing, saved when it is free. An answer counts only for the address it is about.
+  const here = site?.slug, note = slugNote?.slug === slug ? slugNote : null;
   useEffect(() => {
-    if (!site || slug === site.slug) return;
-    let old = false; // the answer about letters typed before is not about these
-    const t = setTimeout(async () => {
-      const res = await apiFetch(`${API}/site/slug-check?slug=${encodeURIComponent(slug)}`).catch(() => null);
-      const d = res?.ok ? await res.json() : null;
-      if (d && !old) setSlugNote(d);
+    if (!here || !slug || slug === here) return;
+    let old = false;
+    const stop = new AbortController(), t = setTimeout(async () => {
+      const { data } = await askFor(`${API}/site/slug-check?slug=${encodeURIComponent(slug)}`, v => (isRec(v) && typeof v.ok === "boolean" && v.slug === slug ? { ok: v.ok, message: String(v.message ?? "") } : null), stop);
+      if (!old) setSlugNote(data ? { slug, state: data.ok ? "free" : "no", message: data.message } : { slug, state: "error", message: "" });
     }, 400);
-    return () => { old = true; clearTimeout(t); };
-  }, [slug, site]);
+    return () => { old = true; clearTimeout(t); stop.abort(); };
+  }, [slug, here, slugTry]);
+  const renamed = (to: string) => { const s = live.current; if (s) put({ ...s, slug: to }); setSlug(to); setEditSlug(false); setAddrStep(null); setAddrCode(""); notify("Address changed"); };
   const saveSlug = async (code?: string) => {
+    if (busy) return;
     setBusy(true);
     try {
-      const res = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, code }) });
-      const d = await res.json();
-      if (!res.ok) return notify(Array.isArray(d.message) ? d.message[0] : d.message || "Could not change the address", { error: true });
-      setSite(s => (s ? { ...s, slug: d.slug } : d)); setSlug(d.slug); setEditSlug(false); setAddrStep(null); setAddrCode(""); notify("Address changed");
-    } catch { notify(OFFLINE, { error: true }); } finally { setBusy(false); }
+      const want = slug, r = await sendJson("PATCH", "/site", { slug: want, code });
+      if (r.status >= 200 && r.status < 300 && typeof r.data?.slug === "string") return renamed(r.data.slug);
+      // No answer: it may have been changed all the same.
+      if (unsure(r.status) && (await ask()).data?.slug === want) return renamed(want);
+      notify(r.status && r.message ? r.message : OFFLINE, { error: true });
+    } finally { setBusy(false); }
   };
   /** Ever published → warning and email code first; never published → change at once. */
   const startSlugChange = () => {
     if (!site?.publishedAt) return void saveSlug();
     setAddrOk(false); setAddrCode(""); setAddrStep("warn");
   };
-  // ── Own domain ──
-  const [dom, setDom] = useState<DomainInfo | null>(null);
-  // Live, and its records still point here (looked at once a day). A look that could not be done says nothing.
-  const domWorks = dom?.state === "live" && (!dom.error || /^Could not check/.test(dom.error));
-  const [domInput, setDomInput] = useState("");
-  const [domBusy, setDomBusy] = useState<"" | "connect" | "check" | "code" | "remove">("");
-  const [domStep, setDomStep] = useState<null | "warn" | "code">(null);
-  const [domCode, setDomCode] = useState("");
-  const [domTo, setDomTo] = useState("");
-  const domCall = useCallback(async (path: string, body?: unknown, kind: typeof domBusy = "check") => {
-    setDomBusy(kind);
-    try {
-      const res = await apiFetch(`${API}/site/domain${path}`, body === undefined && !path ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { notify(Array.isArray(d.message) ? d.message[0] : d.message || "Something went wrong", { error: true }); return null; }
-      return d;
-    } catch { notify(OFFLINE, { error: true }); return null; } finally { setDomBusy(""); }
-  }, []);
-  useEffect(() => {
-    if (tab !== "address" || dom) return;
-    const id = setTimeout(async () => { const d = await domCall(""); if (d) setDom(d); }, 0);
-    return () => clearTimeout(id);
-  }, [tab, dom, domCall]);
-  const connectDomain = async () => {
-    const d = await domCall("", { domain: domInput }, "connect");
-    if (d) { setDom(d); setDomInput(""); setSite(s => (s ? { ...s, customDomain: d.domain, customDomainState: d.state } : s)); notify("Domain added — now add the records below"); }
-  };
-  const checkDomain = async () => {
-    const d = await domCall("/check", {}, "check");
-    if (d) { setDom(d); setSite(s => (s ? { ...s, customDomainState: d.state } : s)); notify(d.state === "live" ? "Your domain works" : "Not ready yet"); }
-  };
-  const sendDomainCode = async () => {
-    const d = await domCall("/code", {}, "code");
-    if (d) { setDomTo(d.to); setDomStep("code"); notify("Code sent"); }
-  };
-  const removeDomain = async () => {
-    const d = await domCall("/remove", { code: domCode }, "remove");
-    if (d) { setDom(d); setDomStep(null); setDomCode(""); setSite(s => (s ? { ...s, customDomain: null, customDomainState: null } : s)); notify("Domain disconnected"); }
-  };
-
   const sendAddrCode = async () => {
+    if (busy) return;
     setBusy(true);
     try {
-      const res = await apiFetch(`${API}/site/address-code`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug }) });
-      const d = await res.json();
-      if (!res.ok) return notify(Array.isArray(d.message) ? d.message[0] : d.message || "Could not send the code", { error: true });
-      setAddrTo(d.to); setAddrStep("code"); notify("Code sent");
-    } catch { notify(OFFLINE, { error: true }); } finally { setBusy(false); }
+      const r = await sendJson("POST", "/site/address-code", { slug });
+      if (r.status < 200 || r.status >= 300 || typeof r.data?.to !== "string") return notify(r.status && r.message ? r.message : OFFLINE, { error: true });
+      setAddrTo(r.data.to); setAddrStep("code"); notify("Code sent");
+    } finally { setBusy(false); }
   };
 
+  /** The last step back from before something began: what came after it was done meanwhile. */
+  const stepsSince = (before: (typeof past.current)[number] | undefined) => { const i = before ? past.current.lastIndexOf(before) : -1; past.current = past.current.slice(i + 1); setUndoable(past.current.length); };
+  /**
+   * What StuPanel answered to Publish, a photo taken out and the like. What was typed, added or switched here since `at`
+   * stays; the rest is now as StuPanel has it.
+   */
+  const absorb = (d: Mine, at: Mine) => {
+    const now = live.current ?? at, next: Mine = { ...d };
+    for (const k of Object.keys(now) as (keyof Mine)[]) if (k !== "photos" && k !== "content" && k !== "theme" && now[k] !== at[k] && k !== "hasChanges") Object.assign(next, { [k]: now[k] });
+    next.photos = [...now.photos.filter(p => !at.photos.some(x => x.id === p.id) && !d.photos.some(x => x.id === p.id)), ...d.photos];
+    next.content = now.content; next.theme = now.theme;
+    keeper.know(d.rev, d.theme);
+    tidy.current = { sent: { theme: at.theme, content: at.content }, got: { theme: d.theme, content: d.content } };
+    take(next); settle();
+  };
+  /** One thing at a time that changes the whole website; typing goes on and is saved after it. */
+  const alone = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try { await work(); } finally { keeper.release(); setBusy(false); }
+  };
+  const NOT_SAVED = "Your last changes are not saved yet, so nothing was";
+  /** StuPanel has another draft than this screen. With nothing unsaved here the newest is simply shown. */
+  const otherDraft = async (what: string) => {
+    if (keeper.dirty) { keeper.release(); await keeper.flush(); return; }
+    if (await showNewest()) notify(`Your website was changed in another window, so nothing was ${what}. This is the newest: look at it again.`, { error: true });
+    else notify(`Your website was changed in another window, so nothing was ${what}. Open this page again to see it.`, { error: true });
+  };
+
+  /** StuPanel's version takes the place of the screen's. Something typed while it was on its way can be brought back with Undo. */
+  const replace = (d: Mine, at: Mine) => {
+    const now = live.current, typed = !!now && (now.content !== at.content || now.theme !== at.theme);
+    past.current = typed && now ? [{ content: now.content, theme: now.theme }] : [];
+    setUndoable(past.current.length); lastChange.current.key = "";
+    tidy.current = null;
+    const photos = [...(now?.photos ?? []).filter(p => !at.photos.some(x => x.id === p.id) && !d.photos.some(x => x.id === p.id)), ...d.photos];
+    keeper.reset(d.rev, d.theme); take({ ...d, photos }); setItem(null);
+    if (typed) say("What you typed meanwhile was not kept", true);
+  };
+  const showNewest = async () => {
+    const at = live.current, { data } = await ask();
+    if (data && at) replace(data, at);
+    return !!data;
+  };
   /** Throw away everything changed since the last publish. */
   const discard = async () => {
-    if (!site) return;
+    if (!site || busy) return;
+    if (draft.state === "clash") return notify("Your website was changed in another window. Choose above which version stays first.", { error: true });
     if (!(await askConfirm({ title: "Go back to the published version?", message: "Every change you made since you last published will be removed. Your uploaded photos stay in All photos.", confirmLabel: "Remove my changes" }))) return;
-    setBusy(true);
-    try {
-      // What was typed goes anyway: nothing to save first.
-      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-      pending.current = {};
-      while (inFlight.current) await inFlight.current;
-      const res = await apiFetch(`${API}/site/revert`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      pending.current = {}; clashed.current = false; setClash(false);
-      take((await res.json()) as Mine);
-      past.current = []; setUndoable(0);
+    await alone(async () => {
+      await keeper.hold();
+      const at = live.current!, was = keeper.rev, r = await sendJson("POST", "/site/revert", { base: was });
+      let d = r.status >= 200 && r.status < 300 ? readSite(r.data) : null;
+      if (!d && r.status === 409) return otherDraft("removed");
+      // No answer: look whether it was done.
+      if (!d && unsure(r.status)) { const now = (await ask()).data; if (now && now.rev !== was && !now.hasChanges) d = now; }
+      if (!d) return notify(r.status && !unsure(r.status) && r.message ? r.message : "That did not go through. Your changes are still here. Try again.", { error: true });
+      replace(d, at);
       notify("Back to the published version");
-    } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
+    });
   };
-  const publish = async (on: boolean) => {
-    if (!site) return;
+  /** What is on the screen at this moment goes online; what is typed after the press waits for the next Publish. */
+  const publish = () => alone(async () => {
+    const at = live.current!, before = past.current.at(-1);
+    lastChange.current.key = ""; // what is typed from now on is its own step
+    if (!(await keeper.hold())) return notify(keeper.now.state === "clash" ? "Your website was changed in another window. Choose above which version stays, then publish." : `${NOT_SAVED} published. Check your internet and try again.`, { error: true });
+    const r = await sendJson("POST", "/site/publish", { base: keeper.rev });
+    let d = r.status >= 200 && r.status < 300 ? readSite(r.data) : null;
+    if (!d && r.status === 409) return otherDraft("published");
+    if (!d && unsure(r.status)) { const now = (await ask()).data; if (now?.isPublished && now.publishedAt !== at.publishedAt && now.rev === keeper.rev) d = now; }
+    if (!d) return notify(r.status && !unsure(r.status) && r.message ? r.message : "It did not go online. Try again.", { error: true });
+    absorb(d, at); stepsSince(before);
+    notify(live.current?.content === at.content || !keeper.dirty ? "Published. Visitors now see this version." : "Published. What you changed after that waits for the next Publish.");
+  });
+  /** Offline, or online again with what visitors saw before; changes made since then still wait for Publish. The draft is not touched. */
+  const show = async (on: boolean) => {
     if (!on && !(await askConfirm({ title: "Take the website offline?", message: "Visitors will see \"not found\" until you publish again. Nothing is deleted.", confirmLabel: "Take offline" }))) return;
-    setBusy(true);
-    try {
-      if (!(await saved())) return void (clashed.current || notify("Your last changes are not saved yet, so nothing was published. Check your internet and try again.", { error: true }));
-      const res = await apiFetch(`${API}/site/${on ? "publish" : "unpublish"}`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      const d = (await res.json()) as Mine;
-      take(d);
-      if (on) { past.current = []; setUndoable(0); }
-      notify(on ? "Published. Visitors now see this version." : "The website is offline");
-    } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
-  };
-
-  /** Online again with what visitors saw before; changes made since then still wait for Publish. */
-  const backOnline = async () => {
-    setBusy(true);
-    try {
-      if (!(await saved())) return void (clashed.current || notify("Your last changes are not saved yet. Check your internet and try again.", { error: true }));
-      const res = await apiFetch(`${API}/site/online`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      take((await res.json()) as Mine);
-      notify("Your website is online again");
-    } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
+    await alone(async () => {
+      const r = await sendJson("POST", `/site/${on ? "online" : "unpublish"}`, {});
+      let d = r.status >= 200 && r.status < 300 ? readSite(r.data) : null;
+      if (!d && unsure(r.status)) { const now = (await ask()).data; if (now && now.isPublished === on) d = now; }
+      if (!d) return notify(r.status && !unsure(r.status) && r.message ? r.message : "That did not work. Try again.", { error: true });
+      const s = live.current!;
+      take({ ...s, isPublished: d.isPublished, publishedAt: d.publishedAt, published: d.published, offline: d.offline, offlineNote: d.offlineNote });
+      notify(on ? "Your website is online again" : "The website is offline");
+    });
   };
 
   /** Remove, for good, every photo the website does not use. */
   const cleanup = async (count: number, mb: string) => {
     if (!(await askConfirm({ title: `Remove ${count} unused photo${count > 1 ? "s" : ""}?`, message: `They are not used anywhere on your website, neither in your changes nor in the published version. They are deleted for good (${mb}). This cannot be undone.`, confirmLabel: "Remove for good", danger: true }))) return;
-    setBusy(true);
-    try {
-      if (!(await saved())) throw new Error();
-      const res = await apiFetch(`${API}/site/photos/cleanup`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      take((await res.json()) as Mine);
+    await alone(async () => {
+      const at = live.current!;
+      if (!(await keeper.hold())) return notify(`${NOT_SAVED} removed. Try again in a moment.`, { error: true });
+      const r = await sendJson("POST", "/site/photos/cleanup", {}, 120_000);
+      let d = r.status >= 200 && r.status < 300 ? readSite(r.data) : null;
+      if (!d && unsure(r.status)) { const now = (await ask()).data; if (now && now.photos.length < at.photos.length) d = now; }
+      if (!d) return notify("That did not work. Try again.", { error: true });
+      absorb(d, at);
       past.current = []; setUndoable(0); // the removed photos cannot come back
       notify("Unused photos removed");
-    } catch { notify("That did not work. Try again.", { error: true }); } finally { setBusy(false); }
+    });
   };
-  const upload = async (files: FileList | null): Promise<Photo[]> => {
-    if (!files?.length || !site) return [];
-    const room = site.photoLimit - site.photos.length;
-    const pics = Array.from(files).filter(f => f.type.startsWith("image/")), list = pics.slice(0, room);
-    if (!list.length) { notify(room <= 0 ? `The website holds ${site.photoLimit} photos. Remove some first.` : "Choose JPG, PNG or WebP photos.", { error: true }); return []; }
-    if (pics.length > list.length) notify(`Only ${list.length} added: the website holds ${site.photoLimit} photos.`);
-    else if (files.length > list.length) notify("Some files are not photos and were left out.");
-    let failed = 0, why = "";
-    const added: Photo[] = [];
-    setUploading({ done: 0, total: list.length });
-    for (let i = 0; i < list.length; i++) {
-      try {
-        const fd = new FormData();
-        fd.append("file", await shrink(list[i]), "photo.jpg");
-        const res = await apiFetch(`${API}/site/photos`, { method: "POST", body: fd });
-        if (!res.ok) { if (res.status === 400) why = String((await res.json().catch(() => null))?.message ?? ""); throw new Error(); }
-        const p = (await res.json()) as Photo;
-        added.push(p);
-        if (live.current) put({ ...live.current, photos: [p, ...live.current.photos] });
-      } catch { failed++; }
-      setUploading({ done: i + 1, total: list.length });
-    }
-    setUploading(null);
-    if (fileRef.current) fileRef.current.value = "";
-    if (failed) notify(`${failed} photo${failed > 1 ? "s" : ""} could not be added. ${why || "Try again."}`, { error: true });
-    return added;
-  };
+  const up = usePhotoUpload({
+    now: () => (live.current ? { ids: live.current.photos.map(p => p.id), limit: live.current.photoLimit } : null),
+    added: p => { const s = live.current; if (s && !s.photos.some(x => x.id === p.id)) put({ ...s, photos: [p, ...s.photos] }); },
+    look: async () => {
+      const at = live.current, { data } = await ask(), s = live.current;
+      if (!data || !at || !s) return;
+      // Only the photos and the limit: the draft of this screen stays.
+      const mine = s.photos.filter(p => !at.photos.some(x => x.id === p.id) && !data.photos.some(x => x.id === p.id));
+      put({ ...s, photos: [...mine, ...data.photos], photoLimit: data.photoLimit });
+    },
+  });
+  const uploading = up.busy;
+  const upload = async (files: FileList | null) => { const all = files ? Array.from(files) : []; if (fileRef.current) fileRef.current.value = ""; return up.send(all); };
   const removePhoto = async (p: Photo) => {
-    if (!(await askConfirm({ title: "Remove this photo?", message: "It is taken off the website and deleted. This cannot be undone.", confirmLabel: "Remove", danger: true }))) return;
-    if (!(await saved())) return notify("Your last changes are not saved yet. Try again in a moment.", { error: true });
-    const res = await apiFetch(`${API}/site/photos/${p.id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) return notify("Could not remove the photo. Try again.", { error: true });
-    take(await res.json());
-    past.current = []; setUndoable(0); // the removed photo cannot come back
+    if (busy || !(await askConfirm({ title: "Remove this photo?", message: "It is taken off the website and deleted. This cannot be undone.", confirmLabel: "Remove", danger: true }))) return;
+    await alone(async () => {
+      const at = live.current!;
+      if (!(await keeper.hold())) return notify(`${NOT_SAVED} removed. Try again in a moment.`, { error: true });
+      const r = await sendJson("DELETE", `/site/photos/${p.id}`, {});
+      let d = r.status >= 200 && r.status < 300 ? readSite(r.data) : null;
+      if (!d && (unsure(r.status) || r.status === 404)) { const now = (await ask()).data; if (now && !now.photos.some(x => x.id === p.id)) d = now; }
+      if (!d) return notify("Could not remove the photo. Try again.", { error: true });
+      absorb(d, at);
+      past.current = []; setUndoable(0); // the removed photo cannot come back
+    });
   };
 
   // Back on this window after a while: a draft changed on the phone or by the other owner is read again, so work goes on from the newest.
@@ -715,16 +678,16 @@ export default function WebsitePage() {
     let left = 0;
     const on = async () => {
       if (document.hidden) { left = Date.now(); return; }
-      if (!left || Date.now() - left < 20_000 || Object.keys(pending.current).length || inFlight.current || clashed.current) return;
+      if (!left || Date.now() - left < 20_000 || keeper.dirty) return;
       left = 0;
-      const d = await apiFetch(`${API}/site`).then(r => (r.ok ? (r.json() as Promise<Mine>) : null)).catch(() => null);
-      if (!d || d.rev === rev.current || Object.keys(pending.current).length || inFlight.current) return;
-      take(d); past.current = []; setUndoable(0);
+      const at = live.current, d = (await ask()).data;
+      if (!d || d.rev === keeper.rev || keeper.dirty || live.current !== at) return;
+      keeper.reset(d.rev, d.theme); take(d); past.current = []; setUndoable(0);
     };
     document.addEventListener("visibilitychange", on);
     return () => document.removeEventListener("visibilitychange", on);
-  }, [take]);
-  const newest = async () => { pending.current = {}; clashed.current = false; setClash(false); past.current = []; setUndoable(0); await load(); notify("This is the newest version"); };
+  }, [take, ask, keeper]);
+  const newest = () => alone(async () => { if (await showNewest()) notify("This is the newest version"); else notify("The newest version could not load. Yours is still on this screen. Try again.", { error: true }); });
 
   const changes = useMemo(() => (site ? changesOf({ theme: site.theme, content: site.content }, site.published ?? null, id => LOOKS.find(l => l.id === id)?.name ?? id) : []), [site]);
 
@@ -801,8 +764,8 @@ export default function WebsitePage() {
   const info = { busy, fresh, off, dirty, n: changes.length };
   const status: Status = site.offline ? { kind: "bad", text: "Not visible" } : fresh ? { kind: "off", text: "Not published yet" } : off ? { kind: "wait", text: "Offline" } : { kind: "ok", text: "Online" };
   const pub: PublishState = {
-    ...info, status, saving, list: changes, left: tasks.filter(t => !t.done).slice(0, 3).map(t => t.what.toLowerCase()),
-    onPublish: () => void publish(true), onOnline: () => void backOnline(), onUndoOne: undoOne, onRemoveAll: () => void discard(), go: t => go(t),
+    ...info, status, draft, list: changes, left: tasks.filter(t => !t.done).slice(0, 3).map(t => t.what.toLowerCase()),
+    onPublish: () => void publish(), onOnline: () => void show(true), onUndoOne: undoOne, onRemoveAll: () => void discard(), go: t => go(t),
   };
   const counts: Partial<Record<Tab, number>> = { albums: c.albums.length, films: (c.films ?? []).length + (ytId(c.filmUrl) ? 1 : 0), stories: (c.stories ?? []).length, packages: (c.offers ?? []).length, more: c.reviews.length + (c.faqs ?? []).length };
   const menu = { go, counts, changed: new Set(changes.map(x => x.tab)), photos: { n: site.photos.length, max: site.photoLimit } };
@@ -1102,7 +1065,11 @@ export default function WebsitePage() {
 
       {tab === "address" && <>
         <Sec title="Website address" help={site.publishedAt ? "Free with StuPanel. Changing it needs a code from the studio owner's email." : "Free with StuPanel. The link works after you publish."}>
-        <Field label="Your website link" hint={slugNote && slug !== site.slug ? <span className={slugNote.ok ? "text-[#187A42]" : "text-[#C2304F]"}>{slugNote.message}</span> : editSlug ? "Small letters, numbers and dashes." : undefined}>
+        <Field label="Your website link" hint={editSlug && slug && slug !== site.slug ? (
+          !note ? <span role="status">Checking if this address is free…</span>
+            : note.state === "error" ? <span role="alert" className="text-[#A3243F]">We could not check this address. <button type="button" onClick={() => { setSlugNote(null); setSlugTry(n => n + 1); }} className="font-semibold underline">Check again</button></span>
+            : <span role="status" className={note.state === "free" ? "text-[#187A42]" : "text-[#C2304F]"}>{note.message}</span>
+        ) : editSlug ? "Small letters, numbers and dashes." : undefined}>
           {id => (
             <div className="flex gap-2 items-center flex-wrap">
               <div className="flex items-center flex-1 min-w-[220px]">
@@ -1113,7 +1080,7 @@ export default function WebsitePage() {
               </div>
               {editSlug
                 ? <>
-                  <button type="button" disabled={busy || slug === site.slug || !slugNote?.ok} onClick={startSlugChange} className="h-11 px-4 rounded-[12px] bg-[#17151F] disabled:opacity-40 text-white text-sm font-semibold">Use this address</button>
+                  <button type="button" disabled={busy || slug === site.slug || note?.state !== "free"} onClick={startSlugChange} className="h-11 px-4 rounded-[12px] bg-[#17151F] disabled:opacity-40 text-white text-sm font-semibold">Use this address</button>
                   <button type="button" onClick={() => { setSlug(site.slug); setSlugNote(null); setEditSlug(false); }} className="h-11 px-3.5 rounded-[12px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-sm font-semibold">Cancel</button>
                 </>
                 : <>
@@ -1125,44 +1092,13 @@ export default function WebsitePage() {
           )}
         </Field>
         </Sec>
-        <Sec title="Your own domain" help={dom?.domain ? undefined : "Have a domain like yourstudio.com? Connect it and your website opens there. Your stupanel.com address keeps working and sends visitors to it."}>
-        {!dom ? <div className="px-4 py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#9A94AE]" /></div>
-          : !dom.allowed ? <p className="px-4 py-3.5 text-[13px] text-[#6B6680]">Your plan doesn&apos;t include your own domain.</p>
-          : !dom.domain ? (
-            <Field label="Your domain" hint="Buy it from a domain company (Namecheap, GoDaddy, a .com.bd seller…) first. Type it without https://">
-              {id => (
-                <div className="flex gap-2 flex-wrap">
-                  <input id={id} className={cn(inputCls, "flex-1 min-w-[220px]")} value={domInput} placeholder="yourstudio.com" autoCapitalize="none" spellCheck={false} inputMode="url"
-                    onChange={e => setDomInput(e.target.value.trim().toLowerCase())} onKeyDown={e => { if (e.key === "Enter" && domInput) void connectDomain(); }} />
-                  <button type="button" disabled={!domInput || !!domBusy} onClick={connectDomain} className="h-11 px-4 rounded-[12px] bg-[#17151F] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-2">{domBusy === "connect" && <Loader2 className="w-4 h-4 animate-spin" />}Connect</button>
-                </div>
-              )}
-            </Field>
-          ) : (
-            <div className="px-4 py-3.5">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-[15px] text-[#17151F] break-all">{dom.domain}</span>
-                {domWorks
-                  ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F6EC] text-[#187A42]"><Check className="w-3.5 h-3.5" />Working</span>
-                  : dom.state === "live" ? <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FDECEF] text-[#A3243F]">Stopped working</span>
-                  : <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FFF4E5] text-[#B45309]"><Loader2 className="w-3.5 h-3.5" />Waiting for the records</span>}
-                {domWorks && <a href={`https://${dom.domain}`} target="_blank" rel="noopener noreferrer" className="ml-auto h-9 px-3 rounded-[10px] bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold inline-flex items-center gap-1.5"><ExternalLink className="w-4 h-4" />Open</a>}
-              </div>
-              {domWorks
-                ? <p className="text-[13px] text-[#4A4658] mt-1.5">Your website opens at <b>{dom.domain}</b>{dom.twin ? <> (and <b>{dom.twin}</b>)</> : null}. {site.slug}.stupanel.com sends visitors there. Keep the records at your domain company as they are.</p>
-                : <DomainGuide dom={{ ...dom, domain: dom.domain }} studioName={site.studio.name} address={url.replace(/^https?:\/\//, "")} busy={domBusy === "check"} onCheck={checkDomain} />}
-              <div className="mt-3 flex gap-2 flex-wrap">
-                <button type="button" disabled={!!domBusy} onClick={() => { setDomCode(""); setDomStep("warn"); }} className="h-10 px-4 rounded-full border border-[#F3C9D2] text-[13px] font-semibold text-[#C2304F] hover:bg-[#FFF1F4] disabled:opacity-50">Disconnect domain</button>
-              </div>
-            </div>
-          )}
-        </Sec>
+        <OwnDomain slug={site.slug} studioName={site.studio.name} address={url.replace(/^https?:\/\//, "")} onDomain={(customDomain, customDomainState) => { const s = live.current; if (s) put({ ...s, customDomain, customDomainState }); }} />
         <Sec title="Online or offline" help="Offline, visitors see that the website is not here. Nothing is deleted.">
           <div className="px-4 py-3.5 flex flex-wrap items-center gap-3">
             <StatusPill s={status} />
             <span className="we-help flex-1 basis-[200px]">{site.offline ? "Visitors can't see it now." : site.isPublished && site.publishedAt ? `Last published ${new Date(site.publishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : fresh ? "Publish when you are ready. Bookings from the website go to your Leads." : "You took it offline. Putting it online shows what visitors saw before."}</span>
-            {site.isPublished ? <button type="button" disabled={busy} onClick={() => publish(false)} className="we-btn red sm">Take the website offline</button>
-              : off && <button type="button" disabled={busy} onClick={() => void backOnline()} className="we-btn plain sm">Put it online</button>}
+            {site.isPublished ? <button type="button" disabled={busy} onClick={() => void show(false)} className="we-btn red sm">Take the website offline</button>
+              : off && <button type="button" disabled={busy} onClick={() => void show(true)} className="we-btn plain sm">Put it online</button>}
           </div>
         </Sec>
       </>}
@@ -1182,6 +1118,7 @@ export default function WebsitePage() {
             {library === "unused" && unusedList.length > 0 && <button type="button" disabled={busy} onClick={() => cleanup(unusedList.length, unusedMb)} className="we-btn red ml-auto"><Trash2 className="w-4 h-4" aria-hidden />Delete all {unusedList.length} ({unusedMb})</button>}
           </div>
           {library === "unused" && <p className="we-help">{unusedList.length ? `These are not used anywhere on your website. Photos nobody uses are removed for good after ${unusedDays} days, to save space.` : "Every photo here is used on your website."}</p>}
+          <UploadNote up={up} />
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={e => upload(e.target.files)} />
           <div className="grid grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 sm:gap-4">
             <button type="button" disabled={!!uploading} onClick={() => fileRef.current?.click()} className="aspect-square rounded-[14px] border-[1.5px] border-dashed border-[#C9C3DA] hover:border-[#7D5CEF] bg-white text-[#5B3FD0] flex flex-col items-center justify-center gap-1.5 text-[13px] font-semibold">
@@ -1208,9 +1145,14 @@ export default function WebsitePage() {
       <SideMenu tab={tab} {...menu} />
       <div className="we-main relative">
         <TopBar p={pub} url={url} slug={site.slug} onCopy={() => void copyText(url, "Link")} undoable={undoable} onUndo={undo} open={pubOpen && !!wide} setOpen={setPubOpen} />
-        {clash && (
-          <Alert title="Your website was changed in another window" actions={<><button type="button" onClick={() => void newest()} className="we-btn plain sm">Show the newest</button><button type="button" onClick={() => void flush(true)} className="we-btn quiet sm">Keep what is on this screen</button></>}>
+        {draft.state === "clash" && (
+          <Alert title="Your website was changed in another window" actions={<><button type="button" disabled={busy} onClick={() => void newest()} className="we-btn plain sm">Show the newest</button><button type="button" disabled={busy} onClick={() => void keeper.mine()} className="we-btn quiet sm">Keep what is on this screen</button></>}>
             It may be your phone, another tab or another owner. Your last changes here are not saved yet. Which one should stay?
+          </Alert>
+        )}
+        {draft.why && draft.state !== "clash" && (
+          <Alert title="Your last changes are not saved yet" actions={<button type="button" disabled={draft.state === "saving"} onClick={() => void keeper.retry()} className="we-btn plain sm">{draft.state === "saving" ? "Trying again…" : "Try again"}</button>}>
+            {draft.why} They stay on this screen, and nothing of them is online.
           </Alert>
         )}
         {site.offline && (
@@ -1278,51 +1220,14 @@ export default function WebsitePage() {
 
         {/* Phones: always at hand, above the app's own bar */}
         <div className="lg:hidden sticky z-30 mt-5 bottom-[calc(env(safe-area-inset-bottom)+88px)] flex gap-2 p-2 rounded-full bg-white border border-[#E4E0EC] shadow-[0_12px_30px_-8px_rgba(22,18,40,.35)]">
+          {(draft.state !== "saved" || fresh || dirty) && <span role="status" className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/95 border border-[#E4E0EC] px-2.5 text-[12px] leading-[20px] text-[#4A4658]">{savedWords(pub)}</span>}
           {undoable > 0 && <button type="button" disabled={busy} onClick={undo} aria-label="Undo the last change" className="we-btn plain !w-11 !h-11 !p-0"><Undo2 className="w-[18px] h-[18px]" aria-hidden /></button>}
           <button type="button" onClick={() => { setOverDevice(null); setOver(true); }} className="we-btn plain !h-11 flex-1"><Eye className="w-4 h-4" aria-hidden />Preview</button>
-          <button type="button" disabled={mainOff(info)} onClick={() => (off ? void backOnline() : setPubOpen(true))} className="we-btn main !h-11 flex-[1.5]">{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{mainLabel(info)}</button>
+          <button type="button" disabled={mainOff(info)} onClick={() => (off ? void show(true) : setPubOpen(true))} className="we-btn main !h-11 flex-[1.5]">{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{mainLabel(info)}</button>
         </div>
         {pubOpen && wide === false && <PublishSheet p={pub} onClose={() => setPubOpen(false)} />}
 
         {toast && <div className="we-toast" role="status" key={toast.n}><span>{toast.text}</span>{toast.undo && undoable > 0 && <button type="button" onClick={undo} className="font-bold text-[#B9F0D9] hover:underline">Undo</button>}</div>}
-      {domStep && dom?.domain && (
-        <>
-          <div className="fixed inset-0 z-[60] bg-[#17151F]/45" onClick={() => !domBusy && setDomStep(null)} aria-hidden="true" />
-          <div role="dialog" aria-modal="true" aria-labelledby="dom-title" className="fixed z-[70] inset-x-0 bottom-0 sm:inset-0 sm:m-auto sm:max-w-[480px] sm:h-fit max-h-[94dvh] overflow-y-auto bg-white rounded-t-[24px] sm:rounded-[24px] shadow-2xl p-5 sm:p-6">
-            <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-full bg-[#FFF1F4] text-[#C2304F] flex items-center justify-center flex-shrink-0"><AlertTriangle className="w-5 h-5" aria-hidden="true" /></span>
-              <div className="min-w-0">
-                <h2 id="dom-title" className="text-[17px] font-bold text-[#17151F]">{domStep === "warn" ? `Disconnect ${dom.domain}?` : "Type the code from the email"}</h2>
-                <p className="text-sm text-[#4A4658] mt-1">Your website stays at <b>{site.slug}.stupanel.com</b>.</p>
-              </div>
-            </div>
-            {domStep === "warn" ? (
-              <>
-                <ul className="mt-4 space-y-2.5 text-[13px] leading-snug text-[#4A4658]">
-                  <li className="flex gap-2"><span aria-hidden="true">•</span><span>People who open <b>{dom.domain}</b> won&apos;t see your website any more.</span></li>
-                  <li className="flex gap-2"><span aria-hidden="true">•</span><span>Links, cards and QR codes with this domain stop working, and Google drops it after some days.</span></li>
-                </ul>
-                <div className="mt-5 flex gap-2 justify-end">
-                  <button type="button" disabled={!!domBusy} onClick={() => setDomStep(null)} className="h-11 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-sm font-semibold">Keep it</button>
-                  <button type="button" disabled={!!domBusy} onClick={sendDomainCode} className="h-11 px-4 rounded-full bg-[#C2304F] hover:bg-[#A82843] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-2">{domBusy === "code" && <Loader2 className="w-4 h-4 animate-spin" />}Send code to the owner</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="mt-4 text-[13px] text-[#4A4658]">We sent a 6-digit code to <b>{domTo}</b>. It works for 15 minutes.</p>
-                <label htmlFor="dom-code" className="sr-only">6-digit code</label>
-                <input id="dom-code" value={domCode} onChange={e => setDomCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus
-                  className="mt-3 h-12 w-full rounded-[12px] border border-[#E1DCEC] px-4 text-center text-xl font-semibold tracking-[.4em] tabular-nums outline-none focus:border-[#7D5CEF]" />
-                <div className="mt-5 flex gap-2 justify-end flex-wrap">
-                  <button type="button" disabled={!!domBusy} onClick={sendDomainCode} className="h-11 px-4 rounded-full text-sm font-semibold text-[#5B3FD0] hover:bg-[#F1EEF8] mr-auto">Send again</button>
-                  <button type="button" disabled={!!domBusy} onClick={() => setDomStep(null)} className="h-11 px-4 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-sm font-semibold">Cancel</button>
-                  <button type="button" disabled={!!domBusy || domCode.length !== 6} onClick={removeDomain} className="h-11 px-4 rounded-full bg-[#C2304F] hover:bg-[#A82843] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-2">{domBusy === "remove" && <Loader2 className="w-4 h-4 animate-spin" />}Disconnect</button>
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      )}
       {addrStep && (
         <>
           <div className="fixed inset-0 z-[60] bg-[#17151F]/45" onClick={() => !busy && setAddrStep(null)} aria-hidden="true" />
@@ -1366,7 +1271,7 @@ export default function WebsitePage() {
           </div>
         </>
       )}
-      {pick && <PhotoPicker photos={site.photos} {...pick} onUpload={upload} uploading={uploading} onClose={() => setPick(null)} />}
+      {pick && <PhotoPicker photos={site.photos} {...pick} onUpload={upload} uploading={uploading} note={add => <UploadNote up={up} onAdded={add} />} onClose={() => setPick(null)} />}
       {memberEdit && (
         <TeamSheet title={(site.people ?? []).find(p => p.id === memberEdit)?.name ?? "Team member"} onClose={() => setMemberEdit(null)}>
           <MemberSitePanel userId={memberEdit} onSaved={ms => peopleChanged(memberEdit, ms.show)} />

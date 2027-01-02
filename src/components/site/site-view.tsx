@@ -21,7 +21,10 @@ import { FILM_FRAME, aboutFrame, albumFrame, albumPlace, fitOf, heroFrame as her
 import { PackageBrowser, familyOf } from "./site-packages";
 import { PhotoViewer } from "./site-viewer";
 import { OfferCards, bookChoices } from "./site-offers";
-import { liveOffers, type SiteOffer } from "@/lib/site-offer-kit";
+import { OFFER_ROWS, liveOffers, money, type SiteOffer } from "@/lib/site-offer-kit";
+import { clearBuild, hasBuild, readBuild, sendDone, sendIdFor, totalOf, type Picked } from "@/lib/site-pick";
+import { newUuid } from "@/lib/new-uuid";
+import { sendPick } from "@/lib/kept-draft";
 import { albumName, longDate, photoAlt, type SiteSeo } from "@/lib/site-seo";
 import { coloursOf, isDark, layoutOf, styleOf, type SiteStyle } from "@/lib/site-style";
 import { packageDetail, siteTrack, type SiteTrackingIds } from "./site-tracking";
@@ -147,7 +150,7 @@ function PackageOptions({ packages }: { packages: SitePackage[] }) {
 export type SitePageName = "home" | "portfolio" | "films" | "packages" | "about" | "reviews" | "faq" | "contact" | "privacy" | "terms" | "stories" | "thank-you" | "notfound" | "member";
 
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join("") || "S";
-export const money = (n: number, cur: string) => (cur === "BDT" ? `৳ ${n.toLocaleString("en-IN")}` : `${cur} ${n.toLocaleString("en-US")}`);
+export { money };
 /** 017… (Bangladesh) → 88017…; anything else keeps its digits. */
 export const waLink = (v: string) => {
   const d = v.replace(/\D/g, "").replace(/^00/, "");
@@ -835,7 +838,7 @@ function SitePage({ data, preview, edit, base, page = "home", albumId, storyId, 
 
         <section id="book" className="wrap sec">
           <div className="rv" style={{ background: "var(--card)", boxShadow: "0 30px 70px rgba(var(--sh),.16)", padding: "clamp(44px,6vw,70px) clamp(22px, 6vw, 90px)", textAlign: "center", borderTop: "4px solid var(--ac)" }}>
-            <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={c.events} ask={ask} setAsk={setAsk} wa={wa} onDone={thanks} />
+            <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={c.events} ask={ask} setAsk={setAsk} wa={wa} onDone={thanks} packagesHref={o => L(o ? `/packages/${o}` : "/packages")} />
           </div>
         </section>
         </>}
@@ -958,19 +961,6 @@ const NEW_EV: Ev = { kind: "", other: "", date: "", shift: "", pkg: "" };
 /** Events offered in the form when the studio has not listed its own. */
 const DEFAULT_KINDS = ["Holud", "Mehendi", "Akdh", "Wedding", "Reception", "Engagement", "Birthday"];
 const OTHER = "__other";
-/** What the visitor put together on the Packages page, carried to the form (this browser tab only). */
-export const buildKey = (slug: string) => `sg-build-${slug}`;
-export type Build = { pkg: string; addons: string[]; /** Website package: its address, its days (one event each) and the plain names of the extras */ offer?: string; days?: string[]; extras?: string[]; /** Per-day extras: the days picked */ extraDays?: Record<string, string[]> };
-export function readBuild(slug: string): Build {
-  try {
-    const b = JSON.parse(sessionStorage.getItem(buildKey(slug)) || "null");
-    const list = (v: unknown, n: number) => (Array.isArray(v) ? v.filter((x: unknown): x is string => typeof x === "string").slice(0, n) : []);
-    const ed: Record<string, string[]> = {};
-    if (b?.extraDays && typeof b.extraDays === "object") for (const [k, v] of Object.entries(b.extraDays as Record<string, unknown>).slice(0, 10)) ed[k.slice(0, 60)] = list(v, 7);
-    return { pkg: typeof b?.pkg === "string" ? b.pkg : "", addons: list(b?.addons, 20), offer: typeof b?.offer === "string" ? b.offer : undefined, days: list(b?.days, 6), extras: list(b?.extras, 10), extraDays: ed };
-  } catch { return { pkg: "", addons: [] }; }
-}
-
 const never = () => () => {};
 /**
  * What this browser tab remembers (a package put together earlier, or `?package=`). The server cannot know it, so the
@@ -979,11 +969,7 @@ const never = () => () => {};
  */
 export function useKept(slug: string): boolean {
   const live = useSyncExternalStore(never, () => true, () => false);
-  return useMemo(() => {
-    if (!live) return false;
-    const b = readBuild(slug);
-    return !!b.pkg || !!b.offer || b.addons.length > 0 || !!new URLSearchParams(window.location.search).get("package");
-  }, [live, slug]);
+  return useMemo(() => live && hasBuild(slug), [live, slug]);
 }
 
 type BookFormProps = Parameters<typeof BookFormBody>[0];
@@ -992,44 +978,43 @@ export function BookForm(p: Omit<BookFormProps, "live">) {
   return <BookFormBody key={live ? "kept" : "new"} {...p} live={live} />;
 }
 
-function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, wa, bare, onDone, chosen, offer }: {
+function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, wa, bare, onDone, offer, onDrop, offers, packagesHref }: {
   /** This tab remembers something (useKept) */ live: boolean;
   slug: string; preview?: boolean; packages: SitePackage[]; /** The studio's own events (Website → Home); empty = the usual ones */ kinds?: string[];
   ask: string; setAsk: (v: string) => void; wa: string;
   /** The page already has the heading */ bare?: boolean; /** After a sent enquiry (goes to the Thank-you page) */ onDone?: () => void;
-  /** Extras picked on a package's own page (shown and sent instead of the remembered ones) */ chosen?: string[];
-  /** The website package being booked: one event per day of it, and what to send with the enquiry */ offer?: { id: string; days: string[]; extras: string[]; extraDays?: Record<string, string[]> };
+  /** On a package's own page: what is chosen there; `onDrop` takes one extra off again */ offer?: Picked; onDrop?: (id: string) => void;
+  /** The form's own page: the packages with their days and extras, to look up what was chosen elsewhere */ offers?: { list: SiteOffer[]; cur: string }; /** Where to choose again */ packagesHref?: (offer?: string) => string;
 }) {
   const { w, s, fit, lang, k: kind } = useWords();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState("");
+  const [reopen, setReopen] = useState<{ offer?: string } | null>(null);
   // The first event's package is `ask` (set by "Ask about this"); the others keep their own.
   // A website package opens one event per day of it (Holud, Wedding…): the visitor only picks the dates.
-  // A website package (from its own page, or the one remembered from it) is booked as one package for all its days
-  const remembered = (): { id: string; days: string[]; extras: string[]; extraDays?: Record<string, string[]> } | undefined => {
-    if (offer) return offer;
-    if (!live) return undefined;
-    const b = readBuild(slug);
-    return b.offer && b.pkg === ask ? { id: b.offer, days: b.days ?? [], extras: b.extras ?? [], extraDays: b.extraDays } : undefined;
-  };
-  const locked = remembered();
+  const [kept, setKept] = useState(() => (live && !offer ? readBuild(slug, offers && { offers: offers.list, cur: offers.cur, dayName: (d, n) => `${d} (${s("oDayN", { n })})` }) : { pkg: "", addons: [] }));
+  // From its own page, or the one remembered from it: booked as one package for all its days.
+  const locked = offer ?? (kept.picked && kept.picked.name === ask ? kept.picked : undefined);
   const [events, setEvents] = useState<Ev[]>(() => {
     const days = locked?.days ?? [];
     // Each event carries the package; no per-day package picker (Leads audit round 4)
-    return days.length ? days.slice(0, 6).map((k, i) => ({ ...NEW_EV, kind: k.slice(0, 60), pkg: i || locked ? ask : "" })) : [NEW_EV];
+    return days.length ? days.map((d, i) => ({ ...NEW_EV, kind: d.name.slice(0, 60), pkg: i || locked ? ask : "" })) : [NEW_EV];
   });
   const kinds = [...new Set((own ?? []).map(k => k.trim()).filter(k => k && k.length <= 60))];
   const kindList = [...new Set([...(kinds.length ? kinds : DEFAULT_KINDS), ...events.map(e => e.kind).filter(k => k && k !== OTHER)])];
-  /** What goes with the enquiry for a website package: its address and the extras by their plain names */
-  const pkgInfo = locked;
-  const [kept, setAddons] = useState<string[]>(() => (live ? readBuild(slug).addons : []));
-  const addons = chosen ?? kept;
+  /** The extras, each with an X: of the package by their ids, of the price list by their names. */
+  const addons = locked ? locked.extras.map(e => ({ key: e.id, text: e.text })) : kept.addons.map(a => ({ key: a, text: a }));
+  const drop = (key: string) => {
+    if (offer) return onDrop?.(key);
+    setKept(b => (b.picked ? { ...b, picked: { ...b.picked, extras: b.picked.extras.filter(e => e.id !== key) } } : { ...b, addons: b.addons.filter(a => a !== key) }));
+  };
+  const sending = useRef(false);
   const setEv = (i: number, patch: Partial<Ev>) => setEvents(list => list.map((e, k) => (k === i ? { ...e, ...patch } : e)));
 
   const send = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy) return;
+    if (sending.current) return;
     const form = e.currentTarget;
     const f = new FormData(form);
     // The message shows by the button; the box that needs fixing gets the cursor (on a phone it is far up the page).
@@ -1046,9 +1031,9 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
       // A number typed with a Bangla keyboard (০১৭…) is a number too.
       name: String(f.get("name") || "").trim(), phone: String(f.get("phone") || "").replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09e6)).trim(), email: String(f.get("email") || "").trim() || undefined,
       date: list.find(ev => ev.date)?.date, packageName: ask || undefined,
-      events: list.length > 1 || list[0]?.shift || list[0]?.kind ? list : undefined, addons: addons.length ? addons : undefined,
+      events: list.length > 1 || list[0]?.shift || list[0]?.kind ? list : undefined, addons: addons.length && !locked ? addons.map(a => a.text) : undefined,
       message: String(f.get("message") || "").trim() || undefined, website: String(f.get("website") || "") || undefined,
-      ...(pkgInfo && ask ? { offerId: pkgInfo.id, extras: pkgInfo.extras.length ? pkgInfo.extras : undefined, extraDays: pkgInfo.extraDays && Object.keys(pkgInfo.extraDays).length ? pkgInfo.extraDays : undefined } : {}),
+      ...(locked ? { offerId: locked.offer, extraIds: locked.extras.map(x => x.id), extraDayIds: Object.fromEntries(locked.extras.filter(x => x.dayIds).map(x => [x.id, x.dayIds])), seenTotal: totalOf(locked) ?? undefined } : {}),
     };
     if (!body.name) return bad("name", s("eName"));
     if (body.phone.replace(/\D/g, "").length < 7) return bad("phone", s("ePhone"));
@@ -1057,30 +1042,32 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
     if (!/^\s*(\+|00)(?!\s*880)/.test(body.phone) && ((pd.startsWith("01") && pd.length !== 11) || (pd.startsWith("8801") && pd.length !== 13))) return bad("phone", s("ePhoneBd"));
     if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) return bad("email", s("eEmail"));
     setErr("");
-    const finish = () => { try { sessionStorage.removeItem(buildKey(slug)); } catch { /* private window */ } if (onDone) onDone(); else setDone(true); };
+    const finish = () => { clearBuild(slug); if (onDone) onDone(); else setDone(true); };
     if (preview) return finish();
-    setBusy(true);
+    sending.current = true; setBusy(true); setReopen(null);
     try {
-      const res = await fetch(`${API}/public/site/${slug}/enquiry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (res.ok) {
+      // Sent again because no answer came, it is the same enquiry: the id is the same as long as the words are.
+      const submissionId = sendIdFor(slug, JSON.stringify(body), newUuid);
+      const r = await sendPick(`${API}/public/site/${slug}/enquiry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, submissionId }) });
+      if (r.ok) {
+        sendDone(slug);
         // A website package: its id, name and total go with the Lead (the server priced it from the published site).
-        const j = (await res.json().catch(() => null)) as { offerId?: string; offerName?: string; value?: number | null; currency?: string } | null;
-        siteTrack("lead", j?.offerId ? packageDetail({ id: j.offerId, name: j.offerName || body.packageName || j.offerId }, j.value, j.currency || "BDT") : { content_name: body.packageName || undefined });
+        const j = r.data as { offerId?: string; offerName?: string; value?: number | null; currency?: string };
+        siteTrack("lead", j.offerId ? packageDetail({ id: j.offerId, name: j.offerName || body.packageName || j.offerId }, j.value, j.currency || "BDT") : { content_name: body.packageName || undefined });
         finish();
       }
-      else if (res.status === 429) setErr(s("eMany"));
-      else {
-        // The server says what is wrong (for example the phone number); otherwise a plain message.
-        const j = (await res.json().catch(() => null)) as { message?: string | string[]; code?: string } | null;
-        const m = Array.isArray(j?.message) ? j?.message[0] : j?.message;
-        setErr(j?.code === "offer_gone" ? s("eOffer") : res.status === 400 && m && lang !== "bn" ? m : s("eFail"));
-      }
-    } catch {
-      setErr(s("eNet"));
+      else if (r.status === 429) setErr(s("eMany"));
+      else if (r.status === 0 || r.status >= 500) setErr(s(typeof navigator !== "undefined" && navigator.onLine === false ? "eNet" : "eAgain"));
+      // The server says what is wrong (for example the phone number); otherwise a plain message.
+      else if (r.data.code === "offer_gone") { setErr(s("eOffer")); setReopen({}); }
+      else if (r.data.code === "offer_changed") { setErr(s("eChanged")); setReopen({ offer: locked?.offer }); }
+      else setErr(r.status === 400 && r.why && lang !== "bn" ? r.why : s("eFail"));
     } finally {
-      setBusy(false);
+      sending.current = false; setBusy(false);
     }
   };
+  /** Back to the package (or all of them) to choose again; a whole new page, so it is the one of now. */
+  const chooseAgain = (to: { offer?: string }) => packagesHref && <a className="ul" style={{ display: "inline-block", marginTop: 10 }} href={packagesHref(to.offer)}>{w("pickOpen")}</a>;
 
   if (done) {
     return (
@@ -1100,6 +1087,7 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
         {s("formSub") ? <p style={{ margin: "0 auto 40px", maxWidth: 460 }}>{w("formSub")}</p> : <div style={{ height: 26 }} />}
       </>}
       <form onSubmit={send} onInput={() => { if (err) setErr(""); }} style={{ textAlign: "left" }} noValidate>
+        {kept.lost && !ask && <div className="err" role="status" style={{ margin: "0 0 26px" }}><p style={{ margin: 0 }}>{w("pickLost")}</p>{chooseAgain(kept.lost)}</div>}
         <div className="fm2" style={{ marginTop: 0 }}>
           <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fName")}</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
           <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fPhone")}</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
@@ -1133,21 +1121,21 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
             {events.length > 1 && <button type="button" className="evx" aria-label={`Remove event ${i + 1}`} onClick={() => { if (i === 0) setAsk(events[1].pkg); setEvents(list => list.filter((_, k) => k !== i)); }}><Ic d={ICON.x} size={16} /></button>}
           </fieldset>
         ))}
-        {locked && ask && (
+        {locked && (
           <p className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))", marginTop: 22, opacity: 0.85 }}>{w("fLocked", { name: ask })}</p>
         )}
-        {events.length < 6 && <button type="button" className="cap ul evadd" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
+        {events.length < (locked ? OFFER_ROWS : 6) && <button type="button" className="cap ul evadd" style={{ marginTop: 18, fontSize: "calc(10px*var(--zm,1))" }} onClick={() => setEvents(list => [...list, NEW_EV])}>{w("fAdd")}</button>}
         {addons.length > 0 && (
           <div style={{ marginTop: 26 }}>
             <span className="cap" style={{ fontSize: "calc(11px*var(--zm,1))", display: "block", marginBottom: 8 }}>{w("fAddons")}</span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {addons.map(a => <button type="button" key={a} className="chip" onClick={() => setAddons(l => l.filter(x => x !== a))} aria-label={`Remove ${a}`}>{a}<Ic d={ICON.x} size={12} /></button>)}
+              {addons.map(a => <button type="button" key={a.key} className="chip" onClick={() => drop(a.key)} aria-label={`Remove ${a.text}`}>{a.text}<Ic d={ICON.x} size={12} /></button>)}
             </div>
           </div>
         )}
         <label style={{ display: "block", marginTop: 26 }}><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fNote")}</span><textarea name="message" maxLength={1000} placeholder={s("fNoteEg")} /></label>
         <label className="hp" aria-hidden="true">Website<input type="text" name="website" tabIndex={-1} autoComplete="off" /></label>
-        {err && <p className="err" role="alert">{err}</p>}
+        {err && <div className="err" role="alert"><p style={{ margin: 0 }}>{err}</p>{reopen && chooseAgain(reopen)}</div>}
         <div style={{ textAlign: "center", marginTop: 34 }}>
           <button type="submit" disabled={busy} className="cap gold shine btn" style={{ padding: "19px 44px", opacity: busy ? 0.6 : 1 }}>{busy ? w("fSending") : w("formSend")}</button>
         </div>

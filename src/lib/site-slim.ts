@@ -10,13 +10,15 @@ import type { SiteData, SitePageName } from "@/components/site/site-view";
 export function slimSite(d: SiteData, page: SitePageName): SiteData {
   const c = d.content;
   const fullOffers = page === "packages";
+  // The form looks up what was chosen on a package: the names and prices of its days and extras.
+  const rows = (o: NonNullable<SiteData["content"]["offers"]>[number]) => (page === "contact" ? { days: o.days.map(d => ({ id: d.id, name: d.name, hours: "", team: "" })), extras: o.extras } : { days: [], extras: [] });
   const fullAlbums = page === "home" || page === "portfolio";
   const fullStories = page === "home" || page === "stories";
   const content = {
     ...c,
     // A card needs its name, group, words, price, offer and picture; the rest is on the package's own page.
     offers: fullOffers ? c.offers : (c.offers ?? []).map(o => ({
-      ...o, photos: o.cover ? [] : o.photos.slice(0, 1), gets: [], extras: [], faqs: [], days: [], note: "", film: undefined, filmId: null,
+      ...o, photos: o.cover ? [] : o.photos.slice(0, 1), gets: [], faqs: [], ...rows(o), note: "", film: undefined, filmId: null,
     })),
     // Home shows ten albums at most; words of the others are not read there.
     albums: fullAlbums ? (page === "home" ? c.albums.map((a, i) => (i < 10 || !a.text ? a : { ...a, text: undefined })) : c.albums) : c.albums.map(a => ({ ...a, cover: a.cover ?? a.photos[0] ?? null, photos: [], text: undefined })),

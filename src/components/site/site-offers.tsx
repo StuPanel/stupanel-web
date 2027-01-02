@@ -8,14 +8,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AutoArt, BookForm, ICON, Ic, Ph, buildKey, money, type SiteData, type SitePackage, type SitePhoto } from "./site-view";
+import { AutoArt, BookForm, ICON, Ic, Ph, money, type SiteData, type SitePackage, type SitePhoto } from "./site-view";
 import { FilmTheater } from "./site-film";
 import { PhotoViewer } from "./site-viewer";
 import "./site-offers.css";
 import { packageDetail, siteTrack } from "./site-tracking";
 import { useWords } from "./words";
 import { cardsOf, fitOf, offerFrame, offerPageFrame, type Fit } from "@/lib/site-frames";
-import { extraCost, liveOffers, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
+import { extraCost, liveOffers, offerRows, priceNow, type SiteOffer } from "@/lib/site-offer-kit";
+import { pickOn, pickQuery, saveBuild, totalOf } from "@/lib/site-pick";
 import { photoAlt, siteHome } from "@/lib/site-seo";
 
 export { liveOffers, priceNow, type SiteOffer };
@@ -161,20 +162,13 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
   const crops = data.content.crop ?? {};
   const ids = [o.cover, ...o.photos].filter((id, k, all): id is string => !!id && !!data.photos[id] && all.indexOf(id) === k);
   const shots = ids.map(id => data.photos[id]);
-  const extras = o.extras.filter(e => pick.includes(e.name));
   // Per-day extras (priced for one event): on a package of several days the visitor picks the days
-  const dayNames = o.days.map(d => d.name);
-  const manyDays = dayNames.length > 1;
+  const rows = useMemo(() => offerRows(o), [o]), allDays = rows.days.map(d => d.id), manyDays = allDays.length > 1;
   const [dayPick, setDayPick] = useState<Record<string, string[]>>({});
-  const daysOf = (name: string) => dayPick[name] ?? dayNames;
-  const cost = (e: SiteOffer["extras"][number]) => extraCost(e, dayNames.length, daysOf(e.name));
-  const total = p.price === null ? null : p.price + extras.reduce((s, e) => s + cost(e), 0);
-  const extraDays = Object.fromEntries(extras.filter(e => e.perDay && manyDays).map(e => [e.name, daysOf(e.name)]));
-  const addonNames = extras.map(e => {
-    const c = cost(e);
-    const on = e.perDay && manyDays ? ` — ${daysOf(e.name).join(", ")}` : "";
-    return c ? `${e.name}${on} (+${money(c, cur)})` : `${e.name}${on}`;
-  });
+  const daysOf = (id: string) => dayPick[id] ?? allDays;
+  const cost = (e: (typeof rows.extras)[number]) => extraCost(e, allDays.length, daysOf(e.id));
+  const dayName = (d: string, n: number) => `${d} (${s("oDayN", { n })})`;
+  const picked = pickOn(o, cur, pick, dayPick, dayName), total = totalOf(picked);
   const badge = offerBadge(o, p.offer, s, lang);
   // Facebook / Google count a look at a package (for ads that show one package).
   useEffect(() => {
@@ -184,18 +178,18 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
     w.gtag?.("event", "view_item", { items: [{ item_id: o.id, item_name: o.name, price: p.price ?? undefined }], currency: cur });
   }, [o.id, o.name, p.price, cur, preview]);
   // What the visitor chose goes with them to the booking form.
-  useEffect(() => {
-    try { sessionStorage.setItem(buildKey(data.slug), JSON.stringify({ pkg: o.name, addons: addonNames, offer: o.id, days: o.days.map(d => d.name), extras: extras.map(e => e.name), extraDays })); } catch { /* private window */ }
-  }, [data.slug, o.name, o.id, addonNames.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = JSON.stringify(picked);
+  useEffect(() => { const p = JSON.parse(chosen) as typeof picked; saveBuild(data.slug, { pkg: p.name, addons: [], picked: p }); }, [data.slug, chosen]);
+  const extras = picked.extras;
   const waText = `Hi ${data.studio.name}, I would like to know about the ${o.name} package${extras.length ? ` with ${extras.map(e => e.name).join(", ")}` : ""}${total !== null ? ` (${money(total, cur)})` : ""}. ${siteHome(data)}/packages/${o.id}`;
   const waHref = wa ? `${wa}?text=${encodeURIComponent(waText)}` : "";
-  const book = () => { siteTrack("checkout", packageDetail(o, total, cur)); router.push(L("/contact")); };
-  const toggle = (name: string) => setPick(l => (l.includes(name) ? l.filter(x => x !== name) : [...l, name]));
+  const book = () => { siteTrack("checkout", packageDetail(o, total, cur)); router.push(`${L("/contact")}${preview ? "&" : "?"}${pickQuery(picked)}`); };
+  const toggle = (id: string) => setPick(l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id]));
   /** A day on or off for a per-day extra (at least one day stays). */
-  const flipDay = (name: string, day: string) => setDayPick(m => {
-    const cur = m[name] ?? dayNames;
-    const next = cur.includes(day) ? cur.filter(d => d !== day) : dayNames.filter(d => d === day || cur.includes(d));
-    return next.length ? { ...m, [name]: next } : m;
+  const flipDay = (extra: string, day: string) => setDayPick(m => {
+    const on = m[extra] ?? allDays;
+    const next = on.includes(day) ? on.filter(d => d !== day) : allDays.filter(d => d === day || on.includes(d));
+    return next.length ? { ...m, [extra]: next } : m;
   });
   const count = shots.length;
   const step = useCallback((by: number) => setShot(s => (s === null ? s : (s + by + count) % count)), [count]);
@@ -225,20 +219,20 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
       {o.extras.length > 0 && (
         <fieldset className="ofx">
           <legend>{w("oExtras")}</legend>
-          {o.extras.map(e => {
-            const on = pick.includes(e.name);
+          {rows.extras.map(e => {
+            const on = pick.includes(e.id);
             const perDay = !!e.perDay && manyDays;
             return (
-              <div key={e.name} className="ofxi">
+              <div key={e.id} className="ofxi">
                 <label className={on ? "on" : undefined}>
-                  <input type="checkbox" checked={on} onChange={() => toggle(e.name)} />
+                  <input type="checkbox" checked={on} onChange={() => toggle(e.id)} />
                   <span className="ofxn">{e.name}{perDay && <small className="ofxu"> {w("oPerDay")}</small>}</span>
                   <span>{e.price ? `+${money(on ? cost(e) : e.price, cur)}` : w("oFree")}</span>
                 </label>
                 {on && perDay && (
                   <div className="ofxd" role="group" aria-label={`Days for ${e.name}`}>
-                    {dayNames.map(d => (
-                      <button key={d} type="button" aria-pressed={daysOf(e.name).includes(d)} onClick={() => flipDay(e.name, d)}>{d}</button>
+                    {rows.days.map((d, k) => (
+                      <button key={d.id} type="button" aria-pressed={daysOf(e.id).includes(d.id)} onClick={() => flipDay(e.id, d.id)}>{rows.days.some(x => x.id !== d.id && x.name === d.name) ? dayName(d.name, k + 1) : d.name}</button>
                     ))}
                   </div>
                 )}
@@ -298,7 +292,7 @@ export function OfferPage({ o, data, L, preview, wa }: { o: SiteOffer; data: Sit
       )}
       <section className="ofsec ofform rv" id="ask">
         <h2 className="ofh3">{w("oDate")}</h2>
-        <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare chosen={addonNames} offer={{ id: o.id, days: o.days.map(d => d.name), extras: extras.map(e => e.name), extraDays }} onDone={() => router.push(L("/thank-you"))} />
+        <BookForm slug={data.slug} preview={preview} packages={bookChoices(data)} kinds={data.content.events} ask={ask} setAsk={setAsk} wa={wa} bare offer={picked} onDrop={toggle} packagesHref={to => (to ? L(`/packages/${to}`) : L("/packages"))} onDone={() => router.push(L("/thank-you"))} />
       </section>
     </div>
   );

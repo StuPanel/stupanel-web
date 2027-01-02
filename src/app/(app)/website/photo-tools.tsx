@@ -170,7 +170,8 @@ export function ScreenPhotos({ icon, title, shape, ratio, photos, crop, first, e
   );
 }
 
-export function PhotoPicker({ photos, title, multi, max, value, done, onClose, onUpload, uploading, first }: {
+export function PhotoPicker({ photos, title, multi, max, value, done, onClose, onUpload, uploading, first, note }: {
+  /** What could not be uploaded, and trying that again; photos that came then are chosen too. */ note?: (add: (p: Photo[]) => void) => React.ReactNode;
   /** Photos to list before the others (an album's own photos when choosing its cover) */ first?: string[];
   photos: Photo[]; title: string; multi: boolean; max: number; value: string[]; done: (ids: string[]) => void; onClose: () => void;
   /** Add photos from the computer or phone right here; they also land in All photos. */
@@ -181,8 +182,11 @@ export function PhotoPicker({ photos, title, multi, max, value, done, onClose, o
   const lead = [...new Set([...value, ...(first ?? [])])];
   const shown = [...lead.map(id => photos.find(p => p.id === id)).filter((p): p is Photo => !!p), ...photos.filter(p => !lead.includes(p.id))];
   const add = async (files: FileList | null) => {
-    const added = await onUpload(files);
+    const wait = onUpload(files);
     if (file.current) file.current.value = "";
+    chose(await wait);
+  };
+  const chose = (added: Photo[]) => {
     if (!added.length) return;
     if (!multi) { done([added[0].id]); onClose(); return; }
     setSel(s => [...s, ...added.map(p => p.id)].slice(0, max));
@@ -210,6 +214,7 @@ export function PhotoPicker({ photos, title, multi, max, value, done, onClose, o
         </div>
         <div className="flex-1 overflow-y-auto px-5 pb-4">
           <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" multiple={multi} hidden onChange={e => add(e.target.files)} />
+          {note?.(chose)}
           {<div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
               <button type="button" disabled={!!uploading} onClick={() => file.current?.click()}
                 className="aspect-square rounded-[12px] border border-dashed border-[#7D5CEF] bg-[#F5F3FA] text-[#7D5CEF] flex flex-col items-center justify-center gap-1 text-xs font-semibold text-center px-1">

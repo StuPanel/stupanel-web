@@ -227,11 +227,11 @@ export default function OnboardingPage() {
                 : <span className="w-[52px] h-[52px] rounded-[15px] bg-gradient-to-br from-[#7D5CEF] to-[#B29DF8] flex items-center justify-center text-xl font-extrabold">{(name.trim()[0] || "S").toUpperCase()}</span>}
               <span className="min-w-0">
                 <span className="block text-[19px] font-bold truncate">{name.trim() || "Your studio"}</span>
-                <span className="block text-[13.5px] text-[#E9C27A] truncate">{shownSlug ? `${shownSlug}.stupanel.com` : "Web address: later"}</span>
+                <span className="block text-[13.5px] text-[#E9C27A] truncate">{!known ? "" : shownSlug ? `${shownSlug}.stupanel.com` : "Web address: later"}</span>
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {facts.map(f => (
+              {known && facts.map(f => (
                 <span key={f.k} className="rounded-[12px] bg-white/[.06] px-3 py-2.5">
                   <span className="block text-[11.5px] text-white/50">{f.k}</span>
                   <span key={f.v} className="sp-pop block text-sm font-semibold truncate">{f.v}</span>
@@ -318,13 +318,13 @@ export default function OnboardingPage() {
               <div className="sp-rise rounded-[18px] bg-white border border-[#ECE8F3] p-3.5 space-y-2" style={{ animationDelay: "120ms" }}>
                 <label htmlFor="sl" className="block text-[13.5px] font-semibold text-[#33303F]">Your free website address</label>
                 <div className={cn("flex items-center h-[50px] rounded-[13px] bg-[#FBFAFD] border-[1.5px] transition-colors focus-within:ring-4 focus-within:ring-[#7D5CEF]/15",
-                  state === "taken" ? "border-[#E7A3B3]" : state === "ok" ? "border-[#9AD5B6]" : "border-[#E2DEEA]")}>
+                  later ? "border-[#E2DEEA]" : state === "taken" ? "border-[#E7A3B3]" : state === "ok" ? "border-[#9AD5B6]" : "border-[#E2DEEA]")}>
                   <span className="pl-3.5 text-[14.5px] text-[#8A8599] hidden sm:inline">https://</span>
                   <input id="sl" value={slug} onChange={e => change({ slug: slugify(e.target.value), later: undefined })} maxLength={40} aria-describedby="sl-state"
                     style={{ outline: "none", boxShadow: "none" }} className="flex-1 min-w-0 bg-transparent text-[15.5px] font-bold pl-3.5 pr-2 sm:pl-0.5 sm:pr-0.5" />
                   <span className="pr-3.5 text-[14.5px] font-semibold text-[#5E5A72]">.stupanel.com</span>
                 </div>
-                <div id="sl-state" aria-live="polite" className="min-h-[22px]">
+                <div id="sl-state" aria-live="polite" className={later || state === "unknown" ? "hidden" : "min-h-[22px]"}>
                   {/* A name in Bangla or another script can't make a web address by itself. */}
                   {!slug && name.trim().length > 1 && <span className="text-[13.5px] font-semibold text-[#9A5B00]">Type your web address in English letters, for example your studio&apos;s name.</span>}
                   {state === "checking" && <span className="text-[13px] text-[#6B6680] flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking…</span>}

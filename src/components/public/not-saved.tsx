@@ -31,7 +31,7 @@ export function NotSavedBar({ text, busy, onRetry, onDiscard, className }: { tex
       <p className="flex-1 basis-[220px] text-[13.5px] leading-5">{text}</p>
       <span className="flex gap-2">
         <button type="button" onClick={onRetry} disabled={busy} className="h-11 px-4 rounded-full bg-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60"><RotateCw className={cn("w-4 h-4", busy && "animate-spin")} aria-hidden="true" />Try again</button>
-        {onDiscard && <button type="button" onClick={onDiscard} className="h-11 px-3 rounded-full text-[13px] font-semibold text-[#9C2340] hover:bg-white/60">Give them up</button>}
+        {onDiscard && <button type="button" onClick={onDiscard} className="h-11 px-3 rounded-full text-[13px] font-semibold text-[#9C2340] hover:bg-white/60">Discard</button>}
       </span>
     </div>
   );

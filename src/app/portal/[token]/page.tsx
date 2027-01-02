@@ -57,7 +57,7 @@ const clockText = (at: number) => new Date(at).toLocaleTimeString("en-US", { hou
 /** What a client sees when the portal did not open although the link may be fine. */
 export function PortalOffline({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
   return (
-    <PublicMessage icon={WifiOff} title="Your page did not open" text="Your link is fine. Check your internet, then try again.">
+    <PublicMessage icon={WifiOff} title="Your page did not open" text="Check your internet, then try again. It can also be that the page is busy for a moment.">
       <button type="button" onClick={onRetry} disabled={busy} className="mt-5 h-12 px-6 rounded-full bg-[#17151F] hover:bg-[#2A2733] text-white text-[15px] font-semibold disabled:opacity-60">{busy ? "Opening…" : "Try again"}</button>
     </PublicMessage>
   );

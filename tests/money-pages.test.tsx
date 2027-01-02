@@ -96,7 +96,7 @@ import PortalPage from "../src/app/portal/[token]/page";
 import { Chooser } from "../src/app/portal/[token]/_components/portal-photos";
 import { PortalMusic } from "../src/app/portal/[token]/_components/portal-music";
 import { linkMusicApi, linkPhotoApi } from "../src/lib/select-api";
-import { setStudioClock, studioDay } from "../src/lib/studio-clock";
+import { setStudioClock, studioDate, studioDay } from "../src/lib/studio-clock";
 import { live } from "./fake-socket";
 import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
@@ -2150,7 +2150,7 @@ const back = async () => { const real = Date.now; Date.now = () => real() + 60_0
 const DEAD = { statusCode: 404, message: "Portal link is invalid or has been deactivated" };
 
 test("Portal: no internet, a busy server or a strange answer is not a dead link; only StuPanel's own word is", async () => {
-  await openPortal(); await waiting(PT).cut(); has("Your page did not open", "Your link is fine"); not("isn't working");
+  await openPortal(); await waiting(PT).cut(); has("Your page did not open", "Check your internet"); not("isn't working");
   await press("Try again"); await waiting(PT).answer({ message: "x" }, 503); has("Your page did not open"); await press("Try again"); await waiting(PT).answer({ message: "Application not found" }, 404); has("Your page did not open"); not("isn't working");
   await press("Try again"); await waiting(PT).answer({ half: true }); has("Your page did not open"); await press("Try again"); await waiting(PT).answer(madePortal()); has("Hi Rina"); not("did not open");
 });
@@ -2211,6 +2211,8 @@ test("Portal dates: the studio's day counts, also on a phone in another country 
     await act(async () => root.unmount()); document.body.innerHTML = ""; setStudioClock({ now: new Date(now).toISOString(), offset: 360 }); assert.equal(studioDay(), "2031-06-01");
     // The device's own clock is two days behind: the server's counts.
     now = at - 2 * 864e5; setStudioClock({ now: new Date(at).toISOString(), offset: 360 }); assert.equal(studioDay(), "2031-06-01"); now += 22 * 36e5; assert.equal(studioDay(), "2031-06-02");
+    // In words, on a phone in Los Angeles: a calendar day stays that day, a moment is the studio's day then.
+    const tz = process.env.TZ; process.env.TZ = "America/Los_Angeles"; try { assert.deepEqual(["2031-06-01T00:00:00.000Z", "2031-06-01", "2031-05-31T20:30:00.000Z", "x", null].map(studioDate), ["1 Jun 2031", "1 Jun 2031", "1 Jun 2031", "—", "—"]); } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
   } finally { Date.now = real; setStudioClock(NOW()); }
 });
 
@@ -2292,7 +2294,7 @@ test("Photo choosing: what was not saved is back after a refresh, and goes out",
 test("Photo choosing: StuPanel says no (sent from another phone): said, kept until the client decides, and not sent again and again", async () => {
   await openChooser(); await tapPhoto(0); await tick(620); await putNow(MARKS).answer({ message: "You sent your choice to the studio. Ask them if you need a change." }, 400);
   await waiting(PH).answer(chooserData({ status: "submitted", canChange: false, photos: [shot("p1"), shot("p2", { m: "selected" }), shot("p3")] })); has("You sent your choice to the studio.", "One change you made here is not saved."); await tick(50); assert.ok(!asks.some(x => !x.done && x.method === "PUT"));
-  await closeIt(); has("Close without saving"); await press("Stay here"); await press("Give them up"); not("not saved"); await waiting(PH).answer(chooserData({ status: "submitted", canChange: false })); await closeIt(); assert.equal(closed, 1);
+  await closeIt(); has("Close without saving"); await press("Stay here"); await press("Discard"); not("not saved"); await waiting(PH).answer(chooserData({ status: "submitted", canChange: false })); await closeIt(); assert.equal(closed, 1);
 });
 
 const MU = "/public/select/music/M1", ids = (a: { body: unknown }, k = "h") => ((a.body as { picks: Record<string, { youtubeId: string }[]> }).picks[k] ?? []).map(x => x.youtubeId).join();
@@ -2322,7 +2324,7 @@ test("Music: sent from another phone, or an answer that got lost: shown as it is
   sessionStorage.clear(); let again = 0, now = withIdeas(), set: (m: never) => void = () => {};
   function Page() { const [m, s] = useState(now); React.useEffect(() => { set = s as never; }, []); return <PortalMusic api={linkMusicApi("M1")} music={m} brand="#5B3FD0" autoOpen onChanged={() => {}} onRefresh={() => { again++; }} />; }
   await open(<Page />); await addIt("one"); await tick(720); await putNow(MU).answer({ message: "Your choices are already sent." }, 400); assert.equal(again, 1); has("Your choices are already sent. Your last change is not saved."); await tick(50); assert.equal(asks.filter(x => x.method === "PUT").length, 1);
-  now = withIdeas({ status: "submitted", picks: { h: [{ ...idea("two"), from: "studio" }] }, counts: { total: 1, filled: 1, parts: 2, empty: [] } }); await act(async () => set(now)); has("Your songs are with the studio"); await press("Give them up"); has("Song two"); not("not saved");
+  now = withIdeas({ status: "submitted", picks: { h: [{ ...idea("two"), from: "studio" }] }, counts: { total: 1, filled: 1, parts: 2, empty: [] } }); await act(async () => set(now)); has("Your songs are with the studio"); await press("Discard"); has("Song two"); not("not saved");
   await press("Ask to change"); await put(document.querySelector("textarea"), "another song please"); await press("Send request"); await sentNow(`${MU}/reopen`).cut(); has("Your request was not sent."); assert.equal((document.querySelector("textarea") as HTMLTextAreaElement).value, "another song please");
   await press("Send request"); await sentNow(`${MU}/reopen`).answer({ message: "Your choices are still open — you can change them now." }, 400); assert.equal(again, 2); await act(async () => set(withIdeas())); not("Your songs are with the studio"); has("Your choices");
 });

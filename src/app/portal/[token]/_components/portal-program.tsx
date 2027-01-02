@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_URL as API } from "@/lib/api";
 import { useSeen } from "@/lib/chat-thread";
-import { useStudioDay } from "@/lib/studio-clock";
+import { useStudioDay, studioDate } from "@/lib/studio-clock";
 import { isRec } from "@/lib/use-section";
 import { NotFresh } from "@/components/ui/section-state";
 import { HowToPay } from "@/components/pay-accounts/how-to-pay";
@@ -18,7 +18,6 @@ import { SideBadge, cleanSide } from "@/lib/coverage-side";
 import { ArrowLeft, CheckCircle, ChevronRight, ExternalLink, FileSignature, Images, MapPin, MessageCircle, Music2, Package, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StuckBar } from "@/components/ui/stuck-bar";
-import { fmtDate } from "@/lib/format";
 import { portalHeaders, waLink } from "@/lib/portal-session";
 import type { ClientGalleryCard } from "@/lib/photos";
 import type { ClientMusic } from "@/lib/music";
@@ -42,7 +41,7 @@ export type ProgramTab = "overview" | "files" | "album" | "music" | "payment";
 export const dateRange = (b: PortalBooking) => {
   if (!b.eventDate) return "Date to be set";
   const end = b.eventEndDate && b.eventEndDate.slice(0, 10) !== b.eventDate.slice(0, 10) ? b.eventEndDate : null;
-  return end ? `${fmtDate(b.eventDate)} – ${fmtDate(end)}` : fmtDate(b.eventDate);
+  return end ? `${studioDate(b.eventDate)} – ${studioDate(end)}` : studioDate(b.eventDate);
 };
 const dayNames = (b: PortalBooking) => (b.days ?? []).map(d => d.name).filter(Boolean);
 
@@ -212,13 +211,13 @@ export function ProgramPage({
 
           {current === "album" && (
             <section className={cn(CARD, "p-3 sm:p-4")} aria-label="Album photos">
-              <PortalPhotos token={token} galleries={photos} brand={brand} onChanged={onChanged} autoOpen={photosOpen} />
+              <PortalPhotos key={photosOpen ?? "list"} token={token} galleries={photos} brand={brand} onChanged={onChanged} autoOpen={photosOpen} />
             </section>
           )}
 
           {current === "music" && music && (
             <section className={cn(CARD, "p-3 sm:p-4")} aria-label="Music">
-              <PortalMusic token={token} music={music} brand={brand} onChanged={onChanged} onRefresh={onMusicRefresh} autoOpen={open === "music"} />
+              <PortalMusic key={open === "music" ? "open" : "row"} token={token} music={music} brand={brand} onChanged={onChanged} onRefresh={onMusicRefresh} autoOpen={open === "music"} />
             </section>
           )}
 
@@ -261,7 +260,7 @@ function Summary({ b, due, cancelled, photos, music, contracts, hasMoney, onTab 
     }] : []),
     ...contracts.map(c => ({
       key: `c${c.id}`, icon: FileSignature, name: c.title || "Agreement", href: `/c/${c.publicToken}`,
-      sub: c.status === "signed" ? `Signed${c.signedAt ? ` ${fmtDate(c.signedAt)}` : ""}` : "Please read and sign",
+      sub: c.status === "signed" ? `Signed${c.signedAt ? ` ${studioDate(c.signedAt)}` : ""}` : "Please read and sign",
       tone: c.status === "signed" ? "text-[#17754D]" : "text-[#9A5B00]",
     })),
   ];
@@ -305,7 +304,7 @@ function Days({ b }: { b: PortalBooking }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {days.map((d, i) => (
           <div key={i} className={cn(CARD, "px-4 py-3")}>
-            <p className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{d.date ? fmtDate(d.date) : "Date to be set"}</p>
+            <p className="text-[12px] font-semibold text-[#6B6680] tabular-nums">{d.date ? studioDate(d.date) : "Date to be set"}</p>
             <p className="text-[15px] font-bold text-[#17151F] truncate">{d.name || `Day ${i + 1}`}</p>
             {d.location && <p className="text-[12.5px] text-[#6B6680] leading-snug [overflow-wrap:anywhere]">{d.location}</p>}
             {cleanSide(d.side) && cleanSide(d.side) !== cleanSide(b.coverageSide) && <p className="mt-1"><SideBadge side={d.side} /></p>}
@@ -393,7 +392,7 @@ function Payment({ b, token, due, cancelled, studio, invoices, paid, stamp }: {
           <RowList>
             {invoices.map(inv => (
               <DocRow key={inv.id} href={`/inv/${inv.publicToken}`} icon={Receipt} title={inv.invoiceNumber}
-                sub={inv.dueDate && Number(inv.balanceDue) > 0 && inv.status !== "void" ? `Pay by ${fmtDate(inv.dueDate)}` : fmtDate(inv.issueDate)}
+                sub={inv.dueDate && Number(inv.balanceDue) > 0 && inv.status !== "void" ? `Pay by ${studioDate(inv.dueDate)}` : studioDate(inv.issueDate)}
                 amount={money(inv.grandTotal, inv.currency)}
                 amountSub={inv.status === "void" ? <span className="text-[#8A8599] font-semibold">Cancelled</span>
                   : Number(inv.balanceDue) > 0 ? <span className="text-[#B42347] font-semibold">{money(inv.balanceDue, inv.currency)} due</span>

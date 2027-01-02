@@ -21,7 +21,7 @@ import { useSeen } from "./use-seen";
 import { useBackClose } from "@/lib/back-stack";
 import { NEED_CODE, isRefusal, keepHere, readKept, sendPick, soon, useHasKept, useLeaveGuard } from "@/lib/kept-draft";
 import { LeaveUnsaved, NotSavedBar } from "@/components/public/not-saved";
-import { studioNow } from "@/lib/studio-clock";
+import { setStudioClock, studioDate, studioNow } from "@/lib/studio-clock";
 import { isRec } from "@/lib/use-section";
 import { useCoverFirst } from "@/lib/cover-first";
 import { API_URL as API } from "@/lib/api";
@@ -231,7 +231,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
         if (was && unsaved()) { if (d.canChange) again.current(); else { refused.current = true; setWhyNot(d.lockedWhy); setSave("error"); } }
         keep();
       }
-      here.current = true;
+      here.current = true; setStudioClock(d.clock);
       const mineOver = d.canChange ? new Map([...onWay.current.changes, ...queue.current.values()].map(c => [c.id, c])) : new Map<string, Change>();
       setG(withProtected(mineOver.size ? { ...d, photos: d.photos.map(p => { const c = mineOver.get(p.id); return c ? { ...p, ...(c.mark !== undefined ? { m: c.mark } : {}), ...(c.note !== undefined ? { no: c.note } : {}) } : p; }) } : d, API));
       onLoaded?.(d); if (!noteDirty.current && !onWay.current.note) { setNote(d.clientNote ?? ""); noteNow.current = d.clientNote ?? ""; } setAsked(!!d.reopenRequestedAt);
@@ -524,7 +524,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
   // The phone's Back on the welcome screen leaves the photos: the same question first.
   useBackClose(!!onClose && intro === "show" && save === "error" && count > 0, () => void close());
 
-  const left = g && (g.status === "open" || g.status === "submitted") ? timeLeft(g.deadline) : null;
+  const left = g && (g.status === "open" || g.status === "submitted") ? timeLeft(g.deadline, studioNow()) : null;
   const totalPicked = (g?.photos ?? []).filter(p => isPicked(p.m)).length;
   const loved = (g?.photos ?? []).filter(p => p.m === "important").length;
   /** The side card on wide screens: the last 8 chosen photos of the album in view. */
@@ -921,7 +921,7 @@ export function Chooser({ api, brand, onClose, onLoaded, onFailed, failText, aft
             ]}
             hello={<><span className="font-bold">{t.hi(g.clientName ?? "")}</span> {!locked ? g.welcome || t.coverReady
               : g.status === "taken" ? t.coverTaken(totalPicked)
-              : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? new Date(g.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "")
+              : g.status === "submitted" ? t.coverSent(totalPicked, g.submittedAt ? studioDate(g.submittedAt) : "")
               : t.coverOver}</>}
             button={locked ? t.look : totalPicked ? t.goOn : t.start} onStart={go} leaving={intro === "leaving"} showBrand={!g.noBrand} />
         );

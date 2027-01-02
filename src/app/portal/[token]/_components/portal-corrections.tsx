@@ -5,11 +5,11 @@
  * One row for each delivered video or photo set: ask for a change (a note), see that the team
  * is on it, see the answer. The note goes to the editors who made it and to the studio.
  */
+import { studioDate } from "@/lib/studio-clock";
 import { useEffect, useRef, useState } from "react";
 import { isRec } from "@/lib/use-section";
 import { CheckCircle2, Clock, Loader2, MessageCircle, PenLine, Send } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
 import { portalHeaders, waLink } from "@/lib/portal-session";
@@ -61,7 +61,7 @@ function Row({ it, enabled, onAsk, wa }: { it: CorrectionItem; enabled: boolean;
           {it.state === "open" ? (
             <span className="mt-1 h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#FFF3E0] text-[#7A4800]"><Clock className="w-3.5 h-3.5" />Being changed</span>
           ) : it.last?.status === "done" ? (
-            <span className="mt-1 h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#E7F5EE] text-[#14613F]"><CheckCircle2 className="w-3.5 h-3.5" />Updated{it.last.at ? ` ${fmtDate(it.last.at)}` : ""}</span>
+            <span className="mt-1 h-6 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap bg-[#E7F5EE] text-[#14613F]"><CheckCircle2 className="w-3.5 h-3.5" />Updated{it.last.at ? ` ${studioDate(it.last.at)}` : ""}</span>
           ) : null}
           {it.state !== "open" && leftText && <p className="mt-0.5 text-[13px] text-[#6B6680]">{leftText}</p>}
         </div>
@@ -80,7 +80,7 @@ function Row({ it, enabled, onAsk, wa }: { it: CorrectionItem; enabled: boolean;
       </div>
       {it.state === "open" && it.open && (
         <div className="mt-3 rounded-[14px] bg-[#FAF8F3] px-3.5 py-3">
-          <p className="text-[12.5px] font-semibold text-[#6B6680]">You asked{it.open.at ? ` on ${fmtDate(it.open.at)}` : ""}</p>
+          <p className="text-[12.5px] font-semibold text-[#6B6680]">You asked{it.open.at ? ` on ${studioDate(it.open.at)}` : ""}</p>
           <p className="mt-0.5 text-[14px] text-[#17151F] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{it.open.note}</p>
           <p className="mt-1.5 text-[12.5px] text-[#6B6680]">The team is working on it. The new one will replace this when it is ready.</p>
         </div>

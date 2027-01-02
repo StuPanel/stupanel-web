@@ -3,8 +3,8 @@ import type { PayAccount } from "@/lib/pay-accounts";
  * Client portal data: the shapes the API sends, small helpers, and the "what you need to do"
  * list. Everything is grouped by program so a client with many programs sees each one on its own.
  */
-import { currencySymbol, fmtDate } from "@/lib/format";
-import { studioDay, studioNow, type StudioClock } from "@/lib/studio-clock";
+import { currencySymbol } from "@/lib/format";
+import { studioDay, studioNow, type StudioClock, studioDate } from "@/lib/studio-clock";
 import { isRec } from "@/lib/use-section";
 import { daysLeft } from "@/lib/delivery";
 import type { ClientGalleryCard } from "@/lib/photos";
@@ -291,7 +291,7 @@ export function todosOf(d: PortalData, photos: ClientGalleryCard[], music: Clien
     if (!day || owed <= 0 || ["void", "paid"].includes(i.status) || (i.bookingId && (off.has(i.bookingId) || locked.has(i.bookingId) || (b && dueOf(b) <= 0)))) continue;
     const n = daysLeft(day, now);
     if (n > 7) continue;
-    out.push({ key: `i${i.id}`, kind: "pay", title: `Pay ${money(owed, i.currency)}`, sub: `${b ? programName(b) : i.invoiceNumber} · ${n < 0 ? `was due ${fmtDate(day)}` : n === 0 ? "due today" : `by ${fmtDate(day)}`}`,
+    out.push({ key: `i${i.id}`, kind: "pay", title: `Pay ${money(owed, i.currency)}`, sub: `${b ? programName(b) : i.invoiceNumber} · ${n < 0 ? `was due ${studioDate(day)}` : n === 0 ? "due today" : `by ${studioDate(day)}`}`,
       ...(b ? { bookingId: b.id, part: "money" as const } : { href: `/inv/${i.publicToken}` }), soon: n <= 0 });
   }
   for (const b of d.bookings) {

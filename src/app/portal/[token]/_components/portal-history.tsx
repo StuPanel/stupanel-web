@@ -1,10 +1,10 @@
 "use client";
 
 /** Every payment and everything the studio gave back, newest first, a page at a time: for Money, and for one program. */
+import { studioDate } from "@/lib/studio-clock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle, Loader2, RotateCcw } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
 import { askPortal } from "@/lib/portal-part";
 import { isRec, nums } from "@/lib/use-section";
 import { NotFresh, NotLoaded } from "@/components/ui/section-state";
@@ -59,8 +59,8 @@ export function PaymentHistory({ token, booking, stamp, names, empty }: {
           {got.rows.map(r => {
             const where = names && r.bookingId ? names.get(r.bookingId) : null;
             return r.kind === "payment"
-              ? <DocRow key={r.id} icon={CheckCircle} tone="green" title={`${money(r.amount, r.currency)} received`} sub={[fmtDate(r.date), where, r.method ? words(r.method) : null, !names && r.reference ? `Ref ${r.reference}` : null].filter(Boolean).join(" · ")} />
-              : <DocRow key={r.id} icon={RotateCcw} title={`${money(r.amount, r.currency)} given back to you`} sub={[fmtDate(r.date), where].filter(Boolean).join(" · ")} />;
+              ? <DocRow key={r.id} icon={CheckCircle} tone="green" title={`${money(r.amount, r.currency)} received`} sub={[studioDate(r.date), where, r.method ? words(r.method) : null, !names && r.reference ? `Ref ${r.reference}` : null].filter(Boolean).join(" · ")} />
+              : <DocRow key={r.id} icon={RotateCcw} title={`${money(r.amount, r.currency)} given back to you`} sub={[studioDate(r.date), where].filter(Boolean).join(" · ")} />;
           })}
         </RowList>
       )}

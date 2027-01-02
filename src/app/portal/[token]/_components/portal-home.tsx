@@ -5,9 +5,9 @@
  * Money (what is paid and due, per program, with invoices, receipts and quotes),
  * and the navigation (top tabs on a computer, a bottom bar on a phone).
  */
+import { studioDate } from "@/lib/studio-clock";
 import { CalendarDays, CheckCircle, CreditCard, FileText, Home, MessageCircle, Receipt, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fmtDate } from "@/lib/format";
 import { EmptyState, StatCard } from "@/components/ui/apple";
 import {
   INV_STATUS, QUOTE_STATUS, deliveryStatus, dueOf, filesLocked, filesNew, filesOpen, hasPrice, isActive, isUpcoming, money, moneyList, programName, quoteOpen, todosFor,
@@ -198,7 +198,7 @@ export function MoneyView({ data, token, stamp, onOpen }: { data: PortalData; to
           <RowList>
             {waiting.map(q => (
               <DocRow key={q.id} href={`/q/${q.publicToken}`} icon={FileText} title={q.quoteNumber}
-                sub={q.validUntil ? `Valid until ${fmtDate(q.validUntil)}` : fmtDate(q.createdAt)} amount={money(q.grandTotal, q.currency)} chip={QUOTE_STATUS[q.status]} />
+                sub={q.validUntil ? `Valid until ${studioDate(q.validUntil)}` : studioDate(q.createdAt)} amount={money(q.grandTotal, q.currency)} chip={QUOTE_STATUS[q.status]} />
             ))}
           </RowList>
         </Section>
@@ -211,7 +211,7 @@ export function MoneyView({ data, token, stamp, onOpen }: { data: PortalData; to
               const due = dueOf(b);
               return (
                 <DocRow key={b.id} onClick={() => onOpen(b.id, "money")} icon={CalendarDays} title={programName(b)}
-                  sub={`${b.eventDate ? fmtDate(b.eventDate) : "Date to be set"} · ${money(b.grandTotal, b.currency)} total`}
+                  sub={`${b.eventDate ? studioDate(b.eventDate) : "Date to be set"} · ${money(b.grandTotal, b.currency)} total`}
                   amountSub={due > 0 ? <span className="text-[#C2304F] font-bold text-[13px]">{money(due, b.currency)} due</span> : <span className="text-[#17754D] font-bold text-[13px] inline-flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" />Paid</span>} />
               );
             })}
@@ -226,7 +226,7 @@ export function MoneyView({ data, token, stamp, onOpen }: { data: PortalData; to
           <RowList>
             {data.invoices.map(inv => (
               <DocRow key={inv.id} href={`/inv/${inv.publicToken}`} icon={Receipt} title={inv.invoiceNumber}
-                sub={[inv.bookingId ? name.get(inv.bookingId) : null, inv.dueDate && Number(inv.balanceDue) > 0 ? `Pay by ${fmtDate(inv.dueDate)}` : fmtDate(inv.issueDate)].filter(Boolean).join(" · ")}
+                sub={[inv.bookingId ? name.get(inv.bookingId) : null, inv.dueDate && Number(inv.balanceDue) > 0 ? `Pay by ${studioDate(inv.dueDate)}` : studioDate(inv.issueDate)].filter(Boolean).join(" · ")}
                 amount={money(inv.grandTotal, inv.currency)}
                 amountSub={inv.docType === "quotation" ? undefined : Number(inv.balanceDue) > 0 ? <span className="text-[#C2304F] font-semibold">{money(inv.balanceDue, inv.currency)} due</span> : <span className="text-[#17754D] font-semibold">Paid</span>}
                 chip={inv.docType === "quotation" ? { label: "Quotation", color: "bg-[#F1EFF6] text-[#4A4658]" } : INV_STATUS[inv.status]} />

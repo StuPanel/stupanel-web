@@ -1,6 +1,7 @@
 "use client";
 
 /** Loads one program's files when its Files tab is opened, and shows the delivery. */
+import { studioDate } from "@/lib/studio-clock";
 import { useEffect, useRef } from "react";
 import { CloudOff, FolderOpen, RotateCcw } from "lucide-react";
 import { API_URL as API } from "@/lib/api";
@@ -9,7 +10,6 @@ import { portalHeaders } from "@/lib/portal-session";
 import { usePortalPart } from "@/lib/portal-part";
 import { isRec } from "@/lib/use-section";
 import { daysText, type DeliveryFile, type DeliveryLook } from "@/lib/delivery";
-import { fmtDate } from "@/lib/format";
 import { NotFresh } from "@/components/ui/section-state";
 import { DeliveryHome } from "@/components/delivery/home";
 import { ShareFamily } from "@/components/delivery/share-family";
@@ -58,7 +58,7 @@ export function ProgramFiles({ b, token, studio, stamp, onShown, onShut }: {
   return (
     <>
       {stale}
-      <DeliveryHome files={d?.files ?? NONE} look={d?.look} links={links} note={b.delivery?.note} until={b.delivery?.until} studio={studio.name} name={programName(b)} dates={daysText(b.eventDate, b.eventEndDate, fmtDate)} cover={b.cover} store={b.id} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")}>
+      <DeliveryHome files={d?.files ?? NONE} look={d?.look} links={links} note={b.delivery?.note} until={b.delivery?.until} studio={studio.name} name={programName(b)} dates={daysText(b.eventDate, b.eventEndDate, studioDate)} cover={b.cover} store={b.id} displayClass={cn(display.className, "font-medium [font-variant-numeric:lining-nums]")}>
         {d && d.files.length > 0 && <ShareFamily key={d.shareToken ?? "off"} token={d.shareToken} program={programName(b)} save={async on => {
           const r = await fetch(`${url}/share`, { method: "POST", headers: portalHeaders(token, { "Content-Type": "application/json" }), body: JSON.stringify({ on }) });
           if (!r.ok) throw new Error();

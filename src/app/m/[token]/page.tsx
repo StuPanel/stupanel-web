@@ -5,6 +5,7 @@
  * the client portal, so whatever is picked or sent here shows in the portal too (and the
  * other way round). The link opens only this one program's music.
  */
+import { setStudioClock, studioDate, type StudioClock } from "@/lib/studio-clock";
 import { LinkFailed } from "@/components/public/link-failed";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Check, LayoutGrid, Link2Off, WifiOff, Music2, Phone } from "lucide-react";
@@ -15,7 +16,6 @@ import { drivePhoto } from "@/lib/photos";
 import type { CoverFocus } from "@/lib/cover-focus";
 import { StudioLogo } from "@/components/studio-logo";
 import { useBrandColor } from "@/lib/use-studio-look";
-import { fmtDate } from "@/lib/format";
 import { linkMusicApi, linkMusicCover } from "@/lib/select-api";
 import { useCoverFirst } from "@/lib/cover-first";
 import { AlbumOpening } from "@/components/public/album-opening";
@@ -33,7 +33,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
   const api = useMemo(() => linkMusicApi(token), [token]);
   /** The program's photo (from its photo selection), for the welcome screen */
   type Cover = { url?: string; drive?: string; path?: string; focus?: CoverFocus } | null;
-  type Shown = { music: ClientMusic; brand: LinkBrand; cover?: Cover };
+  type Shown = { music: ClientMusic; brand: LinkBrand; cover?: Cover; clock?: StudioClock };
   const [data, setData] = useState<Shown | null>(null);
   // Welcome screen first (Faisal's mock-up, same as photo choosing); Start opens the songs
   const [intro, setIntro] = useState<"show" | "leaving" | "gone">("show");
@@ -49,7 +49,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
     const r = await fetch(api.url("")).catch(() => null), d: unknown = r?.ok ? await r.json().catch(() => null) : null;
     // Asked again meanwhile: only the newest answer counts.
     if (mine !== asking.current) return;
-    if (isRec(d) && isRec(d.music) && isRec(d.brand)) { setData(d as unknown as Shown); setOffline(false); }
+    if (isRec(d) && isRec(d.music) && isRec(d.brand)) { setStudioClock((d as unknown as Shown).clock); setData(d as unknown as Shown); setOffline(false); }
     // Only "not found" is a dead link. No internet or a busy server: try again.
     else if (r && [403, 404, 410].includes(r.status)) setFailed(true);
     else setOffline(true);
@@ -119,7 +119,7 @@ export default function MusicLinkPage({ params }: { params: Promise<{ token: str
           </p>
           {music.eventDate && (
             <span className="mt-2.5 inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-[#F4F3F8] text-[12.5px] font-medium text-[#4A4658]">
-              <CalendarDays className="w-3.5 h-3.5" aria-hidden />{fmtDate(music.eventDate)}
+              <CalendarDays className="w-3.5 h-3.5" aria-hidden />{studioDate(music.eventDate)}
             </span>
           )}
         </div>

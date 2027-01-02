@@ -20,6 +20,7 @@ import { NEED_CODE, isRefusal, keepHere, readKept, sendPick, soon, useHasKept, u
 import { LeaveUnsaved, NotSavedBar } from "@/components/public/not-saved";
 import { isRec } from "@/lib/use-section";
 import { useBackClose } from "@/lib/back-stack";
+import { studioDate } from "@/lib/studio-clock";
 import { EMPTY_CATALOG, NOTE_MAX, NOTE_TAGS, joinNote, searchSongs, splitNote, splitSongs, toggleNoteTag, youtubeIdOf, type ClientGroup, type ClientMusic, type MusicPick, type MusicSong, limitOf, songKeyOf } from "@/lib/music";
 
 const T = {
@@ -45,7 +46,7 @@ const T = {
     first: "1st choice", order: (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} choice`, up: "Move up", down: "Move down", remove: "Remove", close: "Close", youtube: "Open on YouTube", songs: (n: number) => `${n} song${n === 1 ? "" : "s"}`,
 } as const;
 
-const fmt = (d: string | null) => d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d)) : "";
+const fmt = (d: string | null) => d ? studioDate(d) : "";
 
 /** Folder colours on the client's music page, after the studio's own colour for the first folder. */
 const FOLDER_TONES = ["#9B3F72", "#A9640F", "#2F5DA8", "#0E7C86", "#B5473A", "#6B4FA8"];

@@ -5,7 +5,7 @@
  * page asks the server's clock too: a phone in another country, or one with a wrong clock, shows the same as the studio.
  */
 import { useEffect, useState } from "react";
-import { localDateStr } from "@/lib/format";
+import { fmtDate, localDateStr } from "@/lib/format";
 
 export type StudioClock = { now: string; offset: number };
 let skew = 0, offset: number | null = null;
@@ -31,4 +31,15 @@ export function useStudioDay(): string {
     return () => { clearInterval(every); document.removeEventListener("visibilitychange", look); };
   }, []);
   return day;
+}
+
+/**
+ * A date in words ("3 Jan 2027"). A calendar day (an event, a due date: saved as a day, or as midnight UTC) is that day
+ * everywhere; a moment (signed, sent) is the studio's day then. The phone's own time zone never moves it.
+ */
+export function studioDate(d: string | Date | null | undefined): string {
+  if (!d) return fmtDate(d);
+  const s = typeof d === "string" ? d : Number.isNaN(d.getTime()) ? "" : d.toISOString(), at = Date.parse(s);
+  if (Number.isNaN(at)) return fmtDate(null);
+  return fmtDate(`${/^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(s) ? s.slice(0, 10) : studioDay(at)}T12:00:00`);
 }

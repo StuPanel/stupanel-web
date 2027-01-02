@@ -6,9 +6,12 @@ import { SearchInline } from "@/components/ui/apple";
  */
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Plus, Search, UserPlus, Users, X } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { sendJson } from "@/lib/saver";
+import { isRec, useSection, type Read } from "@/lib/use-section";
 import { cn } from "@/lib/utils";
 import { inputCls } from "./form-kit";
+import { NotLoaded } from "./section-state";
 
 export type ReferrerKind = "member" | "client" | "person";
 export type Referrer = { id: string; kind: ReferrerKind; name: string; phone?: string | null; email?: string | null; userId?: string | null; clientId?: string | null };
@@ -16,7 +19,9 @@ type Options = {
   team: { userId: string; name: string; avatarUrl?: string | null; phone?: string | null; roles?: string[] }[];
   clients: { clientId: string; name: string; phone?: string | null }[];
   people: { referrerId: string; name: string; phone?: string | null; email?: string | null }[];
+  /** How many more match than are shown */ more?: { team: number; clients: number; people: number };
 };
+const optionsOf: Read<Options> = v => (isRec(v) && [v.team, v.clients, v.people].every(Array.isArray) ? v as unknown as Options : null);
 
 export const KIND_LABEL: Record<ReferrerKind, string> = { member: "Team", client: "Client", person: "Other" };
 const KIND_TONE: Record<ReferrerKind, string> = { member: "bg-[#EEE8FD] text-[#5B3FD0]", client: "bg-[#E3F2F1] text-[#126B66]", person: "bg-[#FFF3E0] text-[#9A5B00]" };
@@ -37,22 +42,19 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [opts, setOpts] = useState<Options | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
   const [person, setPerson] = useState({ name: "", phone: "", email: "" });
   const box = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => {
-    if (!open) return;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      apiFetch(`${API}/referrers/options?q=${encodeURIComponent(q.trim())}`).then(r => (r.ok ? r.json() : null)).then((d: Options | null) => d && setOpts(d)).catch(() => {});
-    }, q ? 220 : 0);
-    return () => clearTimeout(timer.current);
-  }, [open, q]);
+  /** The word that is asked for: a moment after the typing stops. Names shown always belong to the word in the box. */
+  const word = q.trim();
+  const [term, setTerm] = useState("");
+  useEffect(() => { const t = setTimeout(() => setTerm(word), word ? 220 : 0); return () => clearTimeout(t); }, [word]);
+  const found = useSection(open && term === word ? `${API}/referrers/options?q=${encodeURIComponent(term)}` : "", optionsOf), opts = found.data;
+  /** Goes up when the picker closes or somebody is removed: a choice whose answer comes after that is not used. */
+  const turn = useRef(0);
+  useEffect(() => { if (!open) turn.current++; }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,20 +66,20 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
   }, [open]);
 
   async function choose(key: string, body: Record<string, string>) {
+    if (busy) return;
+    const mine = turn.current;
     setBusy(key); setErr("");
-    try {
-      const r = await apiFetch(`${API}/referrers/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const d = await r.json();
-      if (!r.ok) { setErr(Array.isArray(d.message) ? d.message[0] : d.message || "Could not save this."); return; }
-      onChange(d as Referrer);
-      setOpen(false); setAdding(false); setQ(""); setPerson({ name: "", phone: "", email: "" });
-    } catch { setErr("Could not save this. Please try again."); }
-    finally { setBusy(null); }
+    const r = await sendJson("POST", "/referrers/resolve", body);
+    setBusy(null);
+    if (mine !== turn.current) return;
+    if (!(r.status >= 200 && r.status < 300) || typeof r.data?.id !== "string") { setErr(r.status >= 400 && r.status < 500 && r.message ? r.message : "No answer came. Choose again: nobody is added twice."); return; }
+    onChange(r.data as unknown as Referrer);
+    setOpen(false); setAdding(false); setQ(""); setPerson({ name: "", phone: "", email: "" });
   }
 
   const addPerson = () => { void choose("p", { kind: "person", name: person.name, phone: person.phone, email: person.email }); };
   const s = q.trim().toLowerCase();
-  const team = (opts?.team ?? []).filter(t => !s || t.name.toLowerCase().includes(s) || (t.phone ?? "").includes(s));
+  const team = opts?.team ?? [], hidden = (opts?.more?.team ?? 0) + (opts?.more?.clients ?? 0) + (opts?.more?.people ?? 0);
   const row = "w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left hover:bg-[#F5F3FA] disabled:opacity-60";
 
   return (
@@ -91,7 +93,7 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
             {(value.phone || value.email) && <span className="block text-[12.5px] text-[#6B6680] truncate">{value.phone || value.email}</span>}
           </span>
           <button type="button" onClick={() => setOpen(true)} className="h-9 px-3 rounded-full bg-[#F5F3FA] hover:bg-[#EEEBF4] text-[13px] font-semibold text-[#4A4658]">Change</button>
-          <button type="button" onClick={() => onChange(null)} aria-label="Remove who referred" className="w-9 h-9 rounded-full hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#8A8599] flex items-center justify-center"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={() => { turn.current++; onChange(null); }} aria-label="Remove who referred" className="w-9 h-9 rounded-full hover:bg-[#FDECEF] hover:text-[#C2304F] text-[#8A8599] flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
       ) : (
         <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
@@ -108,7 +110,7 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
             <SearchInline autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search a name or phone" aria-label="Search a name or phone" />
           </div>
           <div className="max-h-[340px] overflow-y-auto p-1.5">
-            {!opts ? <div className="py-8 flex justify-center text-[#B5B0C4]"><Loader2 className="w-5 h-5 animate-spin" /></div> : (
+            {found.state === "error" ? <NotLoaded what="The names did not load." onRetry={found.retry} className="py-6" /> : !opts ? <div role="status" aria-label="Searching" className="py-8 flex justify-center text-[#B5B0C4]"><Loader2 className="w-5 h-5 animate-spin" /></div> : (
               <>
                 {team.length > 0 && <p className="px-3 pt-2 pb-1 text-[12px] font-bold text-[#8A8599]">Team</p>}
                 {team.map(t => (
@@ -134,6 +136,7 @@ export function ReferrerPicker({ value, onChange, label = "Reference", hint }: {
                     {busy === `c:${c.clientId}` ? <Loader2 className="w-4 h-4 animate-spin text-[#7D5CEF]" /> : value?.clientId === c.clientId && <Check className="w-4 h-4 text-[#7D5CEF]" />}
                   </button>
                 ))}
+                {hidden > 0 && <p className="px-3 py-3 text-[12.5px] text-[#6B6680]">{s ? "More people match." : "There are more people."} Write {s ? "more of the name" : "a name or phone"} to find them.</p>}
                 {!team.length && !opts.people.length && !opts.clients.length && <p className="px-3 py-4 text-[13.5px] text-[#6B6680]">Nobody matches “{q}”. Add them below.</p>}
               </>
             )}

@@ -4,10 +4,11 @@
  * Data: GET /referrers/mine. Shows nothing when referral pay is off or the member has brought no paid programs.
  */
 import { Hint } from "@/components/ui/hint";
-import { useEffect, useState } from "react";
 import { Clock, Handshake } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { nums, useRecord, type Read } from "@/lib/use-section";
+import { NotFresh } from "@/components/ui/section-state";
 import { fmtDate, formatCurrency } from "@/lib/format";
 import { Group } from "@/components/ui/apple";
 
@@ -17,11 +18,10 @@ type Mine = {
   payouts: { id: string; date: string; amount: number; parts: { bookingNumber: string }[] }[];
 };
 
+const mineOf: Read<Mine> = v => (nums(v, ["earned", "paid", "owed", "waiting"]) && typeof v.on === "boolean" && Array.isArray(v.programs) && Array.isArray(v.payouts) ? v as unknown as Mine : null);
 export function MyReferralPay() {
-  const [d, setD] = useState<Mine | null>(null);
-  useEffect(() => {
-    apiFetch(`${API}/referrers/mine`).then(r => (r.ok ? r.json() : null)).then(x => { if (x) setD(x); }).catch(() => {});
-  }, []);
+  const { data: d, failed, busy, load } = useRecord(`${API}/referrers/mine`, mineOf);
+  if (failed && !d) return <NotFresh className="mb-5" what="Your referral pay did not load, so it is not known if you have any." onRetry={() => void load()} busy={busy} action="Try again" />;
   if (!d?.on || (!d.programs.length && !d.payouts.length)) return null;
   const toGet = Math.round((d.owed + d.waiting) * 100) / 100;
   return (

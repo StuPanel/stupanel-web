@@ -5,12 +5,12 @@
  * themselves) and picks the 3 middle phone buttons. Same for everyone in the studio.
  * Dashboard and Settings always stay, so nobody gets locked out.
  */
-import { ArrowDown, ArrowUp, Loader2, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
 import { askConfirm } from "@/components/feedback";
 import { ALL_ITEMS, ALWAYS, DEFAULT_PHONE, arrange, switchedOff, type ArrangedGroup, type MenuChoice } from "@/lib/studio-menu";
-import { Group, Row, Select, Switch, useSettings } from "../_ui";
+import { Group, NoStudio, Row, Select, Switch, useSettings } from "../_ui";
 
 const moveBtn = "w-9 h-9 rounded-full flex items-center justify-center text-[#6B6680] hover:bg-[#F5F3FA] hover:text-[#17151F] disabled:opacity-30 disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3FD0]";
 
@@ -24,9 +24,7 @@ function toChoice(groups: ArrangedGroup[], phone: string[]): MenuChoice {
 
 export function MenuPane() {
   const { studio, patchStudio } = useSettings();
-  if (!studio) return (
-    <div className="bg-white rounded-[20px] p-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
-  );
+  if (!studio) return <NoStudio />;
   const choice = studio.menu ?? { groups: [], hidden: [], phone: [] };
   const groups = arrange(choice);
   const phone = choice.phone?.length === 3 ? choice.phone : DEFAULT_PHONE;

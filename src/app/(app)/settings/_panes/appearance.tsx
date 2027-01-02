@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BACKDROPS, DEFAULT_BACKDROP, getBackdrop, setBackdrop, type BackdropKey } from "@/lib/backdrop";
 import { useAuth } from "@/context/auth-context";
-import { Group, useSettings } from "../_ui";
+import { Group, NoStudio, useSettings } from "../_ui";
 
 /** A tiny picture of the workspace in that backdrop: sidebar + two cards on the glow. */
 function Preview({ base, a, b, plain }: { base: string; a: string; b: string; plain: boolean }) {
@@ -43,6 +43,7 @@ export function AppearancePane() {
     setSaving(false);
   }
 
+  if (!studio) return <NoStudio />;
   return (
     <Group title="Backdrop" note={owner
       ? "The scene behind your workspace. Everyone in your studio sees the same one — in the studio app and in the team member panel."

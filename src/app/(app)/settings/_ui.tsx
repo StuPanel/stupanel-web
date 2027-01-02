@@ -12,6 +12,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Check, ChevronDown, ChevronLeft, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tile } from "@/components/ui/apple";
+import { NotLoaded } from "@/components/ui/section-state";
+import type { useSaver } from "@/lib/saver";
 import type { StudioShift } from "@/lib/shifts";
 
 // ─── Save context ─────────────────────────────────────────────────────────────
@@ -57,10 +59,16 @@ export type StudioSettings = {
   /** Settings → Studio setup: steps finished, and whether the guide is hidden (older servers: missing). */
   setup?: { done: string[]; hidden: boolean };
 };
-type PatchStudio = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => Promise<boolean>;
+/** `wait`: a moment (ms) for more typing before it is sent. */
+type PatchStudio = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K], wait?: number) => Promise<boolean>;
 
-type Ctx = { data: Company; patch: Patch; state: SaveState; studio: StudioSettings | null; patchStudio: PatchStudio };
-export const SettingsCtx = createContext<Ctx>({ data: {}, patch: async () => false, state: "idle", studio: null, patchStudio: async () => false });
+type Part = ReturnType<typeof useSaver>;
+type Ctx = {
+  data: Company; patch: Patch; state: SaveState; /** With the changes that are not saved yet. */ studio: StudioSettings | null; patchStudio: PatchStudio;
+  /** The studio settings as they are saved. */ saved: StudioSettings | null;
+  /** The two parts settings are made of, each with its own loading, failing and saving. */ company?: Part; rules?: Part;
+};
+export const SettingsCtx = createContext<Ctx>({ data: {}, patch: async () => false, state: "idle", studio: null, saved: null, patchStudio: async () => false });
 export const useSettings = () => useContext(SettingsCtx);
 
 // ─── Icon tile (shared, see components/ui/apple.tsx) ─────────────────────────
@@ -70,7 +78,7 @@ export { Tile } from "@/components/ui/apple";
 export function PaneHeader({ icon, color, title, sub, onBack }: {
   icon: React.ElementType; color: string; title: string; sub: string; onBack?: () => void;
 }) {
-  const { state } = useSettings();
+  const { state, company, rules } = useSettings();
   return (
     <div className="mb-6">
       {onBack && (
@@ -87,6 +95,42 @@ export function PaneHeader({ icon, color, title, sub, onBack }: {
         </div>
         <SaveBadge state={state} />
       </div>
+      <Unsaved parts={[company, rules]} />
+    </div>
+  );
+}
+
+/** Settings by the name people know, for "… is not saved". */
+const NAMES: Record<string, string> = {
+  workTypes: "Program types", shifts: "Shifts", studioRates: "Studio prices", teamPay: "Pay team by", teamView: "What the team sees", booking: "Program rules", delivery: "Delivery rules",
+  paymentReminders: "Payment reminders", eventReminders: "Program reminders", referrals: "Referral pay", music: "Music", features: "Features", menu: "Menu", numbering: "Codes and numbers", portal: "Portal buttons",
+  quotes: "Quote settings", appearance: "Backdrop", language: "Language", notificationPrefs: "Email switches", name: "Studio name", phone: "Phone", address: "Address", city: "City", state: "State", country: "Country",
+  currency: "Currency", timezone: "Time zone", logoUrl: "Logo", otherLinks: "Links", website: "Website", defaultTerms: "Terms", defaultAdvancePercent: "Advance", defaultValidityDays: "Quote valid for",
+  invoicePrefix: "Invoice code", invoiceDueDays: "Payment due", portalWelcomeMessage: "Welcome message", defaultCancellationPolicy: "Cancellation policy", on: "Tax", percent: "Tax rate", label: "Tax name", design: "Invoice design",
+};
+/** Changes that did not go through: they stay on screen, and the person tries again or goes back to what is saved. */
+export function Unsaved({ parts, className }: { parts: (Part | undefined)[]; className?: string }) {
+  const bad = parts.filter((p): p is Part => !!p?.unsaved.length);
+  if (!bad.length) return null;
+  const all = bad.flatMap(p => p.unsaved), names = [...new Set(all.flatMap(u => Object.keys(u.fields)).map(k => NAMES[k] ?? "A setting"))];
+  return (
+    <div role="alert" className={cn("rounded-[18px] bg-[#FFF6E5] text-[#5C3D00] px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2.5", className ?? "mt-4")}>
+      <p className="flex-1 basis-[220px] text-[13.5px] leading-5"><b>Not saved: {names.join(", ")}.</b> {[...new Set(all.map(u => u.why))].join(" ")}</p>
+      <span className="flex gap-2">
+        <button type="button" onClick={() => bad.forEach(p => p.retry())} className="h-10 px-4 rounded-full bg-[#17151F] text-white text-[13px] font-semibold">Save again</button>
+        <button type="button" onClick={() => bad.forEach(p => p.undo())} className="h-10 px-4 rounded-full bg-white text-[#5C3D00] text-[13px] font-semibold">Undo my change</button>
+      </span>
+    </div>
+  );
+}
+
+/** In place of settings that are not here: on their way, or did not load (never simply left out of the page). */
+export function NoStudio() {
+  const { rules } = useSettings();
+  return (
+    <div className="bg-white rounded-[20px] mb-7 shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
+      {rules?.failed ? <NotLoaded what="These settings did not load." onRetry={() => void rules.load()} className="py-9" />
+        : <div role="status" aria-label="Loading" className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" aria-hidden /></div>}
     </div>
   );
 }

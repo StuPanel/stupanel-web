@@ -6,27 +6,22 @@
  */
 import { Hint } from "@/components/ui/hint";
 import { typeHasSides } from "@/lib/coverage-side";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, Clock, Loader2, Plus, Tag, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, Clock, Loader2, Plus, Tag, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { NotFresh } from "@/components/ui/section-state";
+import { useSection, type Read } from "@/lib/use-section";
 import { Tile, type TileColor } from "@/components/ui/apple";
-import { RateEditor, TEAM_ROLES, firstLine, linesToRates, ratesToLines, type RateLine, type RoleInfo } from "../../team/_components/rate-card";
+import { RateEditor, TEAM_ROLES, firstLine, linesToRates, rateFaults, ratesToLines, type RateLine, type RoleInfo, type SavedRate } from "../../team/_components/rate-card";
 import { askConfirm } from "@/components/feedback";
-import { Group, NumberField, Row, Segmented, Select, Switch, useSettings, useSynced, type WorkType } from "../_ui";
+import { Group, NoStudio, NumberField, Row, Segmented, Select, Switch, useSettings, useSynced, type WorkType } from "../_ui";
 import { fmtMoney } from "@/lib/format";
 import { DEFAULT_SHIFTS, type StudioShift } from "@/lib/shifts";
 
-/** Shown while studio settings load (or if the server is older). */
 function NeedStudio({ children }: { children: React.ReactNode }) {
   const { studio } = useSettings();
-  if (!studio) return (
-    <div className="bg-white rounded-[20px] p-8 flex flex-col items-center text-center shadow-[0_1px_2px_rgba(22,18,40,.05),0_8px_24px_rgba(22,18,40,.05)]">
-      <Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" />
-      <p className="text-sm text-[#6B6680] mt-3">Loading… If this doesn&apos;t finish, refresh the page.</p>
-    </div>
-  );
-  return <>{children}</>;
+  return studio ? <>{children}</> : <NoStudio />;
 }
 
 // ─── Features ─────────────────────────────────────────────────────────────────
@@ -220,32 +215,53 @@ function TeamPay() {
   );
 }
 
+const readNames: Read<string[]> = v => (Array.isArray(v) && v.every(x => typeof x === "string") ? v : null);
+/** Prices as one text, to see whether two lists say the same. */
+const priceKey = (rates: SavedRate[]) => JSON.stringify(rates.map(r => [r.roleId, r.rateType, Math.round(r.rate * 100), r.withSetup == null ? null : Math.round(r.withSetup * 100), r.workType ?? "", r.label ?? ""]));
+
 /** Studio-wide prices: used for any member who has no price of their own for that work. */
 function StudioRates() {
-  const { studio, patchStudio } = useSettings();
-  const [lines, setLines] = useState<RateLine[]>(() => ratesToLines(studio!.studioRates));
-  const [customRoles, setCustomRoles] = useState<string[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { studio, saved, patchStudio, rules } = useSettings();
+  const shown = studio!.studioRates, shownKey = priceKey(shown);
+  const [lines, setLines] = useState<RateLine[]>(() => ratesToLines(shown));
+  /** The last form of each line that could be saved: while one is being corrected, its saved price is not lost. */
+  const [good, setGood] = useState<Record<string, RateLine>>(() => Object.fromEntries(lines.map(l => [l.id, l])));
+  // What these lines were last made of or sent as. Another list (undone, or changed elsewhere) fills them again.
+  const [mine, setMine] = useState(shownKey), [seen, setSeen] = useState(shownKey);
+  if (shownKey !== seen) {
+    setSeen(shownKey);
+    if (shownKey !== mine) { const fresh = ratesToLines(shown); setMine(shownKey); setLines(fresh); setGood(Object.fromEntries(fresh.map(l => [l.id, l]))); }
+  }
+  const names = useSection(`${API}/team/custom-roles`, readNames), customRoles = names.data ?? [];
   const workTypes = studio!.workTypes.filter(w => w.active);
-
-  useEffect(() => {
-    apiFetch(`${API}/team/custom-roles`).then(r => r.ok ? r.json() : []).then(d => setCustomRoles(Array.isArray(d) ? d : [])).catch(() => {});
-  }, []);
+  const bad = rateFaults(lines);
 
   function change(next: RateLine[]) {
-    setLines(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => patchStudio("studioRates", linesToRates(next)), 900);
+    const wrong = rateFaults(next), ok = { ...good };
+    for (const l of next) if (!wrong[l.id]) ok[l.id] = l;
+    const rates = linesToRates(next.flatMap(l => (wrong[l.id] ? (ok[l.id] ? [ok[l.id]] : []) : [l])));
+    setLines(next); setGood(ok);
+    if (priceKey(rates) === shownKey) return; // nothing that can be saved is different
+    setMine(priceKey(rates));
+    void patchStudio("studioRates", rates, 900);
   }
 
+  const held = Object.values(bad), failed = rules?.unsaved.some(u => "studioRates" in u.fields);
+  const waiting = !failed && !!saved && priceKey(saved.studioRates) !== shownKey;
   const roles: RoleInfo[] = [...TEAM_ROLES, ...customRoles.map(c => ({ id: c, label: c, icon: Tag, tile: "violet" }))];
   const withLines = roles.filter(r => lines.some(l => l.roleId === r.id));
   const without = roles.filter(r => !lines.some(l => l.roleId === r.id));
 
   return (
     <>
+      <div className={cn("mb-3 min-h-6 px-1 text-[13px] font-semibold", failed || held.length ? "text-[#8A4F00]" : "text-[#4A4658]")} role="status">
+        {failed ? "These prices are not saved yet. Your team still gets the saved ones." : held.length ? held[0]
+          : waiting ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />Saving…</span>
+          : shown.length > 0 && <span className="inline-flex items-center gap-1.5 text-[#1F8A5B]"><Check className="w-3.5 h-3.5" aria-hidden />All prices are saved</span>}
+      </div>
+      {names.state === "error" && <NotFresh className="mb-4" what="The kinds of work you added yourself did not load, so their prices are missing here. Nothing is lost." onRetry={names.retry} />}
       <Group title="Studio prices" note={<>One price list for the whole studio. A member uses these unless their own profile has a different price. <strong>Work only</strong> = they use someone else&apos;s gear; <strong>With own setup</strong> = they bring their own. Saved by itself.</>}>
-        <RateEditor payMode={studio!.teamPay.mode} roles={withLines} lines={lines} onChange={change} workTypes={workTypes} allTypes={studio!.workTypes}
+        <RateEditor payMode={studio!.teamPay.mode} roles={withLines} lines={lines} onChange={change} unsaved={!!failed || waiting} faults={bad} workTypes={workTypes} allTypes={studio!.workTypes}
           emptyText="No studio prices yet — add the kinds of work below." />
       </Group>
       {without.length > 0 && (
@@ -402,12 +418,10 @@ export function ShiftsGroup() {
   const saved = useMemo(() => (list ?? DEFAULT_SHIFTS).map(s => ({ ...s, active: s.active !== false })), [list]);
   const [rows, setRows] = useSynced<StudioShift[]>(saved);
   const [adding, setAdding] = useState("");
-  if (!studio) return null;
+  if (!studio) return <NoStudio />;
 
-  const save = async (next: StudioShift[]) => {
-    setRows(next);
-    if (!(await patchStudio("shifts", next))) setRows(saved);
-  };
+  // Refused: the settings go back by themselves, and these rows with them. Not gone through: they stay, marked at the top.
+  const save = (next: StudioShift[]) => { setRows(next); return patchStudio("shifts", next); };
   const edit = (i: number, p: Partial<StudioShift>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const commit = () => { if (JSON.stringify(rows) !== JSON.stringify(saved)) save(rows); };
   const onCount = rows.filter(r => r.active).length;
@@ -445,7 +459,7 @@ export function ShiftsGroup() {
         <form className="px-4 sm:px-5 py-3 flex items-center gap-3"
           onSubmit={e => {
             e.preventDefault(); const n = adding.trim(); if (!n) return;
-            save([...rows, { id: newId(), name: n, start: null, end: null, active: true }]).then(() => setAdding(""));
+            save([...rows, { id: newId(), name: n, start: null, end: null, active: true }]).then(ok => { if (ok) setAdding(""); });
           }}>
           <input aria-label="New shift" value={adding} onChange={e => setAdding(e.target.value)} placeholder="Add a shift, e.g. Morning, Holud night" maxLength={30}
             className="flex-1 h-10 rounded-full bg-[#F5F3FA] px-4 text-sm text-[#17151F] placeholder:text-[#9893A8] focus:outline-none focus:ring-2 focus:ring-[#5B3FD0]/40" />
@@ -462,7 +476,7 @@ export function ShiftsGroup() {
 /** Programs pane: double-booking warning + confirm question. */
 export function ProgramRulesGroup() {
   const { studio, patchStudio } = useSettings();
-  if (!studio) return null;
+  if (!studio) return <NoStudio />;
   const b = studio.booking;
   return (
     <Group title="Rules">
@@ -482,7 +496,7 @@ export function ProgramRulesGroup() {
 /** General pane: app language. */
 export function LanguageGroup() {
   const { studio, patchStudio } = useSettings();
-  if (!studio) return null;
+  if (!studio) return <NoStudio />;
   return (
     <Group title="Language" note={studio.language.ui === "bn-smart"
       ? "Smart Bangla: menus and buttons in Bangla, while names, money and dates stay easy to read. Coming soon — your choice is saved. Client pages always stay in English."

@@ -5,13 +5,16 @@
  * Choices on the left, the invoice (or a money receipt) drawn live on the right.
  * Every change saves by itself.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowLeft, ArrowUp, Check, Loader2, RotateCcw, Trash2, Upload } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { notify } from "@/components/feedback";
-import { Group, Row, Segmented, Switch, TextArea, TextField } from "../_ui";
+import { Group, Row, Segmented, Switch, TextArea, TextField, Unsaved } from "../_ui";
+import { NotLoaded } from "@/components/ui/section-state";
+import { changedIn, over, sendJson, useSaver, type Plan } from "@/lib/saver";
+import { isRec, type Rec } from "@/lib/use-section";
 import {
   FONTS, PAPER, SECTION_LABEL, TEMPLATES, colorsOf, withDefaults,
   type FontId, type InvoiceDesign, type LogoPos, type PaperId, type TemplateId,
@@ -22,41 +25,28 @@ import { sampleInvoice, sampleReceipt } from "@/components/invoice-doc/sample";
 
 type Loaded = { design: InvoiceDesign; company: DocStudio & { invoiceDueDays?: number; defaultTerms?: string | null; currency?: string } };
 
+const DESIGN: Plan = {
+  url: "/studio-invoices/design", read: v => (isRec(v) && isRec(v.design) && isRec(v.company) ? v : null), what: "Invoice design",
+  send: async (fields, server) => {
+    // The VAT also changes in Settings → Tax: unless it was touched here, the one that is saved stays.
+    const part = fields.design as Rec, r = await sendJson("PUT", "/studio-invoices/design", { design: over(server.design as Rec, part), keepVat: !("vat" in part) });
+    return { ...r, record: r.data && isRec(r.data.design) ? { ...server, design: r.data.design } : null };
+  },
+};
+
 export default function InvoiceDesignerPage() {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [d, setD] = useState<InvoiceDesign | null>(null);
-  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const it = useSaver("design", DESIGN), { save } = it;
+  const loaded = useMemo(() => (it.server ? { company: it.server.company as Loaded["company"] } : null), [it.server]);
+  const d = useMemo(() => (it.shown ? withDefaults(it.shown.design as InvoiceDesign) : null), [it.shown]);
+  const state = it.saving ? "saving" : it.unsaved.length ? "error" : it.saves ? "saved" : "idle";
   const [show, setShow] = useState<"invoice" | "receipt">("invoice");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    apiFetch(`${API}/studio-invoices/design`).then(r => r.ok ? r.json() : Promise.reject())
-      .then((x: Loaded) => { setLoaded(x); setD(withDefaults(x.design)); })
-      .catch(() => notify("Couldn't load the invoice design.", { error: true }));
-  }, []);
-
-  const save = useCallback((next: InvoiceDesign) => {
-    if (timer.current) clearTimeout(timer.current);
-    setState("saving");
-    timer.current = setTimeout(async () => {
-      try {
-        const r = await apiFetch(`${API}/studio-invoices/design`, {
-          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ design: next }),
-        });
-        setState(r.ok ? "saved" : "error");
-        if (!r.ok) notify("Couldn't save. Please try again.", { error: true });
-      } catch { setState("error"); }
-    }, 500);
-  }, []);
-
+  /** Only what was changed is laid over the design; one save at a time, a moment after the last touch. */
   const update = useCallback((fn: (x: InvoiceDesign) => InvoiceDesign) => {
-    setD(prev => {
-      if (!prev) return prev;
-      const next = fn(prev);
-      save(next);
-      return next;
-    });
-  }, [save]);
+    if (!d) return;
+    const part = changedIn(d, fn(d) as unknown as Rec);
+    if (Object.keys(part).length) void save({ design: part }, 500);
+  }, [d, save]);
 
   const sample = useMemo(() => {
     if (!loaded || !d) return null;
@@ -65,6 +55,7 @@ export default function InvoiceDesignerPage() {
     return { inv, rec: sampleReceipt(inv) };
   }, [loaded, d]);
 
+  if (!it.server && it.failed) return <div className="bg-white rounded-[20px]"><NotLoaded what="Your invoice design did not load." onRetry={() => void it.load()} className="py-16" /></div>;
   if (!d || !loaded || !sample) {
     return <div className="flex items-center justify-center py-32"><Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" /></div>;
   }
@@ -86,6 +77,7 @@ export default function InvoiceDesignerPage() {
         </span>
       </div>
 
+      <Unsaved parts={[it]} className="mb-5" />
       <div className="grid lg:grid-cols-[420px_1fr] gap-6 items-start">
         {/* ── Controls ── */}
         <div className="min-w-0">

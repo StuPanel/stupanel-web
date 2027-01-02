@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, API_URL as API } from "@/lib/api";
-import { Group, NumberField, Row, TextField, useSettings } from "../_ui";
+import { Group, NoStudio, NumberField, Row, TextField, useSettings } from "../_ui";
 
 type Kind = "program" | "quote" | "receipt" | "agreement";
 type Preview = {
@@ -52,6 +52,8 @@ export function NumberingPane() {
     </Row>
   );
 
+  // Without the saved codes this page would show StuPanel's own ones as if they were the studio's.
+  if (!rules) return <NoStudio />;
   return (
     <>
       <Group title="Programs and invoices"

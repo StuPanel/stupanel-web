@@ -25,10 +25,7 @@ export function GeneralPane() {
   const { data, patch } = useSettings();
   const save = (k: string) => async (v: string) => {
     if (k === "name" && !v) { notify("Studio name can't be empty", { error: true }); return; }
-    const ok = await patch({ [k]: v });
-    if (ok && k === "name") window.dispatchEvent(new CustomEvent("branding-updated", { detail: { companyName: v } }));
-    if (ok && k === "country") window.dispatchEvent(new CustomEvent("branding-updated", { detail: { country: v } }));
-    if (ok && k === "currency") window.dispatchEvent(new CustomEvent("branding-updated", { detail: { currency: v } }));
+    await patch({ [k]: v });
   };
   return (
     <>
@@ -58,7 +55,7 @@ export function GeneralPane() {
 // Upload-only logo that saves right away. Every studio uses the one StuPanel colour.
 export function BrandingPane() {
   const { data, patch } = useSettings();
-  const [logoUrl, setLogoUrl] = useState<string>(safeLogo(data.logoUrl) ?? "");
+  const logoUrl = safeLogo(data.logoUrl) ?? "";
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -74,11 +71,7 @@ export function BrandingPane() {
   }
 
   async function setLogo(url: string | null) {
-    const ok = await patch({ logoUrl: url ?? "" });
-    if (!ok) return false;
-    setLogoUrl(url ?? "");
-    window.dispatchEvent(new CustomEvent("branding-updated", { detail: { logoUrl: url } }));
-    return true;
+    return patch({ logoUrl: url ?? "" });
   }
 
   async function onCropSave(blob: Blob) {

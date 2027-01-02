@@ -102,6 +102,8 @@ import { goTo, setPath, useSearchParams, went } from "./fake-navigation";
 
 /** True: this request for the studio waits for its answer, like the others. */
 let meLate: () => boolean = () => false;
+/** The same for who is signed in. */
+let whoLate = false;
 /** Everyone who signs in here is somebody else: nothing kept for one test shows in the next. */
 let who = 0;
 /** The made-up studio's invoice design. */
@@ -110,12 +112,12 @@ let asks: Ask[] = [], auto: (a: Ask) => unknown = () => undefined, root: ReturnT
 const tick = (ms = 0) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 // The server never hears that a request was given up: a late answer always arrives, as it can for real.
 globalThis.fetch = ((input: string, init?: RequestInit) => new Promise((res, rej) => {
-  const u = new URL(input), a: Ask = {
+  const u = new URL(input, "http://localhost"), a: Ask = {
     method: init?.method ?? "GET", headers: (init?.headers ?? {}) as Record<string, string>, body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body ?? null, url: input, path: u.pathname.replace("/v1", ""), q: u.searchParams, done: false,
     answer: async (body, status = 200) => { a.done = true; await act(async () => { res(new Response(JSON.stringify(body), { status })); await new Promise(r => setTimeout(r, 0)); }); },
     cut: async () => { a.done = true; await act(async () => { rej(new TypeError("Failed to fetch")); await new Promise(r => setTimeout(r, 0)); }); },
   };
-  const now = a.path === "/auth/me" ? { id: "u1", role, firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
+  const now = a.path === "/auth/me" && !whoLate ? { id: "u1", role, firstName: "Made", email: "a@b.test" } : a.path === "/companies/me" && !meLate() ? { name: "Made Up Studio", currency }
     : a.path.startsWith("/activity/") || a.path === "/numbering" || (a.path === "/studio-invoices/design" && a.method === "GET") ? designed : a.path === "/pay-claims" || a.path === "/wa-templates" || a.path === "/accounts/options" ? [] : auto(a);
   if (now !== undefined) { a.done = true; res(new Response(JSON.stringify(now), { status: 200 })); return; }
   asks.push(a);
@@ -138,7 +140,7 @@ async function put(el: Element | null, value: string) {
 /** The request still waiting for an answer. */
 const waiting = (path: string, want: Record<string, string> = {}) => { const a = asks.filter(x => !x.done && x.method === "GET" && x.path === path && Object.entries(want).every(([k, v]) => (x.q.get(k) ?? "") === v)).pop(); assert.ok(a, `nothing asked ${path} ${JSON.stringify(want)}; asked: ${asks.filter(x => !x.done).map(x => x.url).join(" ")}`); return a; };
 
-beforeEach(() => { went.length = 0; goTo("/"); asks = []; designed = {}; auto = () => undefined; meLate = () => false; currency = "BDT"; role = "owner"; localStorage.clear(); localStorage.setItem("access_token", `made-up-${++who}`); });
+beforeEach(() => { went.length = 0; goTo("/"); asks = []; designed = {}; auto = () => undefined; meLate = () => false; whoLate = false; currency = "BDT"; role = "owner"; localStorage.clear(); localStorage.setItem("access_token", `made-up-${++who}`); });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; });
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -2926,4 +2928,133 @@ test("Plan payments: one decision at a time; without an answer the request itsel
 test("Plan payments: a rejection that did not go through keeps its reason", async () => {
   await planPays([req1("r1")]); await press("Reject"); await put(document.querySelector("textarea"), "No money came"); await sayYes("Reject"); await sentAs("POST", `${BR}/r1/reject`).cut(); await waiting(`${BR}/r1`).answer(req1("r1")); has("still waiting. Your reason is still here"); assert.equal(document.querySelector("textarea")!.value, "No money came");
   await press("Close"); await press("Reject"); assert.equal(document.querySelector("textarea")!.value, "No money came"); await sayYes("Reject"); assert.deepEqual(sentAs("POST", `${BR}/r1/reject`).body, { reason: "No money came" }); await sentAs("POST", `${BR}/r1/reject`).cut(); await waiting(`${BR}/r1`).answer(req1("r1", { state: "rejected", rejectReason: "No money came" })); has("Request rejected"); assert.equal(document.querySelector("textarea"), null);
+});
+
+// ─── Sign-in, create account, first steps ────────────────────────────────────
+
+import LoginPage from "../src/app/(auth)/login/page";
+import ChooseStudio from "../src/app/(auth)/choose-studio/page";
+import RegisterPage from "../src/app/(auth)/register/page";
+import CompleteProfile from "../src/app/(auth)/complete-profile/page";
+import OwnStudio from "../src/app/(auth)/own-studio/page";
+import InvitePage from "../src/app/(auth)/invite/[token]/page";
+import { TwoStepStep } from "../src/components/two-step";
+import Onboarding from "../src/app/onboarding/page";
+import { StudioSwitcher } from "../src/components/layout/studio-switcher";
+import { SetupNudge } from "../src/components/setup-nudge";
+import { postPublic } from "../src/lib/studio-session";
+import { dialIn, wholePhone, zoneFor } from "../src/lib/studio-place";
+import { COUNTRY_BY_CODE } from "../src/lib/countries";
+
+const session1 = (o: object = {}) => ({ accessToken: "made-up-new", user: { id: "u9", role: "owner" }, company: { id: "c9", name: "Mine", onboardingCompleted: true }, ...o });
+const signedOut = () => localStorage.removeItem("access_token"), entered = () => localStorage.getItem("access_token") === "made-up-new";
+const val = (sel: string) => (document.querySelector(sel) as HTMLInputElement).value;
+const shown = (page: React.ReactNode) => act(async () => { root = createRoot(document.body.appendChild(document.createElement("div"))); root.render(<React.Suspense fallback={null}>{page}</React.Suspense>); await new Promise(r => setTimeout(r, 5)); });
+const at = (hash: string) => w.history.replaceState(null, "", `/${hash}`);
+const anew = async (page: React.ReactNode) => { await act(async () => root.unmount()); document.body.innerHTML = ""; asks = []; await shown(page); };
+
+test("An answer without an account: no internet, a broken page and half an answer are all 'no answer'", async () => {
+  await shown(null); const a = postPublic("/x", {}, { lost: "L" }); await sentAs("POST", "/x").cut(); assert.deepEqual([(await a).ok, (await a).lost, (await a).error], [false, true, "L"]);
+  const b = postPublic("/x", {}, { lost: "L", good: d => !!(d as { a?: 1 }).a }); await sentAs("POST", "/x").answer({ b: 1 }); assert.equal((await b).lost, true);
+  const c = postPublic("/x", {}, { lost: "L" }); await sentAs("POST", "/x").answer({ message: "No" }, 401); assert.deepEqual([(await c).lost, (await c).error], [false, "No"]); const d = postPublic("/x", {}, { lost: "L" }); await sentAs("POST", "/x").answer({ message: "oops" }, 502); assert.deepEqual([(await d).lost, (await d).error], [true, "L"]);
+});
+test("Sign in: a lost answer frees the button and keeps what was typed", async () => {
+  signedOut(); await shown(<LoginPage />); await put(document.querySelector('input[type="password"]'), "Made-up1"); const id = document.querySelector("form input")!; await put(id, "a@b.test");
+  await act(async () => { document.querySelector("form")!.requestSubmit(); }); await sentAs("POST", "/auth/login").cut(); has("No answer came"); assert.equal(val('input[type="password"]'), "Made-up1"); assert.equal(entered(), false);
+  await act(async () => { document.querySelector("form")!.requestSubmit(); }); await sentAs("POST", "/auth/login").answer({ hello: 1 }); has("No answer came"); assert.equal(entered(), false);
+  await act(async () => { document.querySelector("form")!.requestSubmit(); }); await sentAs("POST", "/auth/login").answer(session1()); assert.equal(entered(), true);
+});
+test("Choose a studio: the list can be asked again, an old link can't", async () => {
+  signedOut(); at("#ticket=t1"); await shown(<ChooseStudio />); await sentAs("POST", "/auth/ticket-studios").cut(); has("Your studios did not load"); await press("Try again"); await sentAs("POST", "/auth/ticket-studios").answer({ studios: [{ userId: "s1", companyId: "c", name: "Alpha", logoUrl: null, role: "owner", isOwner: true }] }); has("Alpha");
+  await press(/Alpha/); await sentAs("POST", "/auth/choose-studio").cut(); has("Alpha did not open"); await press(/Alpha/); await sentAs("POST", "/auth/choose-studio").answer(session1()); assert.equal(entered(), true);
+  signedOut(); await anew(<ChooseStudio />); await sentAs("POST", "/auth/ticket-studios").answer({ message: "This link has expired" }, 401); has("This link has expired"); assert.equal([...document.querySelectorAll("button")].length, 0); at("");
+});
+test("2-step: a lost code or a lost new code never stays stuck, and nothing lets them in without a yes", async () => {
+  let done: unknown = null; await shown(<TwoStepStep step={{ ticket: "t", app: false, email: true, sentTo: "a@b.test" }} onDone={d => { done = d; }} onBack={() => {}} />); await put(document.querySelector("input"), "123456");
+  await press("Continue"); await sentAs("POST", "/auth/2fa").cut(); has("No answer came"); assert.equal(button("Continue").disabled, false); await press("Continue"); await sentAs("POST", "/auth/2fa").answer({}); has("No answer came"); assert.equal(done, null);
+  await press(/^Send/); await sentAs("POST", "/auth/2fa/resend").cut(); has("may be on its way"); await press("Continue"); await sentAs("POST", "/auth/2fa").answer(session1()); assert.ok(done);
+});
+test("Invite: not loaded is not 'no longer valid'; a lost Accept says they may be in", async () => {
+  signedOut(); const p = Promise.resolve({ token: "k" }), I = "/auth/invites/k", inv = { studio: { name: "Alpha", logoUrl: null }, email: "a@b.test", firstName: "Made", invitedBy: null, expired: false, hasAccount: false };
+  await shown(<InvitePage params={p} />); await waiting(I).answer({}, 500); has("The invite did not load"); not("not available"); await press("Try again"); await waiting(I).answer(inv); has("Join Alpha"); await put(document.querySelector('input[autocomplete="new-password"]'), "Made-up-123");
+  await act(async () => { document.querySelector("form")!.requestSubmit(); }); await sentAs("POST", `${I}/accept`).cut(); has("you may already be in the team"); assert.equal(val('input[autocomplete="new-password"]'), "Made-up-123"); await press(/^Not for you/); await sentAs("POST", `${I}/decline`).cut(); has("may or may not be declined"); not("Invite declined");
+  await anew(<InvitePage params={p} />); await waiting(I).answer({ message: "This invite is no longer valid" }, 404); has("Invite not available"); not("Try again");
+});
+
+type Robot = { callback: (t: string) => void } & Record<string, (() => void) | undefined>;
+const robots: Robot[] = []; const robotOn = () => { robots.length = 0; w.turnstile = { render: (_: unknown, o: Robot) => { robots.push(o); return `r${robots.length}`; }, remove() {} }; };
+test("Create account: no safety rules, no account; each try gets a new check and the words stay", async () => {
+  signedOut(); robotOn(); const R = "/auth/signup-rules"; await shown(<RegisterPage />); const go = () => act(async () => { document.querySelector("form")!.requestSubmit(); });
+  for (const [k, v] of [["companyName", "Made Up"], ["firstName", "Rina"], ["lastName", "K"], ["email", "r@b.test"], ["password", "Made-up-123"]]) await put(document.querySelector(`#${k}`), v);
+  await go(); none("POST", "/auth/register"); has("still loading"); await waiting(R).cut(); has("The safety check did not load"); await go(); none("POST", "/auth/register"); await press("Load it again"); await waiting(R).answer({ robotCheck: 7 }); has("The safety check did not load"); await press("Load it again"); await waiting(R).answer({ robotCheck: "key" }); await tick(5);
+  await go(); none("POST", "/auth/register"); has("is not finished yet"); await act(async () => robots[0]["error-callback"]!()); has("check did not finish"); await press("Start the check again"); assert.equal(robots.length, 2); await act(async () => robots[1].callback("tok1")); not("check did not finish");
+  await go(); const a = sentAs("POST", "/auth/register"); assert.equal((a.body as { robotToken: string }).robotToken, "tok1"); await a.cut(); has("may already be made"); assert.equal(val("#password"), "Made-up-123"); assert.equal(robots.length, 3); await go(); none("POST", "/auth/register");
+  await act(async () => robots[2].callback("tok2")); await go(); const b = sentAs("POST", "/auth/register"); assert.equal((b.body as { robotToken: string }).robotToken, "tok2"); await b.answer({ message: "Email in use" }, 409); has("Email in use"); assert.equal(val("#companyName"), "Made Up"); delete w.turnstile;
+});
+test("Create account: the check that does not load can be started again", async () => {
+  signedOut(); await shown(<RegisterPage />); await waiting("/auth/signup-rules").answer({ robotCheck: "key" }); const s = document.querySelector('script[src*="turnstile"]')!; await act(async () => { s.dispatchEvent(new w.Event("error")); await new Promise(r => setTimeout(r, 0)); }); has("check did not load");
+  await press("Start the check again"); robotOn(); await act(async () => { document.querySelector('script[src*="turnstile"]')!.dispatchEvent(new w.Event("load")); await new Promise(r => setTimeout(r, 0)); }); assert.equal(robots.length, 1); not("check did not load"); delete w.turnstile;
+});
+test("Complete profile: no form before StuPanel's own start; typed words stay after a lost answer", async () => {
+  signedOut(); at("#ticket=g1"); const G = "/auth/google/signup-info"; await shown(<CompleteProfile />); assert.equal(document.querySelector("form"), null); await sentAs("POST", G).cut(); has("did not load"); assert.equal(document.querySelector("form"), null); await press("Try again"); await sentAs("POST", G).answer({ email: "r@b.test", suggestedName: "Rina" }); has("r@b.test");
+  const box = () => [...document.querySelectorAll("form input")]; await put(box()[0], "My own name"); await put(box()[2], "Made-up-123"); await put(box()[3], "Made-up-123"); await press("Create my studio"); await sentAs("POST", "/auth/google/signup").cut(); has("may already be made"); assert.equal((box()[0] as HTMLInputElement).value, "My own name"); await press("Create my studio"); await sentAs("POST", "/auth/google/signup").answer({ message: "This email has an account" }, 409); has("Go to sign in");
+  await anew(<CompleteProfile />); await sentAs("POST", G).answer({ message: "This link has expired" }, 401); has("Start again with Google"); not("Try again"); at("");
+  localStorage.setItem("access_token", "made-up-cp"); whoLate = true; await anew(<CompleteProfile />); await waiting("/auth/me").answer({}, 500); has("Your studio did not load"); await press("Try again"); await waiting("/auth/me").answer({ company: { name: "Kept" } }); assert.equal((box()[0] as HTMLInputElement).value, "Kept");
+  await put(box()[2], "Made-up-123"); await put(box()[3], "Made-up-123"); await press("Continue to Setup"); await sentAs("PATCH", "/auth/complete-profile").cut(); await waiting("/profile").answer({ hasPassword: false }); has("it may not be saved");
+});
+const osList = (can: boolean, own = false) => ({ currentUserId: "u1", canOpenOwn: can, invites: [], studios: [{ userId: "u1", name: "Team one", isOwner: false }, ...(own ? [{ userId: "u9", name: "Mine", isOwner: true }] : [])] });
+test("Own studio: not known is not 'you can't'; a lost create is looked up and never sent twice", async () => {
+  await shown(<OwnStudio />); await waiting("/auth/studios").cut(); has("We can't say yet"); not("You can't open"); await press("Try again"); await waiting("/auth/studios").answer(osList(true)); const box = () => [...document.querySelectorAll("form input")];
+  await put(box()[0], "Mine"); await act(async () => { document.querySelector("form")!.requestSubmit(); }); await sentAs("POST", "/auth/own-studio/code").answer({ sentTo: "a@b.test", needPassword: false }); await put(document.querySelector('input[autocomplete="one-time-code"]'), "123456"); await act(async () => { document.querySelector("form")!.requestSubmit(); });
+  await sentAs("POST", "/auth/own-studio").cut(); await waiting("/auth/studios").answer(osList(false, true)); has("You have your own studio"); await press("Open Mine"); const s = sentAs("POST", "/auth/switch-studio"); assert.deepEqual(s.body, { userId: "u9" }); await s.answer(session1()); assert.equal(entered(), true);
+  localStorage.setItem("access_token", "made-up-os2"); await anew(<OwnStudio />); await waiting("/auth/studios").answer(osList(false)); has("You can't open a studio with this login");
+});
+
+test("First steps: time and phone go by the chosen country, never by where the guess came from", async () => {
+  await shown(null); const c = (x: string) => COUNTRY_BY_CODE.get(x)!; const US = ["America/New_York", "America/Los_Angeles"];
+  assert.equal(zoneFor(c("BD"), "America/New_York", "US", ["Asia/Dhaka"]), "Asia/Dhaka"); assert.equal(zoneFor(c("US"), "America/Los_Angeles", "US", US), "America/Los_Angeles"); assert.equal(zoneFor(c("US"), "Asia/Dhaka", "BD", US), c("US").tz); assert.equal(zoneFor(c("IN"), "Asia/Calcutta", null, ["Asia/Kolkata"]), c("IN").tz);
+  assert.equal(dialIn("+8801712345678"), "+880"); assert.equal(wholePhone("+880", "01712345678"), "+8801712345678"); assert.equal(wholePhone("+971", "+8801712345678"), "+8801712345678"); assert.equal(wholePhone("+880", ""), "");
+});
+const ob = async (o: object = {}) => { meLate = () => true; await shown(<Onboarding />); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "+8801712345678", logoUrl: null, onboardingCompleted: false, ...o }); };
+const SC = "/site/slug-check", ON = "/companies/onboarding";
+test("First steps: a late country guess or a late studio never writes over what was chosen", async () => {
+  meLate = () => true; await shown(<Onboarding />); const geo = waiting("/api/geo"); not("Continue"); await waiting("/companies/me").cut(); has("Your studio did not load"); await press("Load it again"); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "+8801712345678", onboardingCompleted: false });
+  await press(/^United Arab Emirates|^.{0,4}UAE|Emirates/); await geo.answer({ country: "IN" }); has("AED"); await press("Continue"); assert.equal(val('select[aria-label="Country code"]'), "+880"); assert.equal(val('input[type="tel"]').replace(/\D/g, ""), "1712345678");
+});
+test("First steps: the address answer counts for that address only; not known asks for a choice", async () => {
+  await ob(); await press("Continue"); await tick(480); const old = waiting(SC, { slug: "alpha-studio" }); const box = () => document.querySelector('input[aria-label*="address" i], input#slug, input[placeholder*="studio" i][class*="font-semibold"]') ?? [...document.querySelectorAll("input")].find(i => i.value === "alpha-studio")!; const el = box();
+  await put(el, "beta"); await old.answer({ ok: true }); assert.equal(button("Continue").disabled, true); await tick(480); await waiting(SC, { slug: "beta" }).cut(); has("We could not check if beta.stupanel.com is free"); assert.equal(button("Continue").disabled, true);
+  await press("Check again"); await tick(480); await waiting(SC, { slug: "beta" }).answer({ ok: false, message: "Taken by another studio" }); has("Taken by another studio"); await press("I'll choose it later"); has("You choose your address later"); assert.equal(button("Continue").disabled, false); await press("Choose it now"); await tick(480); await waiting(SC, { slug: "beta" }).answer({ ok: true }); assert.equal(button("Continue").disabled, false);
+});
+const toEnd = async () => { await press("Continue"); await tick(480); await waiting(SC).answer({ ok: true }); await press("Continue"); await press("Continue"); await press(/^Finish|Open my studio|^Done/); };
+test("First steps: both saves are looked up after a lost answer, and a refresh goes on from there", async () => {
+  await ob(); await toEnd(); const f = sentAs("PATCH", ON); assert.equal((f.body as { phone: string }).phone, "+8801712345678"); await f.cut(); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "", onboardingCompleted: false }); has("your studio is not saved yet"); await press(/^Finish|Open my studio|^Done/);
+  await sentAs("PATCH", ON).cut(); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "", onboardingCompleted: true }); await waiting("/site").answer({ slug: "made-first" }); await sentAs("PATCH", "/site").cut(); await waiting("/site").cut(); has("We can't say yet if alpha-studio.stupanel.com is saved"); none("PATCH", "/site");
+  await anew(<Onboarding />); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "", onboardingCompleted: true }); await waiting("/site").answer({ slug: "made-first" }); none("PATCH", "/site"); has("made-first.stupanel.com", "alpha-studio.stupanel.com is not saved");
+  await press("Try to save it again"); await waiting("/site").answer({ slug: "made-first" }); await sentAs("PATCH", "/site").answer({ slug: "alpha-studio" }); not("is not saved"); has("alpha-studio.stupanel.com"); assert.equal(Object.keys(localStorage).some(k => k.startsWith("sp-first-steps")), false);
+});
+test("First steps: a refresh half-way keeps the words; a refused address says the real one; late packages are said", async () => {
+  await ob(); await press("Continue"); await put([...document.querySelectorAll("input")].find(i => i.value === "Alpha Studio")!, "Gamma Films"); await anew(<Onboarding />); await waiting("/companies/me").answer({ name: "Alpha Studio", phone: "", onboardingCompleted: false }); assert.ok([...document.querySelectorAll("input")].some(i => i.value === "Gamma Films")); await tick(480); await waiting(SC, { slug: "gamma-films" }).answer({ ok: true });
+  await press("Continue"); await press("Continue"); await press(/^Finish|Open my studio|^Done/); await sentAs("PATCH", ON).answer({ success: true, packagesReady: false }); await waiting("/site").answer({ slug: "made-first" }); await sentAs("PATCH", "/site").answer({ message: "This address was just taken" }, 409); has("made-first.stupanel.com", "gamma-films.stupanel.com is not saved. This address was just taken", "packages are still being added");
+});
+
+const SWL = "/auth/studios", swOf = (o: object = {}) => ({ currentUserId: "u1", canOpenOwn: false, studios: [{ userId: "u1", companyId: "c1", name: "Alpha", logoUrl: null, role: "owner", isOwner: true }], invites: [], ...o });
+const inv1 = { userId: "i1", companyId: "c2", name: "Beta", logoUrl: null, role: "staff", isOwner: false };
+test("Studio switcher: a list that did not load is not 'one studio'; looking back asks again", async () => {
+  await withHost(<StudioSwitcher name="Alpha" sub="Owner" />); await waiting(SWL).cut(); has("Studios didn't load"); await act(async () => { w.dispatchEvent(new w.Event("focus")); }); await waiting(SWL).cut(); await press(/Switch studio/); await waiting(SWL).cut(); has("we can't say if you have others"); await press("Load it again"); await waiting(SWL).answer(swOf()); not("did not load"); assert.equal(document.querySelectorAll('[aria-haspopup="dialog"]').length, 0);
+});
+test("Studio switcher: a confirmed invite goes at once; a lost one is looked up; opening asks again", async () => {
+  await withHost(<StudioSwitcher name="Alpha" />); await waiting(SWL).answer(swOf({ invites: [inv1] })); has("1 invite waiting"); await press(/Switch studio/); const before = waiting(SWL); await press(/^Accept/); await sentAs("POST", "/auth/my-invites/i1/accept").answer({ ok: true }); const after = waiting(SWL); await before.answer(swOf({ invites: [inv1] })); assert.equal([...document.querySelectorAll("button")].some(b => /^Accept/.test(b.textContent!)), false); await after.cut(); has("You joined Beta", "could not be read again"); await shut();
+  localStorage.setItem("access_token", "made-up-sw2"); await withHost(<StudioSwitcher name="Alpha" />); await waiting(SWL).answer(swOf({ invites: [inv1] })); await press(/Switch studio/); await waiting(SWL).answer(swOf({ invites: [inv1] })); await press(/^Decline/); await sentAs("POST", "/auth/my-invites/i1/decline").cut(); await waiting(SWL).answer(swOf()); has("Invite from Beta declined");
+});
+
+const ndSet = (o: object = {}) => ({ setup: {}, ...o });
+test("Setup reminder: a check that failed is tried again, and Skip and Hidden stay", async () => {
+  meLate = () => true; const real = globalThis.setTimeout; const quick = ((f: () => void, ms?: number) => real(f, ms && ms >= 5000 && ms <= 60_000 && ms !== 30_000 ? 1 : ms)) as typeof setTimeout; globalThis.setTimeout = quick; w.setTimeout = quick;
+  try {
+    const up = async () => { await open(<SetupNudge />); await waiting("/companies/me").answer({ name: "Alpha" }); await tick(5); }; const miss = async () => { await waiting("/companies/me").cut(); await waiting("/companies/settings").answer(ndSet()); await tick(10); }; await up(); assert.equal(document.querySelector('[role="dialog"]'), null); await miss(); await waiting("/companies/me").answer({ name: "Alpha" }); await waiting("/companies/settings").answer(ndSet()); assert.ok(document.querySelector('[role="dialog"]'));
+    await press(/Skip/); await tick(300); assert.equal(document.querySelector('[role="dialog"]'), null); await act(async () => root.unmount()); asks = []; await up(); none("GET", "/companies/settings"); await act(async () => root.unmount());
+    localStorage.setItem("sp_signin_at", "77"); asks = []; await up(); for (let i = 0; i < 4; i++) await miss(); assert.equal(asks.filter(a => a.path === "/companies/settings").length, 4); assert.equal(document.querySelector('[role="dialog"]'), null); await act(async () => root.unmount());
+    asks = []; await up(); await waiting("/companies/me").answer({ name: "Alpha" }); await waiting("/companies/settings").answer(ndSet({ setup: { hidden: true } })); assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally { globalThis.setTimeout = real; }
 });

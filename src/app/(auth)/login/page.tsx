@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { StudioList } from "@/components/studio-list";
 import { NewPasswordStep } from "@/components/new-password-step";
 import { TwoStepStep, type TwoStepTicket } from "@/components/two-step";
-import { enterSession, isChoice, linkMessage, ownPage, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
+import { enterSession, isChoice, isSession, isSignIn, linkMessage, ownPage, rememberAfterLogin, postPublic, saveSession, type Session, type StudioCard, type StudioChoice } from "@/lib/studio-session";
 
 function LoginForm() {
   const router = useRouter();
@@ -52,10 +52,10 @@ function LoginForm() {
   }
 
   async function pick(st: StudioCard) {
-    if (!choice) return;
+    if (!choice || picking) return;
     setPicking(st.userId); setError("");
-    const r = await postPublic<Session>("/auth/choose-studio", { ticket: choice.ticket, userId: st.userId });
-    if (!r.ok) { setPicking(null); setError(r.error); if (/log in again/i.test(r.error)) setChoice(null); return; }
+    const r = await postPublic<Session>("/auth/choose-studio", { ticket: choice.ticket, userId: st.userId }, { good: isSession, lost: `${st.name} did not open: no answer came. Tap it again.` });
+    if (!r.ok) { setPicking(null); setError(r.error); if (/(log|sign) in again/i.test(r.error)) setChoice(null); return; }
     open(r.data);
   }
 
@@ -78,38 +78,19 @@ function LoginForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setLoading(true);
-
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/v1"}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email: identifier.trim(), password }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (res.status === 429 && data.code !== "ACCOUNT_WAIT") { setError("Too many tries from this connection. Wait 15 minutes, then try again."); return; }
-        const raw = data.message;
-        const msg: string = Array.isArray(raw) ? raw[0] : (raw || "Login failed. Please try again.");
-        // Email not verified — redirect to check-email page
-        if (msg.includes("EMAIL_NOT_VERIFIED")) {
-          window.location.href = `/check-email?email=${encodeURIComponent(identifier.trim())}`;
-          return;
-        }
-        setError(msg.replace("EMAIL_NOT_VERIFIED: ", ""));
-        return;
-      }
-
-      after(data);
-    } catch {
-      setError("Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
+    const r = await postPublic<{ code?: string }>("/auth/login", { email: identifier.trim(), password }, { good: isSignIn, lost: "No answer came, so you are not signed in yet. Check your internet and press Sign in again." });
+    setLoading(false);
+    if (r.ok) { after(r.data); return; }
+    if (r.status === 429 && r.data.code !== "ACCOUNT_WAIT") { setError("Too many tries from this connection. Wait 15 minutes, then try again."); return; }
+    // Email not verified — redirect to check-email page
+    if (r.error.includes("EMAIL_NOT_VERIFIED")) {
+      window.location.href = `/check-email?email=${encodeURIComponent(identifier.trim())}`;
+      return;
     }
+    setError(r.error);
   }
 
   if (twoStep && !choice) {
@@ -127,7 +108,7 @@ function LoginForm() {
           <h2 className="text-2xl font-bold text-[#17151F]">Choose a studio</h2>
           <p className="text-[#6B6680] mt-1 text-sm">You work with {choice.studios.length} studios. You can switch any time from the studio name.</p>
         </div>
-        {error && <div className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</div>}
+        {error && <div role="alert" className="mb-4 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</div>}
         <StudioList studios={choice.studios} busyId={picking} onPick={pick} />
         {choice.invites.length > 0 && (
           <p className="mt-4 text-[13px] text-[#6B6680]">You also have {choice.invites.length === 1 ? "an invite" : `${choice.invites.length} invites`} from {choice.invites.map(i => i.name).join(", ")}. Open a studio, then answer it from the studio name.</p>
@@ -150,7 +131,7 @@ function LoginForm() {
         </div>
       )}
       {error && (
-        <div className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">
+        <div role="alert" className="mb-5 px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">
           {error}
           {noMatch && <p className="mt-1.5 text-[#6B6680]">Did a studio add you to its team? Open the invite in your email first and choose a password there, or ask the studio for your username.</p>}
         </div>

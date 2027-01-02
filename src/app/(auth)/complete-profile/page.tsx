@@ -1,112 +1,101 @@
 "use client";
 
-import { apiFetch } from "@/lib/api";
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Phone, Lock, Eye, EyeOff, Loader2, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { API_URL as API } from "@/lib/api";
-import { enterSession, fromLink } from "@/lib/studio-session";
+import { enterSession, fromLink, isSession, postPublic, type Session } from "@/lib/studio-session";
+import { askFor, isRec, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { saidNo } from "@/lib/open-send";
+import { went, whyNot } from "@/lib/confirmed";
+
+const readName: Read<{ name: string }> = v => (isRec(v) && isRec(v.company) && typeof v.company.name === "string" ? { name: v.company.name } : null);
+const readSet: Read<{ set: boolean }> = v => (isRec(v) && typeof v.hasPassword === "boolean" ? { set: v.hasPassword } : null);
 
 
 export default function CompleteProfilePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [fetchingUser, setFetchingUser] = useState(true);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-
-  const [form, setForm] = useState({
-    companyName: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
-  });
+  /** Only what was typed; the studio name starts as StuPanel has it. */
+  const [typed, setTyped] = useState<Partial<Record<"companyName" | "phone" | "password" | "confirmPassword", string>>>({});
 
   // A new Google sign-up arrives with ?ticket=…: nothing exists yet, this form creates the studio.
   const [ticket] = useState(() => fromLink("ticket"));
-  const [who, setWho] = useState("");
+  const [tries, setTries] = useState(0);
+  const [start, setStart] = useState<{ name: string; who: string } | null>(null);
+  /** Why the form can't start. `again`: asking once more may help; else the sign-up starts from Google again. */
+  const [stopped, setStopped] = useState<{ why: string; again: boolean } | null>(null);
+  /** StuPanel made this account already: nothing more to do here. */
+  const [made, setMade] = useState(false);
+  const form = { companyName: typed.companyName ?? start?.name ?? "", phone: typed.phone ?? "", password: typed.password ?? "", confirmPassword: typed.confirmPassword ?? "" };
 
-  // Redirect if not logged in; pre-fill company name from /auth/me
   useEffect(() => {
-    if (ticket) {
-      fetch(`${API}/auth/google/signup-info`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket }) })
-        .then(async r => ({ ok: r.ok, d: await r.json().catch(() => ({})) }))
-        .then(({ ok, d }) => {
-          if (!ok) { setError((Array.isArray(d.message) ? d.message[0] : d.message) || "Please press Continue with Google again."); return; }
-          setWho(d.email ?? "");
-          setForm(prev => ({ ...prev, companyName: prev.companyName || d.suggestedName || "" }));
-        })
-        .catch(() => setError("Couldn't reach StuPanel. Check your internet and try again."))
-        .finally(() => setFetchingUser(false));
-      return;
-    }
-    const token = localStorage.getItem("access_token");
-    if (!token) { router.replace("/login"); return; }
+    if (!ticket && !localStorage.getItem("access_token")) { router.replace("/login"); return; }
+    let live = true;
+    const no = (why: string, again: boolean) => { if (live) setStopped({ why, again }); };
+    if (ticket) void postPublic<{ email: string; suggestedName?: string }>("/auth/google/signup-info", { ticket }, { good: d => typeof (d as { email?: unknown } | null)?.email === "string", lost: "Your sign-up did not load. Nothing is created yet." }).then(r => {
+      if (!r.ok) return no(r.error, r.lost || r.status === 429);
+      if (live) setStart({ name: r.data.suggestedName ?? "", who: r.data.email });
+    });
+    else void askFor(`${API}/auth/me`, readName, new AbortController()).then(({ data }) => {
+      if (!data) return no("Your studio did not load. Nothing is changed.", true);
+      if (live) setStart({ name: data.name, who: "" });
+    });
+    return () => { live = false; };
+  }, [router, ticket, tries]);
 
-    apiFetch(`${API}/auth/me`)
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data?.company?.name) {
-          setForm(prev => ({ ...prev, companyName: data.company.name }));
-        }
-      })
-      .catch(() => {})
-      .finally(() => setFetchingUser(false));
-  }, [router, ticket]);
-
-  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm(prev => ({ ...prev, [key]: e.target.value }));
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setTyped(prev => ({ ...prev, [key]: e.target.value }));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    if (loading || !start) return;
+    setError(""); setMade(false);
 
     if (!form.companyName.trim()) { setError("Studio name is required."); return; }
     if (!form.password || form.password.length < 8) { setError("Please set a password (min 8 characters)."); return; }
     if (form.password !== form.confirmPassword) { setError("Passwords do not match."); return; }
 
     setLoading(true);
-    try {
-      const body: Record<string, string> = { companyName: form.companyName.trim(), password: form.password };
-      if (form.phone.trim()) body.phone = form.phone.trim();
+    const body: Record<string, string> = { companyName: form.companyName.trim(), password: form.password };
+    if (form.phone.trim()) body.phone = form.phone.trim();
 
-      if (ticket) {
-        // Only now the studio is created; the answer is a signed-in session.
-        const r = await fetch(`${API}/auth/google/signup`, {
-          method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket, ...body }),
-        });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error((Array.isArray(d.message) ? d.message[0] : d.message) || "Something went wrong.");
-        enterSession(d, "/onboarding");
-        return;
-      }
-
-      const res = await apiFetch(`${API}/auth/complete-profile`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.message || "Something went wrong.");
-      }
-
-      window.location.href = "/onboarding";
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setLoading(false);
+    if (ticket) {
+      // Only now the studio is created; the answer is a signed-in session. Google's email opens one studio, so asking twice never makes two.
+      const r = await postPublic<Session>("/auth/google/signup", { ticket, ...body }, { good: isSession, lost: "No answer came, so your studio may already be made. Press the button again: it is never made twice." });
+      if (r.ok) { enterSession(r.data, "/onboarding"); return; }
+      setLoading(false); setMade(r.status === 409); setError(r.error);
+      return;
     }
+
+    const r = await sendJson("PATCH", "/auth/complete-profile", body);
+    let ok = went(r);
+    // No clear answer, or "already set up" after one: the password that is there now says it was saved.
+    if (!ok && (r.status === 403 || !saidNo(r.status))) ok = !!(await askFor(`${API}/profile`, readSet, new AbortController())).data?.set;
+    if (ok) { window.location.href = "/onboarding"; return; }
+    setLoading(false); setError(whyNot(r, "No answer came, and it may not be saved. What you typed is still here: press the button again."));
   }
 
-  if (fetchingUser) {
+  if (stopped) {
     return (
-      <div className="flex items-center justify-center py-16">
+      <div role="alert">
+        <h2 className="text-2xl font-bold text-[#17151F]">{stopped.again ? "This did not load" : "Start again with Google"}</h2>
+        <p className="text-[#6B6680] mt-2 text-sm leading-relaxed">{stopped.why}</p>
+        {stopped.again && <Button type="button" onClick={() => { setStopped(null); setTries(n => n + 1); }} className="mt-6 w-full h-11 bg-[#7D5CEF] hover:bg-[#5B3FD0] text-white font-semibold">Try again</Button>}
+        <Link href={ticket ? "/register" : "/login"} className="mt-4 block text-sm font-semibold text-[#7D5CEF] hover:text-[#5B3FD0]">{ticket ? "← Back to Create account" : "← Back to sign in"}</Link>
+      </div>
+    );
+  }
+  if (!start) {
+    return (
+      <div role="status" aria-label="Loading" className="flex items-center justify-center py-16">
         <Loader2 className="w-6 h-6 animate-spin text-[#7D5CEF]" />
       </div>
     );
@@ -122,13 +111,13 @@ export default function CompleteProfilePage() {
         <p className="text-[#6B6680] mt-1 text-sm">
           {ticket ? "Name your studio and set a password to create your account." : "Confirm your studio details to finish setting up your account."}
         </p>
-        {ticket && who && <p className="text-[#6B6680] mt-1 text-sm">Signing up as <span className="font-semibold text-[#17151F] break-all">{who}</span>. Nothing is created until you press the button.</p>}
+        {ticket && start.who && <p className="text-[#6B6680] mt-1 text-sm">Signing up as <span className="font-semibold text-[#17151F] break-all">{start.who}</span>. Nothing is created until you press the button.</p>}
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">
-            {error}
+          <div role="alert" className="px-4 py-3 rounded-lg bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">
+            {error}{made && <Link href="/login" className="block mt-1.5 font-semibold underline underline-offset-2">Go to sign in</Link>}
           </div>
         )}
 

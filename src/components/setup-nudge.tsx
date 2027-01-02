@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { askFor, isRec } from "@/lib/use-section";
 import { useAuth } from "@/context/auth-context";
 import { SETUP, setupDone } from "@/app/(app)/settings/_setup";
 import { useBackClose } from "@/lib/back-stack";
@@ -18,6 +19,8 @@ import { cn } from "@/lib/utils";
 export const SIGN_IN_KEY = "sp_signin_at";
 const SEEN_KEY = "sp_setup_nudge_seen";
 const R = 32, LEN = 2 * Math.PI * R;
+/** After a check that did not come: how long to wait for each new try. Then never again in this visit. */
+const RETRY = [5_000, 20_000, 60_000];
 const quiet = ["/settings", "/onboarding", "/billing", "/support"];
 
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -33,25 +36,39 @@ export function SetupNudge({ locked }: { locked?: boolean }) {
   const [fill, setFill] = useState(0); // 0 → the share done, once open
   const [shown, setShown] = useState(0); // the number counting up
   const box = useRef<HTMLElement>(null);
+  /** The studio said how far its setup is (or that it is finished or hidden): that is asked once per visit. */
   const checked = useRef(false);
+  const asking = useRef(false), fails = useRef(0), at = useRef(pathname);
+  const [again, setAgain] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => { at.current = pathname; }, [pathname]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
-    if (checked.current || !user || user.role !== "owner" || locked) return;
+    if (checked.current || asking.current || fails.current > RETRY.length || !user || user.role !== "owner" || locked) return;
     if (quiet.some(p => pathname.startsWith(p))) return;
     const signIn = read(SIGN_IN_KEY) ?? "before";
     if (read(SEEN_KEY) === signIn) return;
-    checked.current = true;
-    Promise.all([
-      apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)),
-      apiFetch(`${API}/companies/settings`).then(r => (r.ok ? r.json() : null)),
-    ]).then(([company, settings]) => {
-      if (!company || !settings || settings.setup?.hidden) return;
-      const done = setupDone(company, settings) as Set<string>;
+    asking.current = true; clearTimeout(timer.current);
+    const one = (path: string) => askFor<Record<string, unknown>>(`${API}${path}`, v => (isRec(v) ? v : null), new AbortController()).then(x => x.data);
+    void Promise.all([one("/companies/me"), one("/companies/settings")]).then(([company, settings]) => {
+      asking.current = false;
+      if (!company || !settings) {
+        // It did not come: a few more times, with more and more time between, while this person is signed in.
+        const wait = RETRY[fails.current++];
+        if (wait) timer.current = setTimeout(() => { if (read("access_token")) setAgain(n => n + 1); }, wait);
+        return;
+      }
+      // They moved to a page where it must not come up (or signed in again): the next page asks.
+      if (quiet.some(p => at.current.startsWith(p)) || (read(SIGN_IN_KEY) ?? "before") !== signIn) return;
+      checked.current = true;
+      if ((settings.setup as { hidden?: boolean } | undefined)?.hidden) return;
+      const done = setupDone(company as Parameters<typeof setupDone>[0], settings as Parameters<typeof setupDone>[1]) as Set<string>;
       if (SETUP.every(s => done.has(s.id))) return;
-      setState({ studio: company.name || "your studio", done });
+      setState({ studio: typeof company.name === "string" && company.name ? company.name : "your studio", done });
       setOpen(true);
-    }).catch(() => {});
-  }, [user, locked, pathname]);
+    });
+  }, [user, locked, pathname, again]);
 
   const count = state ? SETUP.filter(s => state.done.has(s.id)).length : 0;
 

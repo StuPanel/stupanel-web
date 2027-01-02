@@ -9,12 +9,19 @@ import { SearchInline } from "@/components/ui/apple";
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, Loader2, MapPin, Search, Upload } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Globe, Loader2, MapPin, RotateCw, Upload } from "lucide-react";
 import { apiFetch, API_URL as API } from "@/lib/api";
 import { BrandMark } from "@/components/layout/app-sidebar";
-import { COUNTRIES, COUNTRY_BY_CODE, CURRENCY_SIGN, localPhone, type Country } from "@/lib/countries";
+import { COUNTRIES, COUNTRY_BY_CODE, CURRENCY_SIGN, type Country } from "@/lib/countries";
 import { cn } from "@/lib/utils";
 import { skipSetupNudge } from "@/lib/studio-session";
+import { DIALS, dialIn, wholePhone, zoneFor, zoneLabel } from "@/lib/studio-place";
+import { keepSteps, readSteps, type FirstSteps } from "@/lib/first-steps";
+import { askFor, isRec, useRecord, type Read } from "@/lib/use-section";
+import { sendJson } from "@/lib/saver";
+import { saidNo } from "@/lib/open-send";
+import { went, whyNot } from "@/lib/confirmed";
+import { NotLoaded } from "@/components/ui/section-state";
 
 const STEPS = ["Country", "Studio name", "Kind of work", "Logo"] as const;
 
@@ -31,65 +38,94 @@ const WORKS = [
 const STUDIO_TYPE: Record<string, string> = { wedding: "wedding", events: "mixed", corporate: "corporate", school: "corporate", portrait: "portrait", product: "mixed", video: "video" };
 
 const slugify = (v: string) => v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
-type SlugCheck = { state: "idle" | "checking" | "ok" | "taken"; message?: string };
+/** What StuPanel said about one address. It counts for that address only. */
+type SlugCheck = { slug: string; state: "ok" | "taken" | "unknown"; message?: string };
+type Company = { name: string; phone: string; logoUrl: string | null; done: boolean };
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const readCompany: Read<Company> = v => (isRec(v) && typeof v.onboardingCompleted === "boolean" ? { name: text(v.name), phone: text(v.phone), logoUrl: text(v.logoUrl) || null, done: v.onboardingCompleted } : null);
+const readSlug: Read<{ slug: string }> = v => (isRec(v) && typeof v.slug === "string" && v.slug ? { slug: v.slug } : null);
+const readCheck: Read<{ ok: boolean; message: string }> = v => (isRec(v) && typeof v.ok === "boolean" ? { ok: v.ok, message: text(v.message) } : null);
+const askSlug = () => askFor(`${API}/site`, readSlug, new AbortController()).then(x => x.data?.slug ?? null);
+/** The web address as it really is. `real` null = not known. `wanted`: what was chosen, when it is not that. */
+type Place = { real: string | null; wanted: string | null; why: string };
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const [signedIn, setSignedIn] = useState(false);
+  const co = useRecord(signedIn ? `${API}/companies/me` : "", readCompany), { load: lookAgain } = co;
+  // Only what was chosen or typed here. Whatever is still to come from StuPanel or the country guess fills the rest, and never writes over it.
+  const [mine, setMine] = useState<FirstSteps>({});
   const [step, setStep] = useState(0);
-  const [country, setCountry] = useState<Country>(COUNTRIES[0]);
   const [suggested, setSuggested] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [check, setCheck] = useState<SlugCheck>({ state: "idle" });
-  const [phone, setPhone] = useState("");
-  const [works, setWorks] = useState<string[]>(["wedding"]);
-  const [logo, setLogo] = useState<string | null>(null);
+  const [check, setCheck] = useState<SlugCheck | null>(null);
+  const [checks, setChecks] = useState(0);
+  const [newLogo, setLogo] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [siteNote, setSiteNote] = useState<string | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [late, setLate] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const checkSeq = useRef(0);
 
-  // Signed in? Fill in what sign-up already knows, and suggest the country StuPanel is opened from.
+  const country = COUNTRY_BY_CODE.get(mine.country ?? suggested ?? "") ?? COUNTRIES[0];
+  const name = mine.name ?? co.data?.name ?? "";
+  const slug = mine.slug ?? slugify(name);
+  const works = mine.works ?? ["wedding"];
+  const logo = newLogo ?? co.data?.logoUrl ?? null;
+  // The phone number of the sign-up keeps its own country code, whatever country is chosen; an empty box follows the country.
+  const savedDial = dialIn(co.data?.phone ?? "");
+  const phone = mine.phone ?? (savedDial ? (co.data?.phone ?? "").slice(savedDial.length) : co.data?.phone ?? "");
+  const dial = mine.dial ?? (mine.phone === undefined && phone ? savedDial || country.dial : country.dial);
+  const zone = zoneFor(country, undefined, suggested);
+  const change = useCallback((x: FirstSteps) => setMine(m => ({ ...m, ...x })), []);
+
   useEffect(() => {
     if (!localStorage.getItem("access_token")) { router.replace("/login"); return; }
-    apiFetch(`${API}/companies/me`).then(r => (r.ok ? r.json() : null)).then(c => {
-      if (!c) return;
-      // Set up already (the page opened again by Back or an old link): starting over would undo their settings.
-      if (c.onboardingCompleted) { router.replace("/dashboard"); return; }
-      if (c.name) { setName(c.name); setSlug(slugify(c.name)); }
-      if (c.logoUrl) setLogo(c.logoUrl);
-      const p = String(c.phone ?? "");
-      const dial = COUNTRIES.filter(x => p.startsWith(x.dial)).sort((a, b) => b.dial.length - a.dial.length)[0];
-      setPhone(dial ? p.slice(dial.dial.length) : p.replace(/^\+/, ""));
-    }).catch(() => {});
-    fetch("/api/geo").then(r => r.json()).then((g: { country: string | null }) => {
-      const c = g.country ? COUNTRY_BY_CODE.get(g.country) : undefined;
-      if (c) { setSuggested(c.code); setCountry(c); }
-    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- only known in the browser
+    setMine(readSteps()); setStep(readSteps().step ?? 0); setSignedIn(true);
+    // Suggest the country StuPanel is opened from.
+    fetch("/api/geo").then(r => r.json()).then((g: { country: string | null }) => { if (g.country && COUNTRY_BY_CODE.has(g.country)) setSuggested(g.country); }).catch(() => {});
   }, [router]);
 
-  // The web address is checked a moment after typing stops.
+  // Kept until all of it is saved: a refresh goes on from here.
+  const open = signedIn && co.data?.done === false && step < 4;
+  useEffect(() => { if (open) keepSteps({ ...mine, step }); }, [open, mine, step]);
+
+  const settle = (p: Place) => { setPlace(p); if (p.real && !p.wanted) { keepSteps(null); change({ wants: undefined }); } };
+  /** Finish is at work: it decides itself where to go on. */
+  const finishing = useRef(false);
+
+  // Set up already. An address that was chosen but is not known to be saved: say how it is now. Else (Back, an old link): starting over would undo their settings.
+  const done = co.data?.done === true, wants = mine.wants;
   useEffect(() => {
-    if (step !== 1) return;
-    const s = slug;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!s) { setCheck({ state: "idle" }); return; }
-    if (s.length < 3) { setCheck({ state: "taken", message: "Use at least 3 letters" }); return; }
-    const seq = ++checkSeq.current;
-    setCheck({ state: "checking" });
+    if (!done || step === 4 || finishing.current) return;
+    if (!wants) { router.replace("/dashboard"); return; }
+    let live = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- what the saved first steps and the studio say together
+    setStep(4); setPlacing(true);
+    void askSlug().then(real => { if (!live) return; settle({ real, wanted: real === wants ? null : wants, why: "" }); setPlacing(false); });
+    return () => { live = false; };
+  }, [done, wants]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The web address is checked a moment after typing stops; the answer counts for the address it was asked for.
+  const now = check?.slug === slug ? check : null, short = slug.length > 0 && slug.length < 3;
+  const state = !slug ? "idle" : short ? "taken" : now?.state ?? "checking";
+  useEffect(() => {
+    if (step !== 1 || slug.length < 3) return;
+    const stop = new AbortController();
+    let live = true;
     const t = setTimeout(() => {
-      apiFetch(`${API}/site/slug-check?slug=${encodeURIComponent(s)}`).then(r => (r.ok ? r.json() : null)).then(d => {
-        if (seq !== checkSeq.current) return;
-        if (!d) { setCheck({ state: "idle" }); return; }
-        setCheck(d.ok ? { state: "ok" } : { state: "taken", message: d.message });
-      }).catch(() => seq === checkSeq.current && setCheck({ state: "idle" }));
+      void askFor(`${API}/site/slug-check?slug=${encodeURIComponent(slug)}`, readCheck, stop).then(({ data }) => {
+        if (live) setCheck(!data ? { slug, state: "unknown" } : data.ok ? { slug, state: "ok" } : { slug, state: "taken", message: data.message });
+      });
     }, 450);
-    return () => clearTimeout(t);
-  }, [slug, step]);
+    return () => { live = false; clearTimeout(t); stop.abort(); };
+  }, [slug, step, checks]);
+  const checkAgain = () => { setCheck(null); setChecks(n => n + 1); };
+  /** "I'll choose it later" was pressed: said out loud, never by itself. */
+  const later = !!mine.later;
 
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -98,12 +134,9 @@ export default function OnboardingPage() {
     return suggested ? [...all.filter(c => c.code === suggested), ...all.filter(c => c.code !== suggested)] : all;
   }, [q, suggested]);
 
-  const ideas = useMemo(() => {
-    if (check.state !== "taken" || !slug || slug.length < 3) return [];
-    return [`${slug}-studio`, `${slug}${country.code.toLowerCase()}`, `${slug}-photo`].map(s => s.slice(0, 40));
-  }, [check.state, slug, country.code]);
+  const ideas = state === "taken" && slug.length >= 3 ? [`${slug}-studio`, `${slug}${country.code.toLowerCase()}`, `${slug}-photo`].map(x => x.slice(0, 40)) : [];
 
-  const canNext = step === 0 ? !!country : step === 1 ? name.trim().length > 1 && slug.length >= 3 && check.state !== "taken" && check.state !== "checking" : step === 2 ? works.length > 0 : true;
+  const canNext = step === 0 ? !!country : step === 1 ? name.trim().length > 1 && (later || state === "ok") : step === 2 ? works.length > 0 : true;
 
   const uploadLogo = useCallback(async (file: File) => {
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { setError("Use a JPG, PNG or WebP image"); return; }
@@ -122,31 +155,42 @@ export default function OnboardingPage() {
   }, []);
 
   async function finish() {
-    setSaving(true); setError(null);
-    try {
-      const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ""; } })();
-      // This device's own time zone when it is in the chosen country; otherwise the country's main one.
-      const here = suggested === country.code && tz ? tz : country.tz;
-      const r = await apiFetch(`${API}/companies/onboarding`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(), phone: localPhone(country.dial, phone) ? `${country.dial}${localPhone(country.dial, phone)}` : undefined,
-          country: country.name, currency: country.currency, timezone: here, works, studioType: STUDIO_TYPE[works[0]] ?? "mixed",
-        }),
-      });
-      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(Array.isArray(d.message) ? d.message[0] : d.message || "Couldn't save. Try again."); }
-      // The free web address: the website is made with it now (not published until the studio wants).
-      if (slug.length >= 3 && check.state !== "taken") {
-        const made = await apiFetch(`${API}/site`).then(x => (x.ok ? x.json() : null)).catch(() => null);
-        if (made?.slug !== slug) {
-          const s = await apiFetch(`${API}/site`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug }) }).catch(() => null);
-          if (!s?.ok) setSiteNote("Your web address could not be saved. Pick it again under Website in the menu.");
-        }
-      }
-      setStep(4);
-    } catch (e) { setError(e instanceof Error ? e.message : "Couldn't save. Try again."); }
-    finally { setSaving(false); }
+    if (saving) return;
+    finishing.current = true; setSaving(true); setError(null);
+    // From here on a refresh knows which address was chosen, whatever happens to the answers.
+    const want = later ? "" : slug;
+    const r = await sendJson("PATCH", "/companies/onboarding", {
+      name: name.trim(), phone: wholePhone(dial, phone) || undefined,
+      country: country.name, currency: country.currency, timezone: zone, works, studioType: STUDIO_TYPE[works[0]] ?? "mixed",
+    }, 60_000);
+    // No clear answer: the studio itself says if its first steps are saved.
+    if (!went(r) && (saidNo(r.status) || !(await lookAgain())?.done)) {
+      finishing.current = false; setSaving(false); setError(whyNot(r, "No answer came, and your studio is not saved yet. What you chose is still here: press Finish again."));
+      return;
+    }
+    setLate(r.data?.packagesReady === false);
+    const kept = { country: country.code, wants: want || undefined };
+    change(kept); keepSteps({ ...mine, ...kept, step: 3 });
+    setStep(4); setSaving(false); finishing.current = false;
+    await settlePlace(want);
   }
+
+  /** The free web address: the website is made with it now (not published until the studio wants). */
+  async function settlePlace(want: string) {
+    setPlacing(true);
+    let real = await askSlug(), why = "";
+    if (want && real !== want) {
+      const s = await sendJson("PATCH", "/site", { slug: want });
+      const said = went(s) ? readSlug(s.data, new URLSearchParams())?.slug : null;
+      real = said ?? (saidNo(s.status) ? real : await askSlug());
+      if (real !== want) why = whyNot(s, "No answer came.");
+    }
+    settle({ real, wanted: want && real !== want ? want : null, why });
+    setPlacing(false);
+  }
+  const lookPlace = async () => { setPlacing(true); const real = await askSlug(), w = place?.wanted ?? null; settle({ real, wanted: real === w ? null : w, why: place?.why ?? "" }); setPlacing(false); };
+  /** On from the last page: what is not settled is now left for later on purpose. */
+  const leave = (to: string) => { keepSteps(null); router.push(to); };
 
   function next() {
     if (!canNext || saving) return;
@@ -156,12 +200,15 @@ export default function OnboardingPage() {
     window.scrollTo({ top: 0 });
   }
 
-  const shownSlug = slug || "yourstudio";
+  const shownSlug = place?.real ?? (later ? "" : slug);
   const facts = [
     { k: "Country", v: country.name }, { k: "Money", v: `${CURRENCY_SIGN[country.currency] ? CURRENCY_SIGN[country.currency] + " " : ""}${country.currency}` },
-    { k: "Phone code", v: country.dial }, { k: "Time", v: country.tzLabel },
+    { k: "Phone code", v: dial }, { k: "Time", v: zoneLabel(country, zone) },
   ];
-  const chips = [`${country.currency} money`, `Phone ${country.dial}`, country.tzLabel, `Tax: ${country.tax}`, WORKS[0].sub(country)];
+  const chips = [`${country.currency} money`, `Phone ${dial}`, zoneLabel(country, zone), `Tax: ${country.tax}`, WORKS[0].sub(country)];
+
+  // Nothing is asked before it is known that this studio still needs it.
+  const known = !!co.data && (!co.data.done || step === 4);
 
   return (
     <div className="min-h-dvh flex text-[#17151F] sp-shell" style={{ background: "var(--onb-bg, linear-gradient(135deg, #FBE7D6 0%, #F8EEE6 45%, #F1E8F7 100%))" }}>
@@ -180,11 +227,11 @@ export default function OnboardingPage() {
                 : <span className="w-[52px] h-[52px] rounded-[15px] bg-gradient-to-br from-[#7D5CEF] to-[#B29DF8] flex items-center justify-center text-xl font-extrabold">{(name.trim()[0] || "S").toUpperCase()}</span>}
               <span className="min-w-0">
                 <span className="block text-[19px] font-bold truncate">{name.trim() || "Your studio"}</span>
-                <span className="block text-[13.5px] text-[#E9C27A] truncate">{shownSlug}.stupanel.com</span>
+                <span className="block text-[13.5px] text-[#E9C27A] truncate">{!known ? "" : shownSlug ? `${shownSlug}.stupanel.com` : "Web address: later"}</span>
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {facts.map(f => (
+              {known && facts.map(f => (
                 <span key={f.k} className="rounded-[12px] bg-white/[.06] px-3 py-2.5">
                   <span className="block text-[11.5px] text-white/50">{f.k}</span>
                   <span key={f.v} className="sp-pop block text-sm font-semibold truncate">{f.v}</span>
@@ -219,11 +266,13 @@ export default function OnboardingPage() {
           </div>
         </div>
 
-        <div key={step} className="w-full max-w-[520px] flex-1">
+        {!known ? (
+          <div className="w-full max-w-[520px] flex-1">{co.failed && !co.busy ? <NotLoaded className="py-24" what="Your studio did not load. Nothing is changed." onRetry={co.retry} /> : <div role="status" aria-label="Loading" className="py-24 flex justify-center"><Loader2 className="w-7 h-7 animate-spin text-[#7D5CEF]" /></div>}</div>
+        ) : <div key={step} className="w-full max-w-[520px] flex-1">
           {step === 0 && (
             <div className="space-y-4">
               <Head title="Where is your studio?" sub="We set money, phone codes, time and tax to match. You can change any of it later." />
-              {suggested && COUNTRY_BY_CODE.get(suggested) && (
+              {suggested && country.code === suggested && (
                 <p className="sp-rise flex items-center gap-2 rounded-[14px] bg-[#F4F0FF] border border-[#E2D9FF] px-3.5 py-2.5 text-[13.5px] text-[#4A3A99]" style={{ animationDelay: "60ms" }}>
                   <MapPin className="w-4 h-4 text-[#5B3FD0] flex-shrink-0" />You are opening StuPanel from {COUNTRY_BY_CODE.get(suggested)!.name}, so it is chosen for you.
                 </p>
@@ -236,7 +285,7 @@ export default function OnboardingPage() {
                 {list.map(c => {
                   const on = c.code === country.code;
                   return (
-                    <button key={c.code} role="radio" aria-checked={on} onClick={() => setCountry(c)}
+                    <button key={c.code} role="radio" aria-checked={on} onClick={() => change({ country: c.code })}
                       className={cn("w-full flex items-center gap-3 p-2.5 rounded-[14px] border text-left transition-all active:scale-[.99]",
                         on ? "border-[#7D5CEF] bg-[#F6F2FF] ring-[3px] ring-[#7D5CEF]/12" : "border-[#E6E2EE] bg-white hover:border-[#CFC6EE]")}>
                       <span className={cn("w-[38px] h-[38px] rounded-[11px] flex items-center justify-center text-[12.5px] font-extrabold flex-shrink-0 transition-colors", on ? "bg-[#7D5CEF] text-white" : "bg-[#F1EFF6] text-[#4A4658]")}>{c.code}</span>
@@ -263,43 +312,52 @@ export default function OnboardingPage() {
               <Head title="Name your studio" sub="Clients see this name on quotes, invoices and your website." />
               <Field label="Studio name" id="sn" delay={60}>
                 <input id="sn" value={name} autoComplete="organization" placeholder="Your studio name" maxLength={150}
-                  onChange={e => { setName(e.target.value); if (!slugEdited) setSlug(slugify(e.target.value)); }}
+                  onChange={e => change({ name: e.target.value })}
                   className="w-full h-12 px-3.5 rounded-[13px] border border-[#E2DEEA] bg-white text-[15.5px] outline-none focus:border-[#7D5CEF] focus:ring-4 focus:ring-[#7D5CEF]/15 transition" />
               </Field>
               <div className="sp-rise rounded-[18px] bg-white border border-[#ECE8F3] p-3.5 space-y-2" style={{ animationDelay: "120ms" }}>
                 <label htmlFor="sl" className="block text-[13.5px] font-semibold text-[#33303F]">Your free website address</label>
                 <div className={cn("flex items-center h-[50px] rounded-[13px] bg-[#FBFAFD] border-[1.5px] transition-colors focus-within:ring-4 focus-within:ring-[#7D5CEF]/15",
-                  check.state === "taken" ? "border-[#E7A3B3]" : check.state === "ok" ? "border-[#9AD5B6]" : "border-[#E2DEEA]")}>
+                  later ? "border-[#E2DEEA]" : state === "taken" ? "border-[#E7A3B3]" : state === "ok" ? "border-[#9AD5B6]" : "border-[#E2DEEA]")}>
                   <span className="pl-3.5 text-[14.5px] text-[#8A8599] hidden sm:inline">https://</span>
-                  <input id="sl" value={slug} onChange={e => { setSlug(slugify(e.target.value)); setSlugEdited(true); }} maxLength={40} aria-describedby="sl-state"
+                  <input id="sl" value={slug} onChange={e => change({ slug: slugify(e.target.value), later: undefined })} maxLength={40} aria-describedby="sl-state"
                     style={{ outline: "none", boxShadow: "none" }} className="flex-1 min-w-0 bg-transparent text-[15.5px] font-bold pl-3.5 pr-2 sm:pl-0.5 sm:pr-0.5" />
                   <span className="pr-3.5 text-[14.5px] font-semibold text-[#5E5A72]">.stupanel.com</span>
                 </div>
-                <div id="sl-state" aria-live="polite" className="min-h-[22px]">
+                <div id="sl-state" aria-live="polite" className={later || state === "unknown" ? "hidden" : "min-h-[22px]"}>
                   {/* A name in Bangla or another script can't make a web address by itself. */}
                   {!slug && name.trim().length > 1 && <span className="text-[13.5px] font-semibold text-[#9A5B00]">Type your web address in English letters, for example your studio&apos;s name.</span>}
-                  {check.state === "checking" && <span className="text-[13px] text-[#6B6680] flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking…</span>}
-                  {check.state === "ok" && (
+                  {state === "checking" && <span className="text-[13px] text-[#6B6680] flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Checking…</span>}
+                  {state === "ok" && (
                     <span key={slug} className="sp-pop text-[13.5px] font-semibold text-[#1F8A5B] flex items-center gap-1.5">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path className="sp-draw" d="M5 12l4 4L19 6" /></svg>
                       {slug}.stupanel.com is free and will be yours
                     </span>
                   )}
-                  {check.state === "taken" && (
+                  {state === "taken" && (
                     <div className="space-y-2">
-                      <span className="sp-pop block text-[13.5px] font-semibold text-[#B32A49]">{check.message || "This address is taken"}{ideas.length ? ". Try one of these:" : ""}</span>
+                      <span className="sp-pop block text-[13.5px] font-semibold text-[#B32A49]">{short ? "Use at least 3 letters" : now?.message || "This address is taken"}{ideas.length ? ". Try one of these:" : ""}</span>
                       {ideas.length > 0 && <div className="flex flex-wrap gap-1.5">
-                        {ideas.map(s => <button key={s} onClick={() => { setSlug(s); setSlugEdited(true); }} className="h-[34px] px-3 rounded-full border border-[#E6E2EE] bg-white text-[13px] font-semibold text-[#5B3FD0] hover:border-[#CFC6EE]">{s}.stupanel.com</button>)}
+                        {ideas.map(s => <button key={s} onClick={() => change({ slug: s, later: undefined })} className="h-[34px] px-3 rounded-full border border-[#E6E2EE] bg-white text-[13px] font-semibold text-[#5B3FD0] hover:border-[#CFC6EE]">{s}.stupanel.com</button>)}
                       </div>}
                     </div>
                   )}
                 </div>
-                <p className="text-[12.5px] text-[#6B6680]">You can change it later, or connect your own domain.</p>
+                {state === "unknown" && !later && (
+                  <div role="alert" className="rounded-[13px] bg-[#FFF6E5] text-[#5C3D00] px-3.5 py-3 space-y-2">
+                    <p className="text-[13.5px] leading-5">We could not check if <b className="break-all">{slug}.stupanel.com</b> is free. Check it again, or choose your address later.</p>
+                    <button type="button" onClick={checkAgain} className="h-10 px-4 rounded-full bg-white text-[13px] font-semibold inline-flex items-center gap-2"><RotateCw className="w-4 h-4" aria-hidden />Check again</button>
+                  </div>
+                )}
+                {later
+                  ? <p className="rounded-[13px] bg-[#F4F0FF] text-[#4A3A99] px-3.5 py-3 text-[13.5px] leading-5">You choose your address later, under Website in the menu. Until then StuPanel gives your website a free one. <button type="button" onClick={() => { change({ later: undefined }); checkAgain(); }} className="font-semibold underline underline-offset-2">Choose it now</button></p>
+                  : <p className="text-[12.5px] text-[#6B6680]">You can change it later, or connect your own domain. <button type="button" onClick={() => change({ later: true })} className="font-semibold text-[#5B3FD0] underline underline-offset-2">I&apos;ll choose it later</button></p>}
               </div>
               <Field label="Your phone (WhatsApp)" id="ph" delay={180}>
                 <div className="flex h-12 rounded-[13px] border border-[#E2DEEA] bg-white overflow-hidden focus-within:border-[#7D5CEF] focus-within:ring-4 focus-within:ring-[#7D5CEF]/15 transition">
-                  <span className="px-3 flex items-center bg-[#F6F4FA] border-r border-[#E2DEEA] text-[14.5px] font-bold">{country.dial}</span>
-                  <input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={e => setPhone(e.target.value.replace(/[^\d+\s-]/g, ""))} placeholder={country.phone}
+                  <select aria-label="Country code" value={dial} onChange={e => change({ dial: e.target.value, phone })} style={{ outline: "none", boxShadow: "none" }}
+                    className="px-2 bg-[#F6F4FA] border-r border-[#E2DEEA] text-[14.5px] font-bold cursor-pointer">{DIALS.map(d => <option key={d} value={d}>{d}</option>)}</select>
+                  <input id="ph" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={e => { const v = e.target.value.replace(/[^\d+\s-]/g, ""); change({ phone: v, dial: v ? dialIn(v) || dial : undefined }); }} placeholder={COUNTRIES.find(c => c.dial === dial)?.phone ?? country.phone}
                     style={{ outline: "none", boxShadow: "none" }} className="flex-1 min-w-0 px-3 bg-transparent text-[15.5px]" />
                 </div>
               </Field>
@@ -313,7 +371,7 @@ export default function OnboardingPage() {
                 {WORKS.map(w => {
                   const on = works.includes(w.id);
                   return (
-                    <button key={w.id} aria-pressed={on} onClick={() => setWorks(v => (on ? v.filter(x => x !== w.id) : [...v, w.id]))}
+                    <button key={w.id} aria-pressed={on} onClick={() => change({ works: on ? works.filter(x => x !== w.id) : [...works, w.id] })}
                       className={cn("relative text-left p-3.5 rounded-[14px] border transition-all active:scale-[.98]",
                         on ? "border-[#7D5CEF] bg-[#F6F2FF] ring-[3px] ring-[#7D5CEF]/12" : "border-[#E6E2EE] bg-white hover:border-[#CFC6EE]")}>
                       <span className="block text-[15px] font-bold pr-7">{w.title}</span>
@@ -351,20 +409,39 @@ export default function OnboardingPage() {
               </span>
               <h1 className="sp-rise text-[28px] lg:text-[34px] font-extrabold tracking-[-0.025em] leading-[1.12]">Your studio is ready</h1>
               <p className="sp-rise text-[15.5px] leading-relaxed text-[#5E5A72] max-w-[420px]" style={{ animationDelay: "100ms" }}>
-                {name.trim() || "Your studio"} is set up for {country.name}. A short guide in Settings helps with the rest: how clients pay you, shifts and team pay.
+                {name.trim() || "Your studio"} is set up{mine.country ? ` for ${country.name}` : ""}. A short guide in Settings helps with the rest: how clients pay you, shifts and team pay.
               </p>
-              {siteNote && <p className="text-[13px] text-[#9A5B00] bg-[#FCEFD6] rounded-[12px] px-3 py-2">{siteNote}</p>}
+              <div className="sp-rise w-full max-w-[420px] rounded-[18px] bg-white border border-[#ECE8F3] p-4 text-left" style={{ animationDelay: "150ms" }} aria-live="polite">
+                <p className="text-[13px] font-semibold text-[#6B6680] flex items-center gap-1.5"><Globe className="w-4 h-4" aria-hidden />Your website address</p>
+                {placing || !place ? <p role="status" className="mt-1.5 text-[14.5px] text-[#6B6680] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Saving your address…</p> : <>
+                  {place.real && <p className="mt-1 text-[16px] font-bold break-all">{place.real}.stupanel.com</p>}
+                  {!place.real && !place.wanted && <p className="mt-1 text-[14px] text-[#5C3D00]">We could not read it just now. You find it under Website in the menu.</p>}
+                  {place.wanted && (
+                    <p role="alert" className="mt-1.5 text-[13.5px] leading-5 text-[#5C3D00]">
+                      {place.real ? <><b className="break-all">{place.wanted}.stupanel.com</b> is not saved. {place.why && place.why !== "No answer came." ? `${place.why.replace(/[.!]$/, "")}. ` : ""}Your website has the address above until you change it.</> : <>We can&apos;t say yet if <b className="break-all">{place.wanted}.stupanel.com</b> is saved.</>}
+                    </p>
+                  )}
+                  {(place.wanted || !place.real) && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {place.real && place.wanted && <button type="button" onClick={() => void settlePlace(place.wanted!)} className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center gap-2"><RotateCw className="w-4 h-4" aria-hidden />Try to save it again</button>}
+                      {!place.real && <button type="button" onClick={() => void lookPlace()} className="h-10 px-4 rounded-full bg-[#EEE8FD] text-[#5B3FD0] text-[13px] font-semibold inline-flex items-center gap-2"><RotateCw className="w-4 h-4" aria-hidden />Look again</button>}
+                      {place.real && place.wanted && <button type="button" onClick={() => leave("/website?tab=address")} className="h-10 px-4 rounded-full border border-[#E2DEEA] text-[13px] font-semibold">Choose another one</button>}
+                    </div>
+                  )}
+                </>}
+              </div>
+              {late && <p className="text-[13px] text-[#6B6680] max-w-[420px]">Our ready-made packages are still being added. They show under Packages in a few minutes.</p>}
               <div className="sp-rise flex flex-col sm:flex-row gap-2 pt-2" style={{ animationDelay: "200ms" }}>
-                <button onClick={() => router.push("/settings?pane=setup")} className="h-[50px] px-6 rounded-full bg-[#16141D] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2">Continue setup<ChevronRight className="w-4 h-4" /></button>
-                <button onClick={() => { skipSetupNudge(); router.push("/dashboard"); }} className="h-[50px] px-6 rounded-full bg-white text-[#17151F] border border-[#E2DEEA] text-[15px] font-bold">Open my dashboard</button>
+                <button disabled={placing} onClick={() => leave("/settings?pane=setup")} className="h-[50px] px-6 rounded-full bg-[#16141D] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2">Continue setup<ChevronRight className="w-4 h-4" /></button>
+                <button disabled={placing} onClick={() => { skipSetupNudge(); leave("/dashboard"); }} className="h-[50px] px-6 rounded-full bg-white text-[#17151F] border border-[#E2DEEA] text-[15px] font-bold">Open my dashboard</button>
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         {error && <p role="alert" className="w-full max-w-[520px] mt-3 px-4 py-3 rounded-[12px] bg-[#FEF5F7] border border-[#F6CFD8] text-[#C2304F] text-sm">{error}</p>}
 
-        {step < 4 && (
+        {known && step < 4 && (
           <div className="w-full max-w-[520px] sticky bottom-0 mt-6 pt-3 pb-1 flex items-center gap-2 max-lg:bg-[#EEF5F2]/90 max-lg:backdrop-blur-md max-lg:-mx-4 max-lg:px-4 max-lg:w-[calc(100%+2rem)]">
             {step > 0 && <button onClick={() => { setStep(s => s - 1); setError(null); }} className="h-[50px] px-3.5 rounded-full text-[15px] font-bold text-[#5E5A72] inline-flex items-center gap-1"><ChevronLeft className="w-4 h-4" />Back</button>}
             <span className="flex-1" />

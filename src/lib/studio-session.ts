@@ -78,16 +78,36 @@ export function enterSession(d: Session, redirectTo?: string | null) {
   window.location.href = homeFor(d, redirectTo);
 }
 
-/** POST without the stored token (login, ticket, invite links). */
-export async function postPublic<T = unknown>(path: string, body?: unknown) {
-  const r = await fetch(`${API_URL}${path}`, {
-    method: "POST", credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const d = await r.json().catch(() => ({}));
-  const msg = (d as { message?: string | string[] }).message;
-  return { ok: r.ok, data: d as T, error: Array.isArray(msg) ? msg[0] : msg || "Something went wrong. Please try again." };
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Everything that opening a studio needs is there. */
+export const isSession = (d: unknown): d is Session => isObj(d) && typeof d.accessToken === "string" && !!d.accessToken && isObj(d.user) && typeof d.user.role === "string" && isObj(d.company);
+/** After a password or a code: a session, a list of studios to choose from, or (after a password) the second step. */
+export const isSignIn = (d: unknown) => isSession(d) || (isObj(d) && ((typeof d.ticket === "string" && Array.isArray(d.studios) && Array.isArray(d.invites)) || (isObj(d.twoFactor) && typeof d.twoFactor.ticket === "string")));
+
+export type PublicAnswer<T> = {
+  ok: boolean; /** 0 = no answer came. */ status: number; data: T; error: string;
+  /** No clear answer: it may have been done all the same. Refused by StuPanel is never this. */ lost: boolean;
+};
+/**
+ * POST without the stored token (login, ticket, invite links). Never throws: no internet, a wait that is too long, or an
+ * answer that can't be read is `lost`. `good`: what a yes must hold to be one.
+ */
+export async function postPublic<T = unknown>(path: string, body?: unknown, { good, lost = "No answer came. Check your internet and try again." }: { good?: (d: unknown) => boolean; /** What to say then. */ lost?: string } = {}): Promise<PublicAnswer<T>> {
+  const stop = new AbortController(), late = setTimeout(() => stop.abort(), 30_000);
+  let status = 0, d: unknown = null;
+  try {
+    const r = await fetch(`${API_URL}${path}`, {
+      method: "POST", credentials: "include", signal: stop.signal,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    status = r.status;
+    d = await r.json().catch(() => null);
+  } catch { status = 0; } finally { clearTimeout(late); }
+  const ok = status >= 200 && status < 300 && (good ?? isObj)(d);
+  const gone = !ok && (status < 400 || status >= 500 || status === 408);
+  const msg = isObj(d) ? d.message : null, said = Array.isArray(msg) ? msg[0] : msg;
+  return { ok, status, data: (isObj(d) ? d : {}) as T, lost: gone, error: ok ? "" : gone ? lost : typeof said === "string" && said ? said : status === 429 ? "Too many tries. Wait a few minutes, then try again." : "Something went wrong. Please try again." };
 }
 
 export const roleLabel = (s: Pick<StudioCard, "role" | "isOwner">) =>

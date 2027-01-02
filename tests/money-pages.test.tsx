@@ -1210,7 +1210,7 @@ const weekOf = { today: "2031-01-05", days: Array.from({ length: 7 }, (_, i) => 
 test("Member dashboard: every part fails and comes back on its own, and a failed one never reads as no work", async () => {
   const parts: [string, string, unknown][] = [
     ["/member/dashboard", "Your programs did not load.", dashOf], ["/member/earnings", "Your pay did not load.", earnOf], ["/member/week", "Your week did not load", weekOf],
-    ["/member/home", "what to do now and your studio messages did not load", homeOf()], ["/member/home/raw", "Your raw files could not be checked", { todos: [], unknown: 0 }], ["/member/claims", "Your costs did not load", []],
+    ["/member/home", "what to do now and your studio messages did not load", homeOf()], ["/member/home/raw", "Your raw files could not be checked", { todos: [], unknown: 0 }], ["/member/claims", "Your costs did not load", { rows: [], total: 0 }],
   ];
   for (const [path, says, good] of parts) {
     asks = []; await open(<MyDashboard />); await waiting("/member/prefs").answer({ daysOff: [] });
@@ -2687,4 +2687,112 @@ test("Live from a computer: one photo that fails twice is one photo, and is forg
   google(); try {
     const { s, L } = await startPc([pcFile("a.jpg")]); await sentAs("POST", `${L}/session`).answer({}, 500); assert.equal(s.state.failed, 1); await tick(6200); await sentAs("POST", `${L}/session`).answer({}, 500); assert.equal(s.state.failed, 1); assert.match(s.state.error!, /tried again/); await tick(6200); await sendPc(L); assert.deepEqual([s.state.failed, s.state.error, s.state.sent], [0, null, 1]); s.pause();
   } finally { globalThis.fetch = realPut; }
+});
+
+// ─── Referrals and the team's costs ──────────────────────────────────────────
+import Referrals from "../src/app/(app)/referrals/page";
+import { ReferralPayDrawer } from "../src/app/(app)/referrals/_components/referral-pay-drawer";
+import { ReferrerPicker } from "../src/components/ui/referrer-picker";
+import { BroughtCard } from "../src/app/(app)/team/_components/brought-card";
+import { ProgramTeamCosts, WaitingCostsLink } from "../src/components/team-costs";
+import { TeamCostsView } from "../src/components/team-pay/team-costs-view";
+import { MyCosts } from "../src/app/member/_components/costs";
+
+const refGroup = (more: object = {}) => ({ id: "r1", kind: "person", name: "Rahim", phone: null, email: null, userId: null, clientId: null, rateType: null, rateValue: null, clientCount: 0, programCount: 1, revenue: 9000, earned: 800, paid: 0, owed: 800, waiting: 0, clients: [], programs: [{ id: "b1", number: "P-1", name: "Holud", date: null, status: "confirmed", total: 9000, earned: 800, owed: 800, waiting: 0, paid: 0 }], ...more });
+const RP = "/referrers/report", ST = "/companies/settings", refRules = (pay: boolean) => ({ referrals: { pay, rateType: "percent", rateValue: 5 } });
+
+
+test("Referrals: settings that did not load do not switch referral pay off; a report that did not load is not \"no referrals\"", async () => {
+  await open(<Referrals />); await waiting(RP).answer([refGroup()]); await waiting(ST).answer({}, 500); has("Rahim", "it is not known if referral pay is on"); not("No referrals yet"); await press("Try again"); await waiting(ST).answer(refRules(true)); has("Referral pay to give", "800"); not("not known");
+  await shut(); await open(<Referrals />); await waiting(RP).cut(); await waiting(ST).answer(refRules(true)); has("Could not load your referrals"); not("No referrals yet", "People who referred"); await press("Try again"); await waiting(RP).answer([]); has("No referrals yet");
+});
+
+const D1 = "/referrers/r1", PAYS = `${D1}/payouts`;
+const refDetail = (owed = 800, more: object = {}) => ({ id: "r1", kind: "person", name: "Rahim", phone: null, rateType: null, rateValue: null, studioRate: { type: "percent", value: 5 }, pay: true, earned: 1000, paid: 1000 - owed, owed, waiting: 0, programs: [], payouts: [], ...more });
+const payRow = (id: string, amount = 300) => ({ id, date: "2031-01-02", amount, account: "Cash", method: "cash", note: null, parts: [{ bookingId: "b1", bookingNumber: "P-1", eventName: null, amount }] });
+const amountBox = () => document.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+const openRef = async (d: object | null = refDetail()) => { designed = {}; await open(<><ReferralPayDrawer referrerId="r1" onClose={() => {}} onChanged={() => {}} /><FeedbackHost /></>); if (d) { await waiting(D1).answer(d); await tick(5); } };
+const sendRef = async (amount: string) => { await put(amountBox(), amount); await act(async () => { document.querySelector("#ref-pay-form")!.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 0)); }); };
+/** The accounts to pay from (this test's own answer: the page's stand-in gives none). */
+const withAccount = async (go: () => Promise<void>) => { const was = globalThis.fetch; globalThis.fetch = ((u: string, i?: RequestInit) => (String(u).endsWith("/accounts/options") ? Promise.resolve(new Response(JSON.stringify([{ id: "w1", name: "Cash", type: "cash", isDefault: true }]))) : was(u, i))) as typeof fetch; try { await go(); } finally { globalThis.fetch = was; } };
+const reqId = (a: Ask) => (a.body as { requestId: string }).requestId;
+
+test("Referral pay: no answer, closed and opened again: the same payment is asked about, and nothing new is paid before", () => withAccount(async () => {
+  await openRef(); await sendRef("300"); const one = sentAs("POST", PAYS), id = reqId(one); await one.cut(); await waiting(D1).cut(); await shut();
+  await openRef(); has("300 was sent on", "never paid twice"); assert.ok(!document.querySelector('button[type="submit"]')); assert.equal(amountBox(), null); await press("Ask again"); const two = sentAs("POST", PAYS); assert.equal(reqId(two), id); assert.equal((two.body as { amount: number }).amount, 300);
+  await two.answer({ batchId: id, parts: [] }); await waiting(D1).answer(refDetail(500, { payouts: [payRow(id)] })); await tick(5); not("was sent on"); has("Paid before"); assert.ok(document.querySelector('button[type="submit"]')); await sendRef("200"); assert.notEqual(reqId(sentAs("POST", PAYS)), id);
+}));
+test("Referral pay: the newest list shows that it was saved; a refusal is final; \"don't send\" only when it surely is not there", () => withAccount(async () => {
+  await openRef(); await sendRef("300"); const id = reqId(sentAs("POST", PAYS)); await sentAs("POST", PAYS).answer({}, 502); await waiting(D1).answer(refDetail(500, { payouts: [payRow(id)] })); await tick(5); has("was saved"); not("was sent on"); none("POST", PAYS);
+  await sendRef("100"); await sentAs("POST", PAYS).answer({ message: "Only 50 can be paid now" }, 400); has("Only 50 can be paid now"); await waiting(D1).answer(refDetail(50)); not("was sent on");
+  await sendRef("40"); await sentAs("POST", PAYS).cut(); await waiting(D1).answer(refDetail(50)); await press(/^Don.t send it/); has("It may still be on its way"); has("was sent on"); const k = Object.keys(localStorage).find(x => x.startsWith("sp-open-send:"))!, v = JSON.parse(localStorage.getItem(k)!); await shut(); localStorage.setItem(k, JSON.stringify({ ...v, at: v.at - 200_000 }));
+  await openRef(refDetail(50)); await press(/^Don.t send it/); await waiting(D1).cut(); has("was sent on"); await waiting(D1).answer(refDetail(50)); await press(/^Don.t send it/); await waiting(D1).answer(refDetail(50)); await tick(5); not("was sent on"); has("This payment was not made");
+}));
+test("Referral pay: what was typed stays when the numbers are read again; old numbers block every action", () => withAccount(async () => {
+  await openRef(null); await waiting(D1).cut(); has("did not load"); await press("Load it again"); await waiting(D1).answer(refDetail(800, { payouts: [payRow("p1")] })); await put(amountBox(), "123"); await press("Own rate"); const box = () => document.querySelector('input[aria-label="Percent of profit"]') as HTMLInputElement; await put(box(), "7.5");
+  await press("Save rate"); assert.ok(button("Undo").hasAttribute("disabled")); assert.ok(document.querySelector('button[type="submit"]')!.hasAttribute("disabled")); assert.deepEqual(sentAs("PATCH", `${D1}/rate`).body, { rateType: "percent", rateValue: 7.5 }); await sentAs("PATCH", `${D1}/rate`).cut(); await waiting(D1).answer(refDetail(600, { payouts: [payRow("p1")] })); await tick(5); has("The rate was not saved"); assert.equal(box().value, "7.5"); assert.equal(amountBox().value, "123");
+  await press("Save rate"); await sentAs("PATCH", `${D1}/rate`).cut(); await waiting(D1).answer(refDetail(600, { rateType: "percent", rateValue: 7.5, payouts: [payRow("p1")] })); await tick(5); has("7.5% of profit"); assert.equal(amountBox().value, "123");
+  await press("Undo"); await sayYes("Undo payment"); await sentAs("DELETE", `${PAYS}/p1`).cut(); await waiting(D1).cut(); await waiting(D1).cut(); has("it is not known if the payment was removed", "Could not read the newest amounts"); assert.ok(button("Undo").hasAttribute("disabled")); await press("Try again"); await waiting(D1).answer(refDetail(900)); not("Paid before", "Could not read the newest");
+}));
+
+test("Who referred: names always belong to the word in the box; a failed search is not \"nobody\"", async () => {
+  const got: unknown[] = []; const names = (...n: string[]) => ({ team: n.map(x => ({ userId: x, name: x })), clients: [], people: [], more: { team: 0, clients: 0, people: 0 } });
+  await open(<ReferrerPicker value={null} onChange={r => got.push(r)} />); await press(/Who referred/); await tick(5); await waiting("/referrers/options").answer({ ...names("Aaa"), more: { team: 40, clients: 0, people: 0 } }); has("Aaa", "There are more people"); const box1 = document.querySelector('input[aria-label="Search a name or phone"]');
+  await put(box1, "zu"); not("Aaa"); await tick(240); const old = waiting("/referrers/options", { q: "zu" }); await put(box1, "zub"); await tick(240); await waiting("/referrers/options", { q: "zub" }).answer(names("Zubair Hossain")); await old.answer(names("Zulfi")); has("Zubair Hossain"); not("Zulfi");
+  await put(box1, "zubx"); await tick(240); await waiting("/referrers/options", { q: "zubx" }).cut(); has("The names did not load."); not("Nobody matches"); await press("Load it again"); await waiting("/referrers/options", { q: "zubx" }).answer(names()); has("Nobody matches");
+  await put(box1, "zub"); await tick(240); await waiting("/referrers/options", { q: "zub" }).answer(names("Zubair Hossain")); await press(/Zubair/); await sentAs("POST", "/referrers/resolve").cut(); has("nobody is added twice"); await press(/Zubair/); await sentAs("POST", "/referrers/resolve").answer({ id: "x", kind: "member", name: "Zubair Hossain" }); assert.equal(got.length, 1);
+});
+
+const CC = "/referrers/member/m1/clients", cl = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `c${from + i}`, name: `Client ${from + i}`, createdAt: "2031-01-01", programs: 0 }));
+test("Clients a member brought: the count is the whole count, and the list grows to it", async () => {
+  await open(<BroughtCard memberId="m1" firstName="Mim" clients={130} programs={0} />); await press(/130 clients/); await waiting(CC).answer({ rows: cl(100), total: 130, mark: "a" }); has("130 clients", "(30 left)"); await press(/^Show more/); await waiting(CC, { skip: "100" }).cut(); has("The next clients did not load."); await press(/^Try again \(/);
+  // Another mark: somebody was added and another removed meanwhile, so all of it is read again.
+  await waiting(CC, { skip: "100" }).answer({ rows: cl(30, 101), total: 130, mark: "b" }); await waiting(CC, { skip: "0" }).answer({ rows: cl(130, 1), total: 130, mark: "b" }); assert.equal(document.querySelectorAll('a[href^="/clients/"]').length, 130); not("Show more");
+});
+
+const EC = "/expense-claims", CNT = "/expense-claims/count", MC = "/member/claims";
+const claim1 = (id: string, more: object = {}) => ({ id, bookingId: "b1", userId: "m1", category: "food", amount: 300, approvedAmount: null, spentOn: null, note: null, receiptUrl: null, status: "pending", reviewNote: null, reviewedAt: null, createdAt: "2031-01-01T00:00:00Z", memberName: "Mim", ...more });
+const sums = (p = [0, 0], a = [0, 0], j = [0, 0]) => ({ pending: { count: p[0], sum: p[1] }, approved: { count: a[0], sum: a[1] }, rejected: { count: j[0], sum: j[1] } });
+const claims1 = (rows: object[], totals: object = sums([rows.length, rows.length * 300]), total = rows.length, mark = "m") => ({ rows, totals, total, mark });
+
+test("Team costs: another filter's late answer never shows, a failed look is not \"nothing to check\", and totals are of all", async () => {
+  await open(<TeamCostsView />); const first = waiting(EC, { status: "pending" }); await press("Approved"); await waiting(EC, { status: "approved" }).answer(claims1(Array.from({ length: 100 }, (_, i) => claim1(`a${i}`, { status: "approved", approvedAmount: 250 })), sums([0, 0], [1400, 98000]), 1400)); await first.answer(claims1([])); has("1400 costs · ৳98,000"); not("Nothing to check");
+  await press("To check"); await waiting(EC, { status: "pending" }).cut(); has("Could not load"); not("Nothing to check"); await press("Try again"); await waiting(EC, { status: "pending" }).answer(claims1([])); has("Nothing to check");
+});
+test("Team costs: no answer to Approve: the list is read again before anything else, and keeps what it knew", async () => {
+  await open(<><TeamCostsView /><FeedbackHost /></>); await waiting(EC).answer(claims1([claim1("a1")])); await press(/^Approve ৳/); await sentAs("POST", `${EC}/a1/approve`).cut(); has("No answer came"); assert.ok(button(/^Approve ৳/).hasAttribute("disabled")); await waiting(EC).answer({}, 500); has("Could not read these costs again", "Mim"); assert.ok(button(/^Approve ৳/).hasAttribute("disabled")); await press("Try again"); await waiting(EC).answer(claims1([])); has("Nothing to check"); none("POST", `${EC}/a1/approve`);
+});
+test("Costs of a program: not loaded is not \"no costs\"; another program starts anew", async () => {
+  const at = (id: string) => <ProgramTeamCosts bookingId={id} onChanged={() => {}} />; let go: (x: string) => void = () => {}; function Two() { const [id, set] = useState("b1"); React.useEffect(() => { go = set; }, []); return at(id); }
+  await open(<Two />); const old = waiting(EC, { bookingId: "b1" }); await act(async () => { go("b2"); }); await waiting(EC, { bookingId: "b2" }).answer({}, 503); has("did not load"); not("No costs from the team"); await old.answer(claims1([claim1("a1")])); not("Mim"); await press("Load it again"); await waiting(EC, { bookingId: "b2" }).answer(claims1(Array.from({ length: 50 }, (_, i) => claim1(`z${i}`)), sums([61, 18300], [2, 900]), 63)); has("61 to check", "Approved ৳900", "(13 left)");
+});
+test("Waiting costs: not known is said, zero is quiet, and the number follows an answer", async () => {
+  await open(<><WaitingCostsLink /><TeamCostsView /></>); await waiting(CNT).cut(); has("It is not known if costs from the team wait for you"); await act(async () => { button("Try again").click(); }); await waiting(CNT).answer({ pending: 2 }); has("2 costs"); await waiting(EC).answer(claims1([claim1("a1")])); await press(/^Approve ৳/); await sentAs("POST", `${EC}/a1/approve`).answer(claim1("a1")); await waiting(CNT).answer({ pending: 0 }); not("from the team to check", "not known");
+});
+
+const subOf = (a: Ask) => (a.body as { submissionId: string }).submissionId;
+const myCosts = async (rows: object[] = []) => { await open(<><MyCosts bookingId="b1" /><FeedbackHost /></>); await waiting(MC, { bookingId: "b1" }).answer(claims1(rows)); await tick(5); };
+const writeCost = async (amount: string) => { await put(document.querySelector('input[inputmode="decimal"]'), amount); await press("Send to studio"); };
+test("My cost: no answer, closed and opened again: it is sent with the same id; two costs alike have two ids", async () => {
+  await myCosts(); await press("Add a cost"); await writeCost("300"); const one = sentAs("POST", MC), id = subOf(one); await one.cut(); has("it is not known if the studio has this cost"); await waiting(MC).cut(); await shut();
+  await myCosts(); has("Food, ৳300: no answer came.".replace("Food", "Transport")); await press("Look and send again"); assert.equal((document.querySelector('input[inputmode="decimal"]') as HTMLInputElement).value, "300"); await press("Send to studio"); const two = sentAs("POST", MC); assert.equal(subOf(two), id); await two.answer({ ...claim1(id, { category: "transport", spentOn: (two.body as { spentOn: string }).spentOn }), existing: true }); await tick(5); has("Sent to the studio"); none("PATCH", `${MC}/${id}`); await waiting(MC).answer(claims1([claim1(id)])); not("no answer came");
+  await press("Add a cost"); await writeCost("300"); assert.notEqual(subOf(sentAs("POST", MC)), id);
+});
+test("My cost: changed before it was sent again: the first one is changed, never a second one made; found in the list it is done", async () => {
+  await myCosts(); await press("Add a cost"); await writeCost("300"); const id = subOf(sentAs("POST", MC)); await sentAs("POST", MC).answer({}, 504); await waiting(MC).answer(claims1([])); await writeCost("450"); assert.equal(subOf(sentAs("POST", MC)), id); await sentAs("POST", MC).answer({ ...claim1(id, { category: "transport" }), existing: true }); const ch = sentAs("PATCH", `${MC}/${id}`); assert.equal((ch.body as { amount: number }).amount, 450); await ch.answer(claim1(id, { amount: 450 })); await tick(5); has("Sent to the studio"); await waiting(MC).answer(claims1([claim1(id, { amount: 450 })]));
+  await press("Add a cost"); await writeCost("90"); const x = subOf(sentAs("POST", MC)); await sentAs("POST", MC).cut(); await waiting(MC).answer(claims1([claim1(x, { amount: 90, category: "transport" })])); await tick(5); has("Your cost was sent to the studio"); await press("Add a cost"); await writeCost("70"); assert.notEqual(subOf(sentAs("POST", MC)), x);
+});
+test("My cost: a receipt that was not removed is tried again on the saved cost; the cost is not sent again", async () => {
+  await myCosts([claim1("k1", { receiptUrl: "http://x/r.jpg" })]); await press("Change"); await press("Remove"); await press("Save"); await sentAs("PATCH", `${MC}/k1`).answer(claim1("k1")); const del = sentAs("DELETE", `${MC}/k1/receipt`); await del.cut(); await tick(5); has("but the receipt photo was not removed"); await waiting(MC).answer(claims1([claim1("k1", { receiptUrl: "http://x/r.jpg" })])); has("The cost is saved. The receipt photo was not removed."); await press("Try again"); await sentAs("DELETE", `${MC}/k1/receipt`).answer(claim1("k1")); await tick(5); not("was not removed."); none("POST", MC); none("PATCH", `${MC}/k1`);
+});
+test("My cost: a photo that did not upload says so on the saved cost, and only the photo goes again", async () => {
+  const g = globalThis as unknown as { Image: unknown }, had = g.Image, make = document.createElement.bind(document); g.Image = class { naturalWidth = 10; naturalHeight = 10; onload = () => {}; set src(_: string) { setTimeout(() => this.onload(), 0); } }; URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+  Object.assign(globalThis, { FormData: (await import("node:buffer"), (await new Response(new URLSearchParams("a=1")).formData()).constructor) }); document.createElement = ((t: string) => (t === "canvas" ? { getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (ok: (b: Blob) => void) => ok(new Blob(["x"], { type: "image/jpeg" })) } : make(t))) as typeof document.createElement;
+  try {
+    await myCosts(); await press("Add a cost"); const el = document.querySelector('input[type="file"]') as HTMLInputElement; Object.defineProperty(el, "files", { value: [new File(["x"], "r.jpg")], configurable: true }); await act(async () => { el.dispatchEvent(new w.Event("change", { bubbles: true })); }); await writeCost("300"); await tick(10); const id = subOf(sentAs("POST", MC)); await sentAs("POST", MC).answer(claim1(id, { category: "transport" })); await tick(5); if (asks.some(a => !a.done && a.method === "PATCH")) await sentAs("PATCH", `${MC}/${id}`).answer(claim1(id)); await tick(5);
+    await sentAs("POST", `${MC}/${id}/receipt`).answer({}, 500); await tick(5); has("Sent to the studio, but the receipt photo did not upload"); await waiting(MC).answer(claims1([claim1(id)])); has("The cost is saved. The receipt photo did not upload."); await press("Try again"); await sentAs("POST", `${MC}/${id}/receipt`).answer(claim1(id, { receiptUrl: "http://x/r.jpg" })); await tick(5); not("did not upload."); none("POST", MC);
+  } finally { g.Image = had; document.createElement = make; }
+});
+test("My costs: not loaded is not empty; all of them can be reached and the sums are of all", async () => {
+  await open(<MyCosts title="Costs I paid for programs" canAdd={false} />); await waiting(MC).cut(); has("Your costs did not load."); await press("Load it again"); await waiting(MC).answer(claims1(Array.from({ length: 50 }, (_, i) => claim1(`q${i}`)), sums([230, 69000]), 230)); has("waiting ৳69,000", "(180 left)"); await press(/^Show more/); await waiting(MC, { skip: "50" }).answer(claims1(Array.from({ length: 50 }, (_, i) => claim1(`q${50 + i}`)), sums([230, 69000]), 230)); has("(130 left)");
 });

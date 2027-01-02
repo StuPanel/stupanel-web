@@ -5,12 +5,15 @@
  * Data: GET /referrers/report. Money counts booked programs only (cancelled/refunded are left out).
  */
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarCheck, ChevronDown, ChevronUp, HandCoins, Handshake, Wallet } from "lucide-react";
 import { ReferralPayDrawer, rateLabel } from "./_components/referral-pay-drawer";
 import { EmptyState, Group, Initial, PageHeader, RowsSkeleton, SearchField, StatCard } from "@/components/ui/apple";
 import { KindChip, KIND_LABEL, type ReferrerKind } from "@/components/ui/referrer-picker";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { CouldNotLoad } from "@/components/ui/could-not-load";
+import { NotFresh } from "@/components/ui/section-state";
+import { API_URL as API } from "@/lib/api";
+import { isRec, nums, useRecord, type Read } from "@/lib/use-section";
 import { cn } from "@/lib/utils";
 import { formatCurrency, fmtDate } from "@/lib/format";
 import { STATUS_CFG } from "../programs/_components/constants";
@@ -37,31 +40,20 @@ interface ReferralGroup {
 }
 
 type Filter = "all" | ReferrerKind;
+type Rules = { pay: boolean; rateType: "percent" | "fixed"; rateValue: number };
+const NOBODY: ReferralGroup[] = [];
+/** Only people who brought at least one program; a client's own referrer stays on the client profile. */
+const groupsOf: Read<ReferralGroup[]> = v => (Array.isArray(v) && v.every(g => nums(g, ["programCount", "revenue", "earned", "paid", "owed", "waiting"]) && typeof g.id === "string" && Array.isArray(g.programs)) ? (v as ReferralGroup[]).filter(g => g.programs.length > 0) : null);
+const rulesOf: Read<Rules> = v => (isRec(v) && isRec(v.referrals) && typeof v.referrals.pay === "boolean" ? v.referrals as unknown as Rules : null);
 
 export default function ReferralsPage() {
-  const [groups, setGroups] = useState<ReferralGroup[]>([]);
-  const [loading, setLoading] = useState(true);
+  const report = useRecord(`${API}/referrers/report`, groupsOf), groups = report.data ?? NOBODY, loading = !report.data && !report.failed;
+  /** Referral pay on (Settings → Referrals) and the studio's usual rate. Its own question: not known is not "off". */
+  const settings = useRecord(`${API}/companies/settings`, rulesOf), rules = settings.data;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<string | null>(null);
-  /** Referral pay on (Settings → Referrals) and the studio's usual rate. */
-  const [rules, setRules] = useState<{ pay: boolean; rateType: "percent" | "fixed"; rateValue: number } | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const [res, st] = await Promise.all([apiFetch(`${API}/referrers/report`), apiFetch(`${API}/companies/settings`).catch(() => null)]);
-      const data = res.ok ? await res.json() : [];
-      // Only people who brought at least one program; a client's own referrer stays on the client profile.
-      setGroups((Array.isArray(data) ? data : []).filter((g: ReferralGroup) => g.programs?.length > 0));
-      const s = st?.ok ? await st.json() : null;
-      setRules(s?.referrals ?? null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   // From a team member's profile (?member=…): that person is open and in view.
   const opened = useRef(false);
@@ -93,7 +85,9 @@ export default function ReferralsPage() {
         {groups.length > 0 && <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search referrer" />}
       </PageHeader>
 
-      {!loading && groups.length > 0 && (
+      {report.failed && report.data && <NotFresh className="mb-4" what="Could not read the referrals again. These numbers may be a little old." onRetry={() => void report.load()} busy={report.busy} action="Try again" />}
+      {settings.failed && (groups.length > 0 || rules) && <NotFresh className="mb-4" what={rules ? "Could not read your referral settings again. They may have changed." : "Your referral settings did not load, so it is not known if referral pay is on. What you have to pay shows when they are here."} onRetry={() => void settings.load()} busy={settings.busy} action="Try again" />}
+      {groups.length > 0 && (
         <div className={cn("grid grid-cols-2 gap-3 sm:gap-4 mb-5", payOn ? "lg:grid-cols-4" : "sm:grid-cols-3")}>
           <StatCard icon={Handshake} color="teal" label="People who referred" value={String(groups.length)} />
           <StatCard icon={CalendarCheck} color="blue" label="Programs referred" value={String(totals.programs)} sub="Booked, not cancelled" />
@@ -102,7 +96,7 @@ export default function ReferralsPage() {
         </div>
       )}
 
-      {!loading && kinds.length > 1 && (
+      {kinds.length > 1 && (
         <div className="flex gap-2 mb-4 overflow-x-auto pb-1" role="tablist" aria-label="Who referred">
           {(["all", ...kinds] as Filter[]).map(k => (
             <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}
@@ -116,6 +110,8 @@ export default function ReferralsPage() {
 
       {loading ? (
         <RowsSkeleton n={4} />
+      ) : !report.data ? (
+        <CouldNotLoad what="your referrals" onRetry={report.retry} />
       ) : filtered.length === 0 ? (
         <EmptyState icon={Handshake} title={groups.length === 0 ? "No referrals yet" : "No one matches"}
           text={groups.length === 0 ? "When you add or edit a program, choose who brought it." : "Try another name or filter."} />
@@ -200,7 +196,7 @@ export default function ReferralsPage() {
         </Group>
       )}
 
-      {paying && <ReferralPayDrawer referrerId={paying} onClose={() => setPaying(null)} onChanged={load} />}
+      {paying && <ReferralPayDrawer referrerId={paying} onClose={() => setPaying(null)} onChanged={() => { void report.load(); void settings.load(); }} />}
     </div>
   );
 }

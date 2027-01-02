@@ -14,7 +14,7 @@ import { API_URL as API } from "@/lib/api";
 import { isRec, useSection, type Read, type Rec } from "@/lib/use-section";
 import { NotLoaded } from "@/components/ui/section-state";
 import { Avatar } from "@/components/ui/profile-kit";
-import { WaitingCostsLink, useWaitingCosts } from "@/components/team-costs";
+import { WaitingCostsLink } from "@/components/team-costs";
 import { offOn, todayStr } from "@/lib/member-prefs";
 import { DEFAULT_ROLES, DeleteDialog, MemberDrawer, ResetPassDialog, resendInvite, roleConfig, type Member } from "./_components/member-drawer";
 import { useRouter } from "next/navigation";
@@ -206,7 +206,6 @@ function MemberRow({ m, customRoles, payMode, owed, onView, onEdit, onReset, onT
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function TeamPage() {
-  const waitingCosts = useWaitingCosts();
   /** Goes up when something was saved: the team, the roles and what is owed are asked for again, each by itself. */
   const [gen, setGen] = useState(0);
   const changed = () => setGen(g => g + 1);
@@ -283,7 +282,7 @@ export default function TeamPage() {
         {(members.length > 0 || !!search) && <SearchField className="flex-1 min-w-0 sm:w-64 sm:flex-none" value={search} onChange={setSearch} placeholder="Search name, username, phone" />}
         <MainButton icon={Plus} onClick={openAdd}>Add member</MainButton>
       </PageHeader>
-      <WaitingCostsLink n={waitingCosts} />
+      <WaitingCostsLink />
       {!!team.data && (amOwner || (ownerRow && ownerRow.memberRoles.length > 0)) && (
         <OwnerRow m={ownerRow} name={ownerRow ? `${ownerRow.firstName} ${ownerRow.lastName ?? ""}`.trim() : `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim() || "You"} photo={ownerRow?.avatarUrl}
           status={myWork} customRoles={customRoles} canChange={amOwner} onOpen={() => setJoin(true)} />

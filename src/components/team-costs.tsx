@@ -5,10 +5,18 @@
  * Approve (the amount can change, with a reason) → it is added to that member's bill on the program:
  * they are owed it, and the program's profit goes down. Decline needs a reason. Undo takes it back.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Bus, Check, ChevronRight, FileImage, Loader2, Package, Printer, ReceiptText, RotateCcw, Utensils, X } from "lucide-react";
-import { apiFetch, API_URL as API } from "@/lib/api";
+import { API_URL as API } from "@/lib/api";
+import { useAuth } from "@/context/auth-context";
+import { saidNo } from "@/lib/open-send";
+import { sendJson } from "@/lib/saver";
+import { mayPay } from "@/lib/team-money";
+import { useGrown, type Piece } from "@/lib/use-grown";
+import { isRec, nums, type Read } from "@/lib/use-section";
+import { costsChanged, useWaitingCosts } from "@/lib/waiting-costs";
+import { NotFresh, NotLoaded } from "@/components/ui/section-state";
 import { fmtDate, formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { askConfirm, notify } from "@/components/feedback";
@@ -43,30 +51,54 @@ export const CLAIM_STATUS: Record<Claim["status"], { label: string; tone: "amber
 };
 const money = (n: string) => Number(n.replace(/,/g, ""));
 
+type Sum = { count: number; sum: number };
+/** Counts and sums of all costs of a list, also of those that are not on the screen. */
+export type ClaimTotals = Record<Claim["status"], Sum>;
+export const claimsOf: Read<Piece<Claim, ClaimTotals>> = v => (
+  isRec(v) && typeof v.total === "number" && typeof v.mark === "string" && isRec(v.totals) && [v.totals.pending, v.totals.approved, v.totals.rejected].every(x => nums(x, ["count", "sum"]))
+  && Array.isArray(v.rows) && v.rows.every(c => nums(c, ["amount"]) && typeof c.id === "string" && typeof c.status === "string" && c.status in CLAIM_STATUS)
+    ? { rows: v.rows as unknown as Claim[], total: v.total, mark: v.mark, extra: v.totals as unknown as ClaimTotals } : null);
+
+/** "Show more" under a list of costs. */
+export function MoreClaims({ list }: { list: { more: "no" | "can" | "loading" | "error"; left: number; showMore: () => void } }) {
+  if (list.more === "no") return null;
+  return (
+    <div className="flex flex-col items-center gap-2 mt-4">
+      {list.more === "error" && <p role="alert" className="text-[13px] text-[#A82743]">The next costs did not load.</p>}
+      <button type="button" onClick={list.showMore} disabled={list.more === "loading"} className="h-11 px-5 rounded-full bg-white text-[13px] font-semibold text-[#17151F] inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(22,18,40,.06)]">
+        {list.more === "loading" && <Loader2 className="w-4 h-4 animate-spin" />}{list.more === "error" ? "Try again" : "Show more"} ({list.left} left)
+      </button>
+    </div>
+  );
+}
+
 /** One cost, with Approve / Decline for a waiting one and Undo for an approved one. */
-export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: boolean; onDone: (c: Claim) => void }) {
+export function ClaimCard({ c, showProgram, onDone, old }: { c: Claim; showProgram?: boolean; /** Answered, or perhaps answered: read the list again */ onDone: () => void; /** The list may have changed since: nothing is answered from it */ old?: boolean }) {
   const [mode, setMode] = useState<"" | "decline" | "change">("");
   const [amount, setAmount] = useState(String(c.amount));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
+  /** The amount the member asked when the studio opened "Change amount": another one since has to be looked at again. */
+  const [asked, setAsked] = useState(c.amount);
+  const off = !!busy || !!old;
   const st = CLAIM_STATUS[c.status];
   const changed = mode === "change" && Math.abs(money(amount) - c.amount) > 0.009;
 
   async function act(path: "approve" | "reject" | "undo", body?: unknown) {
+    if (off) return;
     setBusy(path);
-    try {
-      const r = await apiFetch(`${API}/expense-claims/${c.id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { notify(d?.message || "Couldn't save", { error: true }); return; }
+    const r = await sendJson("POST", `/expense-claims/${c.id}/${path}`, body ?? {});
+    setBusy("");
+    if (r.status >= 200 && r.status < 300) {
       setMode(""); setNote("");
       notify(path === "approve" ? `Added to ${c.memberName ? `${c.memberName}'s` : "their"} bill` : path === "reject" ? "Declined — they will see why" : "Taken back off the bill");
-      onDone(d as Claim);
-    } catch { notify("Couldn't save — check your internet", { error: true }); }
-    finally { setBusy(""); }
+    } else notify(saidNo(r.status) ? r.message || "Couldn't save" : "No answer came. The costs are read again, so you can see if it was saved.", { error: true });
+    // Done, changed by someone else, or not known: the list says how it is now.
+    onDone(); costsChanged();
   }
   async function undo() {
     if (!(await askConfirm({ title: "Undo this approval?", message: `${formatCurrency(c.approvedAmount ?? c.amount)} comes off ${c.memberName ?? "the member"}'s bill and the cost waits again.`, confirmLabel: "Undo approval" }))) return;
-    act("undo");
+    void act("undo");
   }
 
   return (
@@ -109,33 +141,34 @@ export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: 
           )}
           <div className="grid grid-cols-2 sm:flex gap-2">
             {mode === "" && <>
-              <button type="button" onClick={() => { setMode("change"); setAmount(String(c.amount)); }} className="col-span-2 sm:mr-auto h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold">Change amount</button>
-              <button type="button" disabled={!!busy} onClick={() => setMode("decline")} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><X className="w-4 h-4" />Decline</button>
-              <button type="button" disabled={!!busy} onClick={() => act("approve", { asked: c.amount })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+              <button type="button" onClick={() => { setMode("change"); setAmount(String(c.amount)); setAsked(c.amount); }} className="col-span-2 sm:mr-auto h-10 px-4 rounded-full bg-[#EEE8FD] hover:bg-[#E2D9FC] text-[#5B3FD0] text-[13px] font-semibold">Change amount</button>
+              <button type="button" disabled={off} onClick={() => setMode("decline")} className="h-10 px-4 rounded-full bg-[#F1EFF6] hover:bg-[#E9E6F0] text-[#17151F] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"><X className="w-4 h-4" />Decline</button>
+              <button type="button" disabled={off} onClick={() => act("approve", { asked: c.amount })} className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
                 {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Approve {formatCurrency(c.amount)}
               </button>
             </>}
             {mode === "change" && <>
               <button type="button" onClick={() => setMode("")} className="sm:mr-auto h-10 px-4 rounded-full bg-[#F1EFF6] text-[#17151F] text-[13px] font-semibold">Back</button>
-              <button type="button" disabled={!!busy || !(money(amount) > 0) || (changed && !note.trim())} onClick={() => act("approve", { asked: c.amount, amount: money(amount), note: note.trim() || undefined })}
+              <button type="button" disabled={off || !(money(amount) > 0) || (changed && !note.trim())} onClick={() => act("approve", { asked, amount: money(amount), note: note.trim() || undefined })}
                 className="h-10 px-4 rounded-full bg-[#1F8A5B] hover:bg-[#18724A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
                 {busy === "approve" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Approve {money(amount) > 0 ? formatCurrency(money(amount)) : ""}
               </button>
             </>}
             {mode === "decline" && <>
               <button type="button" onClick={() => setMode("")} className="sm:mr-auto h-10 px-4 rounded-full bg-[#F1EFF6] text-[#17151F] text-[13px] font-semibold">Back</button>
-              <button type="button" disabled={!!busy || !note.trim()} onClick={() => act("reject", { note: note.trim() })}
+              <button type="button" disabled={off || !note.trim()} onClick={() => act("reject", { note: note.trim() })}
                 className="h-10 px-4 rounded-full bg-[#C2304F] hover:bg-[#A82843] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50">
                 {busy === "reject" ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}Decline
               </button>
             </>}
           </div>
           {mode === "" && <p className="text-[12px] text-[#6B6680]">Approve adds it to {c.memberName ? `${c.memberName.split(" ")[0]}'s` : "their"} bill on this program — it becomes due to them, and the program&apos;s profit goes down.</p>}
+          {mode === "change" && asked !== c.amount && <p role="alert" className="text-[12px] text-[#7A4800]">They changed this cost to {formatCurrency(c.amount)} meanwhile. Press Back and look again.</p>}
           {changed && !note.trim() && <p className="text-[12px] text-[#7A4800]">Write why the amount is different — they will see it.</p>}
         </div>
       )}
       {c.status === "approved" && (
-        <button type="button" disabled={!!busy} onClick={undo} className="mt-2 text-[12.5px] font-semibold text-[#6B6680] hover:text-[#17151F] inline-flex items-center gap-1">
+        <button type="button" disabled={off} onClick={undo} className="mt-2 text-[12.5px] font-semibold text-[#6B6680] hover:text-[#17151F] inline-flex items-center gap-1">
           {busy === "undo" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}Undo approval
         </button>
       )}
@@ -144,40 +177,41 @@ export function ClaimCard({ c, showProgram, onDone }: { c: Claim; showProgram?: 
 }
 
 /** Program page: every cost the team claimed on this program. */
-export function ProgramTeamCosts({ bookingId, onChanged }: { bookingId: string; onChanged: () => void }) {
-  const [list, setList] = useState<Claim[] | null>(null);
-  const load = useCallback(() => {
-    apiFetch(`${API}/expense-claims?bookingId=${bookingId}`).then(r => (r.ok ? r.json() : [])).then(d => setList(Array.isArray(d) ? d : [])).catch(() => setList([]));
-  }, [bookingId]);
-  useEffect(() => { load(); }, [load]);
-  if (!list) return null;
-  const waiting = list.filter(c => c.status === "pending");
-  const rest = list.filter(c => c.status !== "pending");
-  const approved = list.filter(c => c.status === "approved").reduce((s, c) => s + (c.approvedAmount ?? c.amount), 0);
+export function ProgramTeamCosts(p: { bookingId: string; onChanged: () => void }) {
+  const { user } = useAuth();
+  // A manager without this part is not told "no costs": it is just not theirs to see.
+  return mayPay(user, "expense-claims") ? <CostsOfProgram key={p.bookingId} {...p} /> : null;
+}
+function CostsOfProgram({ bookingId, onChanged }: { bookingId: string; onChanged: () => void }) {
+  const list = useGrown(`${API}/expense-claims?bookingId=${encodeURIComponent(bookingId)}`, claimsOf, 50);
+  const rows = list.rows ?? [], waiting = list.extra?.pending.count ?? 0, approved = list.extra?.approved.sum ?? 0;
   return (
-    <Section title={`Costs paid by the team${waiting.length ? ` · ${waiting.length} to check` : ""}`}
+    <Section title={`Costs paid by the team${waiting ? ` · ${waiting} to check` : ""}`}
       action={approved > 0 ? <span className="text-[12.5px] text-[#6B6680]">Approved {formatCurrency(approved)}</span> : undefined}>
-      {list.length === 0 ? (
-        <Empty icon={ReceiptText} title="No costs from the team" text="When someone pays transport or other costs for this program, they add it in their panel and it shows here to approve." />
-      ) : (
-        <div className="space-y-3">
-          {[...waiting, ...rest].map(c => <ClaimCard key={c.id} c={c} onDone={() => { load(); onChanged(); }} />)}
-        </div>
-      )}
+      {list.state === "error" ? <div className={card}><NotLoaded what="The costs of the team did not load." onRetry={() => void list.load()} /></div>
+        : list.state === "loading" ? <div role="status" aria-label="Loading" className={cn(card, "py-8 flex justify-center")}><Loader2 className="w-5 h-5 animate-spin text-[#7D5CEF]" /></div>
+        : (
+          <>
+            {list.failed && <NotFresh className="mb-3" what="Could not read these costs again, so they may have changed. Try again before you answer one." onRetry={() => void list.load()} busy={list.busy} action="Try again" />}
+            {rows.length === 0 ? (
+              <Empty icon={ReceiptText} title="No costs from the team" text="When someone pays transport or other costs for this program, they add it in their panel and it shows here to approve." />
+            ) : (
+              <div className="space-y-3">
+                {rows.map(c => <ClaimCard key={c.id} c={c} old={list.old} onDone={() => { void list.load({ old: true }); onChanged(); }} />)}
+              </div>
+            )}
+            <MoreClaims list={list} />
+          </>
+        )}
     </Section>
   );
 }
 
-/** "N costs to check" — for the Team page and the dashboard. */
-export function useWaitingCosts() {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    apiFetch(`${API}/expense-claims/count`).then(r => (r.ok ? r.json() : null)).then(d => setN(Number(d?.pending ?? 0))).catch(() => {});
-  }, []);
-  return n;
-}
-
-export function WaitingCostsLink({ n }: { n: number }) {
+/** "N costs to check" on the Team page. Nothing when there is surely none; a number that is not known is said. */
+export function WaitingCostsLink() {
+  const { user } = useAuth();
+  const { n, failed, busy, retry } = useWaitingCosts(mayPay(user, "expense-claims"));
+  if (failed && n === null) return <NotFresh className="mb-5" what="It is not known if costs from the team wait for you: the number did not load." onRetry={() => void retry()} busy={busy} action="Try again" />;
   if (!n) return null;
   return (
     <Link href="/team-pay?tab=costs" className="flex items-center gap-3 rounded-[16px] bg-[#FFF3E0] hover:bg-[#FCEBD0] px-4 py-3 mb-5 text-[#7A4800]">

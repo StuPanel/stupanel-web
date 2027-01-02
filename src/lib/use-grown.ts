@@ -8,24 +8,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askFor, type Read } from "@/lib/use-section";
 
-export type Piece<T> = { rows: T[]; total: number };
+export type Piece<T, X = unknown> = { rows: T[]; total: number; /** Another mark = something in the list changed: two pieces with other marks do not belong together */ mark?: string; /** What the list says about all of it (sums) */ extra?: X };
 /** The most the server gives at once. */
 const MOST = 500;
 const at = (url: string, skip: number, take: number) => `${url}${url.includes("?") ? "&" : "?"}skip=${skip}&take=${take}`;
 
 /** The first `want` rows as they are now. When something was added or removed between two pieces, they are read once more. */
-async function readWhole<T extends { id: string }>(url: string, read: Read<Piece<T>>, want: number, stop: AbortController): Promise<Piece<T> | null> {
+async function readWhole<T extends { id: string }, X>(url: string, read: Read<Piece<T, X>>, want: number, stop: AbortController): Promise<Piece<T, X> | null> {
   for (let round = 0; ; round++) {
     const all = await Promise.all(Array.from({ length: Math.ceil(want / MOST) }, (_, i) => askFor(at(url, i * MOST, Math.min(MOST, want - i * MOST)), read, stop)));
     if (all.some(x => !x.data)) return null;
-    const total = all[all.length - 1].data!.total, rows = [...new Map(all.flatMap(x => x.data!.rows).map(r => [r.id, r])).values()];
-    if (round === 2 || (all.every(x => x.data!.total === total) && rows.length >= Math.min(want, total))) return { rows, total };
+    const { total, mark, extra } = all[all.length - 1].data!, rows = [...new Map(all.flatMap(x => x.data!.rows).map(r => [r.id, r])).values()];
+    if (round === 2 || (all.every(x => x.data!.total === total && x.data!.mark === mark) && rows.length >= Math.min(want, total))) return { rows, total, mark, extra };
   }
 }
 
 const NONE = { url: "", failed: false, old: false, busy: true };
-export function useGrown<T extends { id: string }>(url: string, read: Read<Piece<T>>, size = 200) {
-  const [got, setGot] = useState<(Piece<T> & { url: string }) | null>(null);
+export function useGrown<T extends { id: string }, X = unknown>(url: string, read: Read<Piece<T, X>>, size = 200) {
+  const [got, setGot] = useState<(Piece<T, X> & { url: string }) | null>(null);
   const [mark, setMark] = useState(NONE);
   const [extra, setExtra] = useState<{ url: string; state: "loading" | "error" } | null>(null);
   const asking = useRef<AbortController | null>(null), adding = useRef<AbortController | null>(null), again = useRef(false);
@@ -51,7 +51,7 @@ export function useGrown<T extends { id: string }>(url: string, read: Read<Piece
    
   useEffect(() => { if (!mark.busy && again.current) void load(); }, [mark, load]);
   /** What the server just confirmed, shown at once (an answer still on its way may be older: call `load` after it). */
-  const patch = useCallback((fn: (p: Piece<T>) => Piece<T>) => setGot(g => (g?.url === url ? { url, ...fn(g) } : g)), [url]);
+  const patch = useCallback((fn: (p: Piece<T, X>) => Piece<T, X>) => setGot(g => (g?.url === url ? { ...g, ...fn(g) } : g)), [url]);
 
   const here = got?.url === url ? got : null, m = mark.url === url ? mark : NONE;
   const showMore = () => {
@@ -66,14 +66,14 @@ export function useGrown<T extends { id: string }>(url: string, read: Read<Piece
       if (!data) return setExtra({ url, state: "error" });
       const ids = new Set(here.rows.map(x => x.id));
       // The list changed since its start was read: all of it is read again, this long.
-      if (data.total !== here.total || data.rows.some(x => ids.has(x.id))) return void load({ rows: n + size });
+      if (data.total !== here.total || data.mark !== here.mark || data.rows.some(x => ids.has(x.id))) return void load({ rows: n + size });
       long.current = { url, n: n + data.rows.length };
       setExtra(null); setGot(g => (g?.url === url ? { ...g, rows: [...g.rows, ...data.rows] } : g));
     });
   };
   const left = here ? Math.max(0, here.total - here.rows.length) : 0;
   return {
-    rows: here?.rows ?? null, total: here?.total ?? 0, left,
+    rows: here?.rows ?? null, total: here?.total ?? 0, left, extra: here?.extra ?? null,
     state: here ? "ready" as const : m.failed && !m.busy ? "error" as const : "loading" as const,
     /** Shown from before: asking again did not work. */ failed: !!here && m.failed,
     /** What is shown may not be true any more: nothing is done with it. */ old: !!here && (m.old || m.failed),

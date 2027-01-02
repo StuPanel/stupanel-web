@@ -62,7 +62,8 @@ const readDash: Read<DashData> = v => (nums(v, ["total", "upcoming"]) && isRec(v
 const readEarnings: Read<EarningStats> = v => (isRec(v) && nums(v.stats, ["totalEarned", "pendingAmount", "thisMonthEarned", "totalPaid"]) ? v.stats as unknown as EarningStats : null);
 const readHome: Read<Home> = v => (isRec(v) && Array.isArray(v.todos) && nums(v.editing, ["active", "notStarted", "inProgress", "waiting", "changes", "approved"]) && nums(v.messages, ["unread"]) ? v as unknown as Home : null);
 const readRaw: Read<{ todos: RawTodo[]; unknown?: number }> = v => (isRec(v) && Array.isArray(v.todos) ? v as unknown as { todos: RawTodo[]; unknown?: number } : null);
-const readClaims = listOf<CostTodo>(c => isRec(c) && typeof c.id === "string" && typeof c.status === "string");
+const readCosts = listOf<CostTodo>(c => isRec(c) && typeof c.id === "string" && typeof c.status === "string");
+const readClaims: Read<CostTodo[]> = (v, q) => (isRec(v) ? readCosts(v.rows, q) : null);
 const readWeek: Read<Week> = v => (isRec(v) && Array.isArray(v.days) && v.days.length > 0 && v.days.every(d => isRec(d) && Array.isArray(d.items)) ? v as unknown as Week : null);
 const readPrefs: Read<MemberPrefs> = v => (isRec(v) && Array.isArray(v.daysOff) ? v as unknown as MemberPrefs : null);
 
@@ -72,7 +73,7 @@ const Missing = ({ what, onRetry }: { what: string; onRetry: () => void }) => <d
 export default function MemberDashboardPage() {
   // Each part comes, fails and is tried again on its own. Raw files ask Google Drive, so they can take longer.
   const dash = useSection(`${API}/member/dashboard`, readDash), pay = useSection(`${API}/member/earnings`, readEarnings), work = useSection(`${API}/member/home`, readHome);
-  const raw = useSection(`${API}/member/home/raw`, readRaw), claims = useSection(`${API}/member/claims`, readClaims);
+  const raw = useSection(`${API}/member/home/raw`, readRaw), claims = useSection(`${API}/member/claims?status=rejected&take=500`, readClaims);
   const wk = useRecord(`${API}/member/week`, readWeek), pr = useRecord(`${API}/member/prefs`, readPrefs);
   const data = dash.data, earnings = pay.data, home = work.data, week = wk.data, prefs = pr.data;
   const rawTodos = raw.data?.todos ?? [];

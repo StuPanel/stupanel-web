@@ -1220,7 +1220,7 @@ export default function WebsitePage() {
 
         {/* Phones: always at hand, above the app's own bar */}
         <div className="lg:hidden sticky z-30 mt-5 bottom-[calc(env(safe-area-inset-bottom)+88px)] flex gap-2 p-2 rounded-full bg-white border border-[#E4E0EC] shadow-[0_12px_30px_-8px_rgba(22,18,40,.35)]">
-          <span role="status" className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/95 border border-[#E4E0EC] px-2.5 text-[12px] leading-[20px] text-[#4A4658]">{savedWords(pub)}</span>
+          {(draft.state !== "saved" || fresh || dirty) && <span role="status" className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/95 border border-[#E4E0EC] px-2.5 text-[12px] leading-[20px] text-[#4A4658]">{savedWords(pub)}</span>}
           {undoable > 0 && <button type="button" disabled={busy} onClick={undo} aria-label="Undo the last change" className="we-btn plain !w-11 !h-11 !p-0"><Undo2 className="w-[18px] h-[18px]" aria-hidden /></button>}
           <button type="button" onClick={() => { setOverDevice(null); setOver(true); }} className="we-btn plain !h-11 flex-1"><Eye className="w-4 h-4" aria-hidden />Preview</button>
           <button type="button" disabled={mainOff(info)} onClick={() => (off ? void show(true) : setPubOpen(true))} className="we-btn main !h-11 flex-[1.5]">{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{mainLabel(info)}</button>

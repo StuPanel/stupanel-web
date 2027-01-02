@@ -1087,6 +1087,7 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
         {s("formSub") ? <p style={{ margin: "0 auto 40px", maxWidth: 460 }}>{w("formSub")}</p> : <div style={{ height: 26 }} />}
       </>}
       <form onSubmit={send} onInput={() => { if (err) setErr(""); }} style={{ textAlign: "left" }} noValidate>
+        {kept.lost && !ask && <div className="err" role="status" style={{ margin: "0 0 26px" }}><p style={{ margin: 0 }}>{w("pickLost")}</p>{chooseAgain(kept.lost)}</div>}
         <div className="fm2" style={{ marginTop: 0 }}>
           <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fName")}</span><input type="text" name="name" autoComplete="name" maxLength={150} required /></label>
           <label><span className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))" }}>{w("fPhone")}</span><input type="tel" name="phone" autoComplete="tel" inputMode="tel" maxLength={30} required /></label>
@@ -1120,7 +1121,6 @@ function BookFormBody({ live, slug, preview, packages, kinds: own, ask, setAsk, 
             {events.length > 1 && <button type="button" className="evx" aria-label={`Remove event ${i + 1}`} onClick={() => { if (i === 0) setAsk(events[1].pkg); setEvents(list => list.filter((_, k) => k !== i)); }}><Ic d={ICON.x} size={16} /></button>}
           </fieldset>
         ))}
-        {kept.lost && !ask && <div className="err" role="status"><p style={{ margin: 0 }}>{w("pickLost")}</p>{chooseAgain(kept.lost)}</div>}
         {locked && (
           <p className="cap" style={{ fontSize: "calc(11.5px*var(--zm,1))", marginTop: 22, opacity: 0.85 }}>{w("fLocked", { name: ask })}</p>
         )}

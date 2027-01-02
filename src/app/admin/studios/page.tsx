@@ -231,7 +231,7 @@ function ArchivedTab() {
   return (
     <div className="space-y-4">
       {items && list.failed && <AdminNotFresh what="The archived studios could not be read again. What you see is from before, so nothing can be done with it." onRetry={list.retry} busy={list.busy} />}
-      {items && <p className="text-xs text-slate-400">{items.length.toLocaleString()} archived studio{items.length === 1 ? "" : "s"}</p>}
+      {!!items?.length && <p className="text-xs text-slate-400">{items.length.toLocaleString()} archived studio{items.length === 1 ? "" : "s"}</p>}
       {!items ? (list.failed && !list.busy ? <AdminNotLoaded what="The archived studios did not load, so we can't say if there are any." onRetry={list.retry} /> : <AdminWaiting />
       ) : items.length === 0 ? (
         <div className="text-center py-16 text-slate-500 bg-slate-800 border border-slate-700 rounded-xl">No archived studios</div>
@@ -371,7 +371,7 @@ export default function AdminStudiosPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Studios</h1>
-          <p className="text-sm text-slate-400 mt-0.5">{d ? `${d.total.toLocaleString()} ${ask.search || ask.status ? "found" : "in all"}` : "\u00a0"}</p>
+          <p className="text-sm text-slate-400 mt-0.5">{activeTab !== "active" ? "\u00a0" : d ? `${d.total.toLocaleString()} ${ask.search || ask.status ? "found" : "in all"}` : "\u00a0"}</p>
         </div>
       </div>
 

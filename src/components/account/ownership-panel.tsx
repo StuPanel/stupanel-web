@@ -99,7 +99,7 @@ export function OwnershipPanel() {
       {open && (
         <div className="space-y-3">
           <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="New owner">
-            <Choice on={to === "member"} onClick={() => setPicked("member")} title="Someone in my team" text={!members ? (people.state === "error" ? "Your team did not load" : "Loading your team…") : members.length ? `${members.length} people can be chosen` : "Nobody in your team signs in with an email"} />
+            <Choice on={to === "member"} onClick={() => setPicked("member")} title="Someone in my team" text={!members ? (people.state === "error" ? "Your team did not load" : "Loading your team…") : members.length ? `${members.length} ${members.length === 1 ? "person" : "people"} can be chosen` : "Nobody in your team signs in with an email"} />
             <Choice on={to === "email"} onClick={() => setPicked("email")} title="A new email" text="Someone not on StuPanel yet, or another email" />
           </div>
           {to === "member" && !members ? (
